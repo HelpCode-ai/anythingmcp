@@ -1,6 +1,6 @@
 # AnythingMCP
 
-> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 958 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
+> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 959 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
 
 ---
 
@@ -93,7 +93,7 @@ Tools register at runtime, without a restart. Per-connector `{{VAR}}` values are
 
 ## Connector catalog
 
-958 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
+959 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
 
 | Category | Examples |
 |---|---|
@@ -1812,6 +1812,11 @@ box appears only on a server's own URL (`/mcp/<id>`).
 | Cloud Enterprise | 200 MB | 5,000 | 50 GB |
 | Self-hosted (every edition) | 100 MB, `FILE_UPLOADS_MAX_FILE_BYTES` | no limit, `FILE_UPLOADS_PER_DAY` | no limit, `FILE_UPLOADS_MAX_STORED_BYTES` |
 
+- On Cloud, a workspace that needs more uploads per day than its plan can buy a higher daily
+  count as an add-on (ask support), up to 10,000 uploads per day. It raises only the daily
+  count, never lowers it below the plan's; the largest file and the space kept at once stay
+  those of the plan. If a workspace has more than one active licence, the newest one sets the
+  plan and the add-on, so the add-on belongs on the newest subscription.
 - An upload link works **once**, for **15 minutes**, whichever way the file is sent (sandbox, box or page).
 - A file is deleted **8 hours** after upload (`FILE_UPLOADS_TTL_HOURS` on self-hosted). Within
   that time the reference can be used again, for example for the same photo on several listings.
@@ -5593,6 +5598,20 @@ the identifier is itself a URL (a Search Console property such as `https://www.e
 URL), set `"encodePathParams": true` on the mapping and every substituted value is percent-encoded
 (`https%3A%2F%2Fwww.example.com%2F`). The model then passes the value raw, as the API returned it.
 
+A value fills its place in the path and nothing more:
+
+- Whether the request goes to the connector's `baseUrl` or to a URL of its own is decided on the `path`
+  as written, before any value is substituted. A `path` that is itself an absolute `https://` URL
+  (written out, or from a `{{VAR}}`) keeps that URL. Any other `path` is joined to `baseUrl`, and the
+  result must stay on the `baseUrl`'s scheme, host and port. A `{param}` cannot turn a relative path into
+  another host: put a connector variable that holds a URL in `{{VAR}}`, not `{VAR}`.
+- A value inserted verbatim (no `encodePathParams`) may contain `/`, but it is refused with a clear error
+  when it contains a `.` or `..` segment (also written `%2e`), `#`, `\`, a control character or `://`. It
+  may contain `?` only when its placeholder ends the `path` (`"/v2{next_url}"` for a `nextUrl` that the API
+  returns with its query string). A placeholder in the `path`'s own query string (`?tag_id={tag_id}`)
+  refuses only control characters and `#`.
+- With `encodePathParams`, a value that is a whole `.` or `..` segment is refused.
+
 ### File uploads (multipart/form-data)
 
 A `bodyMapping` entry can carry a `__file` marker instead of a plain `"$param"` string.
@@ -8066,6 +8085,25 @@ The connector page's "Inbound webhooks" card (`webhook-card.tsx`) is this featur
 ### Cloud vs self-hosted
 
 Same behavior on both: ingestion, verification, storage and retention all run the same code path, with no Cloud-only or self-hosted-only branch. The one difference: on Cloud, the plan caps how many active connectors may have webhooks turned on (Starter 1, Team and the trial 5, Business and Enterprise no limit; see [Cloud plan limits](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/cloud-plans.md>)). The cap follows `PLAN_CAPS_ENFORCE` like the other plan caps: `dry-run` only logs. Self-hosted has no cap.
+
+## Progress during long MCP calls
+
+On SSE connections, a `tools/call` request that includes `_meta.progressToken`
+receives `notifications/progress` after five seconds and every five seconds
+while it runs. The notification echoes the token, with elapsed seconds in
+`progress` and a message such as `Running for 5 seconds`. Tool results arrive
+on completion; updates carry elapsed time, with no estimated total or tool data.
+
+Progress stops when the call completes, fails or is cancelled. Cancelling a
+request stops its progress timer even if the upstream operation is still
+finishing. Upstream cancellation and client timeout policies keep their existing
+behavior. Progress delivery is best-effort; notification failures do not change
+the tool result.
+
+With `MCP_STREAMABLE_JSON_RESPONSE=true`, calls return their usual final JSON
+response and create no progress timer, including when a client supplies a token.
+Cloud and self-hosted instances follow the same rule: progress depends on SSE
+mode and the client's token, independently of external telemetry settings.
 
 ## Fatal crash reports (always on in the Docker image)
 
