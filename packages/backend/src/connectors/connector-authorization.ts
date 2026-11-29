@@ -12,6 +12,7 @@ import type { ClientAssertionSettings } from './engines/client-assertion.util';
 import { tokenEndpointUserAgent } from './engines/oauth2-token.service';
 import { tokenResponsePathOf } from './engines/token-response.util';
 import { mcpPathOf } from './mcp-connector-config.util';
+import { ClientRegistrationError } from './mcp-oauth.service';
 import type { McpOAuthService, PendingOAuthFlow } from './mcp-oauth.service';
 import {
   DYNAMIC_CLIENT_KEY,
@@ -125,11 +126,20 @@ export async function startConnectorAuthorization(
     resource = plan.resource;
 
     if (plan.client.source === 'register') {
-      const registration = await deps.mcpOAuthService.registerClient(
-        plan.client.registrationEndpoint,
-        callbackUrl,
-        { tokenAuthMethod: plan.client.registerAuthMethod },
-      );
+      let registration;
+      try {
+        registration = await deps.mcpOAuthService.registerClient(
+          plan.client.registrationEndpoint,
+          callbackUrl,
+          { tokenAuthMethod: plan.client.registerAuthMethod },
+        );
+      } catch (err) {
+        // The provider said no: its reason goes back to the user, and it is
+        // not a fault on our side, so it is not logged as an error.
+        if (!(err instanceof ClientRegistrationError)) throw err;
+        deps.logger.log(`OAuth client registration refused for connector ${connector.id}: ${err.message}`);
+        return { error: err.message };
+      }
       clientId = registration.clientId;
       clientSecret = registration.clientSecret;
       tokenAuthMethod = registration.tokenAuthMethod;

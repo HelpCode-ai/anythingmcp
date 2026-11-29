@@ -45,3 +45,48 @@ describe('gorgias adapter: messages and macros', () => {
     }
   });
 });
+
+describe('gorgias adapter: ticket list filters and email replies', () => {
+  const tools = (adapter as unknown as {
+    tools: Array<{
+      name: string;
+      parameters: { properties: Record<string, { type?: string; enum?: string[]; description?: string }>; required?: string[] };
+      endpointMapping: { queryParams?: Record<string, string>; bodyMapping?: Record<string, string> };
+    }>;
+  }).tools;
+  const t = (name: string) => {
+    const found = tools.find((x) => x.name === name);
+    if (!found) throw new Error(`missing tool ${name}`);
+    return found;
+  };
+
+  it('offers only the list filters Gorgias accepts', () => {
+    const list = t('gorgias_list_tickets');
+    for (const unknown of ['status', 'assignee_user_id', 'channel']) {
+      expect(list.parameters.properties[unknown]).toBeUndefined();
+      expect(list.endpointMapping.queryParams?.[unknown]).toBeUndefined();
+    }
+    expect(Object.keys(list.endpointMapping.queryParams ?? {}).sort()).toEqual(
+      ['cursor', 'customer_id', 'external_id', 'limit', 'order_by', 'view_id'],
+    );
+    expect(list.parameters.properties.view_id.description).toMatch(/status, assignee or channel/);
+  });
+
+  it('limits order_by to the four values Gorgias allows', () => {
+    expect(t('gorgias_list_tickets').parameters.properties.order_by.enum).toEqual([
+      'created_datetime:asc',
+      'created_datetime:desc',
+      'updated_datetime:asc',
+      'updated_datetime:desc',
+    ]);
+  });
+
+  it('sends an optional source with the from and to addresses on replies', () => {
+    const reply = t('gorgias_reply_to_ticket');
+    expect(reply.parameters.properties.source.type).toBe('object');
+    expect(reply.parameters.properties.source.description).toMatch(/email channel/);
+    expect(reply.parameters.properties.source.description).toContain('from');
+    expect(reply.parameters.required).not.toContain('source');
+    expect(reply.endpointMapping.bodyMapping?.source).toBe('$source');
+  });
+});

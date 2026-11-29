@@ -169,6 +169,33 @@ export class TokenExchangeError extends Error {
   }
 }
 
+/**
+ * The provider's registration endpoint (RFC 7591) refused to register us as a
+ * client. The provider's own reason is the only clue the user has: a server
+ * that wants a pre-registered app, a redirect URI it does not accept, a
+ * metadata field it rejects.
+ */
+export class ClientRegistrationError extends Error {
+  constructor(
+    message: string,
+    /** HTTP status the registration endpoint answered with. */
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'ClientRegistrationError';
+  }
+}
+
+/** The provider's error fields, each cut to 200 characters, without duplicates. */
+function providerReason(data: unknown): string[] {
+  if (!data || typeof data !== 'object') return [];
+  const d = data as Record<string, unknown>;
+  const reason = [d.error, d.error_description, d.message]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.replace(/\s+/g, ' ').trim().slice(0, 200));
+  return [...new Set(reason)];
+}
+
 @Injectable()
 export class McpOAuthService {
   private readonly logger = new Logger(McpOAuthService.name);
@@ -409,18 +436,34 @@ export class McpOAuthService {
     const requested = opts.tokenAuthMethod || 'client_secret_post';
 
     await assertSafeOutboundUrl(registrationEndpoint);
-    const response = await axios.post(
-      registrationEndpoint,
-      {
-        client_name: 'AnythingMCP Bridge',
-        redirect_uris: [callbackUrl],
-        grant_types: ['authorization_code', 'refresh_token'],
-        response_types: ['code'],
-        token_endpoint_auth_method: requested,
-        ...(opts.scope ? { scope: opts.scope } : {}),
-      },
-      { timeout: 10000, ...outboundAxiosOptions() },
-    );
+    let response;
+    try {
+      response = await axios.post(
+        registrationEndpoint,
+        {
+          client_name: 'AnythingMCP Bridge',
+          redirect_uris: [callbackUrl],
+          grant_types: ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
+          token_endpoint_auth_method: requested,
+          ...(opts.scope ? { scope: opts.scope } : {}),
+        },
+        { timeout: 10000, ...outboundAxiosOptions() },
+      );
+    } catch (err: any) {
+      // Say what the provider said (RFC 7591 §3.2.2 error/error_description),
+      // not only axios's "Request failed with status code 422".
+      const status = err?.response?.status;
+      if (typeof status === 'number') {
+        const reason = providerReason(err.response.data);
+        throw new ClientRegistrationError(
+          `The provider refused to register AnythingMCP as an OAuth client (HTTP ${status})` +
+            (reason.length ? `: ${reason.join(': ')}` : ''),
+          status,
+        );
+      }
+      throw err;
+    }
 
     const clientId = response.data?.client_id;
     if (!clientId) {

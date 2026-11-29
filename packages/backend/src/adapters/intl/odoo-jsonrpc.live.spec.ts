@@ -36,6 +36,13 @@ describe('odoo-jsonrpc adapter: static spec conformance', () => {
     for (const t of reads) expect(t.annotations?.readOnlyHint).toBe(true);
   });
 
+  it('tells the model to send attachment content as raw on Odoo 19.3 and later', () => {
+    const i = (adapter as unknown as { instructions: string }).instructions;
+    expect(i).toContain('Odoo 19.3 and later');
+    expect(i).toMatch(/`ir\.attachment` has no `datas` field/);
+    expect(i).toContain('as `raw`');
+  });
+
   it('checks the connection on a path every Odoo version serves', () => {
     expect(a.connector.healthcheckPath).toBe('/web/health');
   });

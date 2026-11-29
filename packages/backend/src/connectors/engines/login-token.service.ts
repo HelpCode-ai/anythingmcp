@@ -13,6 +13,7 @@ import { createUnblockerProxyAgent } from './unblocker-proxy-agent';
 import { ClientAssertionError, signJwt } from './client-assertion.util';
 import { findUnresolvedPlaceholders } from '../../common/unresolved-placeholders.util';
 import { escapeXmlValue } from '../../common/xml-escape.util';
+import { jsonParseErrorKind } from '../../common/json-parse-error.util';
 import { isXmlContentType, xmlParser } from './xml-parse.util';
 import { LOGIN_REQUEST_FAILED_PREFIX, loginRequestHint } from '../connector-error.util';
 
@@ -469,9 +470,11 @@ export class LoginTokenService {
       );
       try {
         data = JSON.parse(rendered);
-      } catch (e: any) {
+      } catch (e: unknown) {
+        // Never e.message: V8 quotes the start of the rendered body, which
+        // holds the login credentials.
         throw new Error(
-          `LOGIN_TOKEN loginBodyTemplate produced invalid JSON: ${e.message}`,
+          `LOGIN_TOKEN loginBodyTemplate produced invalid JSON (${jsonParseErrorKind(e)})`,
         );
       }
     } else if (basicAuth) {
