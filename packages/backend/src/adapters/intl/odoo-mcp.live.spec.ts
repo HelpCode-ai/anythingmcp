@@ -121,6 +121,11 @@ describe('odoo-mcp adapter: static spec conformance', () => {
     expect(t.parameters.required).toEqual(['model_name', 'include_description']);
   });
 
+  it('tells the model that attachments take raw, not datas', () => {
+    expect(a.instructions).toMatch(/`ir\.attachment` has no `datas` field/);
+    expect(a.instructions).toContain('as `raw`');
+  });
+
   it('uses no em or en dashes', () => {
     expect(JSON.stringify(adapter)).not.toMatch(/[–—]/);
   });
