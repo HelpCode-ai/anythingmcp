@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConnectorsController } from './connectors.controller';
-import { McpOAuthService } from './mcp-oauth.service';
+import { ClientRegistrationError, McpOAuthService } from './mcp-oauth.service';
 import { encrypt } from '../common/crypto/encryption.util';
 import { getAdapter } from '../adapters/catalog';
 
@@ -1318,6 +1318,24 @@ describe('POST :id/oauth/authorize (MCP)', () => {
     envVars: null,
     authConfig: encrypt(JSON.stringify(authConfig), VALID_ENCRYPTION_KEY),
     ...over,
+  });
+
+  it("gives the provider's reason when it refuses to register a client, and keeps nothing", async () => {
+    const { controller, register, store, updateAuthConfigMerge } = setup(row({}));
+    register.mockRejectedValue(
+      new ClientRegistrationError(
+        'The provider refused to register AnythingMCP as an OAuth client (HTTP 422): invalid_redirect_uri',
+        422,
+      ),
+    );
+
+    const result: any = await controller.initiateOAuth(req('ADMIN'), 'c1');
+
+    expect(result).toEqual({
+      error: 'The provider refused to register AnythingMCP as an OAuth client (HTTP 422): invalid_redirect_uri',
+    });
+    expect(store).not.toHaveBeenCalled();
+    expect(updateAuthConfigMerge).not.toHaveBeenCalled();
   });
 
   it('registers a public client, keeps it, and sends resource and scope to the real authorization server', async () => {
