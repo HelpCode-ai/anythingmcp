@@ -2446,6 +2446,15 @@ describe('RestEngine — bodyTemplate that will not parse', () => {
     }).catch((e) => e);
     expect(err.message).not.toMatch(/super-secret/);
   });
+
+  it('never quotes the start of the body, where an unquoted value can sit', async () => {
+    // Connector env vars are written into the template before the call, so
+    // the template the engine renders can start with a raw credential. V8
+    // says `Unexpected token 's', "sk_live_ab"... is not valid JSON`.
+    const err: any = await call('sk_live_abcdef {"a": ${given}}', { given: 1 }).catch((e) => e);
+    expect(err.message).toMatch(/produced invalid JSON after interpolation \(it is not valid JSON\)/);
+    expect(err.message).not.toMatch(/sk_live/);
+  });
 });
 
 describe('parseRetryAfterMs', () => {
