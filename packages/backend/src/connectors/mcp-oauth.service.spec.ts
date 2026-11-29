@@ -1,4 +1,4 @@
-import { McpOAuthService, TokenExchangeError, chooseTokenAuthMethod, isLocalOnlyHost } from './mcp-oauth.service';
+import { ClientRegistrationError, McpOAuthService, TokenExchangeError, chooseTokenAuthMethod, isLocalOnlyHost } from './mcp-oauth.service';
 import axios from 'axios';
 import { generateKeyPairSync, verify } from 'crypto';
 
@@ -604,6 +604,44 @@ describe('McpOAuthService for remote MCP servers', () => {
 
     expect(mockedAxios.post.mock.calls[0][1]).toMatchObject({ token_endpoint_auth_method: 'client_secret_post' });
     expect(reg).toEqual({ clientId: 'c-1', clientSecret: 's-1', tokenAuthMethod: 'client_secret_basic' });
+  });
+
+  it("says what the provider answered when it refuses the registration", async () => {
+    mockedAxios.post.mockRejectedValue({
+      message: 'Request failed with status code 422',
+      response: {
+        status: 422,
+        data: { error: 'invalid_client_metadata', error_description: 'redirect_uris:\n  host not allowed' },
+      },
+    });
+
+    const err: any = await service
+      .registerClient('https://as.example.com/register', 'https://x/cb')
+      .catch((e) => e);
+
+    expect(err).toBeInstanceOf(ClientRegistrationError);
+    expect(err.status).toBe(422);
+    expect(err.message).toBe(
+      'The provider refused to register AnythingMCP as an OAuth client (HTTP 422): invalid_client_metadata: redirect_uris: host not allowed',
+    );
+  });
+
+  it('cuts a long reason and still names the status when the provider sends none', async () => {
+    mockedAxios.post.mockRejectedValueOnce({ response: { status: 400, data: { message: 'x'.repeat(500) } } });
+    const long: any = await service.registerClient('https://as.example.com/register', 'https://x/cb').catch((e) => e);
+    expect(long.message).toBe(
+      `The provider refused to register AnythingMCP as an OAuth client (HTTP 400): ${'x'.repeat(200)}`,
+    );
+
+    mockedAxios.post.mockRejectedValueOnce({ response: { status: 403, data: '<html>Forbidden</html>' } });
+    const bare: any = await service.registerClient('https://as.example.com/register', 'https://x/cb').catch((e) => e);
+    expect(bare.message).toBe('The provider refused to register AnythingMCP as an OAuth client (HTTP 403)');
+  });
+
+  it('lets a network failure through unchanged', async () => {
+    const down = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    mockedAxios.post.mockRejectedValueOnce(down);
+    await expect(service.registerClient('https://as.example.com/register', 'https://x/cb')).rejects.toBe(down);
   });
 
   it('chooses the token endpoint auth method from what the server advertises', () => {
