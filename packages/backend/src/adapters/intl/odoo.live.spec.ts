@@ -39,6 +39,13 @@ describe('odoo adapter — static spec conformance', () => {
     expect(i).toContain('/jsonrpc');
   });
 
+  it("tells the model to send attachment content as raw on Odoo 19.3 and later", () => {
+    const i = (adapter as unknown as { instructions: string }).instructions;
+    expect(i).toContain('Odoo 19.3 and later');
+    expect(i).toMatch(/`ir\.attachment` has no `datas` field/);
+    expect(i).toContain('as `raw`');
+  });
+
   it("steers res.partner calls away from the mobile field Odoo 19 removed", () => {
     const i = (adapter as unknown as { instructions: string }).instructions;
     expect(i).toContain('no `mobile`');

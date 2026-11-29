@@ -2,7 +2,7 @@
   "slug": "gorgias",
   "name": "Gorgias",
   "description": "Manage Gorgias (e-commerce helpdesk) tickets, messages, customers, users and macros from any AI agent. Basic auth.",
-  "instructions": "This connector wraps the Gorgias REST API (per-subdomain).\n\n**Setup**:\n1. Log into your Gorgias dashboard at https://YOUR_SUBDOMAIN.gorgias.com → **Settings → REST API**.\n2. Click **Add new API Key**. The page shows your **email** (the account email) and a freshly-generated **API key**.\n3. Set `GORGIAS_SUBDOMAIN` (just the subdomain part, e.g. `mystore`), `GORGIAS_EMAIL`, `GORGIAS_API_KEY`.\n\n**Authentication**: HTTP Basic with `username = ${GORGIAS_EMAIL}` and `password = ${GORGIAS_API_KEY}`. The adapter wires this via BASIC_AUTH.\n\n**Per-tenant baseUrl**: Gorgias is hosted per-subdomain — `https://${GORGIAS_SUBDOMAIN}.gorgias.com/api`. baseUrl uses {{}} substitution at import time.\n\n**Ticket model**: `Ticket → Messages[]`. A ticket is a conversation thread with a customer; each message is one inbound/outbound email/chat/SMS. To reply, POST a new message to the ticket; to close, PUT the ticket with `status: 'closed'`.\n\n**Channels**: Gorgias unifies email, chat, SMS, Instagram DM, Facebook DM, Shopify, voice. `via` field on each message identifies the channel.\n\n**Pagination**: cursor-based. List endpoints return `meta.next_cursor` and `meta.previous_cursor`. Use `cursor` query param for the next page; `limit` controls page size (max 100).\n\n**Search**: the `tickets` endpoint accepts `view_id` to filter by saved view, and various direct filters. For more complex queries use the dedicated `/views/{id}/items` endpoint.\n\n**Rate limits**: 40 req/s per account; 2 concurrent connections. 429 returns `Retry-After` in seconds.\n\n**Messages across tickets**: `gorgias_list_all_messages` lists messages account-wide, newest first (filter one ticket with `ticket_id`); `gorgias_list_ticket_messages` reads one conversation.\n\n**Macros** (saved replies with actions): `gorgias_find_macros` searches them and, with `order_by=relevance` and `ticket_id`, ranks the macros that best answer a ticket; `gorgias_read_macro` shows one with its actions; `gorgias_add_macro` and `gorgias_edit_macro` create and change them (the actions list you send replaces the current one); `gorgias_remove_macro` deletes one and is switched off at install. To answer with a macro, read it and send its response text with `gorgias_reply_to_ticket`.\n\n**Out of scope here**: rule management, satisfaction surveys, voice call orchestration.",
+  "instructions": "This connector wraps the Gorgias REST API (per-subdomain).\n\n**Setup**:\n1. Log into your Gorgias dashboard at https://YOUR_SUBDOMAIN.gorgias.com → **Settings → REST API**.\n2. Click **Add new API Key**. The page shows your **email** (the account email) and a freshly-generated **API key**.\n3. Set `GORGIAS_SUBDOMAIN` (just the subdomain part, e.g. `mystore`), `GORGIAS_EMAIL`, `GORGIAS_API_KEY`.\n\n**Authentication**: HTTP Basic with `username = ${GORGIAS_EMAIL}` and `password = ${GORGIAS_API_KEY}`. The adapter wires this via BASIC_AUTH.\n\n**Per-tenant baseUrl**: Gorgias is hosted per-subdomain — `https://${GORGIAS_SUBDOMAIN}.gorgias.com/api`. baseUrl uses {{}} substitution at import time.\n\n**Ticket model**: `Ticket → Messages[]`. A ticket is a conversation thread with a customer; each message is one inbound/outbound email/chat/SMS. To reply, POST a new message to the ticket; to close, PUT the ticket with `status: 'closed'`.\n\n**Channels**: Gorgias unifies email, chat, SMS, Instagram DM, Facebook DM, Shopify, voice. `via` field on each message identifies the channel.\n\n**Pagination**: cursor-based. List endpoints return `meta.next_cursor` and `meta.previous_cursor`. Use `cursor` query param for the next page; `limit` controls page size (max 100).\n\n**Filtering tickets**: `gorgias_list_tickets` filters only by `view_id` (a saved view), `customer_id` and `external_id`. Gorgias rejects `status`, `assignee_user_id` and `channel` as unknown fields: to list open tickets, a user's tickets or one channel's tickets, pass the `view_id` of a view with those filters (its id is in the address bar when the view is open in Gorgias). `order_by` takes `created_datetime` or `updated_datetime` with `:asc` or `:desc`.\n\n**Email replies**: `gorgias_reply_to_ticket` on the email channel needs `source` with `from.address` (one of the email addresses connected to Gorgias as an email integration, else Gorgias answers \"From field is missing or empty\" or does not send) and `to` (the customer's address). Read the ticket's messages first: the last inbound email's `source` has both addresses, swapped.\n\n**Rate limits**: 40 req/s per account; 2 concurrent connections. 429 returns `Retry-After` in seconds.\n\n**Messages across tickets**: `gorgias_list_all_messages` lists messages account-wide, newest first (filter one ticket with `ticket_id`); `gorgias_list_ticket_messages` reads one conversation.\n\n**Macros** (saved replies with actions): `gorgias_find_macros` searches them and, with `order_by=relevance` and `ticket_id`, ranks the macros that best answer a ticket; `gorgias_read_macro` shows one with its actions; `gorgias_add_macro` and `gorgias_edit_macro` create and change them (the actions list you send replaces the current one); `gorgias_remove_macro` deletes one and is switched off at install. To answer with a macro, read it and send its response text with `gorgias_reply_to_ticket`.\n\n**Out of scope here**: rule management, satisfaction surveys, voice call orchestration.",
   "region": "intl",
   "category": "support",
   "icon": "gorgias",
@@ -21,18 +21,20 @@
   "tools": [
     {
       "name": "gorgias_list_tickets",
-      "description": "List tickets. Filter by status, channel, assigned user, customer, view. Returns each ticket's id, subject, status, channel, customer, assignee_user, last_message_datetime, created/updated timestamps.",
+      "description": "List tickets, filtered by saved view, customer or external id. Gorgias has no status, assignee or channel filter on this endpoint: to get open tickets, one agent's tickets or one channel's tickets, pass the view_id of a view with those filters. Returns each ticket's id, subject, status, channel, customer, assignee_user, last_message_datetime, created/updated timestamps.",
       "parameters": {
         "type": "object",
         "properties": {
-          "view_id": { "type": "integer", "description": "Filter to a saved view's tickets." },
+          "view_id": { "type": "integer", "description": "Only tickets that match this saved view's filters. Use it for status, assignee or channel filtering." },
           "customer_id": { "type": "integer", "description": "Filter to one customer." },
-          "assignee_user_id": { "type": "integer", "description": "Filter to one assigned user." },
-          "status": { "type": "string", "description": "open, closed, resolved." },
-          "channel": { "type": "string", "description": "email, chat, sms, etc." },
+          "external_id": { "type": "string", "description": "Find a ticket by its id in another system." },
           "cursor": { "type": "string", "description": "Pagination cursor." },
-          "limit": { "type": "integer", "description": "Per page (max 100)." },
-          "order_by": { "type": "string", "description": "created_datetime, updated_datetime, last_message_datetime — append :asc or :desc." }
+          "limit": { "type": "integer", "description": "Per page (max 100, default 30)." },
+          "order_by": {
+            "type": "string",
+            "enum": ["created_datetime:asc", "created_datetime:desc", "updated_datetime:asc", "updated_datetime:desc"],
+            "description": "Sort order. Default created_datetime:desc."
+          }
         }
       },
       "endpointMapping": {
@@ -41,9 +43,7 @@
         "queryParams": {
           "view_id": "$view_id",
           "customer_id": "$customer_id",
-          "assignee_user_id": "$assignee_user_id",
-          "status": "$status",
-          "channel": "$channel",
+          "external_id": "$external_id",
           "cursor": "$cursor",
           "limit": "$limit",
           "order_by": "$order_by"
@@ -90,7 +90,7 @@
           "status": { "type": "string", "description": "open, closed, resolved." },
           "channel": { "type": "string", "description": "email, chat, sms, api." },
           "customer": { "type": "object", "description": "Customer object {email, firstname, lastname} OR {id}." },
-          "messages": { "type": "array", "description": "Array of message objects with body_text + sender + receiver + channel + via." },
+          "messages": { "type": "array", "description": "Array of message objects with body_text + sender + receiver + channel + via + from_agent. Email-channel messages also need `source` with `from.address` and `to[].address` (see gorgias_reply_to_ticket)." },
           "tags": { "type": "array", "description": "Array of tag objects {name}." }
         },
         "required": ["channel", "customer", "messages"]
@@ -110,7 +110,7 @@
     },
     {
       "name": "gorgias_reply_to_ticket",
-      "description": "Add a reply message to an existing ticket. Pass `body_text` + `sender` (your user) + `receiver` (the customer) + `channel`. Use `via: 'help-center'` to send as outbound.",
+      "description": "Add a reply message to an existing ticket. Pass `body_text` + `sender` (your user) + `receiver` (the customer) + `channel` + `from_agent: true`. On the email channel also pass `source` with the from and to addresses, or Gorgias refuses the reply with \"From field is missing or empty\".",
       "parameters": {
         "type": "object",
         "properties": {
@@ -121,7 +121,11 @@
           "receiver": { "type": "object", "description": "{id} of the customer." },
           "channel": { "type": "string", "description": "email, chat, sms." },
           "from_agent": { "type": "boolean", "description": "true for outbound." },
-          "via": { "type": "string", "description": "Source: 'help-center', 'api', etc." }
+          "via": { "type": "string", "description": "Source: 'help-center', 'api', etc." },
+          "source": {
+            "type": "object",
+            "description": "Required on the email channel: {\"type\": \"email\", \"from\": {\"address\": \"support@yourshop.com\"}, \"to\": [{\"address\": \"customer@example.com\"}]}. `from.address` must be an email address connected to Gorgias as an email integration; `to` is the customer. Optional `cc` and `bcc` take the same list shape. The last inbound email's `source` (gorgias_list_ticket_messages) has both addresses, swapped. Leave it out on chat, SMS and internal notes."
+          }
         },
         "required": ["ticket_id", "body_text", "sender", "channel"]
       },
@@ -135,7 +139,8 @@
           "receiver": "$receiver",
           "channel": "$channel",
           "from_agent": "$from_agent",
-          "via": "$via"
+          "via": "$via",
+          "source": "$source"
         }
       }
     },
