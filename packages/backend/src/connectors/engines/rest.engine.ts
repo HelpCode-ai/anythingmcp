@@ -53,6 +53,7 @@ import { containsMimeMarker, expandMimeMarkers } from './mime-message.util';
 import { engineLogSecrets, urlForLog } from '../../common/log-safe-url.util';
 import { FileUploadService } from '../../file-uploads/file-upload.service';
 import { isFileRef } from '../../file-uploads/file-upload-params';
+import { jsonParseErrorKind } from '../../common/json-parse-error.util';
 
 /**
  * RestEngine — executes HTTP calls to REST APIs.
@@ -513,17 +514,19 @@ export class RestEngine {
           try {
             parsed = JSON.parse(rendered);
           } catch (e: any) {
-            // The parser's "position 38" is a position in a string the caller
-            // cannot see, and we must not show it: env vars are interpolated into
-            // the template too, so the rendered body can carry a credential. Name
-            // the placeholders that had nothing to substitute instead — that is
-            // the usual cause and the only part that is safe to repeat.
+            // The parser's message is about a string the caller cannot see,
+            // and we must not show it: env vars are interpolated into the
+            // template too, so the rendered body can carry a credential, and
+            // V8 quotes the first characters of the input ("sk_live_ab"... is
+            // not valid JSON). Keep only the error kind, and name the
+            // placeholders that had nothing to substitute: that is the usual
+            // cause and the only part that is safe to repeat.
             const missing = missingTemplateParams(template, templateParams);
             const hint = missing.length
               ? ` No value was supplied for ${missing.map((m) => `\`\${${m}}\``).join(', ')}, which is the usual cause.`
               : '';
             throw new Error(
-              `bodyTemplate produced invalid JSON after interpolation: ${e.message}.${hint}`,
+              `bodyTemplate produced invalid JSON after interpolation (${jsonParseErrorKind(e)}).${hint}`,
             );
           }
           assertNoPrototypePollution(parsed);

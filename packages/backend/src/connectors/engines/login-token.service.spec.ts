@@ -312,6 +312,23 @@ describe('LoginTokenService', () => {
     });
   });
 
+  it('never quotes the rendered login body when its template is not valid JSON', async () => {
+    // V8 quotes the start of the input ("hunter2-se"... is not valid JSON),
+    // and the login body holds the password.
+    (mockedAxios as unknown as jest.Mock).mockResolvedValue({ data: {} });
+    const auth: LoginTokenAuthConfig = {
+      ...baseAuth,
+      loginBody: undefined,
+      loginBodyTemplate: '${password} {"user": "${username}"}',
+      passwordHashing: { scheme: 'none' },
+      password: 'hunter2-secret',
+    };
+    const err: any = await service.getToken(auth, 'conn-bad-template').catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/loginBodyTemplate produced invalid JSON \(it is not valid JSON\)/);
+    expect(err.message).not.toMatch(/hunter2/);
+  });
+
   it("surfaces the service's own refusal rather than our json path", async () => {
     // This body is what a rejected sign-in actually looks like: HTTP 200, no
     // token, and the reason in `errors`. Reporting the missing json path here
