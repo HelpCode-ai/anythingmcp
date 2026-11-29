@@ -28,6 +28,9 @@ import { McpServersService } from './mcp-servers.service';
 const url = process.env.AUDIT_TEST_DATABASE_URL;
 
 (url ? describe : describe.skip)('MCP servers and connections with member visibility (PostgreSQL)', () => {
+  // Each case makes several HTTP calls against a real database; on a busy CI
+  // runner one took longer than Jest's 5 s default (28 Nov 2026, #1924).
+  jest.setTimeout(30_000);
   let prisma: PrismaClient;
   let app: INestApplication;
   let base: string;
