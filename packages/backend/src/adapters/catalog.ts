@@ -750,6 +750,7 @@ import * as telnyx from './intl/telnyx.json';
 import * as temu from './intl/temu.json';
 import * as tenderplan from './intl/tenderplan.json';
 import * as tezga from './intl/tezga.json';
+import * as tgstat from './intl/tgstat.json';
 import * as theKnot from './intl/the-knot.json';
 import * as theOddsApi from './intl/the-odds-api.json';
 import * as threads from './intl/threads.json';
@@ -2029,6 +2030,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   temu as unknown as AdapterDefinition,
   tenderplan as unknown as AdapterDefinition,
   tezga as unknown as AdapterDefinition,
+  tgstat as unknown as AdapterDefinition,
   theKnot as unknown as AdapterDefinition,
   theOddsApi as unknown as AdapterDefinition,
   threads as unknown as AdapterDefinition,
