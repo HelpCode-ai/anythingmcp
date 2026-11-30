@@ -515,6 +515,7 @@ describe('McpOAuthCallbackController — per-user credentials', () => {
       expect.objectContaining({ id: 'conn-1', organizationId: 'org-1' }),
       'user-1',
       expect.objectContaining({ accessToken: 'AT', refreshToken: 'RT' }),
+      { via: 'dashboard' },
     );
   });
 
