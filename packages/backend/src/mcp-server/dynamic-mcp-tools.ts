@@ -75,7 +75,7 @@ import { ArgumentPatternError, catalogPatternViolations } from './catalog-patter
 import { missingRequiredDefault } from './required-env-defaults';
 import { odooNoDatabaseAdvice } from '../adapters/odoo-database-hint';
 import { UserCredentialsService } from '../connectors/user-credentials.service';
-import { effectiveVariables, userVariableNames } from '../connectors/user-credential.util';
+import { effectiveVariables, sharedFallbackValues, userVariableNames } from '../connectors/user-credential.util';
 import {
   unreferencedUserVariables,
   userVariableEligibilityProblem,
@@ -645,15 +645,11 @@ export class DynamicMcpTools {
           organizationId: tool.organizationId,
           userId: context?.userId,
           userVariables,
+          sharedFallback: sharedFallbackValues(tool.connectorConfig.config, tool.connectorConfig.envVars, userVariables),
         });
-        // The user's own secrets are masked like the connector's.
-        secretValues.push(
-          ...connectorSecretValues({
-            envVars: ownVariables.userVars,
-            config: tool.connectorConfig.config,
-            headers: tool.connectorConfig.headers,
-          }),
-        );
+        // The user's own values are masked like the connector's secrets,
+        // whatever the variable is called: each one is that user's credential.
+        secretValues.push(...Object.values(ownVariables.userVars).filter((value) => value.length >= 6));
       }
       const envVars = ownVariables
         ? effectiveVariables(tool.connectorConfig.envVars, userVariables, ownVariables.userVars)

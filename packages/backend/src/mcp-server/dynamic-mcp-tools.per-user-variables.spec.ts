@@ -192,4 +192,30 @@ describe('DynamicMcpTools — per-user variables', () => {
     expect(sent().authConfig.apiKey).toBe('shared-key-0123456');
     expect(sent().connectorId).toBe('conn-1');
   });
+
+  it("offers the connector's values as a fallback only when an administrator allowed it", async () => {
+    const values = { ACME_TENANT: 'shop', ACME_API_KEY: 'shared-key-0123456', ACME_USER: 'shared@example.test' };
+    const off = build(makeTool({ envVars: values }), { u1: U1 });
+    await off.executor.executeTool('acme_list_orders', {}, ctx('u1'));
+    expect(off.userCredentials.variablesForCall.mock.calls[0][0].sharedFallback).toBeUndefined();
+
+    const on = build(
+      makeTool({ envVars: values, config: { userVariables: ['ACME_API_KEY', 'ACME_USER'], userVariablesSharedFallback: true } }),
+      { u1: U1 },
+    );
+    await on.executor.executeTool('acme_list_orders', {}, ctx('u1'));
+    expect(on.userCredentials.variablesForCall.mock.calls[0][0].sharedFallback).toEqual({
+      ACME_API_KEY: 'shared-key-0123456',
+      ACME_USER: 'shared@example.test',
+    });
+  });
+
+  it("masks every one of the user's own values in an error, whatever the variable is called", async () => {
+    const { executor, restEngine } = build(makeTool(), { u1: U1 });
+    restEngine.executeWithMeta.mockRejectedValue(new Error('unknown user u1@example.test'));
+    restEngine.execute.mockRejectedValue(new Error('unknown user u1@example.test'));
+    const res = await executor.executeTool('acme_list_orders', {}, ctx('u1'));
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).not.toContain('u1@example.test');
+  });
 });

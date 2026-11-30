@@ -29,7 +29,10 @@ import { McpClientEngine } from './engines/mcp-client.engine';
 import { UserCredentialError, UserCredentialsService } from './user-credentials.service';
 import {
   USER_VARIABLES_CONFIG_KEY,
+  USER_VARIABLES_FALLBACK_CONFIG_KEY,
   effectiveVariables,
+  sharedFallbackEnabled,
+  sharedFallbackValues,
   userVariableNames,
   withoutUserTokens,
 } from './user-credential.util';
@@ -679,6 +682,8 @@ export class ConnectorsService implements OnApplicationBootstrap {
     connector: Connector,
     scope: 'SHARED' | 'USER',
     wanted: string[],
+    /** Keep the connector's own values of `wanted` for callers without theirs (off unless asked for). */
+    sharedFallback = false,
   ): Prisma.ConnectorUpdateInput {
     // Read only on the way to per-user. Back to shared must work whatever is
     // stored (an auth config that cannot be decrypted, a lapsed licence).
@@ -710,11 +715,22 @@ export class ConnectorsService implements OnApplicationBootstrap {
       if (planned.plan.authConfig) client = planned.plan.authConfig;
       if (planned.plan.baseUrl !== undefined) data.baseUrl = planned.plan.baseUrl;
       if (planned.plan.headers) data.headers = planned.plan.headers;
-      data.envVars = planned.plan.envVars;
+      const stored = (connector.envVars as Record<string, string> | null) ?? {};
+      // The plan empties them; an explicit shared fallback keeps the
+      // connector's own values for callers who have not entered theirs.
+      data.envVars = sharedFallback
+        ? {
+            ...planned.plan.envVars,
+            ...Object.fromEntries(wanted.filter((n) => typeof stored[n] === 'string').map((n) => [n, stored[n]])),
+          }
+        : planned.plan.envVars;
       config[USER_VARIABLES_CONFIG_KEY] = wanted;
+      if (sharedFallback) config[USER_VARIABLES_FALLBACK_CONFIG_KEY] = true;
+      else delete config[USER_VARIABLES_FALLBACK_CONFIG_KEY];
       data.config = config as Prisma.InputJsonValue;
-    } else if (USER_VARIABLES_CONFIG_KEY in config) {
+    } else if (USER_VARIABLES_CONFIG_KEY in config || USER_VARIABLES_FALLBACK_CONFIG_KEY in config) {
       delete config[USER_VARIABLES_CONFIG_KEY];
+      delete config[USER_VARIABLES_FALLBACK_CONFIG_KEY];
       data.config = config as Prisma.InputJsonValue;
     }
     if (scope === 'USER' && client) data.authConfig = encrypt(JSON.stringify(client), this.encryptionKey);
@@ -728,6 +744,7 @@ export class ConnectorsService implements OnApplicationBootstrap {
    */
   async previewUserVariableSwitch(id: string, userVariables: readonly string[]): Promise<UserVariableSwitchPreview> {
     const connector = await this.findByIdInternal(id);
+    // Without the fallback: the preview is what a user's own values are tested against.
     const data = this.scopeChange(connector, 'USER', [...userVariables]);
     return {
       credentialScope: 'USER',
@@ -749,24 +766,55 @@ export class ConnectorsService implements OnApplicationBootstrap {
      * a call must never carry them for someone who has not entered their own.
      * The caller has checked the names (ConnectorsController).
      */
-    options: { userVariables?: readonly string[] } = {},
+    options: {
+      userVariables?: readonly string[];
+      /**
+       * With `userVariables`: callers without their own values use the
+       * connector's (user-credential.util USER_VARIABLES_FALLBACK_CONFIG_KEY).
+       * Off unless set; turning it off empties the connector's values again.
+       */
+      sharedFallback?: boolean;
+      /** Who switched, for the security log. */
+      actorUserId?: string;
+    } = {},
   ): Promise<Connector> {
     const connector = await this.findByIdInternal(id);
     const wanted = scope === 'USER' ? [...(options.userVariables ?? [])] : [];
+    const fallback = wanted.length > 0 && options.sharedFallback === true;
     const current = userVariableNames(connector.config);
     const sameVariables = wanted.length === current.length && wanted.every((name) => current.includes(name));
-    if (connector.credentialScope === scope && sameVariables) return connector;
+    const sameFallback = fallback === sharedFallbackEnabled(connector.config);
+    if (connector.credentialScope === scope && sameVariables && sameFallback) return connector;
 
-    const data = this.scopeChange(connector, scope, wanted);
+    let data: Prisma.ConnectorUpdateInput;
+    if (connector.credentialScope === scope && sameVariables && wanted.length > 0) {
+      // Only the shared fallback changes. On: the connector's values (empty
+      // since the switch) are entered again through its variables. Off: they
+      // are emptied, so no call carries them any more.
+      const config = { ...((connector.config as Record<string, unknown> | null) ?? {}) };
+      if (fallback) config[USER_VARIABLES_FALLBACK_CONFIG_KEY] = true;
+      else delete config[USER_VARIABLES_FALLBACK_CONFIG_KEY];
+      data = { config: config as Prisma.InputJsonValue };
+      if (!fallback) {
+        const envVars = { ...((connector.envVars as Record<string, string> | null) ?? {}) };
+        for (const name of wanted) envVars[name] = '';
+        data.envVars = envVars;
+      }
+    } else {
+      data = this.scopeChange(connector, scope, wanted, fallback);
+    }
     const updated = await this.prisma.connector.update({ where: { id }, data });
     this.oauth2TokenService?.forget(id);
+    this.odataEngine?.forget(id);
     await this.authStatus?.clear(id);
     if (scope === 'SHARED') {
-      await this.userCredentials?.removeAll(id, connector.organizationId);
+      await this.userCredentials?.removeAll(id, connector.organizationId, options.actorUserId);
     }
     this.logger.log(
       `Connector ${id}: credentials are now ${
-        scope === 'USER' ? `per user${wanted.length > 0 ? ` (${wanted.length} variables)` : ''}` : 'shared'
+        scope === 'USER'
+          ? `per user${wanted.length > 0 ? ` (${wanted.length} variables${fallback ? ', shared fallback on' : ''})` : ''}`
+          : 'shared'
       }`,
     );
     return updated;
@@ -958,6 +1006,7 @@ export class ConnectorsService implements OnApplicationBootstrap {
               organizationId: connector.organizationId,
               userId: options.userId,
               userVariables,
+              sharedFallback: sharedFallbackValues(connector.config, connector.envVars, userVariables),
             });
             envVars = effectiveVariables(envVars, userVariables, own.userVars);
             credentialKey = own.credentialKey;
@@ -1523,6 +1572,7 @@ export class ConnectorsService implements OnApplicationBootstrap {
         organizationId: connector.organizationId,
         userId: options.userId,
         userVariables,
+        sharedFallback: sharedFallbackValues(connector.config, connector.envVars, userVariables),
       });
     }
     // Inject env vars as parameter defaults

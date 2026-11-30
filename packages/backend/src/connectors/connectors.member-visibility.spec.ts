@@ -75,6 +75,7 @@ const RULES: Record<string, Record<string, { path: string; rule: Rule }>> = {
     getOAuthConfig: { path: ':id/oauth-config', rule: 'full-view' },
     getLoginTokenConfig: { path: ':id/login-token-config', rule: 'full-view' },
     getMyCredential: { path: ':id/my-credential', rule: 'visible' },
+    listUserCredentials: { path: ':id/user-credentials', rule: 'visible-then-owner' },
     oauthRedirectUri: { path: 'oauth/redirect-uri', rule: 'no-connector-data' },
     catalogDiff: { path: ':id/catalog-diff', rule: 'visible-then-owner' },
   },
@@ -260,6 +261,7 @@ function build(opts: { mode: 'open' | 'restricted'; allowed: string[] | null | E
   const userCredentials = {
     status: jest.fn(async () => ({ connected: true })),
     remove: jest.fn(async () => true),
+    listConnected: jest.fn(async () => []),
   };
   const connectors = new ConnectorsController(
     connectorsService,
@@ -314,6 +316,7 @@ const BY_ID: Record<string, (c: Ctx, role: string, id: string) => Promise<unknow
   'ConnectorsController.getOAuthConfig': (c, role, id) => c.connectors.getOAuthConfig(req(role), id),
   'ConnectorsController.getLoginTokenConfig': (c, role, id) => c.connectors.getLoginTokenConfig(req(role), id),
   'ConnectorsController.getMyCredential': (c, role, id) => c.connectors.getMyCredential(req(role), id),
+  'ConnectorsController.listUserCredentials': (c, role, id) => c.connectors.listUserCredentials(req(role), id),
   'ConnectorsController.webhookUrl': (c, role, id) => c.connectors.webhookUrl(req(role), id),
   'ConnectorsController.webhookEventsList': (c, role, id) => c.connectors.webhookEventsList(req(role), id),
   'ConnectorsController.catalogDiff': (c, role, id) => c.connectors.catalogDiff(req(role), id),
@@ -624,7 +627,7 @@ describe('restricted member specifics', () => {
       expect.objectContaining({ id: 'shared' }),
       expect.objectContaining({ userId: ME, forUser: true }),
     );
-    await expect(c.connectors.getMyCredential(req('VIEWER'), 'shared')).resolves.toEqual({ connected: true, available: true });
+    await expect(c.connectors.getMyCredential(req('VIEWER'), 'shared')).resolves.toEqual({ connected: true, available: true, variablesEnabled: false, mode: 'oauth' });
     await expect(c.connectors.deleteMyCredential(req('VIEWER'), 'shared')).resolves.toEqual({ removed: true });
   });
 
@@ -881,7 +884,7 @@ describe('reduced view of a connector the restricted member does not own', () =>
       const c = buildRich({ mode: 'restricted', allowed: ['s1'] });
       const detail: any = await c.connectors.findOne(req(role), 'shared');
       expect(detail.credentialScope).toBe('USER');
-      await expect(c.connectors.getMyCredential(req(role), 'shared')).resolves.toEqual({ connected: true, available: true });
+      await expect(c.connectors.getMyCredential(req(role), 'shared')).resolves.toEqual({ connected: true, available: true, variablesEnabled: false, mode: 'oauth' });
       c.w.connectors.find((x) => x.id === 'shared')!.authType = 'OAUTH2';
       await expect(c.connectors.initiateOAuth(req(role), 'shared', {})).resolves.toEqual({
         authorizationUrl: 'https://idp.example.invalid/authorize',

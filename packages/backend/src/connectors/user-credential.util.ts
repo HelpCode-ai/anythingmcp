@@ -90,6 +90,47 @@ export const USER_VARIABLES_CONFIG_KEY = 'userVariables';
 /** The key of a user's own variable values inside their stored credential. */
 export const USER_VARS_FIELD = 'userVars';
 
+/**
+ * The `connector.config` key that lets a call use the connector's own values
+ * of its per-user variables for a caller who has not entered theirs. Off
+ * unless an administrator sets it explicitly (PATCH :id/credential-scope with
+ * `sharedFallback: true`); with it off the connector keeps no value of them.
+ */
+export const USER_VARIABLES_FALLBACK_CONFIG_KEY = 'userVariablesSharedFallback';
+
+/** Whether the administrator allowed the shared fallback. Only an explicit `true` counts. */
+export function sharedFallbackEnabled(config: unknown): boolean {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return false;
+  return (config as Record<string, unknown>)[USER_VARIABLES_FALLBACK_CONFIG_KEY] === true;
+}
+
+/**
+ * The connector's own values of its per-user variables, for a caller without
+ * their own: only when the shared fallback is on and every one of them has a
+ * value. Undefined otherwise, so a call never mixes one user's values with
+ * the connector's.
+ */
+export function sharedFallbackValues(
+  config: unknown,
+  envVars: unknown,
+  names: readonly string[],
+): Record<string, string> | undefined {
+  if (names.length === 0 || !sharedFallbackEnabled(config)) return undefined;
+  if (!envVars || typeof envVars !== 'object' || Array.isArray(envVars)) return undefined;
+  const out: Record<string, string> = {};
+  for (const name of names) {
+    const value = (envVars as Record<string, unknown>)[name];
+    if (typeof value !== 'string' || value === '') return undefined;
+    out[name] = value;
+  }
+  return out;
+}
+
+/** The variables of `names` a write leaves empty on the connector: all of them, unless the shared fallback is on. */
+export function variablesKeptEmpty(config: unknown, names: readonly string[]): string[] {
+  return sharedFallbackEnabled(config) ? [] : [...names];
+}
+
 /** What a connector variable may be called. `amcp.*` is the caller context, never a variable. */
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 

@@ -92,7 +92,7 @@ describe('PATCH /connectors/:id/credential-scope', () => {
     await expect(
       controller.updateCredentialScope(req('ADMIN', 'u-admin'), 'c1', { credentialScope: 'USER' }),
     ).resolves.toEqual({ credentialScope: 'USER' });
-    expect(connectorsService.setCredentialScope).toHaveBeenCalledWith('c1', 'USER');
+    expect(connectorsService.setCredentialScope).toHaveBeenCalledWith('c1', 'USER', { actorUserId: 'u-admin' });
   });
 
   it('refuses per-user without Enterprise', async () => {
@@ -123,7 +123,7 @@ describe('PATCH /connectors/:id/credential-scope', () => {
       enterprise: false,
     });
     await controller.updateCredentialScope(req('ADMIN', 'u-admin'), 'c1', { credentialScope: 'SHARED' });
-    expect(connectorsService.setCredentialScope).toHaveBeenCalledWith('c1', 'SHARED');
+    expect(connectorsService.setCredentialScope).toHaveBeenCalledWith('c1', 'SHARED', { actorUserId: 'u-admin' });
   });
 });
 
@@ -170,6 +170,8 @@ describe('/connectors/:id/my-credential', () => {
     await expect(controller.getMyCredential(req('VIEWER'), 'c1')).resolves.toEqual({
       connected: true,
       available: true,
+      variablesEnabled: false,
+      mode: 'oauth',
     });
     expect(userCredentials.status).toHaveBeenCalledWith('c1', 'org1', 'u-member');
   });
@@ -179,13 +181,18 @@ describe('/connectors/:id/my-credential', () => {
     await expect(controller.getMyCredential(req('ADMIN'), 'c1')).resolves.toEqual({
       connected: false,
       available: false,
+      variablesEnabled: false,
     });
   });
 
   it("removes the caller's own sign-in only", async () => {
     const { controller, userCredentials } = build({ connector: oauthConnector({ credentialScope: 'USER' }) });
     await controller.deleteMyCredential(req('MEMBER'), 'c1');
-    expect(userCredentials.remove).toHaveBeenCalledWith('c1', 'org1', 'u-member');
+    expect(userCredentials.remove).toHaveBeenCalledWith('c1', 'org1', 'u-member', {
+      via: 'dashboard',
+      ip: null,
+      userAgent: null,
+    });
   });
 });
 
@@ -247,9 +254,13 @@ describe('per-user variables on the connector endpoints', () => {
           credentialScope: 'USER',
           userVariables: ['ACME_API_KEY'],
         }),
-      ).resolves.toEqual({ credentialScope: 'USER', userVariables: ['ACME_API_KEY'] });
+      ).resolves.toEqual({ credentialScope: 'USER', userVariables: ['ACME_API_KEY'], sharedFallback: false });
       expect((connectorsService as any).testConnection).toHaveBeenCalledWith('c1', { userId: 'u-admin' });
-      expect(connectorsService.setCredentialScope).toHaveBeenCalledWith('c1', 'USER', { userVariables: ['ACME_API_KEY'] });
+      expect(connectorsService.setCredentialScope).toHaveBeenCalledWith('c1', 'USER', {
+        userVariables: ['ACME_API_KEY'],
+        sharedFallback: false,
+        actorUserId: 'u-admin',
+      });
     });
 
     it('tries the connection in the switched state with values that are nobody\'s, and they must be refused', async () => {
@@ -454,8 +465,10 @@ describe('per-user variables on the connector endpoints', () => {
         connected: false,
         missingVariables: ['ACME_API_KEY'],
         available: true,
+        variablesEnabled: true,
         mode: 'variables',
         variables: [{ name: 'ACME_API_KEY', label: 'Acme API Key', secret: true }],
+        sharedFallback: false,
       });
       expect(userCredentials.status).toHaveBeenCalledWith('c1', 'org1', 'u-member', ['ACME_API_KEY']);
     });
@@ -479,6 +492,7 @@ describe('per-user variables on the connector endpoints', () => {
         expect.objectContaining({ id: 'c1', organizationId: 'org1' }),
         'u-member',
         { ACME_API_KEY: 'u-key' },
+        { via: 'dashboard', ip: null, userAgent: null },
       );
     });
 
@@ -525,6 +539,72 @@ describe('per-user variables on the connector endpoints', () => {
         elsewhere.controller.setMyCredential(req('VIEWER'), 'c1', { variables: { ACME_API_KEY: 'k' } }),
       ).rejects.toThrow(ForbiddenException);
       expect(elsewhere.userCredentials.storeVariables).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('shared fallback', () => {
+    it('passes an explicit fallback to the switch, and answers whether it is on', async () => {
+      const { controller, connectorsService } = buildWithTest(keyConnector(), { ok: true, message: 'ok' });
+      (connectorsService as any).setCredentialScope = jest.fn().mockResolvedValue({
+        credentialScope: 'USER',
+        config: { userVariables: ['ACME_API_KEY'], userVariablesSharedFallback: true },
+      });
+      await expect(
+        controller.updateCredentialScope(req('ADMIN', 'u-admin'), 'c1', {
+          credentialScope: 'USER',
+          userVariables: ['ACME_API_KEY'],
+          sharedFallback: true,
+        }),
+      ).resolves.toEqual({ credentialScope: 'USER', userVariables: ['ACME_API_KEY'], sharedFallback: true });
+      expect((connectorsService as any).setCredentialScope).toHaveBeenCalledWith('c1', 'USER', {
+        userVariables: ['ACME_API_KEY'],
+        sharedFallback: true,
+        actorUserId: 'u-admin',
+      });
+    });
+
+    it('refuses a fallback for a provider sign-in and on the way back to shared', async () => {
+      const oauth = build({ connector: oauthConnector(), enterprise: true });
+      await expect(
+        oauth.controller.updateCredentialScope(req('ADMIN', 'u-admin'), 'c1', { credentialScope: 'USER', sharedFallback: true }),
+      ).rejects.toThrow(BadRequestException);
+      const shared = buildWithTest(switchedConnector(), { ok: true, message: 'ok' });
+      await expect(
+        shared.controller.updateCredentialScope(req('ADMIN', 'u-admin'), 'c1', {
+          credentialScope: 'SHARED',
+          sharedFallback: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('refuses the fallback to a member who does not own the connector', async () => {
+      const { controller, connectorsService } = buildWithTest(switchedConnector(), { ok: true, message: 'ok' });
+      await expect(
+        controller.updateCredentialScope(req('EDITOR', 'u-member'), 'c1', {
+          credentialScope: 'USER',
+          userVariables: ['ACME_API_KEY'],
+          sharedFallback: true,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+      expect((connectorsService as any).setCredentialScope).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET :id/user-credentials', () => {
+    it('lists who connected for an admin, and refuses a member', async () => {
+      const { controller, userCredentials } = buildWithTest(switchedConnector(), { ok: true, message: 'ok' });
+      (userCredentials as any).listConnected = jest.fn().mockResolvedValue([{ userId: 'u-member', email: 'm@example.test' }]);
+      await expect(controller.listUserCredentials(req('ADMIN', 'u-admin'), 'c1')).resolves.toEqual({
+        users: [{ userId: 'u-member', email: 'm@example.test' }],
+      });
+      expect((userCredentials as any).listConnected).toHaveBeenCalledWith('c1', 'org1', ['ACME_API_KEY']);
+      await expect(controller.listUserCredentials(req('VIEWER', 'u-member'), 'c1')).rejects.toThrow(ForbiddenException);
+      await expect(controller.listUserCredentials(req('EDITOR', 'u-member'), 'c1')).rejects.toThrow(ForbiddenException);
+    });
+
+    it("refuses another workspace's connector", async () => {
+      const { controller } = buildWithTest(switchedConnector({ organizationId: 'other' }), { ok: true, message: 'ok' });
+      await expect(controller.listUserCredentials(req('ADMIN', 'u-admin'), 'c1')).rejects.toThrow(ForbiddenException);
     });
   });
 });

@@ -108,7 +108,7 @@ describe('ConnectorsService with per-user variables', () => {
       expect(data.credentialScope).toBe('SHARED');
       expect(data.config).toEqual({ email: { imapHost: 'archive.example.test', imapPort: '993' } });
       expect(data.envVars).toBeUndefined();
-      expect(userCredentials.removeAll).toHaveBeenCalledWith('c1', 'org1');
+      expect(userCredentials.removeAll).toHaveBeenCalledWith('c1', 'org1', undefined);
     });
 
     it('goes back to shared even when the stored auth config cannot be read', async () => {

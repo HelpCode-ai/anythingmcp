@@ -125,8 +125,11 @@ import { randomBytes } from 'crypto';
 import {
   MAX_USER_VARIABLES,
   USER_VARIABLES_CONFIG_KEY,
-  cleanUserVariables,
+  USER_VARIABLES_FALLBACK_CONFIG_KEY,
   effectiveVariables,
+  sharedFallbackEnabled,
+  sharedFallbackValues,
+  variablesKeptEmpty,
   userCredentialModeOf,
   userVariableCredentialsEnabled,
   userVariableNames,
@@ -139,6 +142,7 @@ import {
 } from './user-variable-switch.util';
 import { withTokenRenewal } from './engines/bearer-token-renewal.service';
 import { describeUserVariables } from './user-variable-fields.util';
+import { saveOwnUserVariables } from './user-variable-save.util';
 import { connectorConnectUrl } from '../common/url.util';
 import { egressIps } from './egress';
 import { IOP_TOKEN_PROVIDER, isIopAuth } from './engines/iop-token.service';
@@ -184,6 +188,16 @@ class UpdateCredentialScopeDto {
   @ArrayMaxSize(MAX_USER_VARIABLES)
   @IsString({ each: true })
   userVariables?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'With `userVariables` only. `true` lets a caller who has not entered their own values use the ' +
+      'connector\'s own values of those variables instead (a shared fallback). Off unless sent as `true`; ' +
+      'sending `false` on a connector that has it empties the connector\'s values again.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  sharedFallback?: boolean;
 }
 
 class SetMyCredentialDto {
@@ -1834,7 +1848,7 @@ export class ConnectorsController {
       }
       if (data.envVars) {
         const cleared = { ...(data.envVars as Record<string, string>) };
-        for (const name of perUser) cleared[name] = '';
+        for (const name of variablesKeptEmpty(connector.config, perUser)) cleared[name] = '';
         data.envVars = cleared;
       }
       const storedAuth = this.readAuthConfig(connector.authConfig);
@@ -1897,7 +1911,7 @@ export class ConnectorsController {
         if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
         // Set only by PATCH :id/credential-scope, which also empties the
         // connector's own values of those variables.
-        if (k === USER_VARIABLES_CONFIG_KEY) continue;
+        if (k === USER_VARIABLES_CONFIG_KEY || k === USER_VARIABLES_FALLBACK_CONFIG_KEY) continue;
         if (v === null) merged.delete(k);
         else merged.set(k, v);
       }
@@ -2042,8 +2056,11 @@ export class ConnectorsController {
   @ApiOperation({
     summary: 'Choose a shared credential or per-user sign-in for a connector',
     description:
-      'USER (Enterprise, OAuth2 connectors only) removes the tokens stored on the ' +
+      'USER (Enterprise) on an OAuth2 connector removes the tokens stored on the ' +
       'connector; from then on every call carries the caller\'s own sign-in. ' +
+      'USER with `userVariables` (API key, token or login connectors, when the server sets ' +
+      'USER_VARIABLE_CREDENTIALS=true) makes every user enter their own values of those variables; ' +
+      'the connector\'s own values are removed unless `sharedFallback` is true. ' +
       'SHARED removes every user\'s own sign-in; the connector then needs one ' +
       'authorization of its own again.',
   })
@@ -2078,10 +2095,10 @@ export class ConnectorsController {
       );
       if (how.mode === null) throw new BadRequestException(how.reason);
       if (how.mode === 'oauth') {
-        if (dto.userVariables?.length) {
+        if (dto.userVariables?.length || dto.sharedFallback) {
           throw new BadRequestException(
             'Users of this connector sign in through the provider, so there are no variables for them to enter. ' +
-              'Leave userVariables out.',
+              'Leave userVariables and sharedFallback out.',
           );
         }
       } else {
@@ -2125,14 +2142,21 @@ export class ConnectorsController {
         }
       }
     }
+    if (dto.sharedFallback && !userVariables) {
+      throw new BadRequestException('A shared fallback exists only for per-user variables (userVariables).');
+    }
     // Unchanged for a provider sign-in and for the way back to shared.
     const updated = userVariables
-      ? await this.connectorsService.setCredentialScope(id, dto.credentialScope, { userVariables })
-      : await this.connectorsService.setCredentialScope(id, dto.credentialScope);
+      ? await this.connectorsService.setCredentialScope(id, dto.credentialScope, {
+          userVariables,
+          sharedFallback: dto.sharedFallback === true,
+          actorUserId: req.user.sub,
+        })
+      : await this.connectorsService.setCredentialScope(id, dto.credentialScope, { actorUserId: req.user.sub });
     await this.reloadToolsQuietly(id);
     return {
       credentialScope: updated.credentialScope,
-      ...(userVariables ? { userVariables } : {}),
+      ...(userVariables ? { userVariables, sharedFallback: sharedFallbackEnabled(updated.config) } : {}),
     };
   }
 
@@ -2150,7 +2174,12 @@ export class ConnectorsController {
     this.assertOrgMatch(connector, req);
     await this.hideUnlessVisible(req, connector, id);
     const available = (await this.edition?.hasEnterprise(connector.organizationId)) ?? false;
-    if (!this.userCredentials || connector.credentialScope !== 'USER') return { connected: false, available };
+    // Whether this server offers per-user values (USER_VARIABLE_CREDENTIALS), so
+    // the dashboard knows to offer the switch on a connector without OAuth2.
+    const variablesEnabled = userVariableCredentialsEnabled();
+    if (!this.userCredentials || connector.credentialScope !== 'USER') {
+      return { connected: false, available, variablesEnabled };
+    }
     // A connector whose users enter their own values of some variables:
     // which ones (labels only, never a value), and whether this user has.
     const variables = describeUserVariables(connector.config);
@@ -2163,13 +2192,17 @@ export class ConnectorsController {
           variables.map((v) => v.name),
         )),
         available,
+        variablesEnabled,
         mode: 'variables',
         variables,
+        sharedFallback: sharedFallbackEnabled(connector.config),
       };
     }
     return {
       ...(await this.userCredentials.status(connector.id, connector.organizationId, req.user.sub)),
       available,
+      variablesEnabled,
+      mode: 'oauth',
     };
   }
 
@@ -2192,42 +2225,43 @@ export class ConnectorsController {
     const connector = await this.connectorsService.findById(id);
     this.assertOrgMatch(connector, req);
     await this.hideUnlessVisible(req, connector, id);
-    return this.storeOwnVariables(connector, req.user.sub, dto.variables);
+    const saved = await saveOwnUserVariables(
+      { connectorsService: this.connectorsService, userCredentials: this.userCredentials, edition: this.edition },
+      connector,
+      req.user.sub,
+      dto.variables,
+      { via: 'dashboard', ip: req.ip ?? null, userAgent: req.headers?.['user-agent'] ?? null },
+    );
+    if (saved.ok) return saved.status;
+    if (saved.code === 'not_licensed') await this.assertUserCredentialsLicensed(connector.organizationId);
+    throw new BadRequestException({
+      statusCode: 400,
+      code: saved.code,
+      ...(saved.kind ? { kind: saved.kind } : {}),
+      message: saved.message,
+    });
   }
 
-  /**
-   * Check, try and store one user's own values of a connector's per-user
-   * variables. Shared by the dashboard route above and the connect page.
-   */
-  async storeOwnVariables(
-    connector: { id: string; name: string; organizationId: string; credentialScope: string; config: unknown },
-    userId: string,
-    input: unknown,
-  ) {
-    const names = userVariableNames(connector.config);
-    if (!this.userCredentials || connector.credentialScope !== 'USER' || names.length === 0) {
-      throw new BadRequestException('This connector does not ask its users for values of their own.');
-    }
-    await this.assertUserCredentialsLicensed(connector.organizationId);
-    if (!userVariableCredentialsEnabled()) {
-      throw new BadRequestException('Per-user values are switched off on this server.');
-    }
-    const cleaned = cleanUserVariables(names, input);
-    if ('error' in cleaned) throw new BadRequestException(cleaned.error);
-    const test = await this.connectorsService.testConnection(connector.id, {
-      userId,
-      userVariables: cleaned.values,
-    });
-    if (!test.ok) {
-      throw new BadRequestException({
-        statusCode: 400,
-        code: 'connection_test_failed',
-        kind: test.kind ?? 'error',
-        message: `These values did not work, so nothing was saved. ${test.message}`,
-      });
-    }
-    await this.userCredentials.storeVariables(connector, userId, cleaned.values);
-    return this.userCredentials.status(connector.id, connector.organizationId, userId, names);
+  @Get(':id/user-credentials')
+  @ApiOperation({
+    summary: 'Who has connected their own account to a per-user connector',
+    description:
+      'For the connector\'s owner or an admin: every member who stored their own sign-in or values, with ' +
+      'their e-mail address and since when. `complete` is false when per-user variables were added after ' +
+      'they entered theirs. No token or value is ever returned.',
+  })
+  async listUserCredentials(@Req() req: any, @Param('id') id: string) {
+    const connector = await this.connectorsService.findById(id);
+    await this.hideUnlessVisible(req, connector, id);
+    this.assertCanWrite(connector, req);
+    if (!this.userCredentials || connector.credentialScope !== 'USER') return { users: [] };
+    return {
+      users: await this.userCredentials.listConnected(
+        connector.id,
+        connector.organizationId,
+        userVariableNames(connector.config),
+      ),
+    };
   }
 
   @Delete(':id/my-credential')
@@ -2243,7 +2277,11 @@ export class ConnectorsController {
     this.assertOrgMatch(connector, req);
     await this.hideUnlessVisible(req, connector, id);
     const removed = this.userCredentials
-      ? await this.userCredentials.remove(connector.id, connector.organizationId, req.user.sub)
+      ? await this.userCredentials.remove(connector.id, connector.organizationId, req.user.sub, {
+          via: 'dashboard',
+          ip: req.ip ?? null,
+          userAgent: req.headers?.['user-agent'] ?? null,
+        })
       : false;
     return { removed };
   }
@@ -3402,6 +3440,7 @@ export class ConnectorsController {
       baseUrl?: string;
       headers?: unknown;
       webhookEnabled?: boolean;
+      envVars?: unknown;
     },
     userId: string,
   ): Promise<{ userVars: Record<string, string>; credentialKey: string } | undefined> {
@@ -3437,6 +3476,7 @@ export class ConnectorsController {
         organizationId: connector.organizationId,
         userId,
         userVariables,
+        sharedFallback: sharedFallbackValues(connector.config, connector.envVars, userVariables),
       });
     } catch (err) {
       if (err instanceof UserCredentialError) throw new BadRequestException(err.message);

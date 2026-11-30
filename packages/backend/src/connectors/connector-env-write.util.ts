@@ -8,7 +8,7 @@ import { decrypt } from '../common/crypto/encryption.util';
 import { mergeMaskedEnvVars, secretContext } from './connector-secrets.util';
 import { describeMissing, rebuildCatalogCredentials } from './catalog-env-rebuild.util';
 import { assertConsumerKeyIsNotEmail } from './oauth1-consumer-key.util';
-import { userVariableNames } from './user-credential.util';
+import { userVariableNames, variablesKeptEmpty } from './user-credential.util';
 
 /**
  * Writing a connector's variables, the way PUT /api/connectors/:id/env-vars
@@ -138,8 +138,10 @@ export async function writeConnectorEnvVars(
   // A variable every user enters for themselves has no value on the
   // connector (user-credential.util): one typed here would be sent for
   // nobody, and must never become a fallback for a user without their own.
+  // Only an administrator's explicit shared fallback keeps it (and the
+  // catalog fields below still refer to it as {{NAME}}).
   const perUser = connector.credentialScope === 'USER' ? userVariableNames(connector.config) : [];
-  for (const name of perUser) kept[name] = '';
+  for (const name of variablesKeptEmpty(connector.config, perUser)) kept[name] = '';
 
   // The variable a base URL starts with (`{{SUBSTACK_PUBLICATION_URL}}`)
   // must hold a whole URL: add the missing https:// to a bare host, refuse

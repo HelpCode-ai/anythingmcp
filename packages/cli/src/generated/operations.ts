@@ -705,6 +705,18 @@ export const OPERATIONS: readonly ApiOperation[] = [
   },
   {
     "resource": "connectors",
+    "action": "listUserCredentials",
+    "method": "GET",
+    "path": "/api/connectors/:id/user-credentials",
+    "summary": "Who has connected their own account to a per-user connector",
+    "admin": false,
+    "pathParams": [
+      "id"
+    ],
+    "hasBody": false
+  },
+  {
+    "resource": "connectors",
     "action": "webhookEventsList",
     "method": "GET",
     "path": "/api/connectors/:id/webhook/events",

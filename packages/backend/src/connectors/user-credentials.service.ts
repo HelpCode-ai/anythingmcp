@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
+import { SecurityEventService, SecurityEvents } from '../audit/security-event.service';
 import { decrypt, encrypt } from '../common/crypto/encryption.util';
 import { getRequiredSecret } from '../common/secrets.util';
 import { connectorConnectUrl } from '../common/url.util';
@@ -32,6 +33,27 @@ export class UserCredentialError extends Error {
   }
 }
 
+/** Who changed a user's sign-in and from where, for the security log. */
+export interface UserCredentialAuditContext {
+  via: 'dashboard' | 'connect_page' | 'api';
+  /** Who did it, when not the user themselves. */
+  actorUserId?: string;
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
+/** One user's sign-in to a connector, as an administrator sees it: who and since when, never what. */
+export interface ConnectedUser {
+  userId: string;
+  email: string;
+  name: string | null;
+  connectedAt: string;
+  updatedAt: string;
+  /** False when per-user variables were added after this user entered theirs. */
+  complete: boolean;
+  authStatus: string | null;
+}
+
 /** What the dashboard shows a user about their own sign-in to a connector. */
 export interface UserCredentialStatus {
   connected: boolean;
@@ -58,6 +80,7 @@ export class UserCredentialsService {
     private readonly edition: EditionService,
     private readonly oauth2Tokens: OAuth2TokenService,
     configService: ConfigService,
+    @Optional() private readonly securityEvents?: SecurityEventService,
   ) {
     this.encryptionKey = getRequiredSecret('ENCRYPTION_KEY', configService.get<string>('ENCRYPTION_KEY'));
   }
@@ -105,13 +128,30 @@ export class UserCredentialsService {
     organizationId: string;
     userId?: string;
     userVariables: readonly string[];
-  }): Promise<{ userVars: Record<string, string>; credentialKey: string }> {
+    /**
+     * The connector's own values (sharedFallbackValues): set only when an
+     * administrator explicitly allowed them for callers without their own.
+     * They are then used under the connector's own engine key, as a shared
+     * connector's would be.
+     */
+    sharedFallback?: Record<string, string>;
+  }): Promise<{ userVars: Record<string, string>; credentialKey: string; shared?: true }> {
     const page = connectorConnectUrl(input.connectorId);
     const name = `"${input.connectorName.slice(0, 80)}"`;
+    const fallbackVars = pickUserVariables({ [USER_VARS_FIELD]: input.sharedFallback }, input.userVariables);
+    const fallback =
+      input.sharedFallback && missingUserVariables(input.userVariables, fallbackVars).length === 0
+        ? { userVars: fallbackVars, credentialKey: input.connectorId, shared: true as const }
+        : undefined;
+    if (!input.userId && fallback) {
+      await this.assertLicensed(input.organizationId, name);
+      return fallback;
+    }
     const userId = await this.callerOf(input, name);
     const stored = await this.getTokens(input.connectorId, input.organizationId, userId);
     const userVars = pickUserVariables(stored, input.userVariables);
     if (missingUserVariables(input.userVariables, userVars).length > 0) {
+      if (fallback) return fallback;
       throw new UserCredentialError(
         `You have not connected your own account to the connector ${name} yet. No request was sent to ` +
           `the API. ${page ? `Open ${page}` : 'Open the connector in AnythingMCP'} and enter your own ` +
@@ -132,7 +172,12 @@ export class UserCredentialsService {
         'no_user',
       );
     }
-    if (!(await this.edition.hasEnterprise(input.organizationId))) {
+    await this.assertLicensed(input.organizationId, name);
+    return input.userId;
+  }
+
+  private async assertLicensed(organizationId: string, name: string): Promise<void> {
+    if (!(await this.edition.hasEnterprise(organizationId))) {
       throw new UserCredentialError(
         `The connector ${name} signs every user in with their own account, which is available with ` +
           'AnythingMCP Enterprise. No request was sent to the API. A workspace administrator can renew ' +
@@ -140,7 +185,6 @@ export class UserCredentialsService {
         'not_licensed',
       );
     }
-    return input.userId;
   }
 
   /** The user's decrypted tokens for a connector, or null when not signed in. */
@@ -171,6 +215,7 @@ export class UserCredentialsService {
     connector: { id: string; organizationId: string },
     userId: string,
     tokens: Record<string, unknown>,
+    audit?: UserCredentialAuditContext,
   ): Promise<void> {
     const authConfig = encrypt(JSON.stringify(pickUserTokens(tokens)), this.encryptionKey);
     const clearedStatus = {
@@ -181,6 +226,7 @@ export class UserCredentialsService {
       authStatusRef: null,
       authNotifiedAt: null,
     };
+    const existed = await this.exists(connector.id, connector.organizationId, userId);
     await this.prisma.userConnectorCredential.upsert({
       where: { connectorId_userId: { connectorId: connector.id, userId } },
       create: {
@@ -192,6 +238,46 @@ export class UserCredentialsService {
       update: { authConfig, ...clearedStatus },
     });
     this.oauth2Tokens.forget(userCredentialKey(connector.id, userId));
+    await this.audit(
+      existed ? SecurityEvents.USER_CONNECTOR_SIGN_IN_UPDATED : SecurityEvents.USER_CONNECTOR_SIGN_IN_SET,
+      connector,
+      userId,
+      { mode: 'oauth' },
+      audit,
+    );
+  }
+
+  private async exists(connectorId: string, organizationId: string, userId: string): Promise<boolean> {
+    const row = await this.prisma.userConnectorCredential.findFirst({
+      where: { connectorId, userId, organizationId },
+      select: { id: true },
+    });
+    return !!row;
+  }
+
+  /**
+   * One security-log row for a change of a user's own sign-in. Never a value
+   * or a token: the connector, the kind of sign-in, where it happened and,
+   * for variables, their names. Best-effort, like every security event.
+   */
+  private async audit(
+    event: string,
+    connector: { id: string; organizationId: string },
+    userId: string,
+    metadata: Record<string, unknown>,
+    context: UserCredentialAuditContext | undefined,
+  ): Promise<void> {
+    if (!this.securityEvents) return;
+    await this.securityEvents.log({
+      event,
+      actorType: 'USER',
+      organizationId: connector.organizationId,
+      actorUserId: context?.actorUserId ?? userId,
+      targetUserId: userId,
+      metadata: { connectorId: connector.id, via: context?.via ?? 'api', ...metadata },
+      ip: context?.ip ?? null,
+      userAgent: context?.userAgent ?? null,
+    });
   }
 
   /**
@@ -204,11 +290,13 @@ export class UserCredentialsService {
     connector: { id: string; organizationId: string },
     userId: string,
     values: Record<string, string>,
+    audit?: UserCredentialAuditContext,
   ): Promise<void> {
     const authConfig = encrypt(
       JSON.stringify({ [USER_VARS_FIELD]: values, authorizedAt: new Date().toISOString() }),
       this.encryptionKey,
     );
+    const existed = await this.exists(connector.id, connector.organizationId, userId);
     await this.prisma.userConnectorCredential.upsert({
       where: { connectorId_userId: { connectorId: connector.id, userId } },
       create: {
@@ -228,6 +316,13 @@ export class UserCredentialsService {
       },
     });
     this.oauth2Tokens.forget(userCredentialKey(connector.id, userId));
+    await this.audit(
+      existed ? SecurityEvents.USER_CONNECTOR_SIGN_IN_UPDATED : SecurityEvents.USER_CONNECTOR_SIGN_IN_SET,
+      connector,
+      userId,
+      { mode: 'variables', variables: Object.keys(values) },
+      audit,
+    );
   }
 
   /**
@@ -271,11 +366,25 @@ export class UserCredentialsService {
   }
 
   /** Sign one user out of a connector. True when there was a sign-in to remove. */
-  async remove(connectorId: string, organizationId: string, userId: string): Promise<boolean> {
+  async remove(
+    connectorId: string,
+    organizationId: string,
+    userId: string,
+    audit?: UserCredentialAuditContext,
+  ): Promise<boolean> {
     const res = await this.prisma.userConnectorCredential.deleteMany({
       where: { connectorId, userId, organizationId },
     });
     this.oauth2Tokens.forget(userCredentialKey(connectorId, userId));
+    if (res.count > 0) {
+      await this.audit(
+        SecurityEvents.USER_CONNECTOR_SIGN_IN_REMOVED,
+        { id: connectorId, organizationId },
+        userId,
+        {},
+        audit,
+      );
+    }
     return res.count > 0;
   }
 
@@ -283,13 +392,68 @@ export class UserCredentialsService {
    * Sign every user out of a connector: when it goes back to a shared
    * credential, the users' tokens have no use left and are not kept.
    */
-  async removeAll(connectorId: string, organizationId: string): Promise<number> {
+  async removeAll(connectorId: string, organizationId: string, actorUserId?: string): Promise<number> {
     const rows = await this.prisma.userConnectorCredential.findMany({
       where: { connectorId, organizationId },
       select: { userId: true },
     });
     await this.prisma.userConnectorCredential.deleteMany({ where: { connectorId, organizationId } });
     for (const { userId } of rows) this.oauth2Tokens.forget(userCredentialKey(connectorId, userId));
+    if (rows.length > 0 && this.securityEvents) {
+      await this.securityEvents.log({
+        event: SecurityEvents.USER_CONNECTOR_SIGN_INS_CLEARED,
+        actorType: actorUserId ? 'USER' : 'SYSTEM',
+        organizationId,
+        actorUserId: actorUserId ?? null,
+        metadata: { connectorId, count: rows.length },
+      });
+    }
     return rows.length;
+  }
+
+  /**
+   * Who has connected their own account to a connector, for its owner or an
+   * administrator: names, e-mail addresses and dates, never a token or value.
+   * Members of the connector's workspace only.
+   */
+  async listConnected(
+    connectorId: string,
+    organizationId: string,
+    userVariables: readonly string[] = [],
+  ): Promise<ConnectedUser[]> {
+    const rows = await this.prisma.userConnectorCredential.findMany({
+      where: { connectorId, organizationId },
+      select: {
+        userId: true,
+        authConfig: true,
+        authStatus: true,
+        createdAt: true,
+        updatedAt: true,
+        user: { select: { email: true, name: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 1000,
+    });
+    return rows.map((row) => {
+      let complete = true;
+      if (userVariables.length > 0) {
+        let stored: Record<string, unknown> | null = null;
+        try {
+          stored = JSON.parse(decrypt(row.authConfig, this.encryptionKey));
+        } catch {
+          stored = null;
+        }
+        complete = missingUserVariables(userVariables, pickUserVariables(stored, userVariables)).length === 0;
+      }
+      return {
+        userId: row.userId,
+        email: row.user?.email ?? '',
+        name: row.user?.name ?? null,
+        connectedAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+        complete,
+        authStatus: row.authStatus,
+      };
+    });
   }
 }
