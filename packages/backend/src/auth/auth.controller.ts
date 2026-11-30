@@ -45,7 +45,8 @@ import { Roles, RolesGuard } from './roles.guard';
 import { SelfHostedOnlyGuard } from '../common/self-hosted-only.guard';
 import { EditionService } from '../ee/licensing/edition.service';
 import { SignupAttributionDto } from './signup-attribution.dto';
-import { DISPOSABLE_EMAIL_MESSAGE, isDisposableEmail } from './disposable-email.util';
+import { DISPOSABLE_EMAIL_MESSAGE, disposableEmailCheckEnabled, isDisposableEmail } from './disposable-email.util';
+import { PasswordBreachService } from './password-breach.service';
 import { emailLookupWhere, normalizeEmail, sameEmail } from '../common/email.util';
 import { maskEmail } from './mcp-email-verification';
 import { EmailVerificationService, MAX_CODES_PER_HOUR } from './email-verification.service';
@@ -252,6 +253,9 @@ export class AuthController {
     // Sign-in attempt limits per address. Optional only so specs that build
     // this controller by hand can leave it out; Nest always provides it.
     @Optional() private readonly signInLimiter?: PasswordSignInLimiter,
+    // Breached-password check (sign-up, invite acceptance, reset). Optional
+    // for the same reason; when absent nothing is checked.
+    @Optional() private readonly passwordBreach?: PasswordBreachService,
   ) {
     // Built from this controller's own dependencies (it is stateless), so the
     // dashboard endpoints and the MCP authorization page share one
@@ -528,6 +532,14 @@ export class AuthController {
       );
     }
 
+    // A throwaway inbox buys a fresh trial every week on Cloud (the licence
+    // site grants one per address). Refused on the domain alone, before the
+    // address is looked up, so the answer says nothing about existing
+    // accounts; the same for a breached password, which depends on the
+    // password alone.
+    this.assertNotDisposable(dto.email, isCloud);
+    await this.passwordBreach?.assertNotBreached(dto.password);
+
     if (isCloud) return this.registerCloud(req, dto);
 
     const existing = await this.usersService.findByEmail(dto.email);
@@ -582,13 +594,6 @@ export class AuthController {
    * which works only for the account it has just created.
    */
   private async registerCloud(req: any, dto: RegisterDto) {
-    // A throwaway inbox buys a fresh trial every week (the licence site grants
-    // one per address). Refused on the domain alone, before the address is
-    // looked up, so the answer says nothing about existing accounts.
-    if (isDisposableEmail(dto.email)) {
-      throw new BadRequestException(DISPOSABLE_EMAIL_MESSAGE);
-    }
-
     const startedAt = Date.now();
     const existing = await this.usersService.findByEmail(dto.email);
 
@@ -619,6 +624,19 @@ export class AuthController {
       this.noticeExistingAccount(dto.email);
     }
     return answerNoSoonerThan(startedAt, NEUTRAL_REGISTRATION);
+  }
+
+  /**
+   * Refuse a throwaway inbox for a new account when the check is on
+   * (`DISPOSABLE_EMAIL_CHECK`; on by default for Cloud, off for self-hosted).
+   */
+  private assertNotDisposable(email: string, isCloud: boolean): void {
+    if (
+      disposableEmailCheckEnabled(this.configService.get<string>('DISPOSABLE_EMAIL_CHECK'), isCloud) &&
+      isDisposableEmail(email)
+    ) {
+      throw new BadRequestException(DISPOSABLE_EMAIL_MESSAGE);
+    }
   }
 
   /** Create the user, their membership and default MCP server; a new organization unless one is given. */
@@ -1082,6 +1100,8 @@ export class AuthController {
       if (!dto.name || !dto.name.trim()) {
         throw new BadRequestException('A display name is required.');
       }
+      this.assertNotDisposable(invite.email, isCloud);
+      await this.passwordBreach?.assertNotBreached(dto.password);
       await this.edition.assertSeatAvailable();
       await this.licenseGuard?.checkCanAddMember(invite.organizationId);
       const passwordHash = await this.authService.hashPassword(dto.password);
@@ -1246,6 +1266,9 @@ export class AuthController {
     if (resetRecord.expiresAt < new Date()) {
       throw new BadRequestException('This reset link has expired');
     }
+
+    // Refused before the token is used, so the link still works for another try.
+    await this.passwordBreach?.assertNotBreached(dto.newPassword);
 
     // Update the password AND revoke every session issued before now. A reset
     // is the classic "someone else may be in my account" moment: leaving old
