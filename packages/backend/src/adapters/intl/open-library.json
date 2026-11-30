@@ -1,0 +1,355 @@
+{
+  "slug": "open-library",
+  "name": "Open Library",
+  "aliases": [
+    "OpenLibrary",
+    "Open Library Books API",
+    "Internet Archive books"
+  ],
+  "description": "Search and read the free Open Library book catalog without an API key: books by title, author or ISBN, editions, authors and subjects. Read-only.",
+  "instructions": "## Open Library\nThis connector reads the public catalog of **Open Library** (openlibrary.org), the Internet Archive's open book catalog: works, editions, ISBNs, authors and subjects. Everything is read-only.\n\n**Setup**: nothing to configure, no account and no API key. Try `open_library_get_edition_by_isbn` with 9780140328721.\n\n**How the catalog is organised**\n- A **work** (id like OL45804W) is the book as a creative work. An **edition** (OL7353617M) is one printing with its own ISBN, publisher and page count. An **author** id looks like OL34184A.\n- Answers give keys such as `/works/OL45804W` or `/authors/OL34184A`; the tools take only the last part.\n- An edition links to its work in `works`, and a work links to its authors in `authors[].author.key`.\n\n**Where to start**\n- A title, author or topic: `open_library_search_books` (set `fields` and a small `limit`), then `open_library_get_work` and `open_library_get_work_editions`.\n- An ISBN: `open_library_get_edition_by_isbn`, or `open_library_get_edition` for an edition id.\n- A person: `open_library_search_authors`, then `open_library_get_author` and `open_library_get_author_works`.\n- A topic or genre: `open_library_get_subject` with a subject key such as science_fiction.\n\n**Reading the answers**\n- `description` and `bio` are either a plain string or an object with a `value` string.\n- Cover images are not returned as files: a cover id `n` from `covers` or `cover_i` is shown at https://covers.openlibrary.org/b/id/n-M.jpg (S, M or L for the size).\n- Lists of editions and works are paged with `limit` and `offset`; `size` is the total and `links.next` the next page.\n- The data is community-edited: fields can be missing, and some works have many duplicate editions.\n\n**Limits and fair use**: about 3 requests a second for identified clients (this connector sends a User-Agent with a contact address), fewer without. Open Library asks not to bulk-download the catalog through the API (use their monthly data dumps instead) and blocks heavy scraping. The subjects API is marked experimental and may change.",
+  "region": "intl",
+  "category": "data",
+  "icon": "open-library",
+  "docsUrl": "https://openlibrary.org/developers/api",
+  "requiredEnvVars": [],
+  "verifyHints": {
+    "404": "Open Library has no record for that id or ISBN. Check the id format (OL...W for works, OL...M for editions, OL...A for authors) or search by title instead.",
+    "rate_limited": "Open Library limits each client to a few requests a second. Wait a moment and make fewer calls; for bulk data use the monthly data dumps."
+  },
+  "probe": {
+    "tool": "open_library_get_edition_by_isbn",
+    "params": {
+      "isbn": "9780140328721"
+    }
+  },
+  "connector": {
+    "name": "Open Library",
+    "type": "REST",
+    "baseUrl": "https://openlibrary.org",
+    "authType": "NONE",
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP (support@anythingmcp.com)"
+    }
+  },
+  "tools": [
+    {
+      "name": "open_library_search_books",
+      "description": "Search books (works) by keywords, title, author, subject, ISBN or publisher. Returns numFound and docs with key (/works/OL...W), title, author_name, author_key, first_publish_year, edition_count and cover_i. Use the work key with open_library_get_work.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "description": "Free-text query over titles, authors and subjects, e.g. the lord of the rings. Also accepts field queries such as author:tolkien."
+          },
+          "title": {
+            "type": "string",
+            "description": "Match the title only."
+          },
+          "author": {
+            "type": "string",
+            "description": "Match the author name only, e.g. tolkien."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Match a subject, e.g. science fiction."
+          },
+          "isbn": {
+            "type": "string",
+            "description": "ISBN-10 or ISBN-13 without hyphens, to find the work an edition belongs to."
+          },
+          "publisher": {
+            "type": "string",
+            "description": "Match the publisher name."
+          },
+          "fields": {
+            "type": "string",
+            "description": "Comma-separated fields to return, e.g. key,title,author_name,first_publish_year,edition_count,cover_i. Keeps the answer small; * returns everything and is slow."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "new",
+              "old",
+              "random",
+              "key"
+            ],
+            "description": "Sort order: new or old (by publish date), random or key. Leave out for relevance."
+          },
+          "lang": {
+            "type": "string",
+            "description": "Preferred language, two-letter ISO 639-1 code such as en or de. Influences results, does not filter."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Results per page, 1 to 100 (keep it small)."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/search.json",
+        "queryParams": {
+          "q": "$q",
+          "title": "$title",
+          "author": "$author",
+          "subject": "$subject",
+          "isbn": "$isbn",
+          "publisher": "$publisher",
+          "fields": "$fields",
+          "sort": "$sort",
+          "lang": "$lang",
+          "limit": "$limit",
+          "page": "$page"
+        }
+      }
+    },
+    {
+      "name": "open_library_search_authors",
+      "description": "Search authors by name. Returns numFound and docs with key (OL...A), name, alternate_names, birth_date, top_work, work_count and top_subjects. Use the key with open_library_get_author.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "description": "Author name, e.g. j k rowling."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Number of authors to return, 1 to 100."
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/search/authors.json",
+        "queryParams": {
+          "q": "$q",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "open_library_get_work",
+      "description": "Get one work (the book as a creative work, across all its editions): title, authors (author keys), description, subjects, subject_places, subject_people, first_publish_date and covers.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "work_id": {
+            "type": "string",
+            "pattern": "^OL\\d+W$",
+            "description": "Open Library work id, e.g. OL45804W (Fantastic Mr Fox). It is the last part of a work key like /works/OL45804W."
+          }
+        },
+        "required": [
+          "work_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/works/{work_id}.json"
+      }
+    },
+    {
+      "name": "open_library_get_work_editions",
+      "description": "List the editions of a work: size (total editions), links (next and prev pages) and entries with key, title, publishers, publish_date, isbn_10, isbn_13, number_of_pages and languages.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "work_id": {
+            "type": "string",
+            "pattern": "^OL\\d+W$",
+            "description": "Open Library work id, e.g. OL45804W (Fantastic Mr Fox). It is the last part of a work key like /works/OL45804W."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Editions per page, 1 to 1000 (default 50)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of entries to skip, for the next page (offset=50 after a first page of 50)."
+          }
+        },
+        "required": [
+          "work_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/works/{work_id}/editions.json",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "open_library_get_edition",
+      "description": "Get one edition (a specific printing): title, publishers, publish_date, isbn_10, isbn_13, number_of_pages, physical_format, languages, covers, authors and works (the work key).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "edition_id": {
+            "type": "string",
+            "pattern": "^OL\\d+M$",
+            "description": "Open Library edition id, e.g. OL7353617M. It is the last part of an edition key like /books/OL7353617M."
+          }
+        },
+        "required": [
+          "edition_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/books/{edition_id}.json"
+      }
+    },
+    {
+      "name": "open_library_get_edition_by_isbn",
+      "description": "Look up an edition by its ISBN-10 or ISBN-13 and get the same fields as open_library_get_edition, including the works key. Returns 404 when Open Library does not know the ISBN.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "isbn": {
+            "type": "string",
+            "pattern": "^(\\d{9}[\\dXx]|\\d{13})$",
+            "description": "ISBN-10 or ISBN-13 without hyphens or spaces, e.g. 9780140328721."
+          }
+        },
+        "required": [
+          "isbn"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/isbn/{isbn}.json"
+      }
+    },
+    {
+      "name": "open_library_get_author",
+      "description": "Get one author: name, personal_name, alternate_names, birth_date, death_date, bio, links and remote_ids (Wikidata, VIAF and others).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "author_id": {
+            "type": "string",
+            "pattern": "^OL\\d+A$",
+            "description": "Open Library author id, e.g. OL34184A (Roald Dahl). It is the last part of an author key like /authors/OL34184A."
+          }
+        },
+        "required": [
+          "author_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/authors/{author_id}.json"
+      }
+    },
+    {
+      "name": "open_library_get_author_works",
+      "description": "List the works of an author: size (total works), links (next page) and entries with key, title, subjects and first_publish_date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "author_id": {
+            "type": "string",
+            "pattern": "^OL\\d+A$",
+            "description": "Open Library author id, e.g. OL34184A (Roald Dahl). It is the last part of an author key like /authors/OL34184A."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Works per page, 1 to 1000 (default 50)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of entries to skip, for the next page (offset=50 after a first page of 50)."
+          }
+        },
+        "required": [
+          "author_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/authors/{author_id}/works.json",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "open_library_get_subject",
+      "description": "Get the works filed under a subject: name, subject_type, work_count and works with key, title, edition_count, authors and has_fulltext. With details, also related subjects, top authors, publishers and publishing history.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "pattern": "^[a-z0-9_:'.-]+$",
+            "description": "Subject key in lower case with underscores for spaces, e.g. love, science_fiction. Prefix people, places and times: person:jesus_christ, place:united_states, time:20th_century."
+          },
+          "details": {
+            "type": "boolean",
+            "description": "true adds related subjects, authors, publishers and publishing history."
+          },
+          "ebooks": {
+            "type": "boolean",
+            "description": "true keeps only works that have an e-book."
+          },
+          "published_in": {
+            "type": "string",
+            "pattern": "^\\d{1,4}(-\\d{1,4})?$",
+            "description": "Year or year range, e.g. 1500-1600."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Number of works to return, 1 to 1000 (default 12)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of entries to skip, for the next page (offset=50 after a first page of 50)."
+          }
+        },
+        "required": [
+          "subject"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/subjects/{subject}.json",
+        "queryParams": {
+          "details": "$details",
+          "ebooks": "$ebooks",
+          "published_in": "$published_in",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    }
+  ]
+}
