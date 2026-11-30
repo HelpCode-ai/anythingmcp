@@ -1,6 +1,7 @@
 import {
   CLOUD_BLOCKED_MONGODB_PARAMS,
   CLOUD_BLOCKED_POSTGRES_PARAMS,
+  findConnectionParams,
   stripConnectionParams,
 } from './db-connection-params.util';
 
@@ -65,5 +66,27 @@ describe('stripConnectionParams', () => {
       connectionString: 'mongodb://u:p@h1:27017,h2:27017/db?replicaSet=rs0&tls=true',
       removed: ['tlsCAFile', 'tlsCertificateKeyFile', 'tlsCRLFile'],
     });
+  });
+});
+
+describe('findConnectionParams', () => {
+  it('returns each occurrence with its decoded value, percent-escaped keys included', () => {
+    expect(
+      findConnectionParams('postgres://h/db?sslmode=require&host=%2Ftmp&ho%73t=10.0.0.1#host=x', ['host', 'hostaddr']),
+    ).toEqual([
+      { name: 'host', value: '/tmp' },
+      { name: 'host', value: '10.0.0.1' },
+    ]);
+  });
+
+  it('matches without regard to case when asked, and returns the listed spelling', () => {
+    expect(
+      findConnectionParams('mongodb://h1,h2/db?AUTHMECHANISM=MONGODB-AWS', ['authMechanism'], { caseInsensitive: true }),
+    ).toEqual([{ name: 'authMechanism', value: 'MONGODB-AWS' }]);
+    expect(findConnectionParams('mongodb://h/db?AUTHMECHANISM=x', ['authMechanism'])).toEqual([]);
+  });
+
+  it('returns nothing for a string without a query', () => {
+    expect(findConnectionParams('mysql://u:p@h/db', ['socketPath'])).toEqual([]);
   });
 });

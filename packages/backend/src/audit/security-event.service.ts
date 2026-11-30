@@ -141,6 +141,19 @@ export const SecurityEvents = {
   CONNECTOR_INSTALLED_VIA_MCP: 'CONNECTOR_INSTALLED_VIA_MCP',
   /** Cloud: the support desk installed a connector from a credential the user posted in the support chat. */
   CONNECTOR_INSTALLED_VIA_SUPPORT_CHAT: 'CONNECTOR_INSTALLED_VIA_SUPPORT_CHAT',
+
+  // ── Per-user connector sign-in (credentialScope USER) ───────────────────
+  // Metadata: `connectorId`, `mode` ('oauth' | 'variables'), `via`
+  // ('dashboard' | 'connect_page' | 'api'), and for variables their names.
+  // Never a value or a token.
+  /** A user stored their own sign-in to a connector for the first time. */
+  USER_CONNECTOR_SIGN_IN_SET: 'USER_CONNECTOR_SIGN_IN_SET',
+  /** A user replaced their own sign-in to a connector. */
+  USER_CONNECTOR_SIGN_IN_UPDATED: 'USER_CONNECTOR_SIGN_IN_UPDATED',
+  /** A user removed their own sign-in to a connector. */
+  USER_CONNECTOR_SIGN_IN_REMOVED: 'USER_CONNECTOR_SIGN_IN_REMOVED',
+  /** Every user's sign-in to a connector was removed (it went back to a shared one). Metadata `count`. */
+  USER_CONNECTOR_SIGN_INS_CLEARED: 'USER_CONNECTOR_SIGN_INS_CLEARED',
   // ── Licence plane ───────────────────────────────────────────────────────
   /**
    * Cloud: the workspace's trial was extended by 7 days, from the email link
