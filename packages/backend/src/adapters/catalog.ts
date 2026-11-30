@@ -308,6 +308,7 @@ import * as flutterwave from './intl/flutterwave.json';
 import * as folk from './intl/folk.json';
 import * as footballCharts from './intl/football-charts.json';
 import * as footballData from './intl/football-data.json';
+import * as frankfurter from './intl/frankfurter.json';
 import * as fred from './intl/fred.json';
 import * as freepik from './intl/freepik.json';
 import * as freshbooks from './intl/freshbooks.json';
@@ -1588,6 +1589,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   folk as unknown as AdapterDefinition,
   footballCharts as unknown as AdapterDefinition,
   footballData as unknown as AdapterDefinition,
+  frankfurter as unknown as AdapterDefinition,
   fred as unknown as AdapterDefinition,
   freepik as unknown as AdapterDefinition,
   freshbooks as unknown as AdapterDefinition,
