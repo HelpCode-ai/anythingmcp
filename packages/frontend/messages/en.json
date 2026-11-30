@@ -2097,7 +2097,8 @@
       "profileUpdateFailed": "Profile update failed",
       "passwordsDoNotMatch": "Passwords do not match",
       "passwordChangeFailed": "Password change failed",
-      "passwordChanged": "Password changed"
+      "passwordChanged": "Password changed",
+      "signOutAllFailed": "Could not sign out of all devices"
     },
     "confirmUnlink": "Disconnect \"{name}\"? You will need your password to sign in afterwards.",
     "confirmSocialUnlink": "Disconnect {name}? You will no longer be able to sign in with it.",
@@ -2137,6 +2138,14 @@
       "confirm": "Confirm New Password",
       "confirmPlaceholder": "Repeat new password",
       "submit": "Change Password"
+    },
+    "sessions": {
+      "title": "Sessions",
+      "body": "Sign out of AnythingMCP on every browser and device, this one included. AI apps you connected with your account (Claude, ChatGPT and others) are disconnected too and ask you to sign in again. API keys keep working; revoke them under API keys.",
+      "button": "Sign out of all devices",
+      "confirm": "Sign out everywhere now?",
+      "confirmButton": "Yes, sign out everywhere",
+      "cancel": "Cancel"
     },
     "linked": {
       "title": "Connected accounts",

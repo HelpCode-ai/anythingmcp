@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { AuthService } from './auth.service';
+import { AuthService, isDashboardToken, isMcpAccessToken, isTokenRevoked } from './auth.service';
 import { PrismaService } from '../common/prisma.service';
 
 /**
@@ -61,15 +61,20 @@ export class UserInfoController {
     } catch {
       return this.unauthorized(res, true);
     }
+    // An access token only: not an MCP refresh token or another kind of JWT
+    // signed with the same secret.
+    if (!isMcpAccessToken(payload) && !isDashboardToken(payload)) {
+      return this.unauthorized(res, true);
+    }
 
     const userId = await this.resolveUserId(payload);
     const user = userId
       ? await this.prisma.user.findUnique({
           where: { id: userId },
-          select: { id: true, email: true, emailVerified: true, name: true },
+          select: { id: true, email: true, emailVerified: true, name: true, sessionsValidFrom: true },
         })
       : null;
-    if (!user) return this.unauthorized(res, true);
+    if (!user || isTokenRevoked(payload, user.sessionsValidFrom)) return this.unauthorized(res, true);
 
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({

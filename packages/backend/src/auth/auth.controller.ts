@@ -664,6 +664,91 @@ export class AuthController {
       .catch((err) => this.logger.warn(`Existing-account notice failed: ${err?.message ?? err}`));
   }
 
+  // ── Sign-out ────────────────────────────────────────────────────────────────
+
+  @Post('logout')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Sign out this session',
+    description:
+      'Ends the dashboard session that makes the call: from now on its token is refused by the API and by /mcp, ' +
+      'even before it expires. Other sessions, connected AI apps and API keys are not affected. ' +
+      'A dashboard sign-in only; an API key gets 401.',
+  })
+  async logout(@Req() req: any) {
+    const payload = this.bearerPayload(req);
+    if (payload?.jti && payload.exp) {
+      const now = new Date();
+      await this.prisma.revokedDashboardToken.upsert({
+        where: { jti: payload.jti },
+        create: { jti: payload.jti, userId: req.user.sub, expiresAt: new Date(payload.exp * 1000) },
+        update: {},
+      });
+      // A row is only needed until its token would have expired anyway.
+      await this.prisma.revokedDashboardToken
+        .deleteMany({ where: { expiresAt: { lt: now } } })
+        .catch(() => undefined);
+    }
+    // A token issued before tokens carried an id cannot be ended alone; it
+    // expires within 24 hours.
+    return { message: 'Signed out' };
+  }
+
+  @Post('logout-all')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Sign out of all devices',
+    description:
+      'Ends every dashboard session of your account, this one included, and every AI app connection signed in ' +
+      'with it (Claude, ChatGPT and other OAuth clients must sign in again). API keys keep working; revoke them ' +
+      'under API keys. The same cutover a password change applies. A dashboard sign-in only; an API key gets 401.',
+  })
+  async logoutAll(@Req() req: any) {
+    const userId = req.user.sub;
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { sessionsValidFrom: new Date() },
+    });
+    // The cutover compares whole seconds, so also end this token by its id.
+    const payload = this.bearerPayload(req);
+    if (payload?.jti && payload.exp) {
+      await this.prisma.revokedDashboardToken
+        .upsert({
+          where: { jti: payload.jti },
+          create: { jti: payload.jti, userId, expiresAt: new Date(payload.exp * 1000) },
+          update: {},
+        })
+        .catch(() => undefined);
+    }
+    await this.securityEvents.log({
+      event: SecurityEvents.SESSIONS_REVOKED,
+      actorType: 'USER',
+      actorUserId: userId,
+      targetUserId: userId,
+      organizationId: req.user.organizationId ?? null,
+      metadata: { reason: 'sign_out_everywhere' },
+      ip: req.ip,
+      userAgent: req.headers?.['user-agent'],
+    });
+    return { message: 'Signed out of all devices' };
+  }
+
+  /** The verified claims of the request's bearer token (already accepted by the guard). */
+  private bearerPayload(req: any): { jti?: string; exp?: number } | null {
+    const header: string | undefined = req?.headers?.authorization;
+    if (!header?.startsWith('Bearer ')) return null;
+    try {
+      return this.authService.verifyToken(header.slice(7).trim());
+    } catch {
+      return null;
+    }
+  }
+
   // ── Email Verification ───────────────────────────────────────────────────────
 
   @Post('verify-email')

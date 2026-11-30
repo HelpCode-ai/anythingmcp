@@ -26,7 +26,7 @@ import { IsBoolean, IsEmail, IsIn, IsString, IsOptional, Matches, MaxLength, Val
 import { Roles, RolesGuard } from '../auth/roles.guard';
 import { LicenseService, type BillingPortalFlow } from './license.service';
 import { LicenseGuardService } from './license-guard.service';
-import { AuthService, isForeignIssuedToken } from '../auth/auth.service';
+import { AuthService, isDashboardToken } from '../auth/auth.service';
 import { UsersService } from '../users/users.service';
 import { DeploymentService } from '../common/deployment.service';
 import { ProductEventService, ProductEvents } from '../audit/product-event.service';
@@ -158,7 +158,7 @@ export class LicenseController {
     if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) return null;
     try {
       const payload = this.authService.verifyToken(authHeader.substring(7));
-      if (isForeignIssuedToken(payload as unknown as Record<string, unknown>)) return null;
+      if (!isDashboardToken(payload as unknown as Record<string, unknown>)) return null;
       const organizationId = payload.organizationId ?? undefined;
       const userId = payload.sub ?? undefined;
       return organizationId || userId ? { organizationId, userId } : null;

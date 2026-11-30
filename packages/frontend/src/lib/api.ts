@@ -117,6 +117,15 @@ async function downloadExport(
 
 // Auth
 export const auth = {
+  /** Ends this session on the server; never throws (the browser forgets it either way). */
+  logout: (token: string) =>
+    request<{ message: string }>('/api/auth/logout', { method: 'POST', token, skipAutoLogout: true }).then(
+      () => undefined,
+      () => undefined,
+    ),
+  /** Ends every dashboard session and AI app sign-in of the account; API keys keep working. */
+  logoutAll: (token: string) =>
+    request<{ message: string }>('/api/auth/logout-all', { method: 'POST', token, skipAutoLogout: true }),
   login: (email: string, password: string) =>
     request<{ accessToken: string; user: any; needsLicenseSetup?: boolean }>('/api/auth/login', {
       method: 'POST',

@@ -110,6 +110,8 @@ export const MEMBER_VISIBILITY_ROUTES: Readonly<Record<string, RouteVisibility>>
   'AuthController.loginWithRecoveryCode': noSession('sign-in'),
   'AuthController.login': noSession('sign-in'),
   'AuthController.register': noSession('sign-up'),
+  'AuthController.logout': own('ends the caller\'s own session'),
+  'AuthController.logoutAll': own('ends the caller\'s own sessions'),
   'AuthController.verifyEmail': own(),
   'AuthController.verifyEmailLink': noSession('signed e-mail link'),
   'AuthController.resendVerification': own(),
