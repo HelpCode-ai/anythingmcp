@@ -34,6 +34,7 @@ export class EmailVerifiedGuard implements CanActivate {
     '/api/auth/verify-email-link',
     '/api/auth/resend-verification',
     '/api/auth/logout',
+    '/api/auth/logout-all',
     '/api/auth/login',
     '/api/auth/register',
     '/api/auth/forgot-password',

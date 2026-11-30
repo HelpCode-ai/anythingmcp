@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { users, server, organizations, recentSignIn, AUTH_EXPIRED_EVENT, ApiError } from './api';
+import { auth, users, server, organizations, recentSignIn, AUTH_EXPIRED_EVENT, ApiError } from './api';
 import { storage } from './storage';
 import { clearCommandPaletteCache } from './command-palette-cache';
 import { writeNavHint } from './member-access';
@@ -145,8 +145,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     document.cookie = 'amcp_token=; path=/; max-age=0';
   }, []);
 
-  /** "Sign out" chosen by the user: on to the sign-in page. */
+  /**
+   * "Sign out" chosen by the user: the server ends this token too (so a copy
+   * of it stops working before it expires), then on to the sign-in page.
+   */
   const logout = useCallback(() => {
+    const current = storage.get('amcp_token');
+    if (current) void auth.logout(current);
     endSession();
     router.push('/login');
   }, [endSession, router]);

@@ -8830,6 +8830,12 @@ silently mint a new access token from an old refresh token. Because the
 watermark is per user, a member who also belongs to other workspaces is signed
 out there too; the response says how many.
 
+Members can do the same for themselves: *Settings → Profile → Sessions → Sign
+out of all devices* (`POST /api/auth/logout-all`) moves their own watermark,
+recorded as `SESSIONS_REVOKED`. A plain **Sign out** (`POST /api/auth/logout`)
+ends only that browser's session on the server, so a copy of its token stops
+working before it expires; other sessions and AI-client connections stay.
+
 **MCP API keys (`mcp_…`) are not sessions** and are left alone by default.
 Tick *Also deactivate MCP API keys* in either dialog to revoke them as well;
 deactivated keys cannot be restored.
