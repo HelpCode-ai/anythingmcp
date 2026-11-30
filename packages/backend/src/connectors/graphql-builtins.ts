@@ -133,6 +133,7 @@ export function buildGraphqlBuiltinTools(
       endpointMapping: {
         method: 'static',
         path: schemaUrl,
+        staticResponse: schemaUrl,
       },
     },
     {
