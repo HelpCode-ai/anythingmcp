@@ -1,4 +1,3 @@
-import { createHash } from 'crypto';
 import { Logger } from '@nestjs/common';
 import { PasswordBreachService } from './password-breach.service';
 
@@ -9,7 +8,8 @@ import { PasswordBreachService } from './password-breach.service';
  */
 describe('PasswordBreachService', () => {
   const PASSWORD = 'Password#123';
-  const SHA1 = createHash('sha1').update(PASSWORD).digest('hex').toUpperCase();
+  // SHA-1 of PASSWORD, the format of the range API (precomputed).
+  const SHA1 = 'BF90A250ED868F4D3C13551DD51023F53362BCA3';
   const PREFIX = SHA1.slice(0, 5);
   const SUFFIX = SHA1.slice(5);
 
