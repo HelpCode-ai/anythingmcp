@@ -31,11 +31,13 @@ npm run build:node       # dist/server.mjs, the same handler on plain Node
 
 On AnythingMCP Cloud it runs as an internal container next to the backend, with no
 public port. The backend reaches it by a dotted network alias (connector base URLs must
-contain a dot), which is on the instance SSRF allowlist:
+contain a dot), which is on the instance SSRF allowlist. It joins the `amcp-cloud_demo`
+network, which only the backend shares and which has no route out: never attach a demo
+container to `amcp-cloud_default`, where Postgres and Redis are.
 
 ```bash
 scp dist/server.mjs root@<droplet>:/opt/lumen-demo-api/server.mjs
-docker run -d --name lumen-demo-api --network amcp-cloud_default \
+docker run -d --name lumen-demo-api --network amcp-cloud_demo \
   --network-alias demo-api.lumenandclay.internal --restart unless-stopped --memory 128m \
   -v /opt/lumen-demo-api/server.mjs:/app/server.mjs:ro -e PORT=8787 node:22-alpine node /app/server.mjs
 # site_settings.ssrf_allowed_hosts must contain "demo-api.lumenandclay.internal"

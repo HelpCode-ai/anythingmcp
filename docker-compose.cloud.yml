@@ -276,6 +276,13 @@ x-backend: &backend
     # that wrote it — the whole point is to read it after the restart.
     - diagnostics:/app/diagnostics
     - ./certs:/app/extra-ca:ro
+  # `demo`: a network for internal demo services that connectors on this
+  # instance call by a network alias (a mock API and its database, run by
+  # hand, see scripts/demo-video/README.md). Only the backend joins it, so
+  # those containers reach neither Postgres nor Redis, and it has no route
+  # out. Compose creates it at the next release; it is empty until a demo
+  # container is attached with `docker network connect`.
+  networks: [default, demo]
   depends_on:
     postgres:
       condition: service_healthy
@@ -578,4 +585,7 @@ volumes:
 networks:
   # The text extractor has no route out (File Search).
   files_internal:
+    internal: true
+  # Demo services next to the backend (see x-backend above): no route out.
+  demo:
     internal: true
