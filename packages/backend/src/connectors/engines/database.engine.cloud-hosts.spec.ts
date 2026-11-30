@@ -75,7 +75,7 @@ describe('DatabaseEngine — connection hosts on Cloud', () => {
       'postgres://u:p@db.example.com:5432/app?ho%73t=10.0.0.5',
     ])('refuses pg host overrides: %s', async (url) => {
       await expect(engine.execute(cfg(url), sql, { q: 'SELECT 1' })).rejects.toBeInstanceOf(SsrfBlockedError);
-      await expect(engine.testConnection(cfg(url))).rejects.toThrow(/not supported on AnythingMCP Cloud/);
+      await expect(engine.testConnection(cfg(url))).rejects.toThrow('not supported on AnythingMCP Cloud');
       expect(Pool).not.toHaveBeenCalled();
     });
 
@@ -94,7 +94,7 @@ describe('DatabaseEngine — connection hosts on Cloud', () => {
 
     it('refuses mysql2 socketPath', async () => {
       const url = 'mysql://u:p@db.example.com:3306/app?socketPath=%2Fvar%2Frun%2Fmysqld%2Fmysqld.sock';
-      await expect(engine.execute(cfg(url), sql, { q: 'SELECT 1' })).rejects.toThrow(/socketPath/);
+      await expect(engine.execute(cfg(url), sql, { q: 'SELECT 1' })).rejects.toThrow('socketPath');
       await expect(engine.testConnection(cfg('mariadb://db.example.com/app?SOCKETPATH=/tmp/s'))).rejects.toBeInstanceOf(
         SsrfBlockedError,
       );
@@ -103,7 +103,7 @@ describe('DatabaseEngine — connection hosts on Cloud', () => {
 
     it.each(['MONGODB-AWS', 'MONGODB-OIDC', 'mongodb-oidc'])('refuses MongoDB authMechanism %s', async (mech) => {
       const url = `mongodb://db.example.com:27017/app?authMechanism=${mech}&authSource=%24external`;
-      await expect(engine.execute(cfg(url), sql, mongoQuery)).rejects.toThrow(/reads credentials from the server/);
+      await expect(engine.execute(cfg(url), sql, mongoQuery)).rejects.toThrow('reads credentials from the server');
       await expect(engine.testConnection(cfg(url.replace('authMechanism', 'AUTHMECHANISM')))).rejects.toBeInstanceOf(
         SsrfBlockedError,
       );
@@ -134,7 +134,7 @@ describe('DatabaseEngine — connection hosts on Cloud', () => {
         );
         await expect(
           engine.execute(cfg('mongodb+srv://u:p@cluster.example.com/app'), sql, mongoQuery),
-        ).rejects.toThrow(/b\.cluster\.example\.com/);
+        ).rejects.toThrow("'b.cluster.example.com'");
         expect(resolveSrv).toHaveBeenCalledWith('_mongodb._tcp.cluster.example.com');
         expect(MongoClient).not.toHaveBeenCalled();
       });
@@ -152,7 +152,7 @@ describe('DatabaseEngine — connection hosts on Cloud', () => {
       it('refuses a mongodb+srv host without an SRV record', async () => {
         resolveSrv.mockRejectedValue(Object.assign(new Error('queryNotFound'), { code: 'ENOTFOUND' }));
         await expect(engine.testConnection(cfg('mongodb+srv://cluster.example.com/app'))).rejects.toThrow(
-          /no DNS SRV record/,
+          'no DNS SRV record',
         );
         expect(MongoClient).not.toHaveBeenCalled();
       });
