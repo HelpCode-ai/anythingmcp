@@ -34,6 +34,7 @@ import { CloudOnlyGuard } from '../common/cloud-only.guard';
 import { RecentSignInService } from './recent-sign-in.service';
 import { EmailVerificationService } from './email-verification.service';
 import { PasswordSignInLimiter } from './password-sign-in-limiter';
+import { TurnstileService } from './turnstile.service';
 import { RecentSignInController } from './recent-sign-in.controller';
 @Global()
 @Module({
@@ -74,6 +75,8 @@ import { RecentSignInController } from './recent-sign-in.controller';
     EmailVerificationService,
     // Sign-in attempt limits per address, shared by every password sign-in.
     PasswordSignInLimiter,
+    // Cloudflare Turnstile on sign-in, sign-up and forgot-password (off unless configured).
+    TurnstileService,
     JwtStrategy,
     McpAuthGuard,
     McpAuthMiddleware,

@@ -20,13 +20,14 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
-import { IsEmail, IsString, MinLength, IsOptional, IsEnum, IsBoolean, Equals, Matches, IsArray, ValidateNested } from 'class-validator';
+import { IsEmail, IsString, MinLength, MaxLength, IsOptional, IsEnum, IsBoolean, Equals, Matches, IsArray, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { UserRole } from '../generated/prisma/client';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import { Response } from 'express';
 import { AuthService } from './auth.service';
+import { TurnstileService } from './turnstile.service';
 import { validateDashboardPayload } from './jwt.strategy';
 import { UsersService } from '../users/users.service';
 import { McpServersService } from '../mcp-servers/mcp-servers.service';
@@ -106,6 +107,16 @@ class LoginDto {
   @IsString()
   @MinLength(8)
   password: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Cloudflare Turnstile token from the form\'s widget. Required only when the server has Turnstile turned on ' +
+      '(`turnstileSiteKey` in GET /health/server-info).',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
 }
 
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z0-9]).{8,}$/;
@@ -148,6 +159,16 @@ export class RegisterDto {
   @ValidateNested()
   @Type(() => SignupAttributionDto)
   attribution?: SignupAttributionDto;
+
+  @ApiPropertyOptional({
+    description:
+      'Cloudflare Turnstile token from the form\'s widget. Required only when the server has Turnstile turned on ' +
+      '(`turnstileSiteKey` in GET /health/server-info).',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
 }
 
 class VerifyEmailDto {
@@ -160,6 +181,16 @@ class ForgotPasswordDto {
   @ApiProperty({ description: 'Email to send the reset link to.' })
   @IsEmail()
   email: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Cloudflare Turnstile token from the form\'s widget. Required only when the server has Turnstile turned on ' +
+      '(`turnstileSiteKey` in GET /health/server-info).',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
 }
 
 class ResetPasswordDto {
@@ -252,6 +283,9 @@ export class AuthController {
     // Sign-in attempt limits per address. Optional only so specs that build
     // this controller by hand can leave it out; Nest always provides it.
     @Optional() private readonly signInLimiter?: PasswordSignInLimiter,
+    // Cloudflare Turnstile, off unless configured. Optional for the same
+    // reason; when absent nothing is checked.
+    @Optional() private readonly turnstile?: TurnstileService,
   ) {
     // Built from this controller's own dependencies (it is stateless), so the
     // dashboard endpoints and the MCP authorization page share one
@@ -396,6 +430,8 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Login with email and password' })
   async login(@Req() req: any, @Body() dto: LoginDto) {
+    // Before the address is looked at, so the answer says nothing about it.
+    await this.turnstile?.assertHuman(dto.turnstileToken, req?.ip);
     const signIn = this.signInContext(req, 'dashboard');
     const user = await this.usersService.findByEmail(dto.email);
 
@@ -517,6 +553,7 @@ export class AuthController {
       'sign in with the same credentials to continue.',
   })
   async register(@Req() req: any, @Body() dto: RegisterDto) {
+    await this.turnstile?.assertHuman(dto.turnstileToken, req?.ip);
     const isCloud = this.configService.get<string>('DEPLOYMENT_MODE') === 'cloud';
     const userCount = await this.usersService.count();
 
@@ -1083,6 +1120,8 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Request password reset email' })
   async forgotPassword(@Req() req: any, @Body() dto: ForgotPasswordDto) {
+    // Refused on the token alone, before the address is looked at.
+    await this.turnstile?.assertHuman(dto.turnstileToken, req?.ip);
     // The same answer, no sooner than the same floor, whether or not the
     // address has an account; the email is sent after the answer, so a slow
     // mail server does not give an existing account away either.
