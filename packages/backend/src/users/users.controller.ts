@@ -15,7 +15,9 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
+import { BREACHED_PASSWORD_MESSAGE, PasswordBreachService } from '../auth/password-breach.service';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiResponse } from '@nestjs/swagger';
 import { JwtOrManagementKeyGuard } from '../auth/jwt-or-management-key.guard';
 import { IsString, IsOptional, IsEmail, IsEnum, IsBoolean, MinLength, Matches, Equals } from 'class-validator';
@@ -126,6 +128,8 @@ export class UsersController {
     private readonly authService: AuthService,
     private readonly organizations: OrganizationsService,
     private readonly lifecycle: UserLifecycleService,
+    // Breached-password check; absent in specs that build this by hand.
+    @Optional() private readonly passwordBreach?: PasswordBreachService,
   ) {}
 
   @Get('me')
@@ -279,6 +283,10 @@ export class UsersController {
     );
     if (!isValid) {
       return { error: 'Current password is incorrect' };
+    }
+
+    if (await this.passwordBreach?.isBreached(dto.newPassword)) {
+      return { error: BREACHED_PASSWORD_MESSAGE };
     }
 
     // Revoke every session issued before now, exactly as the reset flow does.

@@ -9,7 +9,7 @@ import { SecurityEventService, SecurityEvents } from '../../audit/security-event
 import { ProductEventService, ProductEvents } from '../../audit/product-event.service';
 import { AdsSignupService } from '../../audit/ads-signup.service';
 import { SsoEnforcementService } from '../sso-enforcement.service';
-import { isDisposableEmail } from '../disposable-email.util';
+import { disposableEmailCheckEnabled, isDisposableEmail } from '../disposable-email.util';
 import { CloudAccountService, LoginResponse } from './cloud-account.service';
 import {
   SocialProfile,
@@ -487,7 +487,10 @@ export class SocialAuthService {
     if (this.config.get<string>('ALLOW_OPEN_REGISTRATION') !== 'true') {
       throw fail('registration_closed', 'New sign-ups are closed on this instance.');
     }
-    if (isDisposableEmail(email)) {
+    if (
+      disposableEmailCheckEnabled(this.config.get<string>('DISPOSABLE_EMAIL_CHECK'), this.config.get<string>('DEPLOYMENT_MODE') === 'cloud') &&
+      isDisposableEmail(email)
+    ) {
       throw fail('disposable_email', 'Please use a permanent email address.');
     }
 

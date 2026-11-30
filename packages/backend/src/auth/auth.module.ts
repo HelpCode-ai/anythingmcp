@@ -34,6 +34,7 @@ import { CloudOnlyGuard } from '../common/cloud-only.guard';
 import { RecentSignInService } from './recent-sign-in.service';
 import { EmailVerificationService } from './email-verification.service';
 import { PasswordSignInLimiter } from './password-sign-in-limiter';
+import { PasswordBreachService } from './password-breach.service';
 import { RecentSignInController } from './recent-sign-in.controller';
 @Global()
 @Module({
@@ -74,6 +75,8 @@ import { RecentSignInController } from './recent-sign-in.controller';
     EmailVerificationService,
     // Sign-in attempt limits per address, shared by every password sign-in.
     PasswordSignInLimiter,
+    // Breached-password check (Have I Been Pwned range API).
+    PasswordBreachService,
     JwtStrategy,
     McpAuthGuard,
     McpAuthMiddleware,
@@ -87,6 +90,7 @@ import { RecentSignInController } from './recent-sign-in.controller';
   ],
   exports: [
     AuthService,
+    PasswordBreachService,
     RecentSignInService,
     EmailVerificationService,
     PasswordSignInLimiter,

@@ -32,8 +32,14 @@ function makeController({
   orgLicense = null,
   orgEndedLicense = null,
   signInLimiter,
+  env = {},
+  passwordBreach,
 }: {
   mode: 'cloud' | 'self-hosted';
+  /** Further configuration values (e.g. DISPOSABLE_EMAIL_CHECK). */
+  env?: Record<string, string>;
+  /** Breached-password check; left out (nothing checked) unless a test is about it. */
+  passwordBreach?: { assertNotBreached: jest.Mock };
   accounts?: Account[];
   openRegistration?: boolean;
   /** The workspace's active licence (cloud), if any. */
@@ -179,7 +185,7 @@ function makeController({
       if (key === 'DEPLOYMENT_MODE') return mode;
       if (key === 'ALLOW_OPEN_REGISTRATION') return openRegistration ? 'true' : undefined;
       if (key === 'FRONTEND_URL') return 'https://app.example.test';
-      return undefined;
+      return env[key];
     }),
   };
   const siteSettings = { get: jest.fn(async () => null) };
@@ -220,6 +226,7 @@ function makeController({
     undefined, // licenseGuard
     undefined, // redis
     signInLimiter,
+    passwordBreach as any,
   );
   return {
     controller,
@@ -1200,5 +1207,91 @@ describe('AuthController — sign-in attempt limits', () => {
     );
     await flush();
     expect(sent).toEqual(['reset taken@example.com']);
+  });
+});
+
+/**
+ * Sign-up checks: throwaway inboxes (`DISPOSABLE_EMAIL_CHECK`, on by default
+ * for Cloud, off for self-hosted) and breached passwords (PasswordBreachService,
+ * which decides on its own whether it is on).
+ */
+describe('AuthController — sign-up checks', () => {
+  const signup = (email: string, password = 'Some#Password1') => ({ email, password, name: 'N', acceptTerms: true }) as any;
+  const breached = () => ({
+    assertNotBreached: jest.fn(async () => {
+      throw new BadRequestException('This password has appeared in a known data breach');
+    }),
+  });
+  const invite = (email: string) => ({
+    id: 'inv-x',
+    token: 'invite-x',
+    email,
+    role: 'EDITOR',
+    mcpRoleId: null,
+    mcpRoleIds: [],
+    organizationId: 'org-new',
+    expiresAt: new Date(Date.now() + 3600_000),
+    usedAt: null,
+  });
+
+  it('lets Cloud accept a throwaway address when DISPOSABLE_EMAIL_CHECK=off', async () => {
+    const { controller } = makeController({ mode: 'cloud', env: { DISPOSABLE_EMAIL_CHECK: 'off' } });
+    await expect(controller.register({}, signup('lala@yopmail.com'))).resolves.toBe(NEUTRAL_REGISTRATION);
+  });
+
+  it('lets a self-hosted instance refuse a throwaway address when DISPOSABLE_EMAIL_CHECK=on', async () => {
+    const { controller, users } = makeController({ mode: 'self-hosted', env: { DISPOSABLE_EMAIL_CHECK: 'on' } });
+    await expect(controller.register({}, signup('lala@yopmail.com'))).rejects.toBeInstanceOf(BadRequestException);
+    expect(users).toEqual([]);
+  });
+
+  it('refuses a breached password at sign-up before looking the address up', async () => {
+    const passwordBreach = breached();
+    const { controller, usersService, users } = makeController({ mode: 'cloud', passwordBreach });
+    await expect(controller.register({}, signup('new@example.com', 'Password#123'))).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(passwordBreach.assertNotBreached).toHaveBeenCalledWith('Password#123');
+    expect(usersService.findByEmail).not.toHaveBeenCalled();
+    expect(users).toEqual([]);
+  });
+
+  it('checks the password of a new account created from an invitation, and refuses a throwaway address on Cloud', async () => {
+    const passwordBreach = breached();
+    const a = makeController({ mode: 'cloud', passwordBreach });
+    a.invites.push(invite('new@example.com'));
+    await expect(
+      a.controller.acceptInvite({ headers: {} }, { token: 'invite-x', password: 'Password#123', name: 'N' } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(passwordBreach.assertNotBreached).toHaveBeenCalledWith('Password#123');
+
+    const b = makeController({ mode: 'cloud' });
+    b.invites.push(invite('lala@yopmail.com'));
+    await expect(
+      b.controller.acceptInvite({ headers: {} }, { token: 'invite-x', password: 'Some#Password1', name: 'N' } as any),
+    ).rejects.toThrow('Disposable email addresses are not accepted');
+    expect(b.users).toEqual([]);
+  });
+
+  it('does not check an existing account joining through an invitation', async () => {
+    const passwordBreach = breached();
+    const a = makeController({ mode: 'cloud', accounts: [EXISTING], passwordBreach });
+    a.invites.push(invite('taken@example.com'));
+    await expect(
+      a.controller.acceptInvite({ headers: {} }, { token: 'invite-x', password: 'Correct#Horse1' }),
+    ).resolves.toMatchObject({ accessToken: 'jwt' });
+    expect(passwordBreach.assertNotBreached).not.toHaveBeenCalled();
+  });
+
+  it('refuses a breached password at reset without using the link', async () => {
+    const passwordBreach = breached();
+    const a = makeController({ mode: 'cloud', accounts: [EXISTING], passwordBreach });
+    const record = { id: 'r1', token: 'reset-1', userId: 'u-existing', usedAt: null, expiresAt: new Date(Date.now() + 60_000) };
+    (a.prisma as any).passwordResetToken.findUnique = jest.fn(async () => record);
+    (a.prisma as any).passwordResetToken.update = jest.fn();
+    await expect(
+      a.controller.resetPassword({ ip: '203.0.113.1' }, { token: 'reset-1', newPassword: 'Password#123' } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect((a.prisma as any).passwordResetToken.update).not.toHaveBeenCalled();
   });
 });
