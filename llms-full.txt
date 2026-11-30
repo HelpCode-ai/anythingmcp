@@ -1089,6 +1089,8 @@ The Database connector lets AI clients query databases directly through MCP. It 
 
 On AnythingMCP Cloud, SQLite is not available, and parameters that point at files on the server are ignored with a warning in the log: `sslcert`, `sslkey`, `sslrootcert` and `options` for PostgreSQL, `tlsCAFile`, `tlsCRLFile` and `tlsCertificateKeyFile` for MongoDB. `sslmode` and every other parameter work as usual. Self-hosted instances accept them all.
 
+On AnythingMCP Cloud the connection string must also name the database host in the address itself, and the driver must connect to that host: `host` and `hostaddr` for PostgreSQL and `socketPath` for MySQL are refused, as are Unix sockets and a missing host. For `mongodb+srv://`, every server listed in the DNS SRV record must be a public address. MongoDB `authMechanism=MONGODB-AWS` and `MONGODB-OIDC` are refused, as they take credentials from the server's environment; use a username and password. Self-hosted instances accept all of these.
+
 ---
 
 ## Creating a Database Connector
