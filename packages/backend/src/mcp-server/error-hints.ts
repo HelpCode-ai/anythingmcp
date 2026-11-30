@@ -102,6 +102,14 @@ const ODOO_PARTNER_COMPANY_TYPE_HINT =
   'boolean `is_company` instead: true for a company, false for a person, in fields, domains ' +
   'and values alike. Leave `company_type` out and call again.';
 
+// Odoo saas-19.3 and later dropped `datas` from ir.attachment: a create that
+// sends it fails with "AssertionError: _check_contents should handle that".
+// The adapters say so in their instructions (#1929), but clients often do not
+// show those to the model, which then retried with `datas` (Nov 2026).
+const ODOO_ATTACHMENT_RAW_HINT =
+  'This Odoo database (saas-19.3 or later) has no `datas` field on ir.attachment. Send the same ' +
+  'base64 content as `raw` instead of `datas` and call again. Retrying with `datas` will not help.';
+
 const ODOO_PARTNER_MOBILE_HINT =
   'Odoo 18.3 and later (Odoo 19 included) have no `mobile` field on contacts: every number is ' +
   'in `phone`. Ask for `phone` instead and leave `mobile` out of fields and domains.';
@@ -838,6 +846,9 @@ function ruleHint(input: ErrorHintInput, text: string): string | undefined {
 
   // Odoo answers an unknown field or model with a 500 ValueError (REST) or a
   // JSON-RPC "Odoo Server Error", and the host is the customer's own domain.
+  if (/_check_contents should handle that/.test(text)) {
+    return ODOO_ATTACHMENT_RAW_HINT;
+  }
   if (/Invalid field '?(?:res\.(?:partner|users)\.)?mobile'? (?:on '?res\.(?:partner|users)|in leaf)/i.test(text)) {
     return ODOO_PARTNER_MOBILE_HINT;
   }

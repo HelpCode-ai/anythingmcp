@@ -74,6 +74,23 @@ describe('deriveErrorHint', () => {
     ).toMatch(/fields_get/);
   });
 
+  it('names raw when Odoo saas-19.3+ refuses an attachment sent as datas', () => {
+    // Nov 2026: odoo_create on ir.attachment with `datas`, retried three times.
+    const hint = deriveErrorHint({
+      host: 'acme.odoo.com',
+      status: 500,
+      body: { name: 'builtins.AssertionError', message: '_check_contents should handle that' },
+    });
+    expect(hint).toMatch(/`raw`/);
+    expect(hint).toMatch(/will not help/);
+    expect(
+      deriveErrorHint({
+        status: 200,
+        message: 'Odoo Server Error: AssertionError: _check_contents should handle that',
+      }),
+    ).toMatch(/`raw`/);
+  });
+
   it('names is_company when Odoo saas-19.3+ refuses the dropped company_type field on contacts', () => {
     // Nov 2026: 5 workspaces on saas-19.3, saas-19.4 and 20.0 (read, create, write).
     const read = deriveErrorHint({
