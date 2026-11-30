@@ -34,6 +34,7 @@ describe('AuthController — Turnstile', () => {
       undefined, // licenseGuard
       undefined, // redis
       undefined, // signInLimiter
+      undefined, // passwordBreach
       turnstile as any,
     );
     return { controller, usersService, turnstile };

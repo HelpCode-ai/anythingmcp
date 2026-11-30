@@ -621,6 +621,18 @@ export const OPERATIONS: readonly ApiOperation[] = [
   },
   {
     "resource": "connectors",
+    "action": "setMyCredential",
+    "method": "PUT",
+    "path": "/api/connectors/:id/my-credential",
+    "summary": "Enter your own values for a connector with per-user variables",
+    "admin": false,
+    "pathParams": [
+      "id"
+    ],
+    "hasBody": true
+  },
+  {
+    "resource": "connectors",
     "action": "getOAuthConfig",
     "method": "GET",
     "path": "/api/connectors/:id/oauth-config",
@@ -685,6 +697,18 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "method": "POST",
     "path": "/api/connectors/:id/test",
     "summary": "Test connector connection",
+    "admin": false,
+    "pathParams": [
+      "id"
+    ],
+    "hasBody": false
+  },
+  {
+    "resource": "connectors",
+    "action": "listUserCredentials",
+    "method": "GET",
+    "path": "/api/connectors/:id/user-credentials",
+    "summary": "Who has connected their own account to a per-user connector",
     "admin": false,
     "pathParams": [
       "id"

@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
-import { JwtPayload, isForeignIssuedToken, isTokenRevoked } from './auth.service';
+import { JwtPayload, isDashboardToken, isTokenRevoked } from './auth.service';
 import { PrismaService } from '../common/prisma.service';
 import { getRequiredSecret } from '../common/secrets.util';
 
@@ -28,10 +28,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 }
 
 /**
- * What makes a verified JWT a dashboard session: not a token of the MCP
- * authorization server, a user that still exists, not issued before the
- * user's revocation watermark (`sessionsValidFrom`), and an active
- * membership (the active workspace, else the oldest remaining one). Throws
+ * What makes a verified JWT a dashboard session: a dashboard token (our
+ * marker, none of the MCP authorization server's claims), a user that still
+ * exists, not issued before the user's revocation watermark
+ * (`sessionsValidFrom`), not signed out on its own (`RevokedDashboardToken`),
+ * and an active membership (the active workspace, else the oldest remaining one). Throws
  * UnauthorizedException otherwise. The signature and expiry must already be
  * checked (passport-jwt here, `AuthService.verifyToken` elsewhere).
  *
@@ -45,9 +46,10 @@ export async function validateDashboardPayload(
 ): Promise<{ sub: string; email: string; role: string; organizationId: string }> {
   // SECURITY: the MCP OAuth authorization server signs its access/refresh
   // tokens with the same JWT_SECRET as this strategy, so a valid signature
-  // does not imply a dashboard token. Reject anything bearing the MCP-side
-  // claims before it can be traded for a dashboard session.
-  if (isForeignIssuedToken(payload as unknown as Record<string, unknown>)) {
+  // does not imply a dashboard token. Accept only tokens bearing our
+  // dashboard marker and none of the MCP-side claims. (The marker has been on
+  // every dashboard token since 2026-08; they live 24 hours.)
+  if (!isDashboardToken(payload as unknown as Record<string, unknown>)) {
     throw new UnauthorizedException('Token is not valid for this API');
   }
 
@@ -62,6 +64,10 @@ export async function validateDashboardPayload(
       role: true,
       organizationId: true,
       sessionsValidFrom: true,
+      // This token's own sign-out, if any (one indexed row at most).
+      revokedDashboardTokens: payload.jti
+        ? { where: { jti: payload.jti }, select: { jti: true }, take: 1 }
+        : false,
       memberships: {
         where: { deactivatedAt: null },
         orderBy: { joinedAt: 'asc' },
@@ -76,7 +82,7 @@ export async function validateDashboardPayload(
   // Revocation: refuse tokens minted before the user's cutover instant (set
   // on password change, demotion and deactivation). Free to check — the
   // user row is already loaded.
-  if (isTokenRevoked(payload, user.sessionsValidFrom)) {
+  if (isTokenRevoked(payload, user.sessionsValidFrom) || (user.revokedDashboardTokens?.length ?? 0) > 0) {
     throw new UnauthorizedException('Session has been revoked');
   }
 

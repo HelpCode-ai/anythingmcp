@@ -192,6 +192,7 @@ model User {
   toolInvocations         ToolInvocation[]
   codeRuns                CodeRun[]
   passwordResetTokens     PasswordResetToken[]
+  revokedDashboardTokens  RevokedDashboardToken[]
   mcpApiKeys              McpApiKey[]
   emailVerificationTokens EmailVerificationToken[]
   recoveryCodes           RecoveryCode[]
@@ -210,6 +211,23 @@ model User {
 }
 
 // ── Password Reset Tokens ───────────────────────────────────────────────────
+
+// A dashboard token ended by `POST /api/auth/logout` before its natural
+// expiry, by its `jti`. Dashboard routes and /mcp refuse a token listed here.
+// A row is only needed until the token would have expired anyway; expired rows
+// are removed when a new one is written. Ending every session at once is
+// `users.sessions_valid_from`, not this table.
+model RevokedDashboardToken {
+  jti       String   @id
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("revoked_dashboard_tokens")
+}
 
 model PasswordResetToken {
   id        String    @id @default(cuid())

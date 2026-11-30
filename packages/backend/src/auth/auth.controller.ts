@@ -46,7 +46,8 @@ import { Roles, RolesGuard } from './roles.guard';
 import { SelfHostedOnlyGuard } from '../common/self-hosted-only.guard';
 import { EditionService } from '../ee/licensing/edition.service';
 import { SignupAttributionDto } from './signup-attribution.dto';
-import { DISPOSABLE_EMAIL_MESSAGE, isDisposableEmail } from './disposable-email.util';
+import { DISPOSABLE_EMAIL_MESSAGE, disposableEmailCheckEnabled, isDisposableEmail } from './disposable-email.util';
+import { PasswordBreachService } from './password-breach.service';
 import { emailLookupWhere, normalizeEmail, sameEmail } from '../common/email.util';
 import { maskEmail } from './mcp-email-verification';
 import { EmailVerificationService, MAX_CODES_PER_HOUR } from './email-verification.service';
@@ -283,6 +284,9 @@ export class AuthController {
     // Sign-in attempt limits per address. Optional only so specs that build
     // this controller by hand can leave it out; Nest always provides it.
     @Optional() private readonly signInLimiter?: PasswordSignInLimiter,
+    // Breached-password check (sign-up, invite acceptance, reset). Optional
+    // for the same reason; when absent nothing is checked.
+    @Optional() private readonly passwordBreach?: PasswordBreachService,
     // Cloudflare Turnstile, off unless configured. Optional for the same
     // reason; when absent nothing is checked.
     @Optional() private readonly turnstile?: TurnstileService,
@@ -565,6 +569,14 @@ export class AuthController {
       );
     }
 
+    // A throwaway inbox buys a fresh trial every week on Cloud (the licence
+    // site grants one per address). Refused on the domain alone, before the
+    // address is looked up, so the answer says nothing about existing
+    // accounts; the same for a breached password, which depends on the
+    // password alone.
+    this.assertNotDisposable(dto.email, isCloud);
+    await this.passwordBreach?.assertNotBreached(dto.password);
+
     if (isCloud) return this.registerCloud(req, dto);
 
     const existing = await this.usersService.findByEmail(dto.email);
@@ -619,13 +631,6 @@ export class AuthController {
    * which works only for the account it has just created.
    */
   private async registerCloud(req: any, dto: RegisterDto) {
-    // A throwaway inbox buys a fresh trial every week (the licence site grants
-    // one per address). Refused on the domain alone, before the address is
-    // looked up, so the answer says nothing about existing accounts.
-    if (isDisposableEmail(dto.email)) {
-      throw new BadRequestException(DISPOSABLE_EMAIL_MESSAGE);
-    }
-
     const startedAt = Date.now();
     const existing = await this.usersService.findByEmail(dto.email);
 
@@ -656,6 +661,19 @@ export class AuthController {
       this.noticeExistingAccount(dto.email);
     }
     return answerNoSoonerThan(startedAt, NEUTRAL_REGISTRATION);
+  }
+
+  /**
+   * Refuse a throwaway inbox for a new account when the check is on
+   * (`DISPOSABLE_EMAIL_CHECK`; on by default for Cloud, off for self-hosted).
+   */
+  private assertNotDisposable(email: string, isCloud: boolean): void {
+    if (
+      disposableEmailCheckEnabled(this.configService.get<string>('DISPOSABLE_EMAIL_CHECK'), isCloud) &&
+      isDisposableEmail(email)
+    ) {
+      throw new BadRequestException(DISPOSABLE_EMAIL_MESSAGE);
+    }
   }
 
   /** Create the user, their membership and default MCP server; a new organization unless one is given. */
@@ -699,6 +717,91 @@ export class AuthController {
     this.emailService
       .sendExistingAccountEmail(email, `${base}/login`, `${base}/forgot-password`)
       .catch((err) => this.logger.warn(`Existing-account notice failed: ${err?.message ?? err}`));
+  }
+
+  // ── Sign-out ────────────────────────────────────────────────────────────────
+
+  @Post('logout')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Sign out this session',
+    description:
+      'Ends the dashboard session that makes the call: from now on its token is refused by the API and by /mcp, ' +
+      'even before it expires. Other sessions, connected AI apps and API keys are not affected. ' +
+      'A dashboard sign-in only; an API key gets 401.',
+  })
+  async logout(@Req() req: any) {
+    const payload = this.bearerPayload(req);
+    if (payload?.jti && payload.exp) {
+      const now = new Date();
+      await this.prisma.revokedDashboardToken.upsert({
+        where: { jti: payload.jti },
+        create: { jti: payload.jti, userId: req.user.sub, expiresAt: new Date(payload.exp * 1000) },
+        update: {},
+      });
+      // A row is only needed until its token would have expired anyway.
+      await this.prisma.revokedDashboardToken
+        .deleteMany({ where: { expiresAt: { lt: now } } })
+        .catch(() => undefined);
+    }
+    // A token issued before tokens carried an id cannot be ended alone; it
+    // expires within 24 hours.
+    return { message: 'Signed out' };
+  }
+
+  @Post('logout-all')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Sign out of all devices',
+    description:
+      'Ends every dashboard session of your account, this one included, and every AI app connection signed in ' +
+      'with it (Claude, ChatGPT and other OAuth clients must sign in again). API keys keep working; revoke them ' +
+      'under API keys. The same cutover a password change applies. A dashboard sign-in only; an API key gets 401.',
+  })
+  async logoutAll(@Req() req: any) {
+    const userId = req.user.sub;
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { sessionsValidFrom: new Date() },
+    });
+    // The cutover compares whole seconds, so also end this token by its id.
+    const payload = this.bearerPayload(req);
+    if (payload?.jti && payload.exp) {
+      await this.prisma.revokedDashboardToken
+        .upsert({
+          where: { jti: payload.jti },
+          create: { jti: payload.jti, userId, expiresAt: new Date(payload.exp * 1000) },
+          update: {},
+        })
+        .catch(() => undefined);
+    }
+    await this.securityEvents.log({
+      event: SecurityEvents.SESSIONS_REVOKED,
+      actorType: 'USER',
+      actorUserId: userId,
+      targetUserId: userId,
+      organizationId: req.user.organizationId ?? null,
+      metadata: { reason: 'sign_out_everywhere' },
+      ip: req.ip,
+      userAgent: req.headers?.['user-agent'],
+    });
+    return { message: 'Signed out of all devices' };
+  }
+
+  /** The verified claims of the request's bearer token (already accepted by the guard). */
+  private bearerPayload(req: any): { jti?: string; exp?: number } | null {
+    const header: string | undefined = req?.headers?.authorization;
+    if (!header?.startsWith('Bearer ')) return null;
+    try {
+      return this.authService.verifyToken(header.slice(7).trim());
+    } catch {
+      return null;
+    }
   }
 
   // ── Email Verification ───────────────────────────────────────────────────────
@@ -1034,6 +1137,8 @@ export class AuthController {
       if (!dto.name || !dto.name.trim()) {
         throw new BadRequestException('A display name is required.');
       }
+      this.assertNotDisposable(invite.email, isCloud);
+      await this.passwordBreach?.assertNotBreached(dto.password);
       await this.edition.assertSeatAvailable();
       await this.licenseGuard?.checkCanAddMember(invite.organizationId);
       const passwordHash = await this.authService.hashPassword(dto.password);
@@ -1200,6 +1305,9 @@ export class AuthController {
     if (resetRecord.expiresAt < new Date()) {
       throw new BadRequestException('This reset link has expired');
     }
+
+    // Refused before the token is used, so the link still works for another try.
+    await this.passwordBreach?.assertNotBreached(dto.newPassword);
 
     // Update the password AND revoke every session issued before now. A reset
     // is the classic "someone else may be in my account" moment: leaving old

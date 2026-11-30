@@ -5,7 +5,12 @@ import { MongoClient } from 'mongodb';
 import * as mysql from 'mysql2/promise';
 import * as oracledb from 'oracledb';
 import Database from 'better-sqlite3';
-import { SsrfBlockedError, assertSafeOutboundHost } from '../../common/ssrf.util';
+import { promises as dnsPromises } from 'dns';
+import {
+  SsrfBlockedError,
+  assertSafeOutboundHost,
+  outboundGuardEnabled,
+} from '../../common/ssrf.util';
 import {
   HanaConnectOptions,
   HanaDriverName,
@@ -16,6 +21,10 @@ import { renderStaticResponse } from '../static-response.util';
 import {
   CLOUD_BLOCKED_MONGODB_PARAMS,
   CLOUD_BLOCKED_POSTGRES_PARAMS,
+  CLOUD_REFUSED_MONGODB_AUTH_MECHANISMS,
+  CLOUD_REFUSED_MYSQL_PARAMS,
+  CLOUD_REFUSED_POSTGRES_PARAMS,
+  findConnectionParams,
   stripConnectionParams,
 } from './db-connection-params.util';
 
@@ -972,8 +981,128 @@ export class DatabaseEngine {
       return;
     }
     const hosts = this.extractHosts(baseUrl);
+    if (process.env.DEPLOYMENT_MODE === 'cloud') {
+      this.assertCloudConnectionString(baseUrl, hosts);
+      if (baseUrl.startsWith('mongodb+srv://')) {
+        // The driver never connects to the +srv name itself: it connects to
+        // the targets of its DNS SRV record, so those are what is checked.
+        await this.assertSafeSrvTargets(baseUrl, hosts[0]);
+      } else {
+        for (const host of hosts) {
+          await assertSafeOutboundHost(host);
+        }
+      }
+      // A SOCKS5 proxy is the first hop of every MongoDB connection.
+      if (this.isMongodb(baseUrl)) {
+        for (const { value } of findConnectionParams(baseUrl, ['proxyHost'], { caseInsensitive: true })) {
+          await assertSafeOutboundHost(value);
+        }
+      }
+      return;
+    }
     for (const host of hosts) {
       await assertSafeOutboundHost(host);
+    }
+  }
+
+  /**
+   * AnythingMCP Cloud only: refuse a connection string that would make the
+   * driver connect somewhere other than the host(s) checked above, or
+   * authenticate with what it finds on the server. Self-hosted instances keep
+   * these options, as the operator owns the network and the environment.
+   *
+   * - no host at all: pg and mysql2 then connect to localhost;
+   * - a scheme no driver claims, which falls through to pg (pg reads
+   *   `socket:` as a Unix socket path);
+   * - a host that is a Unix socket path (`%2Fvar%2Frun%2F...`);
+   * - pg `host` / `hostaddr`, which replace the URL host;
+   * - mysql2 `socketPath`, which replaces the host with a Unix socket;
+   * - MongoDB `authMechanism=MONGODB-AWS` / `MONGODB-OIDC`, which read
+   *   credentials from the server's environment or metadata service.
+   */
+  private assertCloudConnectionString(baseUrl: string, hosts: string[]): void {
+    const unavailable = 'This is not available on AnythingMCP Cloud.';
+    if (hosts.length === 0) {
+      throw new SsrfBlockedError(
+        `The connection string must name the database host, for example postgresql://user:password@db.example.com:5432/app. ${unavailable}`,
+      );
+    }
+    for (const host of hosts) {
+      let decoded = host;
+      try {
+        decoded = decodeURIComponent(host);
+      } catch {
+        // Not valid percent-encoding: DNS refuses such a name anyway.
+      }
+      if (decoded.includes('/')) {
+        throw new SsrfBlockedError(
+          `The connection string names a Unix socket instead of a database host. ${unavailable}`,
+        );
+      }
+    }
+    const refuse = (found: Array<{ name: string }>) => {
+      if (found.length === 0) return;
+      const names = [...new Set(found.map((f) => f.name))].join(', ');
+      throw new SsrfBlockedError(
+        `The connection string parameter ${names} is not supported on AnythingMCP Cloud: ` +
+          'put the database host in the address itself, for example postgresql://user:password@db.example.com:5432/app.',
+      );
+    };
+    if (this.isMongodb(baseUrl)) {
+      const refused = new Set<string>(CLOUD_REFUSED_MONGODB_AUTH_MECHANISMS);
+      const mechanism = findConnectionParams(baseUrl, ['authMechanism'], { caseInsensitive: true }).find((p) =>
+        refused.has(p.value.trim().toUpperCase()),
+      );
+      if (mechanism) {
+        throw new SsrfBlockedError(
+          `MongoDB authMechanism ${mechanism.value.trim().toUpperCase()} reads credentials from the server environment. ` +
+            `${unavailable} Use a username and password (SCRAM) instead.`,
+        );
+      }
+      return;
+    }
+    const driver = this.detectDriver(baseUrl);
+    if (driver === 'postgres' && !/^postgres(ql)?:\/\//i.test(baseUrl)) {
+      // Every unrecognised scheme reaches pg, which reads `socket:` (and a
+      // few other shapes) as a Unix socket path.
+      throw new SsrfBlockedError(
+        'Unrecognised connection string scheme. Use postgresql://, mysql://, mssql://, oracle://, hana:// or mongodb://.',
+      );
+    }
+    if (driver === 'postgres') {
+      refuse(findConnectionParams(baseUrl, CLOUD_REFUSED_POSTGRES_PARAMS, { caseInsensitive: true }));
+    } else if (driver === 'mysql') {
+      refuse(findConnectionParams(baseUrl, CLOUD_REFUSED_MYSQL_PARAMS, { caseInsensitive: true }));
+    }
+  }
+
+  /**
+   * Resolve the DNS SRV record of a `mongodb+srv://` host the way the driver
+   * does (`_<srvServiceName>._tcp.<host>`, default service `mongodb`) and
+   * apply the outbound host policy to every target. The TXT record the driver
+   * also reads can only set authSource, replicaSet and loadBalanced (the
+   * driver refuses anything else), so it cannot add a host.
+   */
+  private async assertSafeSrvTargets(baseUrl: string, srvHost: string | undefined): Promise<void> {
+    if (!srvHost || !outboundGuardEnabled()) return;
+    const service =
+      findConnectionParams(baseUrl, ['srvServiceName'], { caseInsensitive: true }).at(-1)?.value || 'mongodb';
+    let records: Array<{ name: string }>;
+    try {
+      records = await dnsPromises.resolveSrv(`_${service}._tcp.${srvHost}`);
+    } catch (e: any) {
+      throw new SsrfBlockedError(
+        `Host not found: '${srvHost}' has no DNS SRV record for mongodb+srv (${e?.code || e?.message || e}). ` +
+          'Check the address in the connector settings.',
+      );
+    }
+    if (records.length === 0) {
+      throw new SsrfBlockedError(
+        `Host not found: '${srvHost}' has no DNS SRV record for mongodb+srv. Check the address in the connector settings.`,
+      );
+    }
+    for (const { name } of records) {
+      await assertSafeOutboundHost(name);
     }
   }
 
