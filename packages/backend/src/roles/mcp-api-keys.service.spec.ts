@@ -99,6 +99,27 @@ describe('McpApiKeysService', () => {
     });
   });
 
+  describe('workspace filter', () => {
+    it('limits list, revoke and delete to one workspace when given', async () => {
+      mockPrisma.mcpApiKey.findMany.mockResolvedValue([]);
+      mockPrisma.mcpApiKey.updateMany.mockResolvedValue({ count: 0 });
+      mockPrisma.mcpApiKey.deleteMany.mockResolvedValue({ count: 0 });
+      await service.listByUser('user-1', 'org-1');
+      expect(mockPrisma.mcpApiKey.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: 'user-1', isSupport: false, organizationId: 'org-1' } }),
+      );
+      await service.revoke('key-1', 'user-1', 'org-1');
+      expect(mockPrisma.mcpApiKey.updateMany).toHaveBeenCalledWith({
+        where: { id: 'key-1', userId: 'user-1', isSupport: false, organizationId: 'org-1' },
+        data: { isActive: false },
+      });
+      await service.deleteKey('key-1', 'user-1', 'org-1');
+      expect(mockPrisma.mcpApiKey.deleteMany).toHaveBeenCalledWith({
+        where: { id: 'key-1', userId: 'user-1', isSupport: false, organizationId: 'org-1' },
+      });
+    });
+  });
+
   describe('revoke', () => {
     it('should set isActive to false for matching id and userId', async () => {
       mockPrisma.mcpApiKey.updateMany.mockResolvedValue({ count: 1 });

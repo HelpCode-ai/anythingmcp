@@ -85,3 +85,61 @@ export function stripConnectionParams(
     removed: [...removed],
   };
 }
+
+/**
+ * Query parameters that make a driver connect somewhere other than the host
+ * named in the connection string, or authenticate with what it finds on the
+ * server itself. On AnythingMCP Cloud a connection string carrying one of them
+ * is refused (see DatabaseEngine.assertCloudConnectionString):
+ *
+ * - pg: `host` replaces the URL host (it may also name a Unix socket
+ *   directory); `hostaddr` is libpq's literal-address override.
+ * - mysql2: `socketPath` connects to a Unix socket instead of the host.
+ * - mongodb: `proxyHost` sends the connection through a SOCKS5 proxy; it is
+ *   checked like a host rather than refused.
+ */
+export const CLOUD_REFUSED_POSTGRES_PARAMS = ['host', 'hostaddr'] as const;
+export const CLOUD_REFUSED_MYSQL_PARAMS = ['socketPath'] as const;
+
+/**
+ * MongoDB authentication mechanisms that take their credentials from the
+ * server's environment rather than from the connection string: MONGODB-AWS
+ * reads AWS environment variables and the instance metadata service,
+ * MONGODB-OIDC can call the cloud provider's metadata endpoint. Refused on
+ * AnythingMCP Cloud.
+ */
+export const CLOUD_REFUSED_MONGODB_AUTH_MECHANISMS = ['MONGODB-AWS', 'MONGODB-OIDC'] as const;
+
+/**
+ * Find the given query parameters in a connection string and return each
+ * occurrence with its decoded value. Keys are decoded the same way as in
+ * {@link stripConnectionParams}, so a percent-escaped key is found too. The
+ * returned `name` is the spelling from `names`.
+ */
+export function findConnectionParams(
+  connectionString: string,
+  names: readonly string[],
+  options: { caseInsensitive?: boolean } = {},
+): Array<{ name: string; value: string }> {
+  const hashAt = connectionString.indexOf('#');
+  const beforeHash = hashAt === -1 ? connectionString : connectionString.slice(0, hashAt);
+  const queryAt = beforeHash.indexOf('?');
+  if (queryAt === -1) return [];
+
+  const norm = (k: string) => (options.caseInsensitive ? k.toLowerCase() : k);
+  const wanted = new Map(names.map((n) => [norm(n), n] as const));
+  const preEncode = / |%[^a-f0-9]|%[a-f0-9][^a-f0-9]/i.test(connectionString);
+
+  const found: Array<{ name: string; value: string }> = [];
+  for (const pair of beforeHash.slice(queryAt + 1).split('&')) {
+    const hit = decodedKeys(pair, preEncode).find((k) => wanted.has(norm(k)));
+    if (hit === undefined) continue;
+    const eq = pair.indexOf('=');
+    let value = '';
+    if (eq !== -1) {
+      for (const v of new URLSearchParams(`x=${pair.slice(eq + 1)}`).values()) value = v;
+    }
+    found.push({ name: wanted.get(norm(hit))!, value });
+  }
+  return found;
+}

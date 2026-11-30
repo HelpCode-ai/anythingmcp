@@ -32,7 +32,29 @@ export type ConnectPageView =
       authorizedAt?: string;
       /** The provider refused this user's sign-in: they must connect again. */
       needsReauth: boolean;
+      /**
+       * How this user connects: a sign-in at the provider (`oauth`, the
+       * default), or by entering their own values of some of the connector's
+       * variables (`variables`: an API key, a token, a login).
+       */
+      mode?: 'oauth' | 'variables';
+      /** `variables`: the fields to fill in. Labels only, never a value. */
+      fields?: ConnectPageField[];
+      /** `variables`: entering values is switched off on this server (USER_VARIABLE_CREDENTIALS). */
+      variablesDisabled?: boolean;
     };
+
+/** One per-user variable as the connect page asks for it. */
+export interface ConnectPageField {
+  name: string;
+  label: string;
+  /** A password field. */
+  secret: boolean;
+  help?: string;
+}
+
+/** The form field a per-user variable is posted in: `v_<NAME>`, so no other form value can be mistaken for one. */
+export const CONNECT_FIELD_PREFIX = 'v_';
 
 export interface ConnectPageInput {
   view: ConnectPageView;
@@ -42,6 +64,8 @@ export interface ConnectPageInput {
   error?: string;
   /** Shown after a successful connection. */
   justConnected?: boolean;
+  /** Shown after the user removed their own values or sign-in. */
+  justRemoved?: boolean;
   trust: TrustRowOptions;
 }
 
@@ -53,6 +77,10 @@ const EXTRA_STYLES = `
   .status.warn { background: #fffbeb; border-color: #fde68a; } .status.warn .dot { background: #d97706; }
   .done { background: #ecfdf3; color: #166534; border: 1px solid #bbf7d0; border-radius: 9px; padding: 10px 12px;
           margin-bottom: 16px; font-size: 14px; line-height: 1.45; }
+  input[type="text"] { width: 100%; height: 42px; border: 1px solid var(--border); border-radius: 9px; padding: 0 12px;
+          font: inherit; font-size: 15px; margin-bottom: 14px; background: #fff; color: var(--text); }
+  .help { font-size: 12.5px; color: var(--text-3); margin: -8px 0 14px; line-height: 1.45; }
+  form.remove { margin-top: 10px; }
   form.inline { display: inline; } form.inline button { min-height: 0; width: auto; padding: 0; border: 0; background: none;
           color: var(--brand); font-size: 13px; font-weight: 500; } form.inline button:hover { background: none; text-decoration: underline; }
 `;
@@ -122,6 +150,8 @@ export function renderConnectPage(input: ConnectPageInput): string {
       Ask a workspace administrator to renew the Enterprise licence.</p>
     <p class="note">Signed in as ${escapeHtml(view.email)}</p>
     ${error}`;
+  } else if (view.mode === 'variables') {
+    ({ title, card } = variablesCard(view, input, csrf, action, error));
   } else {
     const name = escapeHtml(view.connectorName);
     title = `Connect your account to ${view.connectorName}`;
@@ -150,4 +180,64 @@ export function renderConnectPage(input: ConnectPageInput): string {
   }
 
   return renderAuthPage({ title, card, trust: input.trust, extraStyles: EXTRA_STYLES });
+}
+
+/**
+ * A connector whose users enter their own API key, token or login: a form
+ * with one field per per-user variable. Nothing is ever filled in from what
+ * is stored, and the fields are not remembered by the browser.
+ */
+function variablesCard(
+  view: Extract<ConnectPageView, { kind: 'ready' }>,
+  input: ConnectPageInput,
+  csrf: string,
+  action: string,
+  error: string,
+): { title: string; card: string } {
+  const name = escapeHtml(view.connectorName);
+  const title = `Connect your account to ${view.connectorName}`;
+  const since = formatDate(view.authorizedAt);
+  const status = view.connected
+    ? `<div class="status ok"><span class="dot"></span><span>Your access data is saved${since ? ` since ${escapeHtml(since)}` : ''}. Calls to ${name} use your own account.</span></div>`
+    : `<div class="status"><span class="dot"></span><span>Not connected yet. Calls to ${name} need your own access data.</span></div>`;
+  const done = input.justConnected
+    ? `<div class="done" role="status">Saved. You can close this page and go back to your chat.</div>`
+    : input.justRemoved
+      ? `<div class="done" role="status">Removed. Calls to ${name} need your access data again.</div>`
+      : '';
+  const switchForm = view.canSwitch
+    ? `<form class="inline" method="post" action="${action}/switch">${csrf}<button type="submit">Not you?</button></form>`
+    : '';
+  const fields = (view.fields ?? [])
+    .map((field, index) => {
+      const id = `f${index}`;
+      const help = field.help ? `<p class="help">${escapeHtml(field.help)}</p>` : '';
+      return (
+        `<label for="${id}">${escapeHtml(field.label)}</label>` +
+        `<input id="${id}" name="${escapeHtml(CONNECT_FIELD_PREFIX + field.name)}" type="${field.secret ? 'password' : 'text'}" ` +
+        `required maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false"${index === 0 ? ' autofocus' : ''}>` +
+        help
+      );
+    })
+    .join('');
+  const form = view.variablesDisabled
+    ? `<p class="sub">Entering your own access data is switched off on this server. Ask your administrator.</p>`
+    : `<form method="post" action="${action}/variables" autocomplete="off">${csrf}${fields}
+      <button type="submit">${view.connected ? 'Replace my access data' : 'Save and connect'}</button>
+    </form>`;
+  const remove = view.connected
+    ? `<form method="post" action="${action}/remove" class="remove">${csrf}
+      <button type="submit" class="secondary">Remove my access data</button>
+    </form>`
+    : '';
+  const card = `${pair(view.connectorName)}
+    <h1>Connect your own account to ${name}</h1>
+    <p class="sub">Enter your own access data for ${name}. Calls then run with your account, so ${name} shows and
+      records what your own account may see and do.</p>
+    <div class="acct"><span>Signed in as <strong>${escapeHtml(view.email)}</strong></span>${switchForm}</div>
+    ${done}${error}${status}
+    ${form}${remove}
+    <p class="note">AnythingMCP first tries your access data with ${name} and saves it only when it works. It is stored
+      encrypted, used only for your own calls, and never shown again, not even to administrators.</p>`;
+  return { title, card };
 }

@@ -665,6 +665,37 @@ export class RestEngine {
             axiosConfig.data = form;
             axiosConfig.headers = withFormDataHeaders(axiosConfig.headers, form);
             buildBody = buildForm;
+          } else if (encoding === 'binary') {
+            // `bodyEncoding: 'binary'`: the body is the bytes of one file and
+            // nothing else, for APIs that take neither multipart nor JSON
+            // (weclapp's document upload). The mapping holds exactly one
+            // `{ "__file": "$param" }` marker; the file is resolved like a
+            // multipart part (an `amcp-file:` reference or a URL).
+            const keys = Object.keys(bodyMapping);
+            if (fileKeys.size !== 1 || keys.length !== 1) {
+              throw new Error(
+                `bodyEncoding 'binary' needs a bodyMapping with exactly one ` +
+                  `{ "__file": "$param" } field and nothing else.`,
+              );
+            }
+            const value = mapped[keys[0]];
+            const source = isFileMarker(value) ? value.__file : undefined;
+            if (source === undefined || source === null || String(source).trim() === '') {
+              throw new Error(
+                `This tool sends a file: pass its link or an "amcp-file:" reference ` +
+                  `in ${String((bodyMapping[keys[0]] as { __file: unknown }).__file).replace(/^\$/, '')}.`,
+              );
+            }
+            const ref = String(source).trim();
+            const file = isFileRef(ref)
+              ? await this.resolveUploadedFile(ref, config.organizationId)
+              : await fetchFileForUpload(ref);
+            axiosConfig.data = file.buffer;
+            axiosConfig.headers = withBinaryBodyHeaders(
+              axiosConfig.headers,
+              endpointMapping.headers,
+              file.contentType,
+            );
           } else {
             axiosConfig.data = mapped;
           }
@@ -2525,6 +2556,25 @@ function withFormDataHeaders(
     ),
   );
   return { ...kept, ...form.getHeaders() } as AxiosRequestConfig['headers'];
+}
+
+/**
+ * The headers of a raw file body: the file's own media type, unless the tool
+ * itself declares a Content-Type (already resolved into `headers`). A
+ * connector-wide `Content-Type: application/json` would otherwise describe
+ * PDF bytes as JSON.
+ */
+function withBinaryBodyHeaders(
+  headers: AxiosRequestConfig['headers'],
+  toolHeaders: Record<string, string> | undefined,
+  fileContentType: string,
+): AxiosRequestConfig['headers'] {
+  const all = (headers ?? {}) as Record<string, unknown>;
+  if (Object.keys(toolHeaders ?? {}).some((name) => name.toLowerCase() === 'content-type') && hasHeader(all, 'content-type')) {
+    return headers;
+  }
+  const kept = Object.fromEntries(Object.entries(all).filter(([name]) => name.toLowerCase() !== 'content-type'));
+  return { ...kept, 'Content-Type': fileContentType || 'application/octet-stream' } as AxiosRequestConfig['headers'];
 }
 
 const DEFAULT_MAX_FILE_UPLOAD_BYTES = 10 * 1024 * 1024;

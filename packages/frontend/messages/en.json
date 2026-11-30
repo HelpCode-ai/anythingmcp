@@ -1737,6 +1737,39 @@
       "cancel": "Cancel",
       "saving": "Saving…",
       "switch": "Switch"
+    },
+    "variables": {
+      "perUserBody": "Every user enters their own access data (an API key, a token or a login). Calls run with the caller's own account, so the service shows and records what that account may see and do.",
+      "sharedBody": "One set of access data serves every user of this workspace: everyone works as that one account.",
+      "switchToUser": "Let each user enter their own access data (Enterprise)",
+      "dialogTitle": "Let each user enter their own access data",
+      "dialogBody": "Pick the variables every user fills in for themselves, usually the API key or token. Settings such as the address or tenant stay shared. The connection test must pass with the current values and fail with wrong ones, because it checks each user's entry.",
+      "dialogWhich": "Entered by each user",
+      "dialogFallback": "Use the connector's own values for users who have not entered theirs",
+      "dialogFallbackHint": "Off by default. When off, the connector's own values of these variables are removed and a user without their own gets a link to enter them.",
+      "savedStatus": "Your access data is saved",
+      "savedSince": "Your access data is saved since {date}",
+      "notSaved": "Not connected yet",
+      "fallbackOn": "Shared fallback on",
+      "fallbackOnHint": "Users who have not entered their own access data use the connector's shared values.",
+      "fallbackTurnOn": "Allow shared fallback",
+      "fallbackTurnOff": "Turn off shared fallback",
+      "disabled": "Entering your own access data is switched off on this server.",
+      "keepPlaceholder": "Enter new values to replace the saved ones",
+      "save": "Save and connect",
+      "replace": "Replace my access data",
+      "checking": "Checking…",
+      "remove": "Remove my access data",
+      "saved": "Saved. Your calls now use your own account.",
+      "saveError": "Could not save your access data.",
+      "storageNote": "Your entry is tried with the service first and saved only when it works. It is stored encrypted, used only for your own calls, and never shown again, not even to administrators."
+    },
+    "users": {
+      "title": "{count, plural, =0 {Nobody connected yet} one {# user connected} other {# users connected}}",
+      "none": "No user has connected their own account yet.",
+      "since": "since {date}",
+      "incomplete": "needs to enter new values",
+      "note": "Only who connected and when. Nobody can read a user's access data back."
     }
   },
   "webhook": {

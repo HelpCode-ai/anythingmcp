@@ -56,7 +56,11 @@ import {
 } from '../common/connect-page.util';
 import { connectorOAuthCallbackUrl, startConnectorAuthorization } from './connector-authorization';
 import { connectorPageUrl } from '../common/url.util';
-import { renderConnectPage, type ConnectPageView } from './connect-page';
+import { CONNECT_FIELD_PREFIX, renderConnectPage, type ConnectPageView } from './connect-page';
+import { userVariableCredentialsEnabled, userVariableNames } from './user-credential.util';
+import { describeUserVariables } from './user-variable-fields.util';
+import { saveOwnUserVariables } from './user-variable-save.util';
+import { MemberVisibilityService, canSeeConnector } from '../settings/member-visibility.service';
 
 /** The connect page's double-submit CSRF cookie. */
 const CONNECT_CSRF_COOKIE = 'connect_csrf';
@@ -102,6 +106,8 @@ export class McpOAuthCallbackController {
     @Optional() private readonly sso?: SsoService,
     @Optional() private readonly edition?: EditionService,
     @Optional() private readonly deployment?: DeploymentService,
+    // A restricted member connects only to a connector they may see.
+    @Optional() private readonly visibility?: MemberVisibilityService,
   ) {}
 
   private frontendUrl(): string {
@@ -334,6 +340,7 @@ export class McpOAuthCallbackController {
     @Param('connectorId') connectorId: string,
     @Query('error') rawError: unknown,
     @Query('connected') rawConnected: unknown,
+    @Query('removed') rawRemoved: unknown,
     @Req() req: Request,
     @Res() res: Response,
   ) {
@@ -341,6 +348,7 @@ export class McpOAuthCallbackController {
     return this.sendConnectPage(req, res, connectorId, context.view, {
       error: singleQueryValue(rawError)?.slice(0, 400),
       justConnected: singleQueryValue(rawConnected) === '1',
+      justRemoved: singleQueryValue(rawRemoved) === '1',
       status: context.view.kind === 'unavailable' ? 404 : 200,
     });
   }
@@ -395,7 +403,7 @@ export class McpOAuthCallbackController {
   ) {
     if (!this.connectCsrfValid(req, body)) return this.backToConnectPage(res, connectorId, { error: 'This page expired. Try again.' });
     const context = await this.connectContext(req, connectorId);
-    if (context.view.kind !== 'ready' || !context.connector || !context.user) {
+    if (context.view.kind !== 'ready' || context.view.mode !== 'oauth' || !context.connector || !context.user) {
       return this.backToConnectPage(res, connectorId);
     }
     try {
@@ -423,6 +431,66 @@ export class McpOAuthCallbackController {
         error: 'The provider could not be reached. Try again in a moment.',
       });
     }
+  }
+
+  /**
+   * A connector whose users enter their own API key, token or login: save
+   * this user's values. They are tried with the connection test and stored,
+   * encrypted, only when it passes. Nothing typed is ever sent back: an
+   * error is shown without the values, and the fields come back empty.
+   */
+  @Post('auth/connect/:connectorId/variables')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiExcludeEndpoint()
+  async connectPageVariables(
+    @Param('connectorId') connectorId: string,
+    @Body() body: Record<string, unknown> | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    if (!this.connectCsrfValid(req, body)) return this.backToConnectPage(res, connectorId, { error: 'This page expired. Try again.' });
+    const context = await this.connectContext(req, connectorId);
+    if (context.view.kind !== 'ready' || context.view.mode !== 'variables' || !context.connector || !context.user) {
+      return this.backToConnectPage(res, connectorId);
+    }
+    // Only the fields of this connector's per-user variables, by their
+    // prefixed names; anything else in the form is ignored.
+    const values: Record<string, unknown> = {};
+    for (const name of userVariableNames(context.connector.config)) {
+      const raw = body?.[`${CONNECT_FIELD_PREFIX}${name}`];
+      if (raw !== undefined) values[name] = raw;
+    }
+    const saved = await saveOwnUserVariables(
+      { connectorsService: this.connectorsService, userCredentials: this.userCredentials, edition: this.edition },
+      context.connector,
+      context.user.id,
+      values,
+      { via: 'connect_page', ip: req.ip ?? null, userAgent: req.headers['user-agent'] ?? null },
+    );
+    if (!saved.ok) return this.backToConnectPage(res, connectorId, { error: saved.message.slice(0, 400) });
+    return this.backToConnectPage(res, connectorId, { connected: '1' });
+  }
+
+  @Post('auth/connect/:connectorId/remove')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiExcludeEndpoint()
+  async connectPageRemove(
+    @Param('connectorId') connectorId: string,
+    @Body() body: { csrf?: unknown } | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    if (!this.connectCsrfValid(req, body)) return this.backToConnectPage(res, connectorId, { error: 'This page expired. Try again.' });
+    const context = await this.connectContext(req, connectorId);
+    if (context.view.kind !== 'ready' || !context.connector || !context.user || !this.userCredentials) {
+      return this.backToConnectPage(res, connectorId);
+    }
+    await this.userCredentials.remove(context.connector.id, context.connector.organizationId, context.user.id, {
+      via: 'connect_page',
+      ip: req.ip ?? null,
+      userAgent: req.headers['user-agent'] ?? null,
+    });
+    return this.backToConnectPage(res, connectorId, { removed: '1' });
   }
 
   @Post('auth/connect/:connectorId/switch')
@@ -518,15 +586,38 @@ export class McpOAuthCallbackController {
 
     const member = await this.prisma.organizationMember.findFirst({
       where: { userId: user.id, organizationId: connector.organizationId, deactivatedAt: null },
-      select: { id: true },
+      select: { id: true, role: true },
     });
     if (!member) return { view: { kind: 'unavailable' } };
+
+    // In a workspace with restricted member visibility, a member enters their
+    // own values only on a connector they may see in the dashboard (the 404
+    // of the API routes). A provider sign-in keeps today's rule: a new
+    // per-user MCP connector has no tools before its first sign-in, so no
+    // role could reach it and nobody could make that first sign-in.
+    if (this.visibility && userVariableNames(connector.config).length > 0) {
+      const scope = await this.visibility.scopeFor({
+        sub: user.id,
+        role: String(member.role),
+        organizationId: connector.organizationId,
+      });
+      if (scope.restricted && !canSeeConnector(scope, { userId: connector.userId, tools: connector.tools })) {
+        return { view: { kind: 'unavailable' } };
+      }
+    }
 
     if (!(await this.edition?.hasEnterprise(connector.organizationId))) {
       return { view: { kind: 'not-licensed', connectorName: connector.name, email: user.email }, connector };
     }
 
-    const status = await this.userCredentials.status(connector.id, connector.organizationId, user.id);
+    const fields = describeUserVariables(connector.config);
+    const variables = fields.length > 0;
+    const status = await this.userCredentials.status(
+      connector.id,
+      connector.organizationId,
+      user.id,
+      fields.map((field) => field.name),
+    );
     return {
       view: {
         kind: 'ready',
@@ -536,6 +627,18 @@ export class McpOAuthCallbackController {
         connected: status.connected,
         ...(status.authorizedAt ? { authorizedAt: status.authorizedAt } : {}),
         needsReauth: status.authStatus === 'needs_reauth',
+        mode: variables ? 'variables' : 'oauth',
+        ...(variables
+          ? {
+              fields: fields.map((field) => ({
+                name: field.name,
+                label: field.label,
+                secret: field.secret,
+                ...(field.help ? { help: field.help } : {}),
+              })),
+              variablesDisabled: !userVariableCredentialsEnabled(),
+            }
+          : {}),
       },
       connector,
       user,
@@ -559,9 +662,13 @@ export class McpOAuthCallbackController {
         envVars: true,
         config: true,
         headers: true,
+        userId: true,
+        tools: { select: { id: true } },
       },
     });
-    if (!connector || connector.credentialScope !== 'USER' || connector.authType !== 'OAUTH2') return null;
+    if (!connector || connector.credentialScope !== 'USER') return null;
+    // A provider sign-in, or per-user values of some of its variables.
+    if (connector.authType !== 'OAUTH2' && userVariableNames(connector.config).length === 0) return null;
     return connector;
   }
 
@@ -570,7 +677,7 @@ export class McpOAuthCallbackController {
     res: Response,
     connectorId: string,
     view: ConnectPageView,
-    opts: { error?: string; justConnected?: boolean; status?: number },
+    opts: { error?: string; justConnected?: boolean; justRemoved?: boolean; status?: number },
   ) {
     // A fresh double-submit CSRF token for the page's forms.
     const csrfToken = randomBytes(32).toString('base64url');
@@ -586,6 +693,7 @@ export class McpOAuthCallbackController {
         action: `${CONNECT_PAGE_PATH}/${encodeURIComponent(connectorId)}`,
         ...(opts.error ? { error: opts.error } : {}),
         ...(opts.justConnected ? { justConnected: true } : {}),
+        ...(opts.justRemoved ? { justRemoved: true } : {}),
         trust: { cloud: !!this.deployment?.isCloud() },
       }),
     );
@@ -707,7 +815,9 @@ export class McpOAuthCallbackController {
         throw new GoneException('Per-user sign-in is not available on this server.');
       }
       await this.connectorsService.updateAuthConfigMerge(flow.connectorId, clientSettings);
-      await this.userCredentials.store(current, flow.userId, issued);
+      await this.userCredentials.store(current, flow.userId, issued, {
+        via: flow.completeOn === 'connect-page' ? 'connect_page' : 'dashboard',
+      });
       this.logger.log(`Stored the user's own sign-in for connector ${flow.connectorId}`);
     } else {
       await this.connectorsService.updateAuthConfigMerge(flow.connectorId, {

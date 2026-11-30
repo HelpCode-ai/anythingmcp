@@ -6,7 +6,7 @@
   "category": "erp",
   "icon": "weclapp",
   "docsUrl": "https://www.weclapp.com/api/",
-  "instructions": "weclapp is a cloud ERP for small and mid-sized companies. This connector reads and writes weclapp through the REST API v2: parties (customers, suppliers, contact persons, leads), quotations, sales orders, sales invoices, articles and stock, purchase orders, tasks, comments and time records. Recurring invoices and opportunities are read-only. Open items, stock movements, production orders and the translated texts of a record are read with `weclapp_list_sales_open_items`, `weclapp_list_warehouse_stock_movements`, `weclapp_list_production_orders` and `weclapp_get_property_translations`. Notifications, the shop and service integrations and the active sales channels are read with `weclapp_list_notifications`, `weclapp_list_external_connections`, `weclapp_get_external_connection` and `weclapp_list_active_sales_channels`.\n\n**Getting credentials**\n1. In weclapp, open your user menu → **My settings** → **API** and copy the API token into `WECLAPP_API_TOKEN`. Each user has one token; generating a new one invalidates the old one.\n2. Set `WECLAPP_TENANT` to the first part of your weclapp address only: for `acme.weclapp.com`, enter `acme`. Requests go to `https://acme.weclapp.com/webapp/api/v2` with the token in the `AuthenticationToken` header.\n\n**Permissions follow the user**: the token acts as the weclapp user it belongs to, so records that user's role cannot see are missing from the results. Use a user with read access to sales, CRM and articles, and write access to whatever the AI should change. A write the user's role does not allow answers 403.\n\n**Finding records**: get tools take the internal id, a numeric string such as `\"3346\"`, not the document number. To find a document by its number, filter the list tool: `orderNumber-eq=SO-1042`, `invoiceNumber-eq=RE-1042`, `quotationNumber-eq=AN-1042`, `articleNumber-eq=A5101`. Customers and suppliers both live under `/party`: filter with `customer-eq=true` or `supplier-eq=true`.\n\n**Filter syntax**: `filter` is sent as query parameters written `property-operator=value` and joined with `&`, e.g. `paymentStatus-eq=OPEN&dueDate-lt=1767225600000`. Operators: `eq`, `ne`, `lt`, `gt`, `le`, `ge`, `like`, `ilike`, `in`, `notin`, `null`, `notnull`. `-null` and `-notnull` take an empty value (`customerNumber-notnull=`); `-in` takes a bracketed list. A property name that does not exist returns HTTP 400, in `filter` and in `properties` alike. Sales documents have no `customerName`: the name is in `recordAddress`, the link is `customerId`.\n\n**Data formats**: dates are Unix epoch milliseconds, in responses and in filters (2026-01-01 00:00 UTC is `1767225600000`). For a calendar date (invoice, delivery, expiry date) send 00:00 Europe/Berlin of that day (2026-01-01 is `1767222000000`) so the date does not move by a day. Prices and quantities come back as decimal strings such as `\"119.00\"`. Unpaid invoices are `paymentStatus-eq=OPEN`, cancelled ones `status-eq=CANCELLED`, credit notes `salesInvoiceType-eq=CREDIT_NOTE`: leave credit notes out when adding up revenue.\n\n**Pagination and limits**: `page` starts at 1; `pageSize` defaults to 100 and is capped at 1000. Fetch the next page until a page returns fewer rows than `pageSize`. Leave `properties` empty: every field comes back, and a guessed field name fails the whole call with 400 \"unknown property\". When a list must be trimmed, use only the field names listed in that tool's `properties` description. weclapp has no fixed rate limit, but it queues requests under heavy load and answers HTTP 429 after 30 seconds in the queue: wait, then retry.\n\n**Recurring invoices**: `/recurringInvoice` is not part of weclapp's published OpenAPI file. If `weclapp_list_recurring_invoices` returns 404 on a tenant, the resource is not available there; invoices generated from a recurring invoice still carry its `recurringInvoiceId`.\n\n**Writing to weclapp**: every write tool changes the live ERP. Read the record first, tell the user what will change, and wait for their confirmation. The delete tools are installed switched off. If a write tool named here is missing, the connector was set up before it existed: ask the user to apply the connector update in AnythingMCP.\n- Partial updates: the `weclapp_edit_*` tools send `PUT` with `ignoreMissingProperties=true`, weclapp's documented way to change single fields, so fields you leave out keep their values. Send only what changes: read-only fields such as `createdDate`, `statusHistory` or amounts are refused with HTTP 400 (\"property ... is read-only\"), so never copy a whole record back.\n- Lists are replaced, not merged: when you send `addresses`, `contacts`, `partyEmailAddresses`, `orderItems`, `quotationItems` or `articlePrices`, include every entry to keep by its `id` (the id alone keeps it unchanged) and new entries without an id. An entry you leave out is deleted.\n- Optimistic locking: pass the record's `version` from your last read and weclapp refuses the change with HTTP 409 \"optimistic lock error\" if someone changed it meanwhile; read again and retry. Without `version` the check is skipped.\n- `dryRun: true` on create, edit and delete tools makes weclapp validate the request and answer without saving.\n- References are ids (`customerId`, `responsibleUserId`, `unitId`, `warehouseId`...). `weclapp_get_current_user` returns the token's own user. `weclapp_list_reference_data` lists users, warehouses, storage places, units, taxes, currencies, payment terms and the other lists those ids point to. `weclapp_get_reference_record` reads one of those records by id (e.g. the tax rate behind a `taxId`).\n- Decimals are sent as strings (`\"quantity\": \"2\"`, `\"unitPrice\": \"119.00\"`) and dates as epoch milliseconds. A position with your own price needs `manualUnitPrice: true` next to `unitPrice`.\n- Status changes: `weclapp_set_sales_order_status` sends the status alone (weclapp refuses a reopen combined with other changes), `weclapp_cancel_sales_order` cancels or closes an order, `weclapp_set_quotation_status` uses weclapp's quotation status action. `weclapp_invoice_sales_order` creates a draft invoice from an order; every call creates another one.\n- Single-field shortcuts: `weclapp_set_sales_invoice_responsible`, `weclapp_set_sales_order_responsible` and `weclapp_set_party_responsible` change only the responsible user. They do the same as the `weclapp_edit_*` tools with `{\"responsibleUserId\": ...}`, with less room for a wrong body.\n- Purchasing master data: `weclapp_add_supply_source` (supplier + purchase price for an article), `weclapp_add_manufacturer` and `weclapp_add_article_item_group` create records that articles and documents then reference by id.\n- Receivables: `weclapp_list_sales_open_items` lists the open items of sales invoices (filter `salesInvoiceId-eq=...`). `weclapp_set_sales_open_item_payment_state` marks one as PAID or UNPAID; it is installed switched off because it changes what customers owe, so turn it on only for users who reconcile payments, and only after the payment was checked.\n- E-mail addresses for documents: `weclapp_set_party_emails` maintains a party's `partyEmailAddresses` and picks the entry used for orders, invoices, quotations, delivery notes, dunning and purchasing. A new address takes two calls: add the entry, then assign its new id.\n- Stock is changed by bookings (`weclapp_book_stock_in`, `weclapp_book_stock_out`), not by editing the article; they take effect at once.\n\n**Shipping, stock, production and purchasing**\n- Shipments: `weclapp_create_shipment_from_sales_order` turns a confirmed sales order into a shipment; `weclapp_find_shipments` (filter `mainSalesOrderId-eq=<id>`), `weclapp_get_shipment` and `weclapp_edit_shipment` (tracking number, weight, carrier) follow it up. `weclapp_download_delivery_note_pdf` and `weclapp_download_sales_invoice_pdf` hand over the latest printed PDF as a file; they answer 404 while no document was printed.\n- Stock on hand is in `weclapp_find_warehouse_stock` (one row per article, storage place and batch), not on the article. `weclapp_book_stock_transfer` moves stock between storage places at once. Batches are read with `weclapp_find_batch_numbers` / `weclapp_read_batch_number` and their expiry date changed with `weclapp_edit_batch_number`.\n- Production: `weclapp_list_requisitions` shows the demand of the material planning run (`weclapp_run_material_planning` recalculates it), `weclapp_convert_requisition_to_production_order` turns a requisition into a production order, `weclapp_add_production_order`, `weclapp_get_production_order` and `weclapp_edit_production_order` create, read and change production orders. A new production order starts in ENTRY_IN_PROGRESS and gets its components only as sent in `productionOrderItems` (`quantity`, not `targetQuantity`). Its status cannot be changed through the API, and finished goods with a batch are reported in the weclapp interface. `weclapp_add_shipment` creates internal deliveries, e.g. material sent to a contract manufacturer.\n- Purchasing: `weclapp_add_purchase_order` creates an order, `weclapp_set_purchase_order_status` confirms it (CONFIRMED), `weclapp_change_purchase_order` changes it and `weclapp_close_purchase_order` closes it after a partial delivery. `weclapp_find_supply_sources` and `weclapp_change_supply_source` maintain supply sources.\n- Incoming goods: `weclapp_create_incoming_goods_from_purchase_order` creates them linked to the order (mandatory custom attributes in `customAttributes`), `weclapp_edit_incoming_goods` splits positions per pallet and sets the delivery note number, `weclapp_read_incoming_bookings` + `weclapp_enter_incoming_bookings` enter batches, expiry dates and storage places. `weclapp_add_incoming_goods` creates incoming goods without an order.\n- Purchase invoices (Eingangsrechnungen): `weclapp_create_purchase_invoice_from_purchase_order` (order in status CONFIRMED; also prepayment and final invoices), `weclapp_create_purchase_invoice_from_incoming_goods`, or `weclapp_record_purchase_invoice` for invoices without an order, freight-only invoices and credit notes. `weclapp_edit_purchase_invoice` sets due date, expense accounts and cost centres; the status stays NEW for accounting. Positions with your own price need `manualUnitPrice: true`.\n- Documents: `weclapp_list_documents` lists the files attached to a record and `weclapp_download_document` hands one over. Uploading files to weclapp is not available yet.\n- No dry run: these tools write at once even when `dryRun` is sent, so confirm every call with the user: `weclapp_set_purchase_order_status`, `weclapp_close_purchase_order`, `weclapp_create_incoming_goods_from_purchase_order`, `weclapp_enter_incoming_bookings`, `weclapp_create_purchase_invoice_from_purchase_order`, `weclapp_create_purchase_invoice_from_incoming_goods`, `weclapp_fast_production_booking`, `weclapp_invoice_sales_order`, `weclapp_create_shipment_from_sales_order`, `weclapp_book_stock_in`, `weclapp_book_stock_out` and `weclapp_book_stock_transfer`.\n- Payables: `weclapp_find_purchase_orders`, `weclapp_read_purchase_order`, `weclapp_find_incoming_goods`, `weclapp_read_incoming_goods`, `weclapp_list_purchase_invoices`, `weclapp_read_purchase_invoice` and `weclapp_find_purchase_open_items` only read. `weclapp_set_purchase_open_item_payment_state` and `weclapp_apply_bank_transaction_to_purchase_open_item` (with a transaction from `weclapp_find_bank_transactions`) change payables, send no money and are installed switched off.\n- `weclapp_read_sales_order` and `weclapp_read_sales_invoice` read one document by id, `weclapp_find_article_prices` the price list, `weclapp_list_variant_articles` product families, and `weclapp_count_records` counts a filtered list without loading it.\n\n**Cloud reachability**: `*.weclapp.com` is publicly reachable over HTTPS.",
+  "instructions": "weclapp is a cloud ERP for small and mid-sized companies. This connector reads and writes weclapp through the REST API v2: parties (customers, suppliers, contact persons, leads), quotations, sales orders, sales invoices, articles and stock, purchase orders, tasks, comments and time records. Recurring invoices and opportunities are read-only. Open items, stock movements, production orders and the translated texts of a record are read with `weclapp_list_sales_open_items`, `weclapp_list_warehouse_stock_movements`, `weclapp_list_production_orders` and `weclapp_get_property_translations`. Notifications, the shop and service integrations and the active sales channels are read with `weclapp_list_notifications`, `weclapp_list_external_connections`, `weclapp_get_external_connection` and `weclapp_list_active_sales_channels`.\n\n**Getting credentials**\n1. In weclapp, open your user menu → **My settings** → **API** and copy the API token into `WECLAPP_API_TOKEN`. Each user has one token; generating a new one invalidates the old one.\n2. Set `WECLAPP_TENANT` to the first part of your weclapp address only: for `acme.weclapp.com`, enter `acme`. Requests go to `https://acme.weclapp.com/webapp/api/v2` with the token in the `AuthenticationToken` header.\n\n**Permissions follow the user**: the token acts as the weclapp user it belongs to, so records that user's role cannot see are missing from the results. Use a user with read access to sales, CRM and articles, and write access to whatever the AI should change. A write the user's role does not allow answers 403.\n\n**Finding records**: get tools take the internal id, a numeric string such as `\"3346\"`, not the document number. To find a document by its number, filter the list tool: `orderNumber-eq=SO-1042`, `invoiceNumber-eq=RE-1042`, `quotationNumber-eq=AN-1042`, `articleNumber-eq=A5101`. Customers and suppliers both live under `/party`: filter with `customer-eq=true` or `supplier-eq=true`.\n\n**Filter syntax**: `filter` is sent as query parameters written `property-operator=value` and joined with `&`, e.g. `paymentStatus-eq=OPEN&dueDate-lt=1767225600000`. Operators: `eq`, `ne`, `lt`, `gt`, `le`, `ge`, `like`, `ilike`, `in`, `notin`, `null`, `notnull`. `-null` and `-notnull` take an empty value (`customerNumber-notnull=`); `-in` takes a bracketed list. A property name that does not exist returns HTTP 400, in `filter` and in `properties` alike. Sales documents have no `customerName`: the name is in `recordAddress`, the link is `customerId`.\n\n**Data formats**: dates are Unix epoch milliseconds, in responses and in filters (2026-01-01 00:00 UTC is `1767225600000`). For a calendar date (invoice, delivery, expiry date) send 00:00 Europe/Berlin of that day (2026-01-01 is `1767222000000`) so the date does not move by a day. Prices and quantities come back as decimal strings such as `\"119.00\"`. Unpaid invoices are `paymentStatus-eq=OPEN`, cancelled ones `status-eq=CANCELLED`, credit notes `salesInvoiceType-eq=CREDIT_NOTE`: leave credit notes out when adding up revenue.\n\n**Pagination and limits**: `page` starts at 1; `pageSize` defaults to 100 and is capped at 1000. Fetch the next page until a page returns fewer rows than `pageSize`. Leave `properties` empty: every field comes back, and a guessed field name fails the whole call with 400 \"unknown property\". When a list must be trimmed, use only the field names listed in that tool's `properties` description. weclapp has no fixed rate limit, but it queues requests under heavy load and answers HTTP 429 after 30 seconds in the queue: wait, then retry.\n\n**Recurring invoices**: `/recurringInvoice` is not part of weclapp's published OpenAPI file. If `weclapp_list_recurring_invoices` returns 404 on a tenant, the resource is not available there; invoices generated from a recurring invoice still carry its `recurringInvoiceId`.\n\n**Writing to weclapp**: every write tool changes the live ERP. Read the record first, tell the user what will change, and wait for their confirmation. The delete tools are installed switched off. If a write tool named here is missing, the connector was set up before it existed: ask the user to apply the connector update in AnythingMCP.\n- Partial updates: the `weclapp_edit_*` tools send `PUT` with `ignoreMissingProperties=true`, weclapp's documented way to change single fields, so fields you leave out keep their values. Send only what changes: read-only fields such as `createdDate`, `statusHistory` or amounts are refused with HTTP 400 (\"property ... is read-only\"), so never copy a whole record back.\n- Lists are replaced, not merged: when you send `addresses`, `contacts`, `partyEmailAddresses`, `orderItems`, `quotationItems` or `articlePrices`, include every entry to keep by its `id` (the id alone keeps it unchanged) and new entries without an id. An entry you leave out is deleted.\n- Optimistic locking: pass the record's `version` from your last read and weclapp refuses the change with HTTP 409 \"optimistic lock error\" if someone changed it meanwhile; read again and retry. Without `version` the check is skipped.\n- `dryRun: true` on create, edit and delete tools makes weclapp validate the request and answer without saving.\n- References are ids (`customerId`, `responsibleUserId`, `unitId`, `warehouseId`...). `weclapp_get_current_user` returns the token's own user. `weclapp_list_reference_data` lists users, warehouses, storage places, units, taxes, currencies, payment terms and the other lists those ids point to. `weclapp_get_reference_record` reads one of those records by id (e.g. the tax rate behind a `taxId`).\n- Decimals are sent as strings (`\"quantity\": \"2\"`, `\"unitPrice\": \"119.00\"`) and dates as epoch milliseconds. A position with your own price needs `manualUnitPrice: true` next to `unitPrice`.\n- Status changes: `weclapp_set_sales_order_status` sends the status alone (weclapp refuses a reopen combined with other changes), `weclapp_cancel_sales_order` cancels or closes an order, `weclapp_set_quotation_status` uses weclapp's quotation status action. `weclapp_invoice_sales_order` creates a draft invoice from an order; every call creates another one.\n- Single-field shortcuts: `weclapp_set_sales_invoice_responsible`, `weclapp_set_sales_order_responsible` and `weclapp_set_party_responsible` change only the responsible user. They do the same as the `weclapp_edit_*` tools with `{\"responsibleUserId\": ...}`, with less room for a wrong body.\n- Purchasing master data: `weclapp_add_supply_source` (supplier + purchase price for an article), `weclapp_add_manufacturer` and `weclapp_add_article_item_group` create records that articles and documents then reference by id.\n- Receivables: `weclapp_list_sales_open_items` lists the open items of sales invoices (filter `salesInvoiceId-eq=...`). `weclapp_set_sales_open_item_payment_state` marks one as PAID or UNPAID; it is installed switched off because it changes what customers owe, so turn it on only for users who reconcile payments, and only after the payment was checked.\n- E-mail addresses for documents: `weclapp_set_party_emails` maintains a party's `partyEmailAddresses` and picks the entry used for orders, invoices, quotations, delivery notes, dunning and purchasing. A new address takes two calls: add the entry, then assign its new id.\n- Stock is changed by bookings (`weclapp_book_stock_in`, `weclapp_book_stock_out`), not by editing the article; they take effect at once.\n\n**Shipping, stock, production and purchasing**\n- Shipments: `weclapp_create_shipment_from_sales_order` turns a confirmed sales order into a shipment; `weclapp_find_shipments` (filter `mainSalesOrderId-eq=<id>`), `weclapp_get_shipment` and `weclapp_edit_shipment` (tracking number, weight, carrier) follow it up. `weclapp_download_delivery_note_pdf` and `weclapp_download_sales_invoice_pdf` hand over the latest printed PDF as a file; they answer 404 while no document was printed.\n- Stock on hand is in `weclapp_find_warehouse_stock` (one row per article, storage place and batch), not on the article. `weclapp_book_stock_transfer` moves stock between storage places at once. Batches are read with `weclapp_find_batch_numbers` / `weclapp_read_batch_number` and their expiry date changed with `weclapp_edit_batch_number`.\n- Production: `weclapp_list_requisitions` shows the demand of the material planning run (`weclapp_run_material_planning` recalculates it), `weclapp_convert_requisition_to_production_order` turns a requisition into a production order, `weclapp_add_production_order`, `weclapp_get_production_order` and `weclapp_edit_production_order` create, read and change production orders. A new production order starts in ENTRY_IN_PROGRESS and gets its components only as sent in `productionOrderItems` (`quantity`, not `targetQuantity`). Through weclapp's API v3, `weclapp_create_production_order_v3` creates one with its components and their `componentQuantity`, and `weclapp_update_production_order_v3` (after `weclapp_get_production_order_v3`) changes component quantities and the status. Finished goods with a batch are reported in the weclapp interface. `weclapp_add_shipment` creates internal deliveries, e.g. material sent to a contract manufacturer.\n- Purchasing: `weclapp_add_purchase_order` creates an order, `weclapp_set_purchase_order_status` confirms it (CONFIRMED), `weclapp_change_purchase_order` changes it and `weclapp_close_purchase_order` closes it after a partial delivery. `weclapp_find_supply_sources` and `weclapp_change_supply_source` maintain supply sources.\n- Incoming goods: `weclapp_create_incoming_goods_from_purchase_order` creates them linked to the order (mandatory custom attributes in `customAttributes`), `weclapp_edit_incoming_goods` splits positions per pallet and sets the delivery note number, `weclapp_read_incoming_bookings` + `weclapp_enter_incoming_bookings` enter batches, expiry dates and storage places. `weclapp_add_incoming_goods` creates incoming goods without an order.\n- Purchase invoices (Eingangsrechnungen): `weclapp_create_purchase_invoice_from_purchase_order` (order in status CONFIRMED; also prepayment and final invoices), `weclapp_create_purchase_invoice_from_incoming_goods`, or `weclapp_record_purchase_invoice` for invoices without an order, freight-only invoices and credit notes. `weclapp_edit_purchase_invoice` sets due date, expense accounts and cost centres; the status stays NEW for accounting. Positions with your own price need `manualUnitPrice: true`.\n- Documents: `weclapp_list_documents` lists the files attached to a record and `weclapp_download_document` hands one over. `weclapp_upload_document` attaches a file (order confirmation, invoice PDF, delivery note, certificate) to a record; the file comes as a link or as an `amcp-file:` reference from `file_upload_link`. `weclapp_process_purchase_invoice_document` (installed switched off) lets weclapp create a new purchase invoice from the PDF with its own recognition.\n- No dry run: these tools write at once even when `dryRun` is sent, so confirm every call with the user: `weclapp_set_purchase_order_status`, `weclapp_close_purchase_order`, `weclapp_create_incoming_goods_from_purchase_order`, `weclapp_enter_incoming_bookings`, `weclapp_create_purchase_invoice_from_purchase_order`, `weclapp_create_purchase_invoice_from_incoming_goods`, `weclapp_fast_production_booking`, `weclapp_upload_document`, `weclapp_process_purchase_invoice_document`, `weclapp_invoice_sales_order`, `weclapp_create_shipment_from_sales_order`, `weclapp_book_stock_in`, `weclapp_book_stock_out` and `weclapp_book_stock_transfer`.\n- Payables: `weclapp_find_purchase_orders`, `weclapp_read_purchase_order`, `weclapp_find_incoming_goods`, `weclapp_read_incoming_goods`, `weclapp_list_purchase_invoices`, `weclapp_read_purchase_invoice` and `weclapp_find_purchase_open_items` only read. `weclapp_set_purchase_open_item_payment_state` and `weclapp_apply_bank_transaction_to_purchase_open_item` (with a transaction from `weclapp_find_bank_transactions`) change payables, send no money and are installed switched off.\n- `weclapp_read_sales_order` and `weclapp_read_sales_invoice` read one document by id, `weclapp_find_article_prices` the price list, `weclapp_list_variant_articles` product families, and `weclapp_count_records` counts a filtered list without loading it.\n\n**Cloud reachability**: `*.weclapp.com` is publicly reachable over HTTPS.",
   "requiredEnvVars": [
     "WECLAPP_TENANT",
     "WECLAPP_API_TOKEN"
@@ -4097,7 +4097,7 @@
     },
     {
       "name": "weclapp_add_production_order",
-      "description": "Create a production order (Fertigungsauftrag): what to make, how many, in which warehouse and when. weclapp creates it in status ENTRY_IN_PROGRESS (it refuses NEW or no status on create) and does NOT fill the components from the bill of materials: send them in productionOrderItems, or use the weclapp interface (\"Positionen aus Stückliste\") for recipes scaled per unit. Picks per batch are set afterwards with weclapp_edit_production_order. A dry run does not check the status rule. Returns the new production order with its id. Confirm article, quantity, warehouse and dates with the user before creating.",
+      "description": "Create a production order (Fertigungsauftrag): what to make, how many, in which warehouse and when. weclapp creates it in status ENTRY_IN_PROGRESS (it refuses NEW or no status on create) and does NOT fill the components from the bill of materials: send them in productionOrderItems, or use the weclapp interface (\"Positionen aus Stückliste\") for recipes scaled per unit. Picks per batch are set afterwards with weclapp_edit_production_order. A dry run does not check the status rule. For components with their own quantities use weclapp_create_production_order_v3. Returns the new production order with its id. Confirm article, quantity, warehouse and dates with the user before creating.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4209,6 +4209,153 @@
       "endpointMapping": {
         "method": "PUT",
         "path": "/productionOrder/id/{productionOrderId}",
+        "encodePathParams": true,
+        "queryParams": {
+          "ignoreMissingProperties": "true",
+          "dryRun": "$dryRun"
+        },
+        "bodyMapping": {
+          "__merge": "$fields",
+          "version": "$version"
+        }
+      }
+    },
+    {
+      "name": "weclapp_get_production_order_v3",
+      "description": "Read one production order through weclapp's API v3: status, quantities, dates and the components with their id, positionNumber and componentQuantity, as weclapp_update_production_order_v3 needs them. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productionOrderId": {
+            "type": "string",
+            "description": "The weclapp production order ID (numeric string), not the production order number (find it with weclapp_list_production_orders, filter productionOrderNumber-eq=...)."
+          }
+        },
+        "required": [
+          "productionOrderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://{{WECLAPP_TENANT}}.weclapp.com/webapp/api/v3/productionOrder/id/{productionOrderId}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "weclapp_create_production_order_v3",
+      "description": "Create a production order (Fertigungsauftrag) with its components and their quantities, through weclapp's API v3, which weclapp recommends for production: what to make, how many, in which warehouse, when, and each component with its quantity per unit. weclapp creates it in status ENTRY_IN_PROGRESS. Prefer this tool to weclapp_add_production_order when components have quantities. Confirm article, quantity, warehouse, dates and components with the user; a dryRun first is a good idea. Returns the new production order with its id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "articleId": {
+            "type": "string",
+            "description": "The production article to make (weclapp_list_articles with filter productionArticle-eq=true)."
+          },
+          "targetQuantity": {
+            "type": "string",
+            "description": "Quantity to produce as a decimal string, e.g. \"2\"."
+          },
+          "warehouseId": {
+            "type": "string",
+            "description": "Warehouse that produces and receives the goods (weclapp_list_reference_data resource=warehouse)."
+          },
+          "targetStartDate": {
+            "type": "integer",
+            "description": "Planned start. Unix epoch milliseconds."
+          },
+          "targetEndDate": {
+            "type": "integer",
+            "description": "Planned end. Unix epoch milliseconds."
+          },
+          "productionOrderItems": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Components (material positions), each {\"articleId\": \"4489\", \"positionNumber\": 0, \"componentQuantity\": \"12\"}. componentQuantity is the quantity per produced unit (decimal string); weclapp multiplies it by targetQuantity. weclapp does not take them from the bill of materials: send every component."
+          },
+          "productionOrderNumber": {
+            "type": "string",
+            "description": "Your own production order number. Leave it out to take the next number of the tenant's number range."
+          },
+          "assemblyStoragePlaceId": {
+            "type": "string",
+            "description": "Storage place where the finished goods are assembled (weclapp_list_reference_data resource=storagePlace)."
+          },
+          "pickingInstructions": {
+            "type": "string",
+            "description": "Picking instructions for the warehouse."
+          },
+          "fields": {
+            "type": "object",
+            "description": "Further production order fields by their weclapp names, e.g. {\"customAttributes\": [...]}."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "true makes weclapp check the request and answer as if it had saved it, without saving anything. Use it to test an unusual or large write first."
+          }
+        },
+        "required": [
+          "articleId",
+          "targetQuantity",
+          "warehouseId",
+          "targetStartDate",
+          "targetEndDate",
+          "productionOrderItems"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://{{WECLAPP_TENANT}}.weclapp.com/webapp/api/v3/productionOrder",
+        "queryParams": {
+          "dryRun": "$dryRun"
+        },
+        "bodyMapping": {
+          "__merge": "$fields",
+          "articleId": "$articleId",
+          "targetQuantity": "$targetQuantity",
+          "warehouseId": "$warehouseId",
+          "targetStartDate": "$targetStartDate",
+          "targetEndDate": "$targetEndDate",
+          "productionOrderNumber": "$productionOrderNumber",
+          "status": "ENTRY_IN_PROGRESS",
+          "assemblyStoragePlaceId": "$assemblyStoragePlaceId",
+          "pickingInstructions": "$pickingInstructions",
+          "productionOrderItems": "$productionOrderItems"
+        }
+      }
+    },
+    {
+      "name": "weclapp_update_production_order_v3",
+      "description": "Change a production order through weclapp's API v3: component quantities, the status, dates or quantity; fields you do not send keep their values (ignoreMissingProperties=true). Read it first with weclapp_get_production_order_v3, tell the user what will change and wait for their confirmation. productionOrderItems is replaced as a whole: send every component to keep by its `id` (with the new componentQuantity where it changes) and new ones without an id; a component you leave out is deleted. Returns the updated production order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productionOrderId": {
+            "type": "string",
+            "description": "The weclapp production order ID (numeric string)."
+          },
+          "fields": {
+            "type": "object",
+            "description": "Fields to change by their weclapp names, e.g. {\"productionOrderItems\": [{\"id\": \"901\", \"componentQuantity\": \"14\"}, {\"id\": \"902\"}]}, {\"status\": \"STARTED\"}, {\"targetEndDate\": 1767830400000}. Status values: NEW, ENTRY_IN_PROGRESS, DOCUMENTS_PRINTED, STARTED, INTERRUPTED, CLOSED, CANCELLED. Never copy a whole record back: read-only fields are refused."
+          },
+          "version": {
+            "type": "string",
+            "description": "The record's `version` from your last read. weclapp then refuses the change (409 optimistic lock error) if someone else changed the record in the meantime. Leave it out to skip that check."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "true makes weclapp check the request and answer as if it had saved it, without saving anything. Use it to test an unusual or large write first."
+          }
+        },
+        "required": [
+          "productionOrderId",
+          "fields"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "https://{{WECLAPP_TENANT}}.weclapp.com/webapp/api/v3/productionOrder/id/{productionOrderId}",
         "encodePathParams": true,
         "queryParams": {
           "ignoreMissingProperties": "true",
@@ -5132,7 +5279,7 @@
     },
     {
       "name": "weclapp_list_documents",
-      "description": "List the documents attached to a record (purchase order, incoming goods, purchase invoice, supplier, article, shipment...): name, type, size, media type and date. weclapp_download_document hands over one of them as a file. Uploading documents is not available in this connector yet. Read-only.",
+      "description": "List the documents attached to a record (purchase order, incoming goods, purchase invoice, supplier, article, shipment...): name, type, size, media type and date. weclapp_download_document hands over one of them as a file. weclapp_upload_document attaches a new file. Read-only.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5198,6 +5345,113 @@
         "binary": {
           "maxBytes": 10485760
         }
+      }
+    },
+    {
+      "name": "weclapp_upload_document",
+      "description": "Attach a file to a weclapp record, e.g. the supplier's order confirmation to the purchase order, the invoice PDF to the purchase invoice, the delivery note or a certificate of analysis to the incoming goods. The file goes to weclapp as it is and appears under the record's documents (weclapp_list_documents). Every call adds another document; there is no dry run. Check the record (entityName + entityId) and the file name with the user before uploading. Returns the new document with its id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "entityName": {
+            "type": "string",
+            "enum": [
+              "purchaseOrder",
+              "purchaseInvoice",
+              "incomingGoods",
+              "salesOrder",
+              "salesInvoice",
+              "quotation",
+              "shipment",
+              "productionOrder",
+              "article",
+              "party"
+            ],
+            "description": "Record type the file belongs to: purchaseOrder (Bestellung), purchaseInvoice (Eingangsrechnung), incomingGoods (Wareneingang), salesOrder, salesInvoice, quotation, shipment, productionOrder, article, party (customer or supplier)."
+          },
+          "entityId": {
+            "type": "string",
+            "description": "The record's weclapp ID (numeric string), not its document number: find it with the matching find/list tool."
+          },
+          "name": {
+            "type": "string",
+            "description": "File name shown in weclapp, with its extension, e.g. \"AB-4711.pdf\" or \"Analysezertifikat Charge 2611.pdf\"."
+          },
+          "file": {
+            "type": "string",
+            "format": "uri",
+            "description": "The file to attach: a link to it, or the reference \"amcp-file:<id>\" returned by file_upload_link for a file the user gave you (a PDF or photo from the chat, a mail attachment). weclapp stores it with its own media type (PDF, JPEG, PNG...)."
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional note stored with the document."
+          },
+          "documentType": {
+            "type": "string",
+            "description": "Optional weclapp document type, e.g. PURCHASE_INVOICE, INCOMING_GOODS or PURCHASE_ORDER. Leave it out for an ordinary attachment."
+          }
+        },
+        "required": [
+          "entityName",
+          "entityId",
+          "name",
+          "file"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/document/upload",
+        "queryParams": {
+          "entityName": "$entityName",
+          "entityId": "$entityId",
+          "name": "$name",
+          "description": "$description",
+          "documentType": "$documentType"
+        },
+        "bodyEncoding": "binary",
+        "bodyMapping": {
+          "file": {
+            "__file": "$file"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "weclapp_process_purchase_invoice_document",
+      "description": "Hand a supplier invoice (PDF, e-invoice XML or a photo) to weclapp's own invoice recognition, which creates a NEW purchase invoice in status INVOICE_RECEIVED with the file attached. Runs in the background: the answer is a job, and a document weclapp cannot read only shows up in weclapp's background job log. Image files and PDFs without embedded XML need the weclapp admin's consent to weclapp's OCR provider (given in the weclapp interface). Not for an invoice that already exists in weclapp: attach the PDF to it with weclapp_upload_document instead. Confirm the file with the user before sending it. No dry run; installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "uri",
+            "description": "The file to attach: a link to it, or the reference \"amcp-file:<id>\" returned by file_upload_link for a file the user gave you (a PDF or photo from the chat, a mail attachment). weclapp stores it with its own media type (PDF, JPEG, PNG...)."
+          }
+        },
+        "required": [
+          "file"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/purchaseInvoice/startInvoiceDocumentProcessing/multipartUpload",
+        "bodyEncoding": "form-data",
+        "bodyMapping": {
+          "filename": {
+            "__file": "$file"
+          }
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
       }
     },
     {

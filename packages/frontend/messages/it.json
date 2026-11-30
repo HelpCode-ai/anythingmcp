@@ -1737,6 +1737,39 @@
       "cancel": "Annulla",
       "saving": "Salvataggio…",
       "switch": "Cambia"
+    },
+    "variables": {
+      "perUserBody": "Ogni utente inserisce i propri dati di accesso (una chiave API, un token o un login). Le chiamate usano l'account di chi le fa, quindi il servizio mostra e registra ciò che quell'account può vedere e fare.",
+      "sharedBody": "Un unico set di dati di accesso vale per tutti gli utenti di questo workspace: tutti lavorano come quell'unico account.",
+      "switchToUser": "Fai inserire a ogni utente i propri dati di accesso (Enterprise)",
+      "dialogTitle": "Fai inserire a ogni utente i propri dati di accesso",
+      "dialogBody": "Scegli le variabili che ogni utente compila da sé, di solito la chiave API o il token. Impostazioni come indirizzo o tenant restano condivise. Il test di connessione deve passare con i valori attuali e fallire con valori sbagliati, perché controlla ciò che inserisce ogni utente.",
+      "dialogWhich": "Inserite da ogni utente",
+      "dialogFallback": "Usa i valori del connettore per gli utenti che non hanno inserito i propri",
+      "dialogFallbackHint": "Disattivato di default. Se disattivato, i valori del connettore per queste variabili vengono rimossi e un utente senza i propri riceve un link per inserirli.",
+      "savedStatus": "I tuoi dati di accesso sono salvati",
+      "savedSince": "I tuoi dati di accesso sono salvati dal {date}",
+      "notSaved": "Non ancora collegato",
+      "fallbackOn": "Fallback condiviso attivo",
+      "fallbackOnHint": "Gli utenti che non hanno inserito i propri dati di accesso usano i valori condivisi del connettore.",
+      "fallbackTurnOn": "Consenti fallback condiviso",
+      "fallbackTurnOff": "Disattiva fallback condiviso",
+      "disabled": "L'inserimento dei propri dati di accesso è disattivato su questo server.",
+      "keepPlaceholder": "Inserisci nuovi valori per sostituire quelli salvati",
+      "save": "Salva e collega",
+      "replace": "Sostituisci i miei dati di accesso",
+      "checking": "Verifica in corso…",
+      "remove": "Rimuovi i miei dati di accesso",
+      "saved": "Salvato. Le tue chiamate ora usano il tuo account.",
+      "saveError": "Impossibile salvare i tuoi dati di accesso.",
+      "storageNote": "Ciò che inserisci viene prima provato con il servizio e salvato solo se funziona. È conservato cifrato, usato solo per le tue chiamate e mai più mostrato, nemmeno agli amministratori."
+    },
+    "users": {
+      "title": "{count, plural, =0 {Ancora nessuno collegato} one {# utente collegato} other {# utenti collegati}}",
+      "none": "Nessun utente ha ancora collegato il proprio account.",
+      "since": "dal {date}",
+      "incomplete": "deve inserire nuovi valori",
+      "note": "Solo chi si è collegato e quando. Nessuno può rileggere i dati di accesso di un utente."
     }
   },
   "webhook": {
