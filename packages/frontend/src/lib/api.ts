@@ -117,6 +117,15 @@ async function downloadExport(
 
 // Auth
 export const auth = {
+  /** Ends this session on the server; never throws (the browser forgets it either way). */
+  logout: (token: string) =>
+    request<{ message: string }>('/api/auth/logout', { method: 'POST', token, skipAutoLogout: true }).then(
+      () => undefined,
+      () => undefined,
+    ),
+  /** Ends every dashboard session and AI app sign-in of the account; API keys keep working. */
+  logoutAll: (token: string) =>
+    request<{ message: string }>('/api/auth/logout-all', { method: 'POST', token, skipAutoLogout: true }),
   login: (email: string, password: string) =>
     request<{ accessToken: string; user: any; needsLicenseSetup?: boolean }>('/api/auth/login', {
       method: 'POST',
@@ -365,9 +374,40 @@ export interface MyConnectorCredential {
   connected: boolean;
   /** Whether the workspace may use per-user sign-in at all (Enterprise). */
   available?: boolean;
+  /** Whether this server offers per-user values for API key, token or login connectors. */
+  variablesEnabled?: boolean;
+  /** How users connect: a provider sign-in, or their own values of some variables. */
+  mode?: 'oauth' | 'variables';
+  /** `variables`: what to enter. Labels only; no value is ever returned. */
+  variables?: UserVariableField[];
+  /** `variables`: the ones the user has not entered yet. */
+  missingVariables?: string[];
+  /** `variables`: callers without their own values use the connector's (an admin's explicit choice). */
+  sharedFallback?: boolean;
   authorizedAt?: string;
   authStatus?: string | null;
   authStatusMessage?: string | null;
+}
+
+/** One per-user variable as a form asks for it. */
+export interface UserVariableField {
+  name: string;
+  label: string;
+  /** A password field; never shown back. */
+  secret: boolean;
+  help?: string;
+  example?: string;
+}
+
+/** A member who connected their own account, as an owner or admin sees it: never a token or value. */
+export interface ConnectedUser {
+  userId: string;
+  email: string;
+  name: string | null;
+  connectedAt: string;
+  updatedAt: string;
+  complete: boolean;
+  authStatus: string | null;
 }
 
 export type OAuthGrant = 'authorization_code' | 'client_credentials' | 'password';
@@ -680,12 +720,37 @@ export const connectors = {
    * Shared credential or per-user sign-in (Enterprise, OAuth2 connectors).
    * USER removes the connector's own tokens; SHARED removes every user's.
    */
-  setCredentialScope: (id: string, credentialScope: CredentialScope, token: string) =>
-    request<{ credentialScope: CredentialScope }>(`/api/connectors/${encodeURIComponent(id)}/credential-scope`, {
-      method: 'PATCH',
+  setCredentialScope: (
+    id: string,
+    credentialScope: CredentialScope,
+    token: string,
+    /** Per-user values (API key, token or login connectors): which variables, and the shared fallback. */
+    variables?: { userVariables: string[]; sharedFallback?: boolean },
+  ) =>
+    request<{ credentialScope: CredentialScope; userVariables?: string[]; sharedFallback?: boolean }>(
+      `/api/connectors/${encodeURIComponent(id)}/credential-scope`,
+      {
+        method: 'PATCH',
+        token,
+        body: variables
+          ? {
+              credentialScope,
+              userVariables: variables.userVariables,
+              ...(variables.sharedFallback !== undefined ? { sharedFallback: variables.sharedFallback } : {}),
+            }
+          : { credentialScope },
+      },
+    ),
+  /** Enter your own values of a connector's per-user variables. Stored only when the connection test passes. */
+  setMyCredential: (id: string, variables: Record<string, string>, token: string) =>
+    request<MyConnectorCredential>(`/api/connectors/${encodeURIComponent(id)}/my-credential`, {
+      method: 'PUT',
       token,
-      body: { credentialScope },
+      body: { variables },
     }),
+  /** Who connected their own account (owner or admin). No token or value is returned. */
+  listUserCredentials: (id: string, token: string) =>
+    request<{ users: ConnectedUser[] }>(`/api/connectors/${encodeURIComponent(id)}/user-credentials`, { token }),
   /** The signed-in user's own sign-in to a per-user connector. No token is returned. */
   getMyCredential: (id: string, token: string) =>
     request<MyConnectorCredential>(`/api/connectors/${encodeURIComponent(id)}/my-credential`, { token }),

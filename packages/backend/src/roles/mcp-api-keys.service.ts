@@ -154,10 +154,15 @@ export class McpApiKeysService implements OnApplicationBootstrap {
     }));
   }
 
-  async listByUser(userId: string) {
+  /**
+   * The user's own keys. `organizationId` limits the list to keys of that
+   * workspace (a request made with a management API key sees only its own
+   * workspace's keys).
+   */
+  async listByUser(userId: string, organizationId?: string) {
     return this.prisma.mcpApiKey.findMany({
       // Support keys are an operator's, not the user's (see support-keys.ts).
-      where: { userId, isSupport: false },
+      where: { userId, isSupport: false, ...(organizationId ? { organizationId } : {}) },
       select: {
         id: true,
         name: true,
@@ -173,17 +178,19 @@ export class McpApiKeysService implements OnApplicationBootstrap {
     });
   }
 
-  async revoke(id: string, userId: string) {
+  /** Deactivate one of the user's keys; `organizationId` as in listByUser. */
+  async revoke(id: string, userId: string, organizationId?: string) {
     return this.prisma.mcpApiKey.updateMany({
-      where: { id, userId, isSupport: false },
+      where: { id, userId, isSupport: false, ...(organizationId ? { organizationId } : {}) },
       data: { isActive: false },
     });
   }
 
-  async deleteKey(id: string, userId: string) {
+  /** Delete one of the user's keys; `organizationId` as in listByUser. */
+  async deleteKey(id: string, userId: string, organizationId?: string) {
     return this.prisma.mcpApiKey.deleteMany({
       // A support key row is the audit record: never deleted from here.
-      where: { id, userId, isSupport: false },
+      where: { id, userId, isSupport: false, ...(organizationId ? { organizationId } : {}) },
     });
   }
 

@@ -1,6 +1,6 @@
 import { Injectable, CanActivate, ExecutionContext, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AuthService, isTokenRevoked } from './auth.service';
+import { AuthService, isDashboardToken, isMcpAccessToken, isTokenRevoked } from './auth.service';
 import { McpApiKeysService } from '../roles/mcp-api-keys.service';
 import { PrismaService } from '../common/prisma.service';
 import { resolveUserIdFromTokenPayload } from './resolve-user-id.util';
@@ -105,6 +105,14 @@ export class McpCombinedAuthGuard implements CanActivate {
       // JWT token (OAuth or legacy JWT)
       try {
         const payload = this.authService.verifyToken(token) as any;
+        // Only two kinds of JWT are bearer credentials here: an access token
+        // of the MCP authorization server and a dashboard token. Its refresh
+        // tokens and anything else signed with the same secret count as no
+        // valid token.
+        const dashboardToken = isDashboardToken(payload);
+        if (!dashboardToken && !isMcpAccessToken(payload)) {
+          throw new Error('not an access token');
+        }
         // App JWTs carry `organizationId` in their claims. OAuth access tokens
         // issued by the MCP OAuth flow only carry `sub` + `user_data` (no org).
         // Resolve the organization from the user record so the per-server
@@ -135,6 +143,11 @@ export class McpCombinedAuthGuard implements CanActivate {
                 email: true,
                 role: true,
                 sessionsValidFrom: true,
+                // A dashboard token signed out on its own (POST /api/auth/logout).
+                revokedDashboardTokens:
+                  dashboardToken && typeof payload.jti === 'string'
+                    ? { where: { jti: payload.jti }, select: { jti: true }, take: 1 }
+                    : false,
               },
             })
           : null;
@@ -147,7 +160,11 @@ export class McpCombinedAuthGuard implements CanActivate {
           return this.deny(req, res, reqPath);
         }
 
-        if (dbUser && isTokenRevoked(payload, dbUser.sessionsValidFrom)) {
+        if (
+          dbUser &&
+          (isTokenRevoked(payload, dbUser.sessionsValidFrom) ||
+            (dbUser.revokedDashboardTokens?.length ?? 0) > 0)
+        ) {
           this.logger.warn(
             `Rejected revoked token for user ${dbUser.id} on ${reqPath}`,
           );

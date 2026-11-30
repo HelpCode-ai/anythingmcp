@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'crypto';
 
 export interface JwtPayload {
   sub: string;
@@ -13,10 +14,36 @@ export interface JwtPayload {
   /** Standard JWT issued-at (seconds). Set by the signer, read for revocation. */
   iat?: number;
   exp?: number;
+  /**
+   * Random id of one dashboard token, so `POST /api/auth/logout` can end that
+   * token alone (see `RevokedDashboardToken`). Absent on tokens issued before
+   * it existed; those end at their expiry.
+   */
+  jti?: string;
 }
 
 /** `tokenUse` value stamped on every dashboard (app) token we issue. */
 export const DASHBOARD_TOKEN_USE = 'dashboard';
+
+/**
+ * True for a token we issued for the dashboard: it carries the dashboard
+ * marker and none of the MCP authorization server's claims. Anything else
+ * signed with JWT_SECRET (an MCP access or refresh token, a token of another
+ * kind) is not a dashboard session.
+ */
+export function isDashboardToken(payload: Record<string, unknown> | null | undefined): boolean {
+  return !!payload && payload.tokenUse === DASHBOARD_TOKEN_USE && !isForeignIssuedToken(payload);
+}
+
+/**
+ * True for an access token of the MCP authorization server (@rekog/mcp-nest
+ * stamps `type: 'access'`). Its refresh tokens (`type: 'refresh'`) and
+ * profile tokens (`type: 'user'`) are signed with the same secret and are not
+ * accepted as a bearer token on /mcp.
+ */
+export function isMcpAccessToken(payload: Record<string, unknown> | null | undefined): boolean {
+  return !!payload && payload.type === 'access' && payload.tokenUse === undefined;
+}
 
 /**
  * Claims that only ever appear on tokens minted by the MCP OAuth authorization
@@ -96,7 +123,10 @@ export class AuthService {
     // Stamp the positive marker so dashboard tokens are identifiable by what
     // they ARE, not only by what they lack. `JwtStrategy` will be able to
     // require it once every token issued before this change has expired (24h).
-    return this.jwtService.sign({ ...payload, tokenUse: DASHBOARD_TOKEN_USE });
+    // A fresh `jti` per token: a payload passed back in (e.g. re-signed from
+    // a verified one) must not carry the old token's id or times.
+    const { iat: _iat, exp: _exp, jti: _jti, ...claims } = payload;
+    return this.jwtService.sign({ ...claims, tokenUse: DASHBOARD_TOKEN_USE, jti: randomUUID() });
   }
 
   verifyToken(token: string): JwtPayload {

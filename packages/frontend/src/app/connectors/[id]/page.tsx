@@ -72,6 +72,21 @@ function isMissingClientKeysError(error: string): boolean {
 const CLIENT_ID_UNSET = '__client_id__';
 
 /**
+ * Connector types and sign-ins whose users can each enter their own values
+ * (user-credential.util on the backend, which has the final word and says why
+ * when it refuses).
+ */
+const PER_USER_VARIABLE_TYPES: ReadonlySet<string> = new Set(['REST', 'GRAPHQL', 'SOAP', 'ODATA', 'EMAIL', 'MCP']);
+const PER_USER_VARIABLE_AUTH: ReadonlySet<string> = new Set([
+  'NONE',
+  'API_KEY',
+  'QUERY_AUTH',
+  'BEARER_TOKEN',
+  'BASIC_AUTH',
+  'WS_SECURITY',
+]);
+
+/**
  * The variables of a REST/GraphQL OAuth client that are still empty: the
  * `{{VAR}}` names in the stored client id that the connector reports as
  * missing, or the client id itself when none is stored. Empty while the
@@ -1459,6 +1474,13 @@ export default function ConnectorDetailPage() {
   // and tools, none of its settings.
   const memberView = connector.memberView === true;
   const canManage = canManageConnector(user, connector);
+  // Who may sign in per user (the server decides; this only picks the card).
+  const oauthPerUserCapable =
+    connector.authType === 'OAUTH2' && (connector.type === 'MCP' || !isMachineGrant(loadedOauthGrant));
+  const variablesPerUserCapable =
+    PER_USER_VARIABLE_TYPES.has(connector.type) &&
+    PER_USER_VARIABLE_AUTH.has(connector.authType) &&
+    !connector.webhookEnabled;
 
   const oauthKeysMissing =
     connector.authType === 'OAUTH2' ? missingOAuthClientKeys(connector, oauthClientIdRaw) : [];
@@ -2398,17 +2420,22 @@ export default function ConnectorDetailPage() {
         </Card>
         )}
 
-        {/* Who signs in: one shared authorization, or each user (Enterprise) */}
-        {/* The reduced view names no auth type: per-user sign-in exists only
-            on connectors users authorize in the browser, so the scope decides. */}
+        {/* Who signs in: one shared credential, or each user (Enterprise) */}
+        {/* The reduced view names no auth type, so there the scope decides.
+            Otherwise: an OAuth2 connector users authorize in the browser, or
+            one with an API key, a token or a login, whose users can each
+            enter their own values (when the server offers per-user values). */}
         {(memberView
           ? connector.credentialScope === 'USER'
-          : connector.authType === 'OAUTH2' && (connector.type === 'MCP' || !isMachineGrant(loadedOauthGrant))) && (
+          : connector.credentialScope === 'USER' || oauthPerUserCapable || variablesPerUserCapable) && (
           <UserCredentialsCard
             connectorId={connector.id}
             credentialScope={connector.credentialScope === 'USER' ? 'USER' : 'SHARED'}
             canManage={canManage}
             isMcp={connector.type === 'MCP'}
+            oauthCapable={!memberView && oauthPerUserCapable}
+            variableNames={Object.keys((connector.envVars as Record<string, string> | null) ?? {})}
+            secretNames={connector.maskedEnvVars ?? []}
             onScopeChanged={fetchConnector}
           />
         )}
