@@ -79,6 +79,16 @@ function readPolicy(env: NodeJS.ProcessEnv = process.env): SsrfPolicy {
 }
 
 /**
+ * Whether the outbound host guard runs at all (it is off under jest unless a
+ * test sets SSRF_GUARD=enabled, and when an operator sets SSRF_GUARD=disabled).
+ * For callers that do their own DNS work before handing hosts to
+ * {@link assertSafeOutboundHost}.
+ */
+export function outboundGuardEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return readPolicy(env).enabled;
+}
+
+/**
  * Hook point that lets the DB-backed admin allowlist contribute extra hosts
  * to the policy. Set by SsrfPolicyService at module init; falls back to a
  * no-op when the service isn't wired (unit tests, scripts).
