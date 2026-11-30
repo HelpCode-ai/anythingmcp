@@ -12,6 +12,12 @@
  */
 export interface StaticEndpointMapping {
   staticResponse?: string;
+  /**
+   * GraphQL connectors store `<prefix>_graphql_schema_url` with the schema URL
+   * in `path` and, before the builtins set `staticResponse` too, nothing else.
+   * An absolute http(s) URL here is that answer.
+   */
+  path?: string;
   staticResponses?: Record<string, unknown>;
   topicParam?: string;
 }
@@ -40,6 +46,8 @@ export function renderStaticResponse(
   }
 
   if (!mapping.staticResponse) {
+    const path = typeof mapping.path === 'string' ? mapping.path.trim() : '';
+    if (/^https?:\/\//i.test(path)) return path;
     throw new Error(
       'This tool is configured to return a fixed text response, but that ' +
         "response is empty. Set it under the tool's endpoint mapping, or " +
