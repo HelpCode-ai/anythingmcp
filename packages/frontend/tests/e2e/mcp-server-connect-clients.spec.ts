@@ -88,7 +88,8 @@ test.describe('MCP server Quick Connect', () => {
       await openServerPage(page, 'self-hosted');
       await openClient(page, client);
 
-      await expect(page.getByRole('link', { name: 'Add to Claude' })).toBeVisible();
+      // Claude's Plugins page: Add → Add custom connector opens the dialog there.
+      await expect(page.getByRole('link', { name: 'Add to Claude' })).toHaveAttribute('href', 'https://claude.ai/plugins');
       await expect(page.getByTestId('claude-directory')).toHaveCount(0);
       await expect(page.locator(`a[href="${DIRECTORY_URL}"]`)).toHaveCount(0);
     });

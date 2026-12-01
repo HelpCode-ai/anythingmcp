@@ -37,12 +37,13 @@ export function directoryListingsFor(client: string | null | undefined): Directo
 }
 
 /**
- * Opens claude.ai straight on its "Add custom connector" dialog. Connectors
- * moved from Settings to Customize → Connectors, now Plugins → Connectors; the
- * deep link still opens the dialog and the old settings URL only says so.
+ * Opens claude.ai on its Plugins page, where Add → Add custom connector opens
+ * the dialog. Connectors moved from Settings to Customize → Connectors, then to
+ * the single Plugins page; the old ?modal=add-custom-connector deep link no
+ * longer opens the dialog, and /customize/connectors redirects to /plugins.
  * Connectors added on claude.ai also appear in Claude Desktop.
  */
-export const CLAUDE_ADD_CONNECTOR_URL = 'https://claude.ai/new?modal=add-custom-connector#customize/connectors';
+export const CLAUDE_ADD_CONNECTOR_URL = 'https://claude.ai/plugins';
 
 export function getMarketingUrl(): string {
   if (typeof process !== 'undefined') {
