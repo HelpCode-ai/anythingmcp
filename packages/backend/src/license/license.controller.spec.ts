@@ -99,7 +99,7 @@ describe('LicenseController — status reports an ended licence', () => {
     const controller = new LicenseController(
       licenseService as any,
       {} as any,
-      { verifyToken: () => ({ organizationId: 'org-1' }) } as any,
+      { verifyToken: () => ({ organizationId: 'org-1', tokenUse: 'dashboard' }) } as any,
       {} as any,
       { isCloud: () => opts.cloud ?? true } as any,
       {} as any,

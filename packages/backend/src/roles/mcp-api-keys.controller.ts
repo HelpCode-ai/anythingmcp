@@ -95,16 +95,26 @@ export class McpApiKeysController {
     return hidden;
   }
 
+  /**
+   * The workspace a management API key acts in, or undefined for a dashboard
+   * session. A user's keys span all their workspaces; a key only lists and
+   * changes the keys of its own workspace.
+   */
+  private keyWorkspace(req: any): string | undefined {
+    return isApiKeyRequest(req) ? req.user.organizationId : undefined;
+  }
+
   @Get()
   @ApiOperation({
     summary: 'List my MCP API keys',
     description:
       'Your own keys in every scope, with name, scope, server, active flag and last use. The key value is masked ' +
       '(only its last 8 characters are shown); the full value is returned once, at creation. In a workspace with ' +
-      'restricted member visibility where you are not an admin, `mcpServer` is null on a key for a server you do not own.',
+      'restricted member visibility where you are not an admin, `mcpServer` is null on a key for a server you do not own. ' +
+      'Called with a management API key, only the keys of that key\'s own workspace are listed.',
   })
   async listKeys(@Req() req: any) {
-    const keys = await this.keysService.listByUser(req.user.sub);
+    const keys = await this.keysService.listByUser(req.user.sub, this.keyWorkspace(req));
     const hidden = await this.hiddenServers(
       req,
       keys.map((k) => k.mcpServerId).filter((id): id is string => !!id),
@@ -190,17 +200,27 @@ export class McpApiKeysController {
     summary: 'Revoke (deactivate) an MCP API key',
     description:
       'Deactivates one of your own keys: from the next request on it is refused (401), on `/mcp` and on this API. ' +
-      'The key stays in your list as inactive; `DELETE /api/mcp-keys/{id}` removes it. Only your own keys are affected.',
+      'The key stays in your list as inactive; `DELETE /api/mcp-keys/{id}` removes it. Only your own keys are affected. ' +
+      'Called with a management API key, only a key of that key\'s own workspace (404 otherwise).',
   })
   async revokeKey(@Req() req: any, @Param('id') id: string) {
-    await this.keysService.revoke(id, req.user.sub);
+    const keyOrg = this.keyWorkspace(req);
+    const out = await this.keysService.revoke(id, req.user.sub, keyOrg);
+    if (keyOrg && !out?.count) throw new NotFoundException('API key not found');
     return { message: 'Key revoked' };
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Delete an MCP API key' })
+  @ApiOperation({
+    summary: 'Delete an MCP API key',
+    description:
+      'Removes one of your own keys. Called with a management API key, only a key of that key\'s own workspace ' +
+      '(404 otherwise).',
+  })
   async deleteKey(@Req() req: any, @Param('id') id: string) {
-    await this.keysService.deleteKey(id, req.user.sub);
+    const keyOrg = this.keyWorkspace(req);
+    const out = await this.keysService.deleteKey(id, req.user.sub, keyOrg);
+    if (keyOrg && !out?.count) throw new NotFoundException('API key not found');
     return { message: 'Key deleted' };
   }
 }

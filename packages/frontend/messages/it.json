@@ -2130,7 +2130,8 @@
       "profileUpdateFailed": "Aggiornamento del profilo non riuscito",
       "passwordsDoNotMatch": "Le password non corrispondono",
       "passwordChangeFailed": "Modifica della password non riuscita",
-      "passwordChanged": "Password modificata"
+      "passwordChanged": "Password modificata",
+      "signOutAllFailed": "Impossibile uscire da tutti i dispositivi"
     },
     "confirmUnlink": "Scollegare \"{name}\"? Dopo ti servirà la password per accedere.",
     "confirmSocialUnlink": "Scollegare {name}? Non potrai più usarlo per accedere.",
@@ -2170,6 +2171,14 @@
       "confirm": "Conferma la nuova password",
       "confirmPlaceholder": "Ripeti la nuova password",
       "submit": "Cambia password"
+    },
+    "sessions": {
+      "title": "Sessioni",
+      "body": "Esci da AnythingMCP su tutti i browser e dispositivi, compreso questo. Anche le app di IA collegate con il tuo account (Claude, ChatGPT e altre) vengono scollegate e ti chiederanno di accedere di nuovo. Le chiavi API continuano a funzionare; revocale in Chiavi API.",
+      "button": "Esci da tutti i dispositivi",
+      "confirm": "Uscire ovunque adesso?",
+      "confirmButton": "Sì, esci ovunque",
+      "cancel": "Annulla"
     },
     "linked": {
       "title": "Account collegati",

@@ -2130,7 +2130,8 @@
       "profileUpdateFailed": "Profil konnte nicht aktualisiert werden",
       "passwordsDoNotMatch": "Die Passwörter stimmen nicht überein",
       "passwordChangeFailed": "Passwort konnte nicht geändert werden",
-      "passwordChanged": "Passwort geändert"
+      "passwordChanged": "Passwort geändert",
+      "signOutAllFailed": "Abmelden auf allen Geräten fehlgeschlagen"
     },
     "confirmUnlink": "„{name}“ trennen? Danach benötigen Sie Ihr Passwort, um sich anzumelden.",
     "confirmSocialUnlink": "{name} trennen? Sie können sich dann nicht mehr damit anmelden.",
@@ -2170,6 +2171,14 @@
       "confirm": "Neues Passwort bestätigen",
       "confirmPlaceholder": "Neues Passwort wiederholen",
       "submit": "Passwort ändern"
+    },
+    "sessions": {
+      "title": "Sitzungen",
+      "body": "Von AnythingMCP auf allen Browsern und Geräten abmelden, auch auf diesem. Mit deinem Konto verbundene KI-Apps (Claude, ChatGPT und andere) werden ebenfalls getrennt und verlangen eine neue Anmeldung. API-Schlüssel funktionieren weiter; widerrufe sie unter API-Schlüssel.",
+      "button": "Auf allen Geräten abmelden",
+      "confirm": "Jetzt überall abmelden?",
+      "confirmButton": "Ja, überall abmelden",
+      "cancel": "Abbrechen"
     },
     "linked": {
       "title": "Verbundene Konten",

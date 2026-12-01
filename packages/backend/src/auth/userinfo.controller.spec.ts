@@ -25,7 +25,7 @@ describe('UserInfoController', () => {
 
   it('returns sub, email and email_verified for a valid access token', async () => {
     const r = res();
-    await build(() => ({ sub: 'cuid1' })).get({ headers: { authorization: 'Bearer ok' } } as any, r);
+    await build(() => ({ sub: 'cuid1', type: 'access' })).get({ headers: { authorization: 'Bearer ok' } } as any, r);
     expect(r._status).toBe(200);
     expect(r._body).toEqual({ sub: 'cuid1', email: 'a@b.com', email_verified: true, name: 'A' });
     expect(r.headers['Cache-Control']).toBe('no-store');
@@ -33,7 +33,7 @@ describe('UserInfoController', () => {
 
   it('reports email_verified false when the account never verified', async () => {
     const r = res();
-    await build(() => ({ sub: 'cuid1' }), { ...user, emailVerified: false }).get(
+    await build(() => ({ sub: 'cuid1', type: 'access' }), { ...user, emailVerified: false }).get(
       { headers: { authorization: 'Bearer ok' } } as any,
       r,
     );
@@ -41,7 +41,7 @@ describe('UserInfoController', () => {
   });
 
   it('resolves a legacy e-mail sub through the OAuth profile, never by e-mail', async () => {
-    const ctl = build(() => ({ sub: 'someone@else.com', user_profile_id: 'p1' }));
+    const ctl = build(() => ({ sub: 'someone@else.com', type: 'access', user_profile_id: 'p1' }));
     const r = res();
     await ctl.get({ headers: { authorization: 'Bearer ok' } } as any, r);
     expect(r._status).toBe(200);
@@ -50,9 +50,22 @@ describe('UserInfoController', () => {
     );
   });
 
+  it('is 401 for a refresh token and for a token issued before the revocation cutover', async () => {
+    const r1 = res();
+    await build(() => ({ sub: 'cuid1', type: 'refresh' })).get({ headers: { authorization: 'Bearer r' } } as any, r1);
+    expect(r1._status).toBe(401);
+
+    const r2 = res();
+    await build(() => ({ sub: 'cuid1', type: 'access', iat: 1000 }), { ...user, sessionsValidFrom: new Date(2_000_000) }).get(
+      { headers: { authorization: 'Bearer old' } } as any,
+      r2,
+    );
+    expect(r2._status).toBe(401);
+  });
+
   it('is 401 without a token, and says invalid_token only when one was presented', async () => {
     const r1 = res();
-    await build(() => ({ sub: 'cuid1' })).get({ headers: {} } as any, r1);
+    await build(() => ({ sub: 'cuid1', type: 'access' })).get({ headers: {} } as any, r1);
     expect(r1._status).toBe(401);
     expect(r1.headers['WWW-Authenticate']).not.toContain('error=');
 
