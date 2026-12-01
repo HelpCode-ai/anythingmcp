@@ -13,15 +13,11 @@ name: Onboarding reminders cron
 
 on:
   workflow_dispatch:
-    inputs:
-      target_url:
-        description: "Override the onboarding-reminders URL (used for staging / dry-run)"
-        required: false
-        default: "https://cloud.anythingmcp.com/api/cron/onboarding-reminders"
 
 jobs:
   trigger:
     name: Trigger onboarding drip
+    environment: production
     runs-on: ubuntu-latest
     # A run takes 3 to 7 minutes on Cloud (Nov 2026) and holds a 30-minute
     # lease; 5 minutes cut runs and failed the job.
@@ -30,7 +26,7 @@ jobs:
       - name: Call cron endpoint
         env:
           CRON_SECRET: ${{ secrets.ONBOARDING_CRON_SECRET }}
-          TARGET_URL: ${{ inputs.target_url || 'https://cloud.anythingmcp.com/api/cron/onboarding-reminders' }}
+          TARGET_URL: https://cloud.anythingmcp.com/api/cron/onboarding-reminders
         run: |
           set -euo pipefail
           if [ -z "${CRON_SECRET:-}" ]; then

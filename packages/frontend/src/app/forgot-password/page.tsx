@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { auth } from '@/lib/api';
+import { auth, server } from '@/lib/api';
+import { useTurnstile } from '@/lib/use-turnstile';
 import { LogoIcon } from '@/components/logo-icon';
 import { useToast } from '@/components/toast';
 import { Card } from '@/components/ui/card';
@@ -30,6 +31,15 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState('');
   const toast = useToast();
   const t = useTranslations('forgotPassword');
+  // Cloudflare Turnstile, only when the server has it on.
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
+  useEffect(() => {
+    server
+      .info()
+      .then((info) => setTurnstileSiteKey(info.turnstileSiteKey ?? null))
+      .catch(() => {});
+  }, []);
+  const turnstile = useTurnstile(turnstileSiteKey);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,7 +47,7 @@ export default function ForgotPasswordPage() {
     setLoading(true);
 
     try {
-      await auth.forgotPassword(email);
+      await auth.forgotPassword(email, await turnstile.getToken());
       setSent(true);
       toast.show({
         tone: 'success',
@@ -109,6 +119,7 @@ export default function ForgotPasswordPage() {
                     required
                   />
                 </div>
+                {turnstile.widget}
                 <Button type="submit" disabled={loading} className="w-full" size="lg">
                   {loading ? t('sending') : t('submit')}
                 </Button>

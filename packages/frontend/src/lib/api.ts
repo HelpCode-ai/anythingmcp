@@ -117,10 +117,20 @@ async function downloadExport(
 
 // Auth
 export const auth = {
-  login: (email: string, password: string) =>
+  /** Ends this session on the server; never throws (the browser forgets it either way). */
+  logout: (token: string) =>
+    request<{ message: string }>('/api/auth/logout', { method: 'POST', token, skipAutoLogout: true }).then(
+      () => undefined,
+      () => undefined,
+    ),
+  /** Ends every dashboard session and AI app sign-in of the account; API keys keep working. */
+  logoutAll: (token: string) =>
+    request<{ message: string }>('/api/auth/logout-all', { method: 'POST', token, skipAutoLogout: true }),
+  // `turnstileToken`: only when the server has Turnstile on (see useTurnstile).
+  login: (email: string, password: string, turnstileToken?: string) =>
     request<{ accessToken: string; user: any; needsLicenseSetup?: boolean }>('/api/auth/login', {
       method: 'POST',
-      body: { email, password },
+      body: { email, password, ...(turnstileToken && { turnstileToken }) },
     }),
   register: (
     email: string,
@@ -128,6 +138,7 @@ export const auth = {
     name: string,
     acceptTerms: boolean,
     attribution?: SignupAttribution,
+    turnstileToken?: string,
   ) =>
     // Self-hosted answers with a session. Cloud answers `verificationRequired`
     // whether or not the address already has an account; sign in to continue.
@@ -140,7 +151,14 @@ export const auth = {
       message?: string;
     }>('/api/auth/register', {
       method: 'POST',
-      body: { email, password, name, acceptTerms, ...(attribution && { attribution }) },
+      body: {
+        email,
+        password,
+        name,
+        acceptTerms,
+        ...(attribution && { attribution }),
+        ...(turnstileToken && { turnstileToken }),
+      },
     }),
   // Cloud only: the signed-in user's own sign-up click id, if they granted ad
   // consent; `{}` otherwise and on self-hosted. Never logs out on a 401.
@@ -149,10 +167,10 @@ export const auth = {
       token,
       skipAutoLogout: true,
     }),
-  forgotPassword: (email: string) =>
+  forgotPassword: (email: string, turnstileToken?: string) =>
     request<{ message: string }>('/api/auth/forgot-password', {
       method: 'POST',
-      body: { email },
+      body: { email, ...(turnstileToken && { turnstileToken }) },
     }),
   resetPassword: (token: string, newPassword: string) =>
     request<{ message: string }>('/api/auth/reset-password', {
@@ -2029,6 +2047,8 @@ export const server = {
       serverUrl: string;
       mcpEndpoint: string;
       deploymentMode: string;
+      /** Cloudflare Turnstile site key for the sign-in, sign-up and forgot-password forms; null when off. */
+      turnstileSiteKey?: string | null;
       hasUsers: boolean;
       registrationEnabled: boolean;
       /** Empty in cloud: listing providers publicly would enumerate workspaces. */

@@ -38,6 +38,48 @@ describe('McpCombinedAuthGuard', () => {
     );
   });
 
+  describe('which JWTs are bearer credentials', () => {
+    const user = { id: 'u1', organizationId: 'org-A', email: 'a@b.com', role: 'ADMIN', sessionsValidFrom: null };
+    const oauthOnly = (k: string) => (k === 'MCP_AUTH_MODE' ? 'oauth2' : undefined);
+
+    it.each([
+      ['an MCP refresh token', { sub: 'u1', type: 'refresh', client_id: 'c', resource: 'r', jti: 'refresh_x' }],
+      ['an MCP profile token', { sub: 'u1', type: 'user', user_profile_id: 'p' }],
+      ['a JWT that is neither (no type, no dashboard marker)', { sub: 'u1', organizationId: 'org-A' }],
+    ])('refuses %s', async (_label, payload) => {
+      mockConfig.get.mockImplementation(oauthOnly);
+      mockAuth.verifyToken.mockReturnValue(payload);
+      mockPrisma.user.findUnique.mockResolvedValue(user);
+      const ctx = mockContext({ authorization: 'Bearer some-jwt' });
+      expect(await guard.canActivate(ctx)).toBe(false);
+      expect(ctx.switchToHttp().getResponse().status).toHaveBeenCalledWith(401);
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('accepts an MCP access token and a dashboard token', async () => {
+      mockConfig.get.mockImplementation(oauthOnly);
+      mockPrisma.user.findUnique.mockResolvedValue(user);
+      mockAuth.verifyToken.mockReturnValue({ sub: 'u1', type: 'access', azp: 'c' });
+      expect(await guard.canActivate(mockContext({ authorization: 'Bearer a' }))).toBe(true);
+      mockAuth.verifyToken.mockReturnValue({ sub: 'u1', organizationId: 'org-A', tokenUse: 'dashboard', jti: 'j-1' });
+      expect(await guard.canActivate(mockContext({ authorization: 'Bearer d' }))).toBe(true);
+      expect(mockPrisma.user.findUnique).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            revokedDashboardTokens: { where: { jti: 'j-1' }, select: { jti: true }, take: 1 },
+          }),
+        }),
+      );
+    });
+
+    it('refuses a dashboard token that was signed out on its own', async () => {
+      mockConfig.get.mockImplementation(oauthOnly);
+      mockPrisma.user.findUnique.mockResolvedValue({ ...user, revokedDashboardTokens: [{ jti: 'j-1' }] });
+      mockAuth.verifyToken.mockReturnValue({ sub: 'u1', organizationId: 'org-A', tokenUse: 'dashboard', jti: 'j-1' });
+      expect(await guard.canActivate(mockContext({ authorization: 'Bearer d' }))).toBe(false);
+    });
+  });
+
   describe('organization resolution for JWT/OAuth tokens', () => {
     it('keeps organizationId from an app JWT, and still loads the user for revocation', async () => {
       // The old zero-query fast path was given up deliberately: revocation
@@ -50,6 +92,7 @@ describe('McpCombinedAuthGuard', () => {
         email: 'a@b.com',
         role: 'ADMIN',
         organizationId: 'org-A',
+        tokenUse: 'dashboard',
       });
       mockPrisma.user.findUnique.mockResolvedValue({
         id: 'u1',
@@ -74,6 +117,7 @@ describe('McpCombinedAuthGuard', () => {
         email: 'a@b.com',
         role: 'ADMIN',
         organizationId: 'org-A',
+        tokenUse: 'dashboard',
         iat: Math.floor(new Date('2026-01-01T00:00:00Z').getTime() / 1000),
       });
       mockPrisma.user.findUnique.mockResolvedValue({
@@ -96,6 +140,7 @@ describe('McpCombinedAuthGuard', () => {
         email: 'a@b.com',
         role: 'ADMIN',
         organizationId: 'org-A',
+        tokenUse: 'dashboard',
         iat: Math.floor(new Date('2026-06-02T00:00:00Z').getTime() / 1000),
       });
       mockPrisma.user.findUnique.mockResolvedValue({
@@ -138,6 +183,7 @@ describe('McpCombinedAuthGuard', () => {
           email: true,
           role: true,
           sessionsValidFrom: true,
+          revokedDashboardTokens: false,
         },
       });
       expect(ctx.switchToHttp().getRequest().user.organizationId).toBe('org-B');
@@ -229,7 +275,7 @@ describe('McpCombinedAuthGuard', () => {
 
     it('answers 401 invalid_token for a token whose user no longer exists, so the client signs in again', async () => {
       mockConfig.get.mockReturnValue(undefined);
-      mockAuth.verifyToken.mockReturnValue({ sub: 'ghost', user_data: {} });
+      mockAuth.verifyToken.mockReturnValue({ sub: 'ghost', type: 'access', user_data: {} });
       mockPrisma.user.findUnique.mockResolvedValue(null);
 
       const ctx = mockContext({ authorization: 'Bearer oauth-token' });
@@ -422,7 +468,7 @@ describe('McpCombinedAuthGuard', () => {
 
     it('still treats a JWT bearer token as OAuth and never as an API key', async () => {
       mockConfig.get.mockImplementation((k: string) => (k === 'MCP_AUTH_MODE' ? 'oauth2' : undefined));
-      mockAuth.verifyToken.mockReturnValue({ sub: 'u1', organizationId: 'org-A' });
+      mockAuth.verifyToken.mockReturnValue({ sub: 'u1', organizationId: 'org-A', tokenUse: 'dashboard' });
       mockPrisma.user.findUnique.mockResolvedValue({
         id: 'u1',
         organizationId: 'org-A',

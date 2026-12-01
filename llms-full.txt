@@ -687,6 +687,9 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | `MCP_RATE_LIMIT_PER_MINUTE` | No | Rate limit per client (default: 60) |
 | `MCP_GRANT_SERVER_SCOPE` | No | Whether what a person allowed an AI client while connecting it also limits which MCP servers that client opens by their own URL (`/mcp/<serverId>`). `enforce` (default): a client connected to one server, or to the servers picked on the authorization page, gets a 401 on any other server of the workspace and runs the authorization again for that URL; allowing it adds the server to what the client may reach. `report`: nothing is refused, the backend logs one warning (`MCP grant scope (report only)…`) for each client, user and server it would refuse, at most once in ten minutes. `off`: no check. It applies to OAuth connections only: API keys, the static credentials and connections without a stored choice (made before September 2026, or through single sign-on before this version) are not affected. Same on Cloud and self-hosted; a change needs a restart of the backend. |
 | `TOOL_MAX_RESPONSE_BYTES` | No | Largest upstream response body, in bytes after decompression, that one tool call reads from a REST, JSON-RPC, OData, GraphQL or SOAP API (default: `10485760`, 10 MB, on Cloud and self-hosted). A bigger response fails the call with code `TOOL_RESPONSE_TOO_LARGE` and a message that asks the model to narrow the request. The same limit applies to the text sent to the MCP client, for every connector type (database and MCP connectors too): a result over it is sent as compact JSON, and if that is still too big the call fails with the same code |
+| `DISPOSABLE_EMAIL_CHECK` | No | `on` / `off`: refuse throwaway inboxes (yopmail, mailinator and the rest of the vendored [disposable-email-domains](<https://github.com/disposable-email-domains/disposable-email-domains>) list) when a new account is created: sign-up, a new account from an invitation and, on Cloud, social sign-in. Forwarding services that deliver to a real inbox (Apple Hide My Email, SimpleLogin, Firefox Relay, DuckDuckGo) are not on the list. Default: `on` on Cloud, `off` on self-hosted |
+| `PWNED_PASSWORD_CHECK` | No | `on` / `off`: refuse a new password (sign-up, a new account from an invitation, password change, password reset) that appears in the [Have I Been Pwned](<https://haveibeenpwned.com/Passwords>) Pwned Passwords list. Only the first 5 characters of the password's SHA-1 are sent to `api.pwnedpasswords.com` (k-anonymity, with padding); the password itself never leaves the server. Without an answer within 1.5 s, or on any error, the password is accepted and a warning is logged. Needs outbound HTTPS to `api.pwnedpasswords.com`. Default: `on` on Cloud, `off` on self-hosted |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | No | Turn on [Cloudflare Turnstile](<https://developers.cloudflare.com/turnstile/>) on the dashboard's password sign-in, sign-up and forgot-password forms. Off unless both are set. Create a widget in the Cloudflare dashboard (mode **Managed**, the dashboard's hostname in its hostname list) and copy its two keys; the site key reaches the forms through `/health/server-info`, so no frontend rebuild is needed. When on, `POST /api/auth/login`, `/api/auth/register` and `/api/auth/forgot-password` need a `turnstileToken` from the widget: scripts that sign in with a password stop working, use an API key instead. If Cloudflare cannot be reached or cannot give a verdict, the request goes through and a warning is logged. The MCP authorization pages (`/auth/*`, used when Claude, ChatGPT and other clients connect) and social and single sign-on are not affected. Same on Cloud and self-hosted |
 | `SMTP_HOST` | No | SMTP server for instance emails; used when no SMTP is configured in the admin Settings page |
 | `SMTP_PORT` | No | SMTP port (default: 587) |
 | `SMTP_SECURE` | No | `true` for implicit TLS (default: `false`; always on for port 465) |
@@ -1088,6 +1091,8 @@ The Database connector lets AI clients query databases directly through MCP. It 
 | **SQLite** | `sqlite:///absolute/path/to/db.sqlite` |
 
 On AnythingMCP Cloud, SQLite is not available, and parameters that point at files on the server are ignored with a warning in the log: `sslcert`, `sslkey`, `sslrootcert` and `options` for PostgreSQL, `tlsCAFile`, `tlsCRLFile` and `tlsCertificateKeyFile` for MongoDB. `sslmode` and every other parameter work as usual. Self-hosted instances accept them all.
+
+On AnythingMCP Cloud the connection string must also name the database host in the address itself, and the driver must connect to that host: `host` and `hostaddr` for PostgreSQL and `socketPath` for MySQL are refused, as are Unix sockets and a missing host. For `mongodb+srv://`, every server listed in the DNS SRV record must be a public address. MongoDB `authMechanism=MONGODB-AWS` and `MONGODB-OIDC` are refused, as they take credentials from the server's environment; use a username and password. Self-hosted instances accept all of these.
 
 ---
 
@@ -8827,6 +8832,12 @@ token path honours — including the OAuth **refresh grant**, so a client cannot
 silently mint a new access token from an old refresh token. Because the
 watermark is per user, a member who also belongs to other workspaces is signed
 out there too; the response says how many.
+
+Members can do the same for themselves: *Settings → Profile → Sessions → Sign
+out of all devices* (`POST /api/auth/logout-all`) moves their own watermark,
+recorded as `SESSIONS_REVOKED`. A plain **Sign out** (`POST /api/auth/logout`)
+ends only that browser's session on the server, so a copy of its token stops
+working before it expires; other sessions and AI-client connections stay.
 
 **MCP API keys (`mcp_…`) are not sessions** and are left alone by default.
 Tick *Also deactivate MCP API keys* in either dialog to revoke them as well;

@@ -16,6 +16,7 @@ import { UsersService } from '../users/users.service';
 import { DeploymentService } from '../common/deployment.service';
 import { SocialProviderRegistry } from '../auth/social/social-providers';
 import { anonymousSignInProviders } from '../identity-providers/sign-in-providers';
+import { turnstileSiteKey } from '../auth/turnstile.service';
 
 @ApiTags('Health')
 @Controller('health')
@@ -66,6 +67,9 @@ export class HealthController {
       serverUrl,
       mcpEndpoint: '/mcp',
       deploymentMode: this.deployment.mode,
+      // Cloudflare Turnstile site key for the sign-in, sign-up and
+      // forgot-password forms; null when Turnstile is off. Public by design.
+      turnstileSiteKey: turnstileSiteKey(this.configService),
       hasUsers: userCount > 0,
       registrationEnabled: userCount === 0 || allowOpen,
       oauthEndpoints: authMode === 'oauth2' || authMode === 'both'

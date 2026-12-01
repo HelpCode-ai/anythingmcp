@@ -104,13 +104,24 @@ describe('McpAuthGuard', () => {
         if (key === 'MCP_API_KEY') return 'some-key';
         return undefined;
       });
-      const payload = { sub: 'u1', email: 'a@b.com', role: 'USER' };
+      const payload = { sub: 'u1', email: 'a@b.com', role: 'USER', tokenUse: 'dashboard' };
       mockAuth.verifyToken.mockReturnValue(payload);
 
       const ctx = mockContext({ authorization: 'Bearer jwt-token-here' });
       const result = await guard.canActivate(ctx);
       expect(result).toBe(true);
       expect(ctx.switchToHttp().getRequest().user).toBe(payload);
+    });
+
+    it('should reject an MCP refresh token used as a bearer token', async () => {
+      mockConfig.get.mockImplementation((key: string) => {
+        if (key === 'MCP_API_KEY') return 'some-key';
+        return undefined;
+      });
+      mockAuth.verifyToken.mockReturnValue({ sub: 'u1', type: 'refresh', client_id: 'c' });
+
+      const ctx = mockContext({ authorization: 'Bearer refresh-token' });
+      await expect(guard.canActivate(ctx)).rejects.toThrow();
     });
 
     it('should reject invalid JWT when no static bearer configured', async () => {
