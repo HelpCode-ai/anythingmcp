@@ -1090,7 +1090,8 @@ export class RestEngine {
    * the call again itself.
    */
   private describeConnectionError(error: unknown, attempts: number, method: string): unknown {
-    if (!(error instanceof AxiosError) || error.response) return error;
+    if (!(error instanceof AxiosError)) return error;
+    if (error.response) return RestEngine.describeCutOffAnswer(error, method);
     const hint = RestEngine.CONNECTION_ERROR_HINTS[error.code ?? ''];
     if (!hint) return error;
 
@@ -1105,6 +1106,28 @@ export class RestEngine {
       { cause: error },
     );
     (wrapped as { code?: string }).code = error.code;
+    return wrapped;
+  }
+
+  /**
+   * An API that sends its status line and then drops the connection mid-body
+   * reaches us as an AxiosError with a 2xx/3xx response and the bare Node
+   * message "aborted" (or axios's "stream has been aborted"). Stored and shown
+   * as "200 OK: aborted", it reads like a success that somehow failed. Say what
+   * happened instead; anything else with a response is left as it is.
+   */
+  private static describeCutOffAnswer(error: AxiosError, method: string): unknown {
+    const status = error.response?.status ?? 0;
+    const cutOff = error.message === 'aborted' || error.message === 'stream has been aborted';
+    if (!cutOff || status >= 400) return error;
+    const mayHaveRun = NON_IDEMPOTENT_METHODS.has(method)
+      ? ` The API may still have run this ${method}: check its result before sending it again.`
+      : ' Try again, or ask for less data at once.';
+    const wrapped = new Error(
+      `The API started its answer (HTTP ${status}) but closed the connection before it was complete.${mayHaveRun}`,
+      { cause: error },
+    );
+    if (error.code) (wrapped as { code?: string }).code = error.code;
     return wrapped;
   }
 
