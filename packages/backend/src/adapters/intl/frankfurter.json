@@ -241,7 +241,8 @@
         "properties": {
           "provider": {
             "type": "string",
-            "description": "Provider key, case-insensitive, e.g. ECB (European Central Bank). Keys come from frankfurter_list_providers."
+            "description": "Provider key, case-insensitive, e.g. ECB (European Central Bank). Keys come from frankfurter_list_providers.",
+            "pattern": "^[A-Za-z0-9_-]{1,32}$"
           }
         },
         "required": [
