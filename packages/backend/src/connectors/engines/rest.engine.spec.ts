@@ -1207,6 +1207,46 @@ describe('RestEngine', () => {
       ).rejects.toBeInstanceOf(AxiosError);
     });
 
+    it.each([
+      ['GET', 'aborted', /^The API started its answer \(HTTP 200\) but closed the connection before it was complete\. Try again/],
+      ['POST', 'stream has been aborted', /closed the connection before it was complete\. The API may still have run this POST/],
+    ])('restates a %s answer cut off mid-body (%s)', async (method, message, expected) => {
+      const original = new AxiosError(message, 'ECONNRESET', undefined, {}, {
+        status: 200,
+        statusText: 'OK',
+        data: undefined,
+      } as any);
+      mockedAxios.mockRejectedValue(original);
+
+      const thrown = (await engine
+        .execute(
+          { baseUrl: 'https://api.example.com', authType: 'NONE' },
+          { method, path: '/' },
+          {},
+        )
+        .catch((e: unknown) => e)) as Error & { code?: string };
+
+      expect(thrown).not.toBeInstanceOf(AxiosError);
+      expect(thrown.message).toMatch(expected);
+      expect(thrown.cause).toBe(original);
+      expect(thrown.code).toBe('ECONNRESET');
+      expect(mockedAxios).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves an error status with the message "aborted" untouched', async () => {
+      mockedAxios.mockRejectedValue(
+        new AxiosError('aborted', 'ECONNRESET', undefined, {}, { status: 502, data: {} } as any),
+      );
+
+      await expect(
+        engine.execute(
+          { baseUrl: 'https://api.example.com', authType: 'NONE' },
+          { method: 'POST', path: '/' },
+          {},
+        ),
+      ).rejects.toBeInstanceOf(AxiosError);
+    });
+
     it('leaves an unrecognised connection code untouched', async () => {
       mockedAxios.mockRejectedValue(err(undefined, 'ESOMETHINGELSE'));
 

@@ -155,7 +155,7 @@ describe('connect page', () => {
   it('asks a stranger to sign in with the workspace provider, without naming the connector', async () => {
     const { controller } = setup();
     const res = makeRes();
-    await controller.connectPage('conn-1', undefined, undefined, makeReq(), res);
+    await controller.connectPage('conn-1', undefined, undefined, undefined, makeReq(), res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(html(res)).toContain('Continue with Microsoft Entra ID');
     expect(html(res)).toContain('formaction="/auth/connect/conn-1/sso/idp-1"');
@@ -167,7 +167,7 @@ describe('connect page', () => {
   it('offers no identity provider on Cloud, only the dashboard', async () => {
     const { controller, prisma } = setup({ cloud: true });
     const res = makeRes();
-    await controller.connectPage('conn-1', undefined, undefined, makeReq(), res);
+    await controller.connectPage('conn-1', undefined, undefined, undefined, makeReq(), res);
     expect(prisma.identityProvider.findMany).not.toHaveBeenCalled();
     expect(html(res)).toContain(`${FRONTEND}/connectors/conn-1`);
   });
@@ -175,7 +175,7 @@ describe('connect page', () => {
   it('shows nothing for a connector with a shared sign-in', async () => {
     const { controller } = setup({ credentialScope: 'SHARED' });
     const res = makeRes();
-    await controller.connectPage('conn-1', undefined, undefined, makeReq({}, true), res);
+    await controller.connectPage('conn-1', undefined, undefined, undefined, makeReq({}, true), res);
     expect(res.status).toHaveBeenCalledWith(404);
     expect(html(res)).toContain('does not lead to a connection');
   });
@@ -183,7 +183,7 @@ describe('connect page', () => {
   it('lets a signed-in member connect', async () => {
     const { controller } = setup();
     const res = makeRes();
-    await controller.connectPage('conn-1', undefined, undefined, makeReq({}, true), res);
+    await controller.connectPage('conn-1', undefined, undefined, undefined, makeReq({}, true), res);
     expect(html(res)).toContain('MFR Servicetechniker');
     expect(html(res)).toContain('lena@example.com');
     expect(html(res)).toContain('Connect my account');
@@ -192,7 +192,7 @@ describe('connect page', () => {
   it('shows nothing to a user who is not a member of the workspace', async () => {
     const { controller } = setup({ member: false });
     const res = makeRes();
-    await controller.connectPage('conn-1', undefined, undefined, makeReq({}, true), res);
+    await controller.connectPage('conn-1', undefined, undefined, undefined, makeReq({}, true), res);
     expect(res.status).toHaveBeenCalledWith(404);
     expect(html(res)).not.toContain('MFR Servicetechniker');
   });
@@ -200,14 +200,14 @@ describe('connect page', () => {
   it('ends the sign-in when the user signed out everywhere afterwards', async () => {
     const { controller } = setup({ sessionsValidFrom: new Date(Date.now() + 60_000) });
     const res = makeRes();
-    await controller.connectPage('conn-1', undefined, undefined, makeReq({}, true), res);
+    await controller.connectPage('conn-1', undefined, undefined, undefined, makeReq({}, true), res);
     expect(html(res)).toContain('Continue with Microsoft Entra ID');
   });
 
   it('says so without an Enterprise licence', async () => {
     const { controller } = setup({ enterprise: false });
     const res = makeRes();
-    await controller.connectPage('conn-1', undefined, undefined, makeReq({}, true), res);
+    await controller.connectPage('conn-1', undefined, undefined, undefined, makeReq({}, true), res);
     expect(html(res)).toContain('needs AnythingMCP Enterprise');
     expect(html(res)).not.toContain('/auth/connect/conn-1/connect');
   });
@@ -275,7 +275,7 @@ describe('connect page completion', () => {
     const res = makeRes();
     await controller.connectPageComplete('st-1', 'the-code', makeReq({ connect_flow: 'st-1' }, true), res);
     expect(mcpOAuthService.exchangeCodeForTokens).toHaveBeenCalledWith(expect.objectContaining({ code: 'the-code' }));
-    expect(userCredentials.store).toHaveBeenCalledWith(expect.objectContaining({ id: 'conn-1' }), 'u1', expect.objectContaining({ accessToken: 'AT' }));
+    expect(userCredentials.store).toHaveBeenCalledWith(expect.objectContaining({ id: 'conn-1' }), 'u1', expect.objectContaining({ accessToken: 'AT' }), { via: 'connect_page' });
     expect(res.redirect).toHaveBeenCalledWith(303, `${FRONTEND}/auth/connect/conn-1?connected=1`);
   });
 

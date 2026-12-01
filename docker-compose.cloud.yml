@@ -100,8 +100,16 @@ x-backend: &backend
     - METRICS_TOKEN=${METRICS_TOKEN:-}
     - METRICS_TOOL_LABELS=${METRICS_TOOL_LABELS:-false}
     - NEXT_PUBLIC_API_URL=https://${DOMAIN}
-    - DATABASE_URL=postgresql://amcp:${POSTGRES_PASSWORD}@postgres:5432/anythingmcp
-    - REDIS_URL=redis://redis:6379
+    # Database role the app connects as. Unset = amcp, the role the postgres
+    # image creates at first start, with POSTGRES_PASSWORD. To run the app as
+    # a role of its own (one that owns the schema, so migrations still run,
+    # but is not a superuser), create that role, give it the schema, then set
+    # POSTGRES_APP_USER and POSTGRES_APP_PASSWORD (URL-safe characters only).
+    # amcp stays for administration: `docker exec amcp-cloud-postgres psql -U
+    # amcp` and the nightly dump use the local socket. Same for files-worker.
+    - DATABASE_URL=postgresql://${POSTGRES_APP_USER:-amcp}:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/anythingmcp
+    # Carries REDIS_PASSWORD when it is set (see the redis service).
+    - REDIS_URL=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}redis:6379
     # Code mode: the out-of-process code-runner the backend connects to over
     # the private network (a separate, secretless droplet). Unset = code mode
     # unavailable (fail-closed): every run is refused, nothing runs in the
@@ -183,6 +191,9 @@ x-backend: &backend
     - TIKTOK_SHOP_PLATFORM_SERVICE_ID=${TIKTOK_SHOP_PLATFORM_SERVICE_ID:-}
     # WooCommerce one-click key: off unless set to true (see .env.example).
     - WOOCOMMERCE_ONE_CLICK=${WOOCOMMERCE_ONE_CLICK:-}
+    # Per-user values for API key and token connectors (Enterprise): off unless
+    # set to true (see .env.example and docs/connectors/per-user-sign-in.md).
+    - USER_VARIABLE_CREDENTIALS=${USER_VARIABLE_CREDENTIALS:-}
     # Plan caps on connectors, MCP servers and users (docs/cloud-plans.md):
     # unset = dry-run (log only), on = enforce, off = neither. It was never
     # passed to the container, so it could not be switched from the .env.
@@ -419,7 +430,7 @@ services:
     environment:
       - NODE_ENV=production
       - DEPLOYMENT_MODE=cloud
-      - DATABASE_URL=postgresql://amcp:${POSTGRES_PASSWORD}@postgres:5432/anythingmcp
+      - DATABASE_URL=postgresql://${POSTGRES_APP_USER:-amcp}:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/anythingmcp
       - JWT_SECRET=${JWT_SECRET}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
       - FILES_WORKER_TOKEN=${FILES_WORKER_TOKEN:-}
@@ -508,13 +519,23 @@ services:
         max-file: "5"
 
   # Redis Cache — caching & rate limiting
+  #
+  # REDIS_PASSWORD in the droplet .env turns on requirepass; the backend's
+  # REDIS_URL carries the same value. Unset = no password, as before. Compose
+  # fills the value in (no shell in the command), so the image's entrypoint
+  # still starts redis-server as the redis user. Hex characters only: the
+  # value also goes into a URL. Changing it recreates this container at the
+  # next release (step 7 of release.sh); the backend counts rate limits in
+  # memory for the second or two Redis is away. redis-cli in the container
+  # then needs `-a "$REDIS_PASSWORD"` or REDISCLI_AUTH.
   redis:
     image: redis:7-alpine
     container_name: amcp-cloud-redis
+    command: redis-server ${REDIS_PASSWORD:+--requirepass ${REDIS_PASSWORD}}
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli ${REDIS_PASSWORD:+--no-auth-warning -a ${REDIS_PASSWORD}} ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 5

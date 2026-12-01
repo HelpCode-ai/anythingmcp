@@ -27,7 +27,8 @@ export interface RestEndpointMapping {
    */
   bodyMapping?: Record<string, unknown>;
   bodyTemplate?: string;
-  bodyEncoding?: 'json' | 'form-urlencoded' | 'form-data' | 'xml' | string;
+  /** `binary`: the body is the bytes of the one `{ "__file": "$p" }` field. */
+  bodyEncoding?: 'json' | 'form-urlencoded' | 'form-data' | 'xml' | 'binary' | string;
   headers?: Record<string, string>;
   /**
    * Timeout of one call in ms, for slow endpoints such as image generation.
