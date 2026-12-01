@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Open Library connector">
+  <rect width="128" height="128" rx="24" fill="#2B5C8A"/>
+  <path d="M64 40c-10-7-24-9-36-6v56c12-3 26-1 36 6 10-7 24-9 36-6V34c-12-3-26-1-36 6Zm0 0v56" stroke="#fff" stroke-width="8" stroke-linejoin="round" fill="none"/>
+</svg>
