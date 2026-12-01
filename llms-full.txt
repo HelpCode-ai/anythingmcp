@@ -6745,7 +6745,7 @@ Adds one specific MCP server, on Cloud or on a self-hosted instance.
 
 Claude replaced **Customize** with a single **Plugins** page that holds skills, connectors and plugins; there is no separate Connectors tab any more (use the **Connectors** filter to list them). Free, Pro, Max and Ultra plans have it; Team plans get it gradually from November 30, 2026 and Enterprise plans in the following weeks. If your account still shows **Customize**, open **Customize → Connectors**, click **+ Add**, then **Add custom connector**; the remaining steps are the same.
 
-Connectors added on claude.ai also appear in Claude Desktop and the mobile apps. The **Add to Claude** button in the server's Quick Connect panel opens the Plugins page; click **Add**, then **Add custom connector**.
+Connectors added on claude.ai also appear in Claude Desktop and the mobile apps. The **Add to Claude** button in the server's Quick Connect panel opens the **Add custom connector** dialog directly on individual plans (Free, Pro, Max, Ultra). On Team and Enterprise plans it opens only the Plugins page, because there an owner adds custom connectors (see below).
 
 ### Team and Enterprise plans
 

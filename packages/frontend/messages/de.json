@@ -647,10 +647,10 @@
       "copilotOneClick": "Mit einem Klick zu VS Code hinzufügen",
       "apiKeyInstead": "API-Schlüssel statt OAuth verwenden?",
       "addToClaude": "Zu Claude hinzufügen",
-      "claudeWebStep1": "1. Klicken Sie auf die Schaltfläche unten, um in Claude die Seite <strong>Plugins</strong> zu öffnen, und klicken Sie dann auf <strong>Add</strong> und <strong>Add custom connector</strong>.",
+      "claudeWebStep1": "1. Klicken Sie auf die Schaltfläche unten: Claude öffnet den Dialog <strong>Add custom connector</strong>.",
       "claudeWebStep2": "2. Geben Sie einen Namen ein (z. B. AnythingMCP), fügen Sie die MCP-Endpunkt-URL von unten ein, klicken Sie auf <strong>Continue</strong>, behalten Sie die erkannten Einstellungen bei und klicken Sie erneut auf <strong>Continue</strong>.",
       "claudeWebStep3": "3. Wählen Sie <strong>Sign in now</strong>, klicken Sie auf <strong>Add</strong>, melden Sie sich dann bei AnythingMCP an und erlauben Sie den Zugriff.",
-      "claudeWebFallback": "Claude zeigt noch <strong>Customize</strong>? Öffnen Sie <strong>Customize</strong> → <strong>Connectors</strong>, klicken Sie auf <strong>+ Add</strong> und dann auf <strong>Add custom connector</strong>.",
+      "claudeWebFallback": "Nur die Plugins-Seite geöffnet? Klicken Sie auf <strong>Add</strong> und dann auf <strong>Add custom connector</strong>. Claude zeigt noch <strong>Customize</strong>? Öffnen Sie <strong>Customize</strong> → <strong>Connectors</strong> → <strong>+ Add</strong>. In Team- und Enterprise-Tarifen fügt ein Owner den Connector unter <strong>Organization settings → Connectors</strong> hinzu; Mitglieder klicken dann auf <strong>Connect</strong>.",
       "claudeDesktopRecommended": "<strong>Empfohlen:</strong> Fügen Sie diesen Server über die integrierten Connector-Einstellungen von Claude Desktop hinzu. Dort läuft die OAuth-Anmeldung für Sie, ohne Dateien zu bearbeiten. Eine Remote-URL in <code>claude_desktop_config.json</code> funktioniert <em>nicht</em>: Diese Datei startet nur lokale Befehle, daher überspringt Claude sie als „not a valid MCP server configuration“.",
       "claudeDesktopStep1": "1. Öffnen Sie in Claude Desktop (oder mit der Schaltfläche unten) <strong>Plugins</strong>. Tarife, die noch <strong>Customize</strong> zeigen: Öffnen Sie <strong>Customize</strong> → <strong>Connectors</strong>.",
       "claudeDesktopStep2": "2. Klicken Sie auf <strong>Add</strong> (auf der Customize-Seite <strong>+ Add</strong>) und dann auf <strong>Add custom connector</strong>.",
@@ -1182,11 +1182,11 @@
       "other": "Andere"
     },
     "claude": {
-      "step1": "Klicken Sie auf <b>Zu Claude hinzufügen</b>, um in Claude die Seite <b>Plugins</b> zu öffnen, und klicken Sie dann auf <b>Add</b> und <b>Add custom connector</b>.",
+      "step1": "Klicken Sie auf <b>Zu Claude hinzufügen</b>: Claude öffnet den Dialog <b>Add custom connector</b>.",
       "step2": "Geben Sie einen Namen ein (z. B. AnythingMCP), fügen Sie die URL unten ein und klicken Sie auf <b>Continue</b>; behalten Sie die erkannten Einstellungen bei und klicken Sie erneut auf <b>Continue</b>.",
       "step3": "Wählen Sie <b>Sign in now</b>, klicken Sie auf <b>Add</b>, melden Sie sich dann an und genehmigen Sie den Zugriff.",
       "add": "Zu Claude hinzufügen",
-      "noDialog": "Claude zeigt noch <b>Customize</b>? Öffnen Sie <b>Customize</b> → <b>Connectors</b>, klicken Sie auf <b>+ Add</b> und dann auf <b>Add custom connector</b>.",
+      "noDialog": "Nur die Plugins-Seite geöffnet? Klicken Sie auf <b>Add</b> und dann auf <b>Add custom connector</b> (auf der älteren Customize-Seite: <b>Customize</b> → <b>Connectors</b> → <b>+ Add</b>). In Team- und Enterprise-Tarifen fügt ein Owner ihn unter <b>Organization settings → Connectors</b> hinzu.",
       "directory": "Oder fügen Sie AnythingMCP aus dem <link>Claude Directory</link> hinzu und wählen Sie diesen Server bei der Anmeldung."
     },
     "chatgpt": {

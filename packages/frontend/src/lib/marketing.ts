@@ -37,13 +37,15 @@ export function directoryListingsFor(client: string | null | undefined): Directo
 }
 
 /**
- * Opens claude.ai on its Plugins page, where Add → Add custom connector opens
- * the dialog. Connectors moved from Settings to Customize → Connectors, then to
- * the single Plugins page; the old ?modal=add-custom-connector deep link no
- * longer opens the dialog, and /customize/connectors redirects to /plugins.
- * Connectors added on claude.ai also appear in Claude Desktop.
+ * Opens claude.ai's Plugins page with its "Add custom connector" dialog on
+ * individual plans (Free, Pro, Max, Ultra). On Team and Enterprise members
+ * cannot add custom connectors (an owner does, in Organization settings), so
+ * only the Plugins page opens. Connectors moved from Settings to Customize →
+ * Connectors, then to the single Plugins page; the old
+ * /new?modal=add-custom-connector#customize/connectors link no longer opens
+ * the dialog. Connectors added on claude.ai also appear in Claude Desktop.
  */
-export const CLAUDE_ADD_CONNECTOR_URL = 'https://claude.ai/plugins';
+export const CLAUDE_ADD_CONNECTOR_URL = 'https://claude.ai/plugins?modal=add-custom-connector';
 
 export function getMarketingUrl(): string {
   if (typeof process !== 'undefined') {

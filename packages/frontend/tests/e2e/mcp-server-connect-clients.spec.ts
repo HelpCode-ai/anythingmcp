@@ -88,8 +88,8 @@ test.describe('MCP server Quick Connect', () => {
       await openServerPage(page, 'self-hosted');
       await openClient(page, client);
 
-      // Claude's Plugins page: Add → Add custom connector opens the dialog there.
-      await expect(page.getByRole('link', { name: 'Add to Claude' })).toHaveAttribute('href', 'https://claude.ai/plugins');
+      // Claude's Plugins page with its Add custom connector dialog (individual plans).
+      await expect(page.getByRole('link', { name: 'Add to Claude' })).toHaveAttribute('href', 'https://claude.ai/plugins?modal=add-custom-connector');
       await expect(page.getByTestId('claude-directory')).toHaveCount(0);
       await expect(page.locator(`a[href="${DIRECTORY_URL}"]`)).toHaveCount(0);
     });
