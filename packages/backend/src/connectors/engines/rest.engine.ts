@@ -665,6 +665,37 @@ export class RestEngine {
             axiosConfig.data = form;
             axiosConfig.headers = withFormDataHeaders(axiosConfig.headers, form);
             buildBody = buildForm;
+          } else if (encoding === 'binary') {
+            // `bodyEncoding: 'binary'`: the body is the bytes of one file and
+            // nothing else, for APIs that take neither multipart nor JSON
+            // (weclapp's document upload). The mapping holds exactly one
+            // `{ "__file": "$param" }` marker; the file is resolved like a
+            // multipart part (an `amcp-file:` reference or a URL).
+            const keys = Object.keys(bodyMapping);
+            if (fileKeys.size !== 1 || keys.length !== 1) {
+              throw new Error(
+                `bodyEncoding 'binary' needs a bodyMapping with exactly one ` +
+                  `{ "__file": "$param" } field and nothing else.`,
+              );
+            }
+            const value = mapped[keys[0]];
+            const source = isFileMarker(value) ? value.__file : undefined;
+            if (source === undefined || source === null || String(source).trim() === '') {
+              throw new Error(
+                `This tool sends a file: pass its link or an "amcp-file:" reference ` +
+                  `in ${String((bodyMapping[keys[0]] as { __file: unknown }).__file).replace(/^\$/, '')}.`,
+              );
+            }
+            const ref = String(source).trim();
+            const file = isFileRef(ref)
+              ? await this.resolveUploadedFile(ref, config.organizationId)
+              : await fetchFileForUpload(ref);
+            axiosConfig.data = file.buffer;
+            axiosConfig.headers = withBinaryBodyHeaders(
+              axiosConfig.headers,
+              endpointMapping.headers,
+              file.contentType,
+            );
           } else {
             axiosConfig.data = mapped;
           }
@@ -1059,7 +1090,8 @@ export class RestEngine {
    * the call again itself.
    */
   private describeConnectionError(error: unknown, attempts: number, method: string): unknown {
-    if (!(error instanceof AxiosError) || error.response) return error;
+    if (!(error instanceof AxiosError)) return error;
+    if (error.response) return RestEngine.describeCutOffAnswer(error, method);
     const hint = RestEngine.CONNECTION_ERROR_HINTS[error.code ?? ''];
     if (!hint) return error;
 
@@ -1074,6 +1106,28 @@ export class RestEngine {
       { cause: error },
     );
     (wrapped as { code?: string }).code = error.code;
+    return wrapped;
+  }
+
+  /**
+   * An API that sends its status line and then drops the connection mid-body
+   * reaches us as an AxiosError with a 2xx/3xx response and the bare Node
+   * message "aborted" (or axios's "stream has been aborted"). Stored and shown
+   * as "200 OK: aborted", it reads like a success that somehow failed. Say what
+   * happened instead; anything else with a response is left as it is.
+   */
+  private static describeCutOffAnswer(error: AxiosError, method: string): unknown {
+    const status = error.response?.status ?? 0;
+    const cutOff = error.message === 'aborted' || error.message === 'stream has been aborted';
+    if (!cutOff || status >= 400) return error;
+    const mayHaveRun = NON_IDEMPOTENT_METHODS.has(method)
+      ? ` The API may still have run this ${method}: check its result before sending it again.`
+      : ' Try again, or ask for less data at once.';
+    const wrapped = new Error(
+      `The API started its answer (HTTP ${status}) but closed the connection before it was complete.${mayHaveRun}`,
+      { cause: error },
+    );
+    if (error.code) (wrapped as { code?: string }).code = error.code;
     return wrapped;
   }
 
@@ -2525,6 +2579,25 @@ function withFormDataHeaders(
     ),
   );
   return { ...kept, ...form.getHeaders() } as AxiosRequestConfig['headers'];
+}
+
+/**
+ * The headers of a raw file body: the file's own media type, unless the tool
+ * itself declares a Content-Type (already resolved into `headers`). A
+ * connector-wide `Content-Type: application/json` would otherwise describe
+ * PDF bytes as JSON.
+ */
+function withBinaryBodyHeaders(
+  headers: AxiosRequestConfig['headers'],
+  toolHeaders: Record<string, string> | undefined,
+  fileContentType: string,
+): AxiosRequestConfig['headers'] {
+  const all = (headers ?? {}) as Record<string, unknown>;
+  if (Object.keys(toolHeaders ?? {}).some((name) => name.toLowerCase() === 'content-type') && hasHeader(all, 'content-type')) {
+    return headers;
+  }
+  const kept = Object.fromEntries(Object.entries(all).filter(([name]) => name.toLowerCase() !== 'content-type'));
+  return { ...kept, 'Content-Type': fileContentType || 'application/octet-stream' } as AxiosRequestConfig['headers'];
 }
 
 const DEFAULT_MAX_FILE_UPLOAD_BYTES = 10 * 1024 * 1024;

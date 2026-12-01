@@ -1,5 +1,5 @@
 import { JwtService } from '@nestjs/jwt';
-import { AuthService, isTokenRevoked } from './auth.service';
+import { AuthService, isDashboardToken, isMcpAccessToken, isTokenRevoked } from './auth.service';
 
 describe('AuthService', () => {
   let authService: AuthService;
@@ -47,6 +47,28 @@ describe('AuthService', () => {
       expect(() => authService.verifyToken('invalid.token.here')).toThrow(
         'Invalid or expired token',
       );
+    });
+  });
+
+  describe('token ids and kinds', () => {
+    it('gives every dashboard token its own jti and the dashboard marker', () => {
+      const payload = { sub: 'user-1', email: 'a@b.com', role: 'ADMIN', organizationId: 'org-1' };
+      const a = authService.verifyToken(authService.generateToken(payload));
+      const b = authService.verifyToken(authService.generateToken({ ...a }));
+      expect(a.jti).toMatch(/^[0-9a-f-]{36}$/);
+      expect(b.jti).toMatch(/^[0-9a-f-]{36}$/);
+      expect(b.jti).not.toBe(a.jti);
+      expect(isDashboardToken(a as any)).toBe(true);
+      expect(isMcpAccessToken(a as any)).toBe(false);
+    });
+
+    it('tells MCP access tokens from refresh tokens and other JWTs', () => {
+      expect(isMcpAccessToken({ sub: 'u', type: 'access', azp: 'c' })).toBe(true);
+      expect(isMcpAccessToken({ sub: 'u', type: 'refresh', client_id: 'c' })).toBe(false);
+      expect(isMcpAccessToken({ sub: 'u', type: 'user' })).toBe(false);
+      expect(isMcpAccessToken({ sub: 'u' })).toBe(false);
+      expect(isDashboardToken({ sub: 'u' })).toBe(false);
+      expect(isDashboardToken({ sub: 'u', tokenUse: 'dashboard', type: 'access' })).toBe(false);
     });
   });
 

@@ -22,6 +22,7 @@ import { captureSignupAttribution, clearSignupAttribution, getSignupAttribution 
 import { pushSignUpVerified } from '@/lib/conversion';
 import { signUpClientName } from '@/lib/pending-authorization';
 import { takeInviteEmailCodeSession } from '@/lib/invite-email-code';
+import { useTurnstile } from '@/lib/use-turnstile';
 import {
   cardTrialEligible,
   clearAuthorizationReturn,
@@ -89,6 +90,9 @@ function LoginForm() {
   // account joins an existing workspace, so no trial step follows.
   const [joinedByInvite, setJoinedByInvite] = useState(false);
   const [registrationEnabled, setRegistrationEnabled] = useState(false);
+  // Cloudflare Turnstile, only when the server has it on (server info).
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
+  const turnstile = useTurnstile(turnstileSiteKey);
   // No account exists yet: this sign-up is the instance's first-user setup.
   const [firstUserSetup, setFirstUserSetup] = useState(false);
   const [isCloudMode, setIsCloudMode] = useState(false);
@@ -177,6 +181,7 @@ function LoginForm() {
   useEffect(() => {
     server.info().then((info) => {
       setRegistrationEnabled(info.registrationEnabled);
+      setTurnstileSiteKey(info.turnstileSiteKey ?? null);
       setIsCloudMode(info.deploymentMode === 'cloud');
       // Empty in cloud by design — see the comment on the backend endpoint.
       setSsoProviders(info.ssoProviders ?? []);
@@ -540,16 +545,18 @@ function LoginForm() {
         // Captured on mount too; again here in case the form beat that.
         if (isCloudMode) captureSignupAttribution();
         const attribution = isCloudMode ? getSignupAttribution() : undefined;
+        const turnstileToken = await turnstile.getToken();
         let regResult: Awaited<ReturnType<typeof auth.register>>;
         try {
-          regResult = await auth.register(email, password, name, acceptTerms, attribution);
+          regResult = await auth.register(email, password, name, acceptTerms, attribution, turnstileToken);
         } catch (err) {
           // Attribution must never cost a sign-up: should the backend refuse
           // it (a key it does not know yet), sign up without it.
           if (!attribution || !(err instanceof ApiError) || err.status !== 400 || !JSON.stringify(err.body).includes('attribution')) {
             throw err;
           }
-          regResult = await auth.register(email, password, name, acceptTerms);
+          // Refused by validation, so the Turnstile token was not used yet.
+          regResult = await auth.register(email, password, name, acceptTerms, undefined, turnstileToken);
         }
         clearSignupAttribution();
         if (regResult.accessToken) {
@@ -560,7 +567,8 @@ function LoginForm() {
           // account. Signing in with what was just entered works only for the
           // account just created; otherwise the email says what to do.
           try {
-            const loginResult = await auth.login(email, password);
+            // A Turnstile token is good for one check: a fresh one for the sign-in.
+            const loginResult = await auth.login(email, password, await turnstile.getToken());
             result = loginResult;
             needsLicenseSetup = !!loginResult.needsLicenseSetup;
             // A verified account can only be one that existed before this
@@ -584,7 +592,7 @@ function LoginForm() {
       } else if (recoveryMode) {
         result = await recoveryApi.login(email, recoveryCode);
       } else {
-        const loginResult = await auth.login(email, password);
+        const loginResult = await auth.login(email, password, await turnstile.getToken());
         result = loginResult;
         needsLicenseSetup = !!loginResult.needsLicenseSetup;
       }
@@ -1455,6 +1463,7 @@ function LoginForm() {
           </div>
         )}
 
+        {turnstile.widget}
         <Button type="submit" disabled={loading} className={cn('w-full', cloudSignup && 'h-11 text-[15px] font-semibold')} size="lg">
           {loading
             ? t('loading')

@@ -1,0 +1,258 @@
+{
+  "slug": "frankfurter",
+  "name": "Frankfurter",
+  "aliases": [
+    "Frankfurter API",
+    "Frankfurter exchange rates",
+    "ECB exchange rates"
+  ],
+  "description": "Free exchange rates from central banks without an API key: the rate for a currency pair, rates on a date, time series back to 1948, currency and provider details. Read-only.",
+  "instructions": "## Frankfurter\nThis connector reads exchange rates from **Frankfurter** (frankfurter.dev), a free and open-source API that collects reference rates from central banks and other official sources, with the European Central Bank as the default. Everything is read-only.\n\n**Setup**: nothing to configure, no account and no API key. Try `frankfurter_get_rate` with base EUR and quote USD.\n\n**Where to start**\n- One pair, now or on a date: `frankfurter_get_rate`. To convert an amount, multiply it by `rate`.\n- Several currencies, one date or a history: `frankfurter_get_rates` with `base`, `quotes` and either `date` or `from` (plus `to`). Add `group` week or month for long ranges.\n- Which codes exist: `frankfurter_list_currencies`, or `frankfurter_get_currency` for one code (it also shows a peg).\n- Before asking for old history: `frankfurter_get_coverage` gives the first and last date available for a base and quotes.\n- Where the numbers come from: `frankfurter_list_providers` and `frankfurter_get_provider`.\n\n**How the data works**\n- Rates are **mid rates** (no bid or ask) and **reference rates**, published once or a few times a day. They are not live market quotes and not meant for trading; for tax or compliance work, query one official provider with `providers` and keep its date.\n- `rate` is the number of quote units one base unit buys. The base defaults to EUR.\n- Each provider publishes on its own days (the ECB only on business days). The default blend can have a rate for a weekend date when some provider published that day; with `providers` set to one source, dates without a publication have no row. Always check the `date` in the answer.\n- The default is a blend of daily providers. Weekly, monthly and quarterly sources are left out of the blend and need `providers`.\n- History goes back to 1948 for the US dollar; most currencies start in the 1990s or later. `frankfurter_get_coverage` gives the exact range.\n- Codes are ISO 4217 (EUR, USD, INR). Metals (XAU gold, XAG silver, XPT platinum, XPD palladium) and a few crypto assets (BTC, ETH) are covered thinly.\n\n**Pitfalls**: without `quotes`, `frankfurter_get_rates` returns every currency, and over a date range that is a very long answer; always name the quotes you need. With `providers` or `expand`, daily ranges longer than 5 years are refused with 422 unless you use one provider, `group`, or at most 5 quotes. `date` cannot be combined with `from` or `to`. An unknown code is refused with 422 or 404 and a `message`.\n\n**Licence and limits**: free, also for commercial use. No quotas, but requests are rate-limited against abuse and there is no SLA; cache answers you reuse. Attribution is optional, for example \"Exchange rates: Frankfurter (frankfurter.dev)\".",
+  "region": "intl",
+  "category": "finance",
+  "icon": "frankfurter",
+  "docsUrl": "https://frankfurter.dev",
+  "requiredEnvVars": [],
+  "verifyHints": {
+    "422": "Frankfurter refused the request: read the message. Usual causes are an unknown currency code, date combined with from or to, or a provider range longer than 5 years.",
+    "rate_limited": "Frankfurter throttles heavy use from one address. Wait a moment, ask for fewer currencies or a shorter range, and cache answers you reuse."
+  },
+  "probe": {
+    "tool": "frankfurter_get_rate",
+    "params": {
+      "base": "EUR",
+      "quote": "USD"
+    }
+  },
+  "connector": {
+    "name": "Frankfurter",
+    "type": "REST",
+    "baseUrl": "https://api.frankfurter.dev/v2",
+    "authType": "NONE",
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "frankfurter_get_rate",
+      "description": "Get the exchange rate for one currency pair: how many units of the quote currency one unit of the base currency buys, on the latest date or a given date. Returns date, base, quote and rate (a mid rate). To convert an amount, multiply it by rate.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "base": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3,5}$",
+            "description": "Currency to convert from, ISO 4217 code such as EUR, USD or INR."
+          },
+          "quote": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3,5}$",
+            "description": "Currency to convert to, ISO 4217 code such as USD, GBP or JPY."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "A single day, YYYY-MM-DD. Leave out for the latest rates. Check the date in the answer: it is the date of the rate that was used."
+          },
+          "providers": {
+            "type": "string",
+            "description": "Comma-separated provider or dataset keys, e.g. ECB or NBP.B (see frankfurter_list_providers). Leave out for the default blend of daily central bank rates."
+          }
+        },
+        "required": [
+          "base",
+          "quote"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rate/{base}/{quote}",
+        "queryParams": {
+          "date": "$date",
+          "providers": "$providers"
+        }
+      }
+    },
+    {
+      "name": "frankfurter_get_rates",
+      "description": "Get exchange rates against one base currency: the latest rates, the rates on one date, or a time series between two dates (optionally grouped by week or month). Returns an array of rows with date, base, quote and rate. Without quotes every available currency is returned, so name the currencies you need.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "base": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3,5}$",
+            "description": "Base currency, ISO 4217 code (default EUR)."
+          },
+          "quotes": {
+            "type": "string",
+            "description": "Comma-separated quote currencies to include, e.g. USD,GBP,INR. Leave out for all currencies (a long answer, especially for a date range)."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "A single day, YYYY-MM-DD. Leave out for the latest rates. Check the date in the answer: it is the date of the rate that was used. Cannot be combined with from or to."
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Start of a date range, YYYY-MM-DD. Returns one row per business day and currency."
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "End of a date range, YYYY-MM-DD (default today). Use together with from."
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "week",
+              "month"
+            ],
+            "description": "Downsample a date range: week (ISO weeks, dated Monday) or month (dated the 1st). Only applies with from."
+          },
+          "providers": {
+            "type": "string",
+            "description": "Comma-separated provider or dataset keys, e.g. ECB or NBP.B (see frankfurter_list_providers). Leave out for the default blend of daily central bank rates."
+          },
+          "expand": {
+            "type": "string",
+            "enum": [
+              "providers"
+            ],
+            "description": "Set to providers to add, per row, the rate each provider published and whether it was excluded from the blend. Larger answer; useful for audit records."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rates",
+        "queryParams": {
+          "base": "$base",
+          "quotes": "$quotes",
+          "date": "$date",
+          "from": "$from",
+          "to": "$to",
+          "group": "$group",
+          "providers": "$providers",
+          "expand": "$expand"
+        }
+      }
+    },
+    {
+      "name": "frankfurter_list_currencies",
+      "description": "List the currencies, precious metals and crypto assets Frankfurter publishes rates for: iso_code, iso_numeric, name, symbol, type (currency, metal or crypto) and the start_date and end_date of their coverage.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all"
+            ],
+            "description": "Set to all to include historical currencies that are no longer published (for example DEM or FRF). Leave out for active currencies only."
+          },
+          "providers": {
+            "type": "string",
+            "description": "Comma-separated provider keys, e.g. ECB, to list only the currencies those providers publish."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/currencies",
+        "queryParams": {
+          "scope": "$scope",
+          "providers": "$providers"
+        }
+      }
+    },
+    {
+      "name": "frankfurter_get_currency",
+      "description": "Get one currency by its code: name, symbol, ISO numeric code, type, the providers that publish it and, for a pegged currency, the peg (base currency, fixed rate, authority and source).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3,5}$",
+            "description": "ISO 4217 currency code such as INR, or a metal or crypto code such as XAU or BTC."
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/currency/{code}"
+      }
+    },
+    {
+      "name": "frankfurter_get_coverage",
+      "description": "Check which dates are available for a base currency and set of quotes before asking for history. Returns base, quotes, providers and the start_date and end_date of the eligible observations.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "base": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3,5}$",
+            "description": "Base currency, ISO 4217 code (default EUR)."
+          },
+          "quotes": {
+            "type": "string",
+            "description": "Comma-separated quote currencies, e.g. USD,INR. Leave out for all."
+          },
+          "providers": {
+            "type": "string",
+            "description": "Comma-separated provider or dataset keys, e.g. ECB or NBP.B (see frankfurter_list_providers). Leave out for the default blend of daily central bank rates."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/coverage",
+        "queryParams": {
+          "base": "$base",
+          "quotes": "$quotes",
+          "providers": "$providers"
+        }
+      }
+    },
+    {
+      "name": "frankfurter_list_providers",
+      "description": "List the central banks and official sources Frankfurter collects rates from: key, name, country_code, rate_type, pivot_currency, publish cadence (daily, weekly, monthly or quarterly), coverage dates, currencies, data_url, terms_url and their datasets.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/providers"
+      }
+    },
+    {
+      "name": "frankfurter_get_provider",
+      "description": "Get one rate provider by its key, for example ECB or RBI: name, country, rate type, pivot currency, publish cadence, coverage dates, currencies, terms_url and datasets.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Provider key, case-insensitive, e.g. ECB (European Central Bank). Keys come from frankfurter_list_providers.",
+            "pattern": "^[A-Za-z0-9_-]{1,32}$"
+          }
+        },
+        "required": [
+          "provider"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/providers/{provider}"
+      }
+    }
+  ]
+}

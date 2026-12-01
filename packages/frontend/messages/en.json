@@ -1737,6 +1737,39 @@
       "cancel": "Cancel",
       "saving": "Saving…",
       "switch": "Switch"
+    },
+    "variables": {
+      "perUserBody": "Every user enters their own access data (an API key, a token or a login). Calls run with the caller's own account, so the service shows and records what that account may see and do.",
+      "sharedBody": "One set of access data serves every user of this workspace: everyone works as that one account.",
+      "switchToUser": "Let each user enter their own access data (Enterprise)",
+      "dialogTitle": "Let each user enter their own access data",
+      "dialogBody": "Pick the variables every user fills in for themselves, usually the API key or token. Settings such as the address or tenant stay shared. The connection test must pass with the current values and fail with wrong ones, because it checks each user's entry.",
+      "dialogWhich": "Entered by each user",
+      "dialogFallback": "Use the connector's own values for users who have not entered theirs",
+      "dialogFallbackHint": "Off by default. When off, the connector's own values of these variables are removed and a user without their own gets a link to enter them.",
+      "savedStatus": "Your access data is saved",
+      "savedSince": "Your access data is saved since {date}",
+      "notSaved": "Not connected yet",
+      "fallbackOn": "Shared fallback on",
+      "fallbackOnHint": "Users who have not entered their own access data use the connector's shared values.",
+      "fallbackTurnOn": "Allow shared fallback",
+      "fallbackTurnOff": "Turn off shared fallback",
+      "disabled": "Entering your own access data is switched off on this server.",
+      "keepPlaceholder": "Enter new values to replace the saved ones",
+      "save": "Save and connect",
+      "replace": "Replace my access data",
+      "checking": "Checking…",
+      "remove": "Remove my access data",
+      "saved": "Saved. Your calls now use your own account.",
+      "saveError": "Could not save your access data.",
+      "storageNote": "Your entry is tried with the service first and saved only when it works. It is stored encrypted, used only for your own calls, and never shown again, not even to administrators."
+    },
+    "users": {
+      "title": "{count, plural, =0 {Nobody connected yet} one {# user connected} other {# users connected}}",
+      "none": "No user has connected their own account yet.",
+      "since": "since {date}",
+      "incomplete": "needs to enter new values",
+      "note": "Only who connected and when. Nobody can read a user's access data back."
     }
   },
   "webhook": {
@@ -2097,7 +2130,8 @@
       "profileUpdateFailed": "Profile update failed",
       "passwordsDoNotMatch": "Passwords do not match",
       "passwordChangeFailed": "Password change failed",
-      "passwordChanged": "Password changed"
+      "passwordChanged": "Password changed",
+      "signOutAllFailed": "Could not sign out of all devices"
     },
     "confirmUnlink": "Disconnect \"{name}\"? You will need your password to sign in afterwards.",
     "confirmSocialUnlink": "Disconnect {name}? You will no longer be able to sign in with it.",
@@ -2137,6 +2171,14 @@
       "confirm": "Confirm New Password",
       "confirmPlaceholder": "Repeat new password",
       "submit": "Change Password"
+    },
+    "sessions": {
+      "title": "Sessions",
+      "body": "Sign out of AnythingMCP on every browser and device, this one included. AI apps you connected with your account (Claude, ChatGPT and others) are disconnected too and ask you to sign in again. API keys keep working; revoke them under API keys.",
+      "button": "Sign out of all devices",
+      "confirm": "Sign out everywhere now?",
+      "confirmButton": "Yes, sign out everywhere",
+      "cancel": "Cancel"
     },
     "linked": {
       "title": "Connected accounts",
