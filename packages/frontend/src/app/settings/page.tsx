@@ -270,7 +270,7 @@ export default function SettingsPage() {
         hasPassword ? { password: deletePassword, confirm: 'DELETE' } : { confirm: 'DELETE' },
         token,
       );
-      logout();
+      logout({ serverSessionEnded: true });
     } catch (err: any) {
       const subscribed = subscribedWorkspacesOf(err);
       if (err instanceof ApiError) {
@@ -333,7 +333,7 @@ export default function SettingsPage() {
     setSigningOutAll(true);
     try {
       await auth.logoutAll(token);
-      logout();
+      logout({ serverSessionEnded: true });
     } catch (err: any) {
       toast.show({ tone: 'error', title: t('toast.signOutAllFailed'), description: err?.message });
       setSigningOutAll(false);
