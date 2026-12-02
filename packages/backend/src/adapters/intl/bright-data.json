@@ -125,6 +125,7 @@
         "required": ["url"]
       },
       "endpointMapping": {
+        "timeoutMs": 90000,
         "method": "POST",
         "path": "/request",
         "bodyMapping": { "zone": "$zone", "url": "$url", "format": "$format", "data_format": "$data_format", "country": "$country", "render": "$render", "method": "$method" }
@@ -147,6 +148,7 @@
         "required": ["url"]
       },
       "endpointMapping": {
+        "timeoutMs": 90000,
         "method": "POST",
         "path": "/request",
         "bodyMapping": { "zone": "$zone", "url": "$url", "format": "$format", "data_format": "$data_format", "country": "$country" }
@@ -185,6 +187,7 @@
         "required": ["dataset_id", "input"]
       },
       "endpointMapping": {
+        "timeoutMs": 90000,
         "method": "POST",
         "path": "/datasets/v3/scrape",
         "queryParams": { "dataset_id": "$dataset_id", "type": "$type", "discover_by": "$discover_by", "format": "$format", "include_errors": "$include_errors" },

@@ -1,0 +1,414 @@
+{
+  "slug": "usgs-earthquakes",
+  "name": "USGS Earthquakes",
+  "aliases": [
+    "USGS",
+    "USGS Earthquake Catalog",
+    "Earthquake Hazards Program",
+    "USGS ComCat"
+  ],
+  "description": "Search the worldwide USGS earthquake catalog without an API key: recent-event feeds, searches by place, time and magnitude, counts and event details. Read-only.",
+  "instructions": "## USGS Earthquakes\nThis connector reads the public earthquake catalog of the **U.S. Geological Survey (USGS) Earthquake Hazards Program** (earthquake.usgs.gov). It covers the whole world: large earthquakes everywhere, and much smaller ones in the United States. Everything is read-only.\n\n**Setup**: nothing to configure, no account and no API key. Try `usgs_earthquakes_get_feed` with magnitude significant and period month.\n\n**Where to start**\n- Recent activity: `usgs_earthquakes_get_feed` (significant, 4.5, 2.5, 1.0 or all, for the past hour, day, week or month). Feeds are cached and fast.\n- A place: `usgs_earthquakes_search_events` with latitude, longitude and maxradiuskm (e.g. 300), plus minmagnitude and a small limit.\n- A period or a region: `usgs_earthquakes_search_events` with starttime, endtime and a rectangle (minlatitude, maxlatitude, minlongitude, maxlongitude).\n- How many: `usgs_earthquakes_count_events` with the same filters.\n- One event in detail: `usgs_earthquakes_get_event` with the id of a feature.\n- Valid values for eventtype and other text filters: `usgs_earthquakes_get_catalog_info`.\n\n**Reading the answers**\n- Answers are GeoJSON. `geometry.coordinates` is [longitude, latitude, depth in km]: longitude comes first.\n- `properties.time` and `properties.updated` are milliseconds since 1970-01-01 UTC. `place` describes the location in words, e.g. 18 km SE of Silver Springs, Nevada.\n- `alert` is the PAGER estimate of impact (green, yellow, orange, red; empty for most events). `tsunami` 1 means the event is in a region covered by tsunami warning centres, not that a tsunami happened. `felt` is the number of 'Did You Feel It?' reports and `sig` a 0 to 1000 significance score.\n- Recent events are first located automatically and revised later: magnitude and location can change, and `status` says automatic or reviewed.\n- No match is not an error: the answer has `metadata.count` 0 and an empty `features` list.\n\n**Limits and fair use**\n- Without starttime the search covers the last 30 days. A search returns at most 20,000 events (more is refused with 400), so set limit, narrow the period or use `usgs_earthquakes_count_events` first.\n- Long periods: USGS may limit whole-world searches without a small limit to about two years; use orderby time with a limit, or split the period.\n- USGS asks clients not to poll the search often; for live monitoring use the feeds, which are updated every minute. The data is in the U.S. public domain.",
+  "region": "intl",
+  "category": "data",
+  "icon": "usgs-earthquakes",
+  "docsUrl": "https://earthquake.usgs.gov/fdsnws/event/1/",
+  "requiredEnvVars": [],
+  "verifyHints": {
+    "400": "USGS refused the request: read the reason text. Usual causes are a date that is not ISO 8601, a min value above its max, both a circle and a rectangle that do not overlap, or more than 20000 matching events (add a limit or narrow the period).",
+    "404": "USGS has no event with that id. Take the id from a search or feed answer, e.g. us6000uei4.",
+    "rate_limited": "USGS is throttling requests. Wait a moment, make fewer calls, and use the summary feeds for repeated checks."
+  },
+  "probe": {
+    "tool": "usgs_earthquakes_get_feed",
+    "params": {
+      "magnitude": "significant",
+      "period": "month"
+    }
+  },
+  "connector": {
+    "name": "USGS Earthquakes",
+    "type": "REST",
+    "baseUrl": "https://earthquake.usgs.gov",
+    "authType": "NONE",
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP (support@anythingmcp.com)"
+    }
+  },
+  "tools": [
+    {
+      "name": "usgs_earthquakes_search_events",
+      "description": "Search earthquakes and other seismic events worldwide by time, magnitude, depth, a circle (latitude, longitude, maxradiuskm) or a rectangle, PAGER alert level or number of felt reports. Returns a GeoJSON FeatureCollection: metadata.count and features, each with id (e.g. us6000uei4), properties (mag, place, time and updated in ms since 1970 UTC, url, felt, alert, tsunami, sig, magType, type, title) and geometry.coordinates [longitude, latitude, depth km].",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "starttime": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})?)?$",
+            "description": "Start of the period, ISO 8601 date or date-time in UTC, e.g. 2026-01-01 or 2026-01-01T00:00:00. Defaults to 30 days ago."
+          },
+          "endtime": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})?)?$",
+            "description": "End of the period, ISO 8601 date or date-time in UTC. Defaults to now."
+          },
+          "minmagnitude": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 10,
+            "description": "Smallest magnitude to include, e.g. 4.5."
+          },
+          "maxmagnitude": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 10,
+            "description": "Largest magnitude to include."
+          },
+          "mindepth": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 1000,
+            "description": "Smallest depth in km (-100 to 1000)."
+          },
+          "maxdepth": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 1000,
+            "description": "Largest depth in km (-100 to 1000)."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Centre latitude of a circle search. Use with longitude and maxradiuskm."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Centre longitude of a circle search. Use with latitude and maxradiuskm."
+          },
+          "maxradiuskm": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 20001.6,
+            "description": "Radius of the circle search in km around latitude/longitude, e.g. 300."
+          },
+          "minlatitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Southern edge of a rectangle search."
+          },
+          "maxlatitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Northern edge of a rectangle search."
+          },
+          "minlongitude": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360,
+            "description": "Western edge of a rectangle search (values below -180 cross the date line)."
+          },
+          "maxlongitude": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360,
+            "description": "Eastern edge of a rectangle search (values above 180 cross the date line)."
+          },
+          "eventtype": {
+            "type": "string",
+            "pattern": "^[a-z][a-z _-]{1,40}$",
+            "description": "Kind of event, e.g. earthquake (drops quarry blasts and explosions). usgs_earthquakes_get_catalog_info lists the values."
+          },
+          "alertlevel": {
+            "type": "string",
+            "enum": [
+              "green",
+              "yellow",
+              "orange",
+              "red"
+            ],
+            "description": "Only events with this PAGER alert level for estimated impact: green, yellow, orange or red."
+          },
+          "reviewstatus": {
+            "type": "string",
+            "enum": [
+              "automatic",
+              "reviewed"
+            ],
+            "description": "Only automatic (not yet reviewed by a seismologist) or reviewed events. Leave out for both."
+          },
+          "minfelt": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only events with at least this many 'Did You Feel It?' reports."
+          },
+          "orderby": {
+            "type": "string",
+            "enum": [
+              "time",
+              "time-asc",
+              "magnitude",
+              "magnitude-asc"
+            ],
+            "description": "time (newest first, the default), time-asc, magnitude (largest first) or magnitude-asc."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Maximum number of events to return, 1 to 1000. Keep it small (e.g. 20): every event is a full GeoJSON feature. For larger sets, page with offset or count first with usgs_earthquakes_count_events."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Position of the first event to return, starting at 1 (for paging with limit)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fdsnws/event/1/query",
+        "queryParams": {
+          "format": "geojson",
+          "starttime": "$starttime",
+          "endtime": "$endtime",
+          "minmagnitude": "$minmagnitude",
+          "maxmagnitude": "$maxmagnitude",
+          "mindepth": "$mindepth",
+          "maxdepth": "$maxdepth",
+          "latitude": "$latitude",
+          "longitude": "$longitude",
+          "maxradiuskm": "$maxradiuskm",
+          "minlatitude": "$minlatitude",
+          "maxlatitude": "$maxlatitude",
+          "minlongitude": "$minlongitude",
+          "maxlongitude": "$maxlongitude",
+          "eventtype": "$eventtype",
+          "alertlevel": "$alertlevel",
+          "reviewstatus": "$reviewstatus",
+          "minfelt": "$minfelt",
+          "orderby": "$orderby",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "usgs_earthquakes_count_events",
+      "description": "Count the events that match the same filters as usgs_earthquakes_search_events, without returning them. Returns count and maxAllowed (20000). Use it before a big search or to answer how-many questions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "starttime": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})?)?$",
+            "description": "Start of the period, ISO 8601 date or date-time in UTC, e.g. 2026-01-01 or 2026-01-01T00:00:00. Defaults to 30 days ago."
+          },
+          "endtime": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,3})?)?(Z|[+-]\\d{2}:\\d{2})?)?$",
+            "description": "End of the period, ISO 8601 date or date-time in UTC. Defaults to now."
+          },
+          "minmagnitude": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 10,
+            "description": "Smallest magnitude to include, e.g. 4.5."
+          },
+          "maxmagnitude": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 10,
+            "description": "Largest magnitude to include."
+          },
+          "mindepth": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 1000,
+            "description": "Smallest depth in km (-100 to 1000)."
+          },
+          "maxdepth": {
+            "type": "number",
+            "minimum": -100,
+            "maximum": 1000,
+            "description": "Largest depth in km (-100 to 1000)."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Centre latitude of a circle search. Use with longitude and maxradiuskm."
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "description": "Centre longitude of a circle search. Use with latitude and maxradiuskm."
+          },
+          "maxradiuskm": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 20001.6,
+            "description": "Radius of the circle search in km around latitude/longitude, e.g. 300."
+          },
+          "minlatitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Southern edge of a rectangle search."
+          },
+          "maxlatitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "description": "Northern edge of a rectangle search."
+          },
+          "minlongitude": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360,
+            "description": "Western edge of a rectangle search (values below -180 cross the date line)."
+          },
+          "maxlongitude": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360,
+            "description": "Eastern edge of a rectangle search (values above 180 cross the date line)."
+          },
+          "eventtype": {
+            "type": "string",
+            "pattern": "^[a-z][a-z _-]{1,40}$",
+            "description": "Kind of event, e.g. earthquake (drops quarry blasts and explosions). usgs_earthquakes_get_catalog_info lists the values."
+          },
+          "alertlevel": {
+            "type": "string",
+            "enum": [
+              "green",
+              "yellow",
+              "orange",
+              "red"
+            ],
+            "description": "Only events with this PAGER alert level for estimated impact: green, yellow, orange or red."
+          },
+          "reviewstatus": {
+            "type": "string",
+            "enum": [
+              "automatic",
+              "reviewed"
+            ],
+            "description": "Only automatic (not yet reviewed by a seismologist) or reviewed events. Leave out for both."
+          },
+          "minfelt": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only events with at least this many 'Did You Feel It?' reports."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fdsnws/event/1/count",
+        "queryParams": {
+          "format": "geojson",
+          "starttime": "$starttime",
+          "endtime": "$endtime",
+          "minmagnitude": "$minmagnitude",
+          "maxmagnitude": "$maxmagnitude",
+          "mindepth": "$mindepth",
+          "maxdepth": "$maxdepth",
+          "latitude": "$latitude",
+          "longitude": "$longitude",
+          "maxradiuskm": "$maxradiuskm",
+          "minlatitude": "$minlatitude",
+          "maxlatitude": "$maxlatitude",
+          "minlongitude": "$minlongitude",
+          "maxlongitude": "$maxlongitude",
+          "eventtype": "$eventtype",
+          "alertlevel": "$alertlevel",
+          "reviewstatus": "$reviewstatus",
+          "minfelt": "$minfelt"
+        }
+      }
+    },
+    {
+      "name": "usgs_earthquakes_get_event",
+      "description": "Get one event by its id, as a single GeoJSON Feature with all details: properties as in the search, plus products (origin, moment-tensor, shakemap, losspager, dyfi, ...) with their properties and file links.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "eventid": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]{4,40}$",
+            "description": "USGS event id, e.g. us6000uei4 (network code + code). It is the id of a feature in a search or feed answer."
+          }
+        },
+        "required": [
+          "eventid"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fdsnws/event/1/query",
+        "queryParams": {
+          "format": "geojson",
+          "eventid": "$eventid"
+        }
+      }
+    },
+    {
+      "name": "usgs_earthquakes_get_feed",
+      "description": "Get a ready-made, frequently updated summary feed of recent events: significant, M4.5+, M2.5+, M1.0+ or all events in the past hour, day, week or month. Returns a GeoJSON FeatureCollection like usgs_earthquakes_search_events, plus bbox.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "magnitude": {
+            "type": "string",
+            "enum": [
+              "significant",
+              "4.5",
+              "2.5",
+              "1.0",
+              "all"
+            ],
+            "description": "Which events: significant (chosen by USGS from magnitude, felt reports and impact), 4.5, 2.5 or 1.0 (that magnitude and above), or all."
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "day",
+              "week",
+              "month"
+            ],
+            "description": "Past hour, day, week or month (30 days)."
+          }
+        },
+        "required": [
+          "magnitude",
+          "period"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/earthquakes/feed/v1.0/summary/{magnitude}_{period}.geojson"
+      }
+    },
+    {
+      "name": "usgs_earthquakes_get_catalog_info",
+      "description": "List the values the search accepts for its text filters: catalogs, contributors, producttypes, eventtypes and magnitudetypes. Use it to find a valid eventtype before filtering.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fdsnws/event/1/application.json"
+      }
+    }
+  ]
+}
