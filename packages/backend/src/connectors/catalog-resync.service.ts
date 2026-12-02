@@ -148,6 +148,30 @@ export function additiveQueryParams(
   return addedKeys;
 }
 
+/**
+ * Whether the only difference in a tool's endpointMapping is a `timeoutMs`
+ * the catalog added. The REST engine waits 30 s by default; a catalog that
+ * lets a slow tool wait longer (Bright Data page fetches, Odoo method calls:
+ * #1966) changes nothing in the request itself, only how long we wait for
+ * the answer. An installed mapping that already has its own `timeoutMs`
+ * (an operator's choice) stays structural and untouched.
+ */
+export function addedTimeoutOnly(
+  catalog: { endpointMapping?: unknown },
+  installed: { endpointMapping?: unknown },
+): boolean {
+  const ce = asRecord(catalog.endpointMapping);
+  const ie = asRecord(installed.endpointMapping);
+  if (!ce || !ie) return false;
+  if (Object.hasOwn(ie, 'timeoutMs')) return false;
+  const timeout = ce.timeoutMs;
+  if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0) {
+    return false;
+  }
+  const { timeoutMs: _t, ...cRest } = ce;
+  return hashContent(cRest) === hashContent(ie);
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -245,10 +269,13 @@ export class CatalogResyncService {
         hashContent(ct.parameters ?? {}) !== hashContent(et.parameters ?? {});
       if (endpointChanged) {
         const additive = additiveAllowed ? additiveQueryParams(ct, et) : null;
+        const timeoutOnly = !additive && additiveAllowed && addedTimeoutOnly(ct, et);
         updated.push(
           additive
             ? { name: ct.name, kind: 'safe', addedQueryParams: additive }
-            : { name: ct.name, kind: 'structural' },
+            : timeoutOnly
+              ? { name: ct.name, kind: 'safe' }
+              : { name: ct.name, kind: 'structural' },
         );
       } else if (descParamsChanged) {
         updated.push({ name: ct.name, kind: 'safe' });
@@ -417,12 +444,14 @@ export class CatalogResyncService {
             hashContent(ct.endpointMapping ?? {}) !==
             hashContent(et.endpointMapping ?? {});
           // In safe mode the endpointMapping changes only when the catalog
-          // merely added optional query parameters (re-checked here against
-          // the row read inside the transaction); any other endpoint change
-          // waits for an explicit update.
+          // merely added optional query parameters or a timeout (re-checked
+          // here against the row read inside the transaction); any other
+          // endpoint change waits for an explicit update.
           const additive =
             endpointChanged && additiveAllowed ? additiveQueryParams(ct, et) : null;
-          if (mode === 'safe' && endpointChanged && !additive) continue;
+          const safeEndpoint =
+            !!additive || (endpointChanged && additiveAllowed && addedTimeoutOnly(ct, et));
+          if (mode === 'safe' && endpointChanged && !safeEndpoint) continue;
           // A response mapping the operator wrote is theirs and stays. One
           // the catalog ships is only applied where the tool has none — so an
           // adapter that gains a mapping (Deutsche Bahn's move to MOTIS cut its
@@ -438,7 +467,7 @@ export class CatalogResyncService {
               description: ct.description,
               parameters: ct.parameters as any,
               endpointMapping:
-                mode === 'safe' && !additive
+                mode === 'safe' && !safeEndpoint
                   ? (et.endpointMapping as any)
                   : (ct.endpointMapping as any),
               ...(takeCatalogMapping
