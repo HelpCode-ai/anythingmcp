@@ -796,6 +796,7 @@ import * as vinted from './intl/vinted.json';
 import * as virustotal from './intl/virustotal.json';
 import * as vk from './intl/vk.json';
 import * as vkTeams from './intl/vk-teams.json';
+import * as vpndetection from './intl/vpndetection.json';
 import * as vtex from './intl/vtex.json';
 import * as waha from './intl/waha.json';
 import * as walmartMarketplace from './intl/walmart-marketplace.json';
@@ -2079,6 +2080,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   virustotal as unknown as AdapterDefinition,
   vk as unknown as AdapterDefinition,
   vkTeams as unknown as AdapterDefinition,
+  vpndetection as unknown as AdapterDefinition,
   vtex as unknown as AdapterDefinition,
   waha as unknown as AdapterDefinition,
   walmartMarketplace as unknown as AdapterDefinition,
