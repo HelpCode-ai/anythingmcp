@@ -160,8 +160,8 @@
           "limit": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 20000,
-            "description": "Maximum number of events to return, 1 to 20000. Keep it small (e.g. 20): every event is a full GeoJSON feature."
+            "maximum": 1000,
+            "description": "Maximum number of events to return, 1 to 1000. Keep it small (e.g. 20): every event is a full GeoJSON feature. For larger sets, page with offset or count first with usgs_earthquakes_count_events."
           },
           "offset": {
             "type": "integer",
