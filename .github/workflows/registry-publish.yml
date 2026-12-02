@@ -40,10 +40,14 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
+      # Anonymous calls to the GitHub API share a 60/hour limit per runner IP,
+      # so the version lookup failed with 403 on v0.55.19. Send the job token.
       - name: Install mcp-publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VERSION=$(curl -fsSL https://api.github.com/repos/modelcontextprotocol/registry/releases/latest | jq -r .tag_name)
+          VERSION=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/modelcontextprotocol/registry/releases/latest | jq -r .tag_name)
           echo "mcp-publisher from registry $VERSION"
           curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${VERSION}/mcp-publisher_linux_amd64.tar.gz" \
             | tar -xz mcp-publisher
