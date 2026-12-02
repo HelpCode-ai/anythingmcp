@@ -783,6 +783,7 @@ import * as untappd from './intl/untappd.json';
 import * as ups from './intl/ups.json';
 import * as uptimeRobot from './intl/uptime-robot.json';
 import * as urbn from './intl/urbn.json';
+import * as usgsEarthquakes from './intl/usgs-earthquakes.json';
 import * as usps from './intl/usps.json';
 import * as uzumMarket from './intl/uzum-market.json';
 import * as vapi from './intl/vapi.json';
@@ -2065,6 +2066,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   ups as unknown as AdapterDefinition,
   uptimeRobot as unknown as AdapterDefinition,
   urbn as unknown as AdapterDefinition,
+  usgsEarthquakes as unknown as AdapterDefinition,
   usps as unknown as AdapterDefinition,
   uzumMarket as unknown as AdapterDefinition,
   vapi as unknown as AdapterDefinition,
