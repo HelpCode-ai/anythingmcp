@@ -42,8 +42,9 @@ describe('demo tools: anythingmcp_connect_client', () => {
   it('names both the Plugins page and the older Customize page for Claude', async () => {
     const result = await tool.handler({ client: 'claude' });
     const text = result.content[0].text;
-    expect(text).toContain('Plugins (still called Customize on some plans) → Connectors');
-    expect(text).toContain('"Add custom connector"');
+    expect(text).toContain('open Plugins (https://claude.ai/plugins), click "Add", then "Add custom connector"');
+    expect(text).toContain('Customize → Connectors → "+ Add"');
+    expect(text).not.toContain('Plugins (still called Customize');
     expect(text).toContain('Organization settings → Connectors');
   });
 
