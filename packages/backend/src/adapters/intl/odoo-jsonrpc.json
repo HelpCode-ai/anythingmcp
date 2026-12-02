@@ -458,6 +458,7 @@
         ]
       },
       "endpointMapping": {
+        "timeoutMs": 90000,
         "method": "POST",
         "path": "/jsonrpc",
         "bodyTemplate": "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"id\":1,\"params\":{\"service\":\"object\",\"method\":\"execute_kw\",\"args\":[\"{{ODOO_DB}}\",{{ODOO_UID}},\"{{ODOO_API_KEY}}\",\"${model}\",\"${method}\",${args},${kwargs}]}}"
