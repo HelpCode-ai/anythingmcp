@@ -12,13 +12,15 @@ import {
 } from './response-mapping-state';
 import {
   DEFAULT_TARGET,
+  applyParamEdit,
   buildToolPayload,
   editorDataFromForm,
   formStateFromParsed,
   parseExistingTool,
-  safeParseJsonObject,
+  safeParseBodyMapping,
   type EditorFormState,
   type ExistingTool,
+  type PreservedMapping,
   type ToolEditorData,
   type ToolParam,
   type ToolPayload,
@@ -188,6 +190,8 @@ export function ToolEditor({
   const [responseMapping, setResponseMapping] =
     useState<ResponseMappingState>(EMPTY_MAPPING_STATE);
   const [responseMappingExtra, setResponseMappingExtra] = useState<Record<string, unknown>>({});
+  // What the loaded tool has beyond what the form renders; written back on save.
+  const [preserved, setPreserved] = useState<PreservedMapping | undefined>(undefined);
 
   // Initialize from existing tool
   useEffect(() => {
@@ -213,6 +217,7 @@ export function ToolEditor({
       setAllowWrites(form.allowWrites);
       setResponseMapping(form.responseMapping);
       setResponseMappingExtra(form.responseMappingExtra);
+      setPreserved(form.preserved);
     }
   }, [existingTool, type]);
 
@@ -289,7 +294,7 @@ export function ToolEditor({
   };
 
   const updateParam = (index: number, updates: Partial<ToolParam>) => {
-    setParams(prev => prev.map((p, i) => (i === index ? { ...p, ...updates } : p)));
+    setParams(prev => prev.map((p, i) => (i === index ? applyParamEdit(p, updates) : p)));
   };
 
   const removeParam = (index: number) => {
@@ -319,6 +324,7 @@ export function ToolEditor({
       allowWrites,
       responseMapping,
       responseMappingExtra,
+      preserved,
     };
     return buildToolPayload(editorDataFromForm(form, type), type);
   };
@@ -330,7 +336,7 @@ export function ToolEditor({
   const bodyMappingJsonInvalid =
     useBodyMappingJson &&
     !!bodyMappingJson.trim() &&
-    !safeParseJsonObject(bodyMappingJson);
+    !safeParseBodyMapping(bodyMappingJson);
   // A code tool needs a program and a well-formed, non-empty uses array.
   const codeUsesParsed = (() => {
     if (method !== 'code') return null;
