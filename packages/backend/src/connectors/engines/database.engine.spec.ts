@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Pool } from 'pg';
 import { MongoClient } from 'mongodb';
-import { DatabaseEngine } from './database.engine';
+import { DatabaseEngine, maskSqlForReadOnlyCheck } from './database.engine';
 import * as mongoAdapter from '../../adapters/intl/mongodb.json';
 
 // Mock pg — use factory functions to avoid hoisting issues
@@ -635,6 +635,68 @@ describe('DatabaseEngine', () => {
       ['MySQL', "SELECT 'it\\'s', REPLACE(name, 'x', 'y') FROM t", MYSQL],
     ])('%s: still accepts %s', async (_engine, sql, baseUrl) => {
       await expect(run(baseUrl, sql)).resolves.toBeDefined();
+    });
+
+    it('stays fast on many unclosed Oracle q-quotes', () => {
+      // Each unclosed q' used to search the rest of the statement for its
+      // closer again: ~1.7 s for this input before, a few ms now.
+      const start = Date.now();
+      maskSqlForReadOnlyCheck(" q'".repeat(33_000), 'oracle', false);
+      expect(Date.now() - start).toBeLessThan(300);
+    });
+
+    it("still reads a closed q'[…]' after an unclosed one of another kind", async () => {
+      await expect(run(ORACLE, "SELECT q'x' AS a, q'[it's]' FROM dual FOR UPDATE")).rejects.toThrow('Locking reads');
+    });
+
+    it.each([
+      ['PostgreSQL', "SELECT table_to_xml('payroll', true, false, '')", 'TABLE_TO_XML', PG],
+      ['PostgreSQL', "SELECT schema_to_xml('public', true, false, '')", 'SCHEMA_TO_XML', PG],
+      ['PostgreSQL', "SELECT database_to_xml_and_xmlschema(true, false, '')", 'DATABASE_TO_XML_AND_XMLSCHEMA', PG],
+    ])('%s: refuses the function in %s', async (_engine, sql, word, baseUrl) => {
+      await expect(run(baseUrl, sql)).rejects.toThrow(word);
+      expect(mockQuery).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * The denied-tables list reads table names the way the target database
+   * lexes the statement, so a name it runs as code is seen even where a
+   * generic literal/comment strip would hide it.
+   */
+  describe('denied tables: dialect-aware reading', () => {
+    const PG = 'postgres://host/db';
+    const MYSQL = 'mysql://user:pw@host:3306/shop';
+    const MSSQL = 'mssql://sql.example.test:1433/sales';
+    const run = (baseUrl: string, sql: string, readOnly = true) =>
+      engine.execute(
+        { baseUrl, authType: 'CONNECTION_STRING' },
+        { method: 'query', path: '${query}' },
+        { query: sql },
+        { deniedTables: ['payroll', 'hr_*'], readOnly },
+      );
+
+    it.each([
+      ['MySQL executable comment', 'SELECT * FROM t /*! , payroll */', MYSQL],
+      ['MySQL backslash-escaped quote', "SELECT 'a\\'' , x FROM payroll -- '", MYSQL],
+      ['PostgreSQL E-string', "SELECT E'a\\'' , x FROM hr_salary -- '", PG],
+      ['SQL Server bracketed name', 'SELECT * FROM [payroll]', MSSQL],
+      ['MySQL backtick name', 'SELECT * FROM `hr_bonus`', MYSQL],
+    ])('%s: refuses %s', async (_name, sql, baseUrl) => {
+      await expect(run(baseUrl, sql)).rejects.toThrow(/denied-tables list/);
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(mockMysqlQuery).not.toHaveBeenCalled();
+      expect(mockMssqlQuery).not.toHaveBeenCalled();
+    });
+
+    it('applies on connectors that allow writes too', async () => {
+      await expect(run(MYSQL, 'SELECT 1 /*! , payroll */', false)).rejects.toThrow(/denied-tables list/);
+    });
+
+    it('still accepts names only inside literals and comments', async () => {
+      await expect(
+        run(PG, "SELECT 'payroll' AS note, payroll_month FROM orders -- payroll\n"),
+      ).resolves.toBeDefined();
     });
   });
 
