@@ -239,4 +239,38 @@ describe('ConnectorsService.executeConnectorCall placeholders', () => {
       expect(restEngine.execute.mock.calls[0][2]).toMatchObject({ chat_id: '4242', text: 'hi' });
     });
   });
+
+  // As on a real MCP call: a parameter limited to a connector variable's list
+  // (envAllowlist) is filled from a single value, and anything outside the
+  // list is refused before a request is sent (#1963).
+  describe('env allowlist', () => {
+    const ga4 = (propertyIds: string) =>
+      ({
+        ...substack({ GA4_PROPERTY_IDS: propertyIds }),
+        baseUrl: 'https://analyticsadmin.googleapis.com',
+        config: { adapterSlug: 'google-analytics-4' },
+      }) as any;
+    const mapping = {
+      method: 'GET',
+      path: '/v1beta/properties/{property_id}',
+      envAllowlist: { property_id: { variable: 'GA4_PROPERTY_IDS', normalize: 'digits' } },
+    } as any;
+
+    it('fills the only allowed property when the call names none', async () => {
+      await service.executeConnectorCall(ga4('385356434'), mapping, {}, 'ga4_get_property_details');
+      expect(restEngine.execute.mock.calls[0][2]).toMatchObject({ property_id: '385356434' });
+    });
+
+    it('refuses a property outside the list without sending a request', async () => {
+      await expect(
+        service.executeConnectorCall(ga4('385356434,412345678'), mapping, { property_id: '111' }, 'ga4_get_property_details'),
+      ).rejects.toThrow(/Allowed: 385356434, 412345678/);
+      expect(restEngine.execute).not.toHaveBeenCalled();
+    });
+
+    it('passes any property through when the setting is empty', async () => {
+      await service.executeConnectorCall(ga4(''), mapping, { property_id: '999' }, 'ga4_get_property_details');
+      expect(restEngine.execute.mock.calls[0][2]).toMatchObject({ property_id: '999' });
+    });
+  });
 });

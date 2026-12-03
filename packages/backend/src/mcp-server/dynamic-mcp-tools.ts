@@ -64,6 +64,7 @@ import { envVarsForMcpTool, resolveMcpFixedArguments } from '../connectors/mcp-c
 import { processGauges } from '../common/process-vitals';
 import { recordToolCall } from '../common/metrics';
 import { applyEnvDefaults, applySchemaDefaults } from '../common/schema-defaults.util';
+import { applyEnvAllowlist } from '../common/env-allowlist.util';
 import { renderStaticResponse } from '../connectors/static-response.util';
 import { ODataEngine, isODataBuiltinMethod } from '../connectors/engines/odata.engine';
 import { EmailEngine } from '../connectors/engines/email.engine';
@@ -842,9 +843,16 @@ export class DynamicMcpTools {
       // Apply JSON Schema defaults for missing params
       // A parameter left out takes the variable the tool names for it
       // (endpointMapping.envDefaults), before the schema's own defaults.
+      // A parameter limited to the values a connector variable lists
+      // (endpointMapping.envAllowlist) is filled or refused here, before any
+      // request is sent.
       const mergedParams = this.applyDefaults(
         tool.parameters,
-        applyEnvDefaults(tool.endpointMapping, paramsWithEnv, envVars),
+        applyEnvAllowlist(
+          tool.endpointMapping,
+          applyEnvDefaults(tool.endpointMapping, paramsWithEnv, envVars),
+          envVars,
+        ),
       );
       // A required argument that the call left out and the connector variable
       // meant to fill is empty (a Telegram send with no chat and no default

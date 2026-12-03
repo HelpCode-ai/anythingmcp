@@ -3,13 +3,13 @@
   "name": "Google Analytics 4",
   "aliases": ["GA4"],
   "description": "Query Google Analytics 4 (account/property metadata, custom dimensions/metrics, core reports, realtime reports, funnel reports) from any AI agent. 8 tools, OAuth2 user auth.",
-  "instructions": "This connector wraps the Google Analytics Data API v1beta (analyticsdata.googleapis.com) and Admin API v1beta (analyticsadmin.googleapis.com).\n\n**Setup (one-time, about 10 minutes)**:\n1. Go to https://console.cloud.google.com → pick or create a project.\n2. **APIs & Services → Library** → enable both:\n   - **Google Analytics Admin API** (https://console.cloud.google.com/apis/library/analyticsadmin.googleapis.com)\n   - **Google Analytics Data API** (https://console.cloud.google.com/apis/library/analyticsdata.googleapis.com)\n3. **APIs & Services → OAuth consent screen**: **Internal** on Google Workspace, otherwise **External** with publishing status **In production**. While an app is in *Testing*, Google revokes its refresh tokens after 7 days.\n4. **APIs & Services → Credentials → Create Credentials → OAuth client ID** → application type **Web application** → authorized redirect URI `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself.\n5. Paste the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, leave `GOOGLE_REFRESH_TOKEN` empty, and install.\n6. On the connector page, click **Authorize with Provider** and sign in with a Google account that has access to your GA4 properties. The refresh token is stored encrypted and access tokens are renewed automatically.\n\n**Scope**: `https://www.googleapis.com/auth/analytics.readonly`. The authorization URL carries `access_type=offline&prompt=consent`, so Google returns a refresh token every time you authorize.\n\n**Already have a refresh token?** You can paste it into `GOOGLE_REFRESH_TOKEN` instead of step 6, for example one minted in the OAuth Playground (https://developers.google.com/oauthplayground → ⚙️ → 'Use your own OAuth credentials') with the scope above (add `https://developers.google.com/oauthplayground` as a redirect URI of the client first). It must come from the same OAuth client as `GOOGLE_CLIENT_ID`.\n\n**Authentication**: OAuth2 with refresh — the engine exchanges `refresh_token → access_token` against `https://oauth2.googleapis.com/token` automatically and sends `Authorization: Bearer ACCESS_TOKEN` on every call. Tokens are cached and refreshed on 401.\n\n**Service accounts are NOT supported yet** — they require JWT RS256 signing which our engine doesn't do. Workaround: create a dedicated 'automation' Google account, grant it Viewer access to the GA properties you care about, and authorize the connector with that account. The token never expires unless the account password changes or the OAuth grant is revoked.\n\n**Two hosts in one adapter**: tools transparently call either Admin (admin endpoints) or Data (report endpoints) — paths are absolute URLs so the engine routes correctly. No extra config needed.\n\n**Property IDs**: GA4 properties are 9-12 digit numeric IDs (NOT the measurement ID `G-XXXXXXXX`, NOT the Universal Analytics view ID). Find them via `ga4_get_account_summaries` (the first call you should make) or in the GA admin UI under Property Settings → Property details.\n\n**Reports — `runReport` body shape**:\n- `dimensions`: array of `{name: 'pagePath'}` — see https://ga.dev/api/data/v1/dimensions for the full list (~190 built-in).\n- `metrics`: array of `{name: 'sessions'}` — see https://ga.dev/api/data/v1/metrics (~80 built-in).\n- `dateRanges`: array of `{startDate: '2025-01-01', endDate: 'today'}`. `startDate` accepts `YYYY-MM-DD`, `today`, `yesterday`, or `NdaysAgo`.\n- `dimensionFilter` / `metricFilter`: optional Filter expressions.\n- `limit` (default 10k, max 250k), `offset`, `orderBys`.\n\n**Realtime**: `runRealtimeReport` looks at the last 30 minutes. Only a subset of dimensions/metrics work here (those with `realtime` in their docs).\n\n**Funnel reports**: `runFunnelReport` is in v1alpha — uses a multi-step funnel definition. See instructions in tool description.\n\n**Quotas**:\n- Data API: 200k requests/day per project, 5k tokens/hour, 25k tokens/day. Token cost depends on report complexity — see https://ga.dev/api/data/v1/quotas.\n- Admin API: 1500 requests/hour per project, 100k/day.\n- 429: the connector retries once after a short wait; if the quota is still exhausted, wait (hourly and daily token quotas reset on their own) instead of retrying at once.\n\n**Out of scope here**: BigQuery export, GTM (Tag Manager) — separate APIs, would be a sibling adapter.",
+  "instructions": "This connector wraps the Google Analytics Data API v1beta (analyticsdata.googleapis.com) and Admin API v1beta (analyticsadmin.googleapis.com).\n\n**Setup (one-time, about 10 minutes)**:\n1. Go to https://console.cloud.google.com → pick or create a project.\n2. **APIs & Services → Library** → enable both:\n   - **Google Analytics Admin API** (https://console.cloud.google.com/apis/library/analyticsadmin.googleapis.com)\n   - **Google Analytics Data API** (https://console.cloud.google.com/apis/library/analyticsdata.googleapis.com)\n3. **APIs & Services → OAuth consent screen**: **Internal** on Google Workspace, otherwise **External** with publishing status **In production**. While an app is in *Testing*, Google revokes its refresh tokens after 7 days.\n4. **APIs & Services → Credentials → Create Credentials → OAuth client ID** → application type **Web application** → authorized redirect URI `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself.\n5. Paste the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, leave `GOOGLE_REFRESH_TOKEN` empty, and install.\n6. On the connector page, click **Authorize with Provider** and sign in with a Google account that has access to your GA4 properties. The refresh token is stored encrypted and access tokens are renewed automatically.\n\n**Scope**: `https://www.googleapis.com/auth/analytics.readonly`. The authorization URL carries `access_type=offline&prompt=consent`, so Google returns a refresh token every time you authorize.\n\n**Already have a refresh token?** You can paste it into `GOOGLE_REFRESH_TOKEN` instead of step 6, for example one minted in the OAuth Playground (https://developers.google.com/oauthplayground → ⚙️ → 'Use your own OAuth credentials') with the scope above (add `https://developers.google.com/oauthplayground` as a redirect URI of the client first). It must come from the same OAuth client as `GOOGLE_CLIENT_ID`.\n\n**Authentication**: OAuth2 with refresh — the engine exchanges `refresh_token → access_token` against `https://oauth2.googleapis.com/token` automatically and sends `Authorization: Bearer ACCESS_TOKEN` on every call. Tokens are cached and refreshed on 401.\n\n**Service accounts are NOT supported yet** — they require JWT RS256 signing which our engine doesn't do. Workaround: create a dedicated 'automation' Google account, grant it Viewer access to the GA properties you care about, and authorize the connector with that account. The token never expires unless the account password changes or the OAuth grant is revoked.\n\n**Two hosts in one adapter**: tools transparently call either Admin (admin endpoints) or Data (report endpoints) — paths are absolute URLs so the engine routes correctly. No extra config needed.\n\n**Property IDs**: GA4 properties are 9-12 digit numeric IDs (NOT the measurement ID `G-XXXXXXXX`, NOT the Universal Analytics view ID). Find them via `ga4_get_account_summaries` (the first call you should make) or in the GA admin UI under Property Settings → Property details.\n\n**Limit the connector to some properties (optional)**: set `GA4_PROPERTY_IDS` to one or more property IDs, comma-separated, for example one client's properties at an agency. With one ID, `property_id` can be left out and the tools use it; with several, pass one of them. A call to any other property is refused before it reaches Google, whatever the prompt says. Empty means every property the authorized account can see. `ga4_get_account_summaries` still lists all of them; use only the IDs this connector is limited to.\n\n**Reports — `runReport` body shape**:\n- `dimensions`: array of `{name: 'pagePath'}` — see https://ga.dev/api/data/v1/dimensions for the full list (~190 built-in).\n- `metrics`: array of `{name: 'sessions'}` — see https://ga.dev/api/data/v1/metrics (~80 built-in).\n- `dateRanges`: array of `{startDate: '2025-01-01', endDate: 'today'}`. `startDate` accepts `YYYY-MM-DD`, `today`, `yesterday`, or `NdaysAgo`.\n- `dimensionFilter` / `metricFilter`: optional Filter expressions.\n- `limit` (default 10k, max 250k), `offset`, `orderBys`.\n\n**Realtime**: `runRealtimeReport` looks at the last 30 minutes. Only a subset of dimensions/metrics work here (those with `realtime` in their docs).\n\n**Funnel reports**: `runFunnelReport` is in v1alpha — uses a multi-step funnel definition. See instructions in tool description.\n\n**Quotas**:\n- Data API: 200k requests/day per project, 5k tokens/hour, 25k tokens/day. Token cost depends on report complexity — see https://ga.dev/api/data/v1/quotas.\n- Admin API: 1500 requests/hour per project, 100k/day.\n- 429: the connector retries once after a short wait; if the quota is still exhausted, wait (hourly and daily token quotas reset on their own) instead of retrying at once.\n\n**Out of scope here**: BigQuery export, GTM (Tag Manager) — separate APIs, would be a sibling adapter.",
   "region": "intl",
   "category": "analytics",
   "icon": "google-analytics-4",
   "docsUrl": "https://developers.google.com/analytics",
   "requiredEnvVars": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
-  "optionalEnvVars": ["GOOGLE_REFRESH_TOKEN"],
+  "optionalEnvVars": ["GOOGLE_REFRESH_TOKEN", "GA4_PROPERTY_IDS"],
   "appRegistrationUrl": "https://console.cloud.google.com/auth/clients",
   "envVarMeta": {
     "GOOGLE_REFRESH_TOKEN": {
@@ -17,8 +17,19 @@
       "kind": "credential",
       "help": "Leave empty: Authorize with Provider fills it in. Paste one only if you already obtained a refresh token for the same app yourself.",
       "advanced": true
+    },
+    "GA4_PROPERTY_IDS": {
+      "label": "Allowed GA4 properties",
+      "kind": "setting",
+      "help": "Optional. Limit this connector to some GA4 properties, for example one client's: their numeric property IDs, separated by commas. With one ID the tools use it when no property is named; calls to any other property are refused before they reach Google. Leave empty to reach every property the authorized Google account can see.",
+      "example": "385356434,412345678",
+      "pattern": "^\\s*\\d{6,15}\\s*(,\\s*\\d{6,15}\\s*)*$",
+      "patternMessage": "Numeric GA4 property IDs (not the G-XXXX measurement ID), separated by commas."
     }
   },
+  "instructionFacts": [
+    "This connector is limited to the GA4 properties {{GA4_PROPERTY_IDS}}: use only these. With a single property, leave property_id out and the tools use it; calls to any other property are refused before they reach Google."
+  ],
   "connector": {
     "name": "Google Analytics 4 (Admin + Data API)",
     "type": "REST",
@@ -59,13 +70,13 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "property_id": { "type": "string", "description": "GA4 property ID (numeric, e.g. '123456789')." }
-        },
-        "required": ["property_id"]
+          "property_id": { "type": "string", "description": "GA4 property ID (numeric, e.g. '123456789'). Leave it out when the connector is limited to one property (GA4_PROPERTY_IDS); a property outside that setting is refused." }
+        }
       },
       "endpointMapping": {
         "method": "GET",
-        "path": "https://analyticsadmin.googleapis.com/v1beta/properties/{property_id}"
+        "path": "https://analyticsadmin.googleapis.com/v1beta/properties/{property_id}",
+        "envAllowlist": { "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } }
       }
     },
     {
@@ -74,15 +85,15 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "property_id": { "type": "string", "description": "GA4 property ID." },
+          "property_id": { "type": "string", "description": "GA4 property ID (numeric, e.g. '123456789'). Leave it out when the connector is limited to one property (GA4_PROPERTY_IDS); a property outside that setting is refused." },
           "pageSize": { "type": "integer", "description": "Max per page." },
           "pageToken": { "type": "string", "description": "Pagination cursor." }
-        },
-        "required": ["property_id"]
+        }
       },
       "endpointMapping": {
         "method": "GET",
         "path": "https://analyticsadmin.googleapis.com/v1beta/properties/{property_id}/googleAdsLinks",
+        "envAllowlist": { "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } },
         "queryParams": {
           "pageSize": "$pageSize",
           "pageToken": "$pageToken"
@@ -95,15 +106,15 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "property_id": { "type": "string", "description": "GA4 property ID." },
+          "property_id": { "type": "string", "description": "GA4 property ID (numeric, e.g. '123456789'). Leave it out when the connector is limited to one property (GA4_PROPERTY_IDS); a property outside that setting is refused." },
           "pageSize": { "type": "integer", "description": "Max per page." },
           "pageToken": { "type": "string", "description": "Pagination cursor." }
-        },
-        "required": ["property_id"]
+        }
       },
       "endpointMapping": {
         "method": "GET",
         "path": "https://analyticsadmin.googleapis.com/v1beta/properties/{property_id}/customDimensions",
+        "envAllowlist": { "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } },
         "queryParams": {
           "pageSize": "$pageSize",
           "pageToken": "$pageToken"
@@ -116,15 +127,15 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "property_id": { "type": "string", "description": "GA4 property ID." },
+          "property_id": { "type": "string", "description": "GA4 property ID (numeric, e.g. '123456789'). Leave it out when the connector is limited to one property (GA4_PROPERTY_IDS); a property outside that setting is refused." },
           "pageSize": { "type": "integer", "description": "Max per page." },
           "pageToken": { "type": "string", "description": "Pagination cursor." }
-        },
-        "required": ["property_id"]
+        }
       },
       "endpointMapping": {
         "method": "GET",
         "path": "https://analyticsadmin.googleapis.com/v1beta/properties/{property_id}/customMetrics",
+        "envAllowlist": { "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } },
         "queryParams": {
           "pageSize": "$pageSize",
           "pageToken": "$pageToken"
@@ -137,7 +148,7 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "property_id": { "type": "string", "description": "GA4 property ID." },
+          "property_id": { "type": "string", "description": "GA4 property ID (numeric, e.g. '123456789'). Leave it out when the connector is limited to one property (GA4_PROPERTY_IDS); a property outside that setting is refused." },
           "dimensions": { "type": "array", "description": "Array of {name: '<dimensionName>'} — e.g. [{name:'country'}, {name:'deviceCategory'}]." },
           "metrics": { "type": "array", "description": "Array of {name: '<metricName>'} — e.g. [{name:'activeUsers'}, {name:'sessions'}]." },
           "dateRanges": { "type": "array", "description": "Array of {startDate, endDate, name?} — dates as YYYY-MM-DD / 'today' / 'yesterday' / 'NdaysAgo'." },
@@ -150,11 +161,12 @@
           "currencyCode": { "type": "string", "description": "ISO 4217 to override property default." },
           "returnPropertyQuota": { "type": "boolean", "description": "If true include `propertyQuota` block in response for cost diagnostics." }
         },
-        "required": ["property_id", "dimensions", "metrics", "dateRanges"]
+        "required": ["dimensions", "metrics", "dateRanges"]
       },
       "endpointMapping": {
         "method": "POST",
         "path": "https://analyticsdata.googleapis.com/v1beta/properties/{property_id}:runReport",
+        "envAllowlist": { "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "dimensions": "$dimensions",
           "metrics": "$metrics",
@@ -176,7 +188,7 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "property_id": { "type": "string", "description": "GA4 property ID." },
+          "property_id": { "type": "string", "description": "GA4 property ID (numeric, e.g. '123456789'). Leave it out when the connector is limited to one property (GA4_PROPERTY_IDS); a property outside that setting is refused." },
           "dimensions": { "type": "array", "description": "Realtime dimensions only — e.g. [{name:'country'}, {name:'unifiedScreenName'}]." },
           "metrics": { "type": "array", "description": "Realtime metrics — e.g. [{name:'activeUsers'}]." },
           "dimensionFilter": { "type": "object", "description": "Optional dimension filter expression." },
@@ -185,11 +197,12 @@
           "limit": { "type": "string", "description": "Max rows (default 10000)." },
           "minuteRanges": { "type": "array", "description": "Restrict to specific minute windows (default last 30 min). [{startMinutesAgo:30, endMinutesAgo:0}]." }
         },
-        "required": ["property_id", "metrics"]
+        "required": ["metrics"]
       },
       "endpointMapping": {
         "method": "POST",
         "path": "https://analyticsdata.googleapis.com/v1beta/properties/{property_id}:runRealtimeReport",
+        "envAllowlist": { "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "dimensions": "$dimensions",
           "metrics": "$metrics",
@@ -207,7 +220,7 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "property_id": { "type": "string", "description": "GA4 property ID." },
+          "property_id": { "type": "string", "description": "GA4 property ID (numeric, e.g. '123456789'). Leave it out when the connector is limited to one property (GA4_PROPERTY_IDS); a property outside that setting is refused." },
           "dateRanges": { "type": "array", "description": "Array of {startDate, endDate}." },
           "funnel": { "type": "object", "description": "Funnel definition: {steps:[{name:'Landed', filterExpression:{...}}, {name:'Added to cart', filterExpression:{...}}], isOpenFunnel: false}." },
           "funnelBreakdown": { "type": "object", "description": "Optional breakdown by a dimension at each step: {breakdownDimension:{name:'deviceCategory'}, limit:5}." },
@@ -218,11 +231,12 @@
           "dimensionFilter": { "type": "object", "description": "Global filter applied across all steps." },
           "returnPropertyQuota": { "type": "boolean", "description": "Include quota info in response." }
         },
-        "required": ["property_id", "dateRanges", "funnel"]
+        "required": ["dateRanges", "funnel"]
       },
       "endpointMapping": {
         "method": "POST",
         "path": "https://analyticsdata.googleapis.com/v1alpha/properties/{property_id}:runFunnelReport",
+        "envAllowlist": { "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "dateRanges": "$dateRanges",
           "funnel": "$funnel",
