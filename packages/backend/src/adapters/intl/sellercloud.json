@@ -1,7 +1,7 @@
 {
   "slug": "sellercloud",
   "name": "Sellercloud",
-  "description": "Sellercloud multichannel e-commerce operations: sales orders with notes and packages, saved order views, product catalog and prices, inventory per warehouse, customers, companies, purchase orders, vendors and their products, returns (RMAs), warehouses, transfers, picklists and queued jobs. Read-only, signs in with a Sellercloud employee login.",
+  "description": "Sellercloud multichannel e-commerce operations: sales orders with notes and packages, saved order views, product catalog and prices, inventory per warehouse, customers, companies, purchase orders, vendors and their products, returns (RMAs), warehouses, transfers, picklists and queued jobs. Reads everything above; writes prices, product info, custom columns, stock adjustments, order notes, order and shipping status and purchase order items. Signs in with a Sellercloud employee login.",
   "region": "intl",
   "category": "e-commerce",
   "icon": "sellercloud",
@@ -10,8 +10,8 @@
     "Seller Cloud",
     "Sellercloud Delta"
   ],
-  "prerequisites": "A Sellercloud account, the REST API endpoint of your Sellercloud server (from https://api.sellercloud.com/api/server-by-team/?team=<team name>), and the username and password of a Sellercloud employee with the permissions for the data to read.",
-  "instructions": "## Sellercloud\nSellercloud is the US e-commerce operations platform for multichannel sellers: orders from Amazon, eBay, Walmart, Shopify and other channels, the product catalog, inventory across warehouses, purchasing from vendors, returns (RMAs) and warehouse work. This connector uses the Sellercloud REST API and is read-only.\n\n## Setup\n1. `SELLERCLOUD_API_URL`: the REST API endpoint of your Sellercloud server. Open `https://api.sellercloud.com/api/server-by-team/?team=<your team name>` in a browser (the team name is the one you sign in to Sellercloud with) and copy the `RestApiEndpoint` value, e.g. `https://xx.api.sellercloud.com/rest` or `https://xxxxxxx.api.sellercloud.us/rest`, without a trailing slash.\n2. `SELLERCLOUD_USERNAME` and `SELLERCLOUD_PASSWORD`: a Sellercloud employee (user) login. Sellercloud recommends a separate employee for each integration; give it the Delta permissions for the data the AI should read (orders, products, inventory, purchasing, customers).\n\nThe connector signs in with `POST /api/token` and sends the returned `access_token` as `Authorization: Bearer` on every call. A token lasts 30 to 60 minutes; the connector signs in again by itself before it expires and after a 401.\n\n## Start here\n- Orders: `sellercloud_list_orders` with `order_status=[2]` (InProcess) and `shipping_status=1` (Unshipped) for open orders, or `created_range=1` for today's orders; then `sellercloud_get_order`, `sellercloud_get_order_notes` and `sellercloud_list_order_packages` for tracking.\n- Saved views: `sellercloud_list_order_views` and `sellercloud_list_orders_by_view` return exactly what a view in Sellercloud shows.\n- Stock: `sellercloud_get_inventory` for one SKU, `sellercloud_get_inventory_by_warehouse` for its quantity per warehouse, `sellercloud_list_inventory` with `physical_qty_to=0` for products out of stock.\n- Purchasing: `sellercloud_list_purchase_orders` with `statuses=[1]` (Ordered) and `received_statuses=[0,1]`, then `sellercloud_get_purchase_order_items`.\n- Returns: `sellercloud_list_rmas` with `statuses=[0]`, then `sellercloud_get_rma_items`.\n\n## Ids, statuses, dates\nOrders, purchase orders, RMAs, customers, vendors, companies and warehouses have integer ids; products are identified by their product id (SKU) string. Statuses and channels are integer codes listed in each parameter (e.g. order status 1 ShoppingCart, 2 InProcess, 3 Completed, 100 ProblemOrder, 200 OnHold, 300 Quote, 999 Void, -1 Cancelled); answers carry the same codes. The full enumerations are under Resources in the Sellercloud API docs. Dates are sent as `MM/DD/YYYY HH:MM`. Amounts of international orders are converted to USD when the order is created; see CurrencyRateFromUSD in the order.\n\n## Pages\nLists return `Items` (or `Results`) and `TotalResults`. `page_size` is 10 by default and at most 50; raise `page_number` for the next page.\n\n## Limits\n10,800 requests per hour per user and IP address. Over the limit Sellercloud answers \"Too many requests.\" with a `RateLimitResetTime`; wait until then.\n\n## Writes\nNone. Creating or updating orders, products, inventory, purchase orders and RMAs is not part of this connector.",
+  "prerequisites": "A Sellercloud account, the REST API endpoint of your Sellercloud server (from https://api.sellercloud.com/api/server-by-team/?team=<team name>), and the username and password of a Sellercloud employee with the permissions for the data to read and, for the write tools, to change.",
+  "instructions": "## Sellercloud\nSellercloud is the US e-commerce operations platform for multichannel sellers: orders from Amazon, eBay, Walmart, Shopify and other channels, the product catalog, inventory across warehouses, purchasing from vendors, returns (RMAs) and warehouse work. This connector uses the Sellercloud REST API: it reads orders, catalog, stock, purchasing and returns, and makes the everyday changes listed under Writes.\n\n## Setup\n1. `SELLERCLOUD_API_URL`: the REST API endpoint of your Sellercloud server. Open `https://api.sellercloud.com/api/server-by-team/?team=<your team name>` in a browser (the team name is the one you sign in to Sellercloud with) and copy the `RestApiEndpoint` value, e.g. `https://xx.api.sellercloud.com/rest` or `https://xxxxxxx.api.sellercloud.us/rest`, without a trailing slash.\n2. `SELLERCLOUD_USERNAME` and `SELLERCLOUD_PASSWORD`: a Sellercloud employee (user) login. Sellercloud recommends a separate employee for each integration; give it the Delta permissions for the data the AI should read (orders, products, inventory, purchasing, customers).\n\nThe connector signs in with `POST /api/token` and sends the returned `access_token` as `Authorization: Bearer` on every call. A token lasts 30 to 60 minutes; the connector signs in again by itself before it expires and after a 401.\n\n## Start here\n- Orders: `sellercloud_list_orders` with `order_status=[2]` (InProcess) and `shipping_status=1` (Unshipped) for open orders, or `created_range=1` for today's orders; then `sellercloud_get_order`, `sellercloud_get_order_notes` and `sellercloud_list_order_packages` for tracking.\n- Saved views: `sellercloud_list_order_views` and `sellercloud_list_orders_by_view` return exactly what a view in Sellercloud shows.\n- Stock: `sellercloud_get_inventory` for one SKU, `sellercloud_get_inventory_by_warehouse` for its quantity per warehouse, `sellercloud_list_inventory` with `physical_qty_to=0` for products out of stock.\n- Purchasing: `sellercloud_list_purchase_orders` with `statuses=[1]` (Ordered) and `received_statuses=[0,1]`, then `sellercloud_get_purchase_order_items`.\n- Returns: `sellercloud_list_rmas` with `statuses=[0]`, then `sellercloud_get_rma_items`.\n\n## Ids, statuses, dates\nOrders, purchase orders, RMAs, customers, vendors, companies and warehouses have integer ids; products are identified by their product id (SKU) string. Statuses and channels are integer codes listed in each parameter (e.g. order status 1 ShoppingCart, 2 InProcess, 3 Completed, 100 ProblemOrder, 200 OnHold, 300 Quote, 999 Void, -1 Cancelled); answers carry the same codes. The full enumerations are under Resources in the Sellercloud API docs. Dates are sent as `MM/DD/YYYY HH:MM`. Amounts of international orders are converted to USD when the order is created; see CurrencyRateFromUSD in the order.\n\n## Pages\nLists return `Items` (or `Results`) and `TotalResults`. `page_size` is 10 by default and at most 50; raise `page_number` for the next page.\n\n## Limits\n10,800 requests per hour per user and IP address. Over the limit Sellercloud answers \"Too many requests.\" with a `RateLimitResetTime`; wait until then.\n\n## More reads\n- Catalog: `sellercloud_list_product_images`, `sellercloud_get_product_variations`, `sellercloud_get_product_custom_columns`; saved catalog views with `sellercloud_list_catalog_views` and `sellercloud_list_products_by_view`.\n- Orders: `sellercloud_list_order_documents`, `sellercloud_list_customer_service_statuses`.\n- Shipping: `sellercloud_list_shipping_carriers` and `sellercloud_list_shipping_services` give the exact carrier and service names.\n- Warehouses: `sellercloud_get_warehouse_transfer` for the products of one transfer.\n- Other lists: `sellercloud_get_product_prices`, `sellercloud_list_customers` and `sellercloud_get_customer`, `sellercloud_list_companies`, `sellercloud_list_vendors`, `sellercloud_get_vendor`, `sellercloud_list_vendor_products`, `sellercloud_list_warehouses`, `sellercloud_list_warehouse_transfers`, `sellercloud_list_picklists`, `sellercloud_list_queued_jobs` and `sellercloud_get_queued_job`, `sellercloud_list_brands`, `sellercloud_list_manufacturers`.\n\n## Writes\nThe write tools install switched off: turn on only the ones you need on the connector page. Each write changes live data; the Sellercloud employee needs the matching edit permissions.\n- `sellercloud_update_product_prices`: site price and per-channel prices. Channel prices reach the marketplaces on the next sync, so check the current prices first.\n- `sellercloud_update_product_basic_info`: name, descriptions, list price, site price and cost, active flag and identifiers. Only the fields given change.\n- `sellercloud_update_product_custom_columns`: custom column values.\n- `sellercloud_adjust_inventory`: adds or subtracts physical stock in one warehouse with a reason (relative, never an absolute count).\n- `sellercloud_add_order_note`, `sellercloud_add_rma_note`: notes on orders and returns.\n- `sellercloud_update_order_shipping_status`: marks an order shipped with carrier, service and tracking; Sellercloud reports it to the channel.\n- `sellercloud_update_order_status`: shopping cart, in process, completed, problem, on hold or quote. Voiding and cancelling orders is not offered.\n- `sellercloud_set_customer_service_status`: customer service flag of orders.\n- `sellercloud_update_purchase_order_items`: quantities, prices and expected dates of purchase order items.\nCreating or deleting orders, products, purchase orders and RMAs is not part of this connector.",
   "requiredEnvVars": [
     "SELLERCLOUD_API_URL",
     "SELLERCLOUD_USERNAME",
@@ -1926,6 +1926,773 @@
           "companyId": "$company_id"
         }
       }
+    },
+    {
+      "name": "sellercloud_list_product_images",
+      "description": "List the images of one product: image id, URL, whether it is the default image, sort order and caption.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id (SKU), exactly as in Sellercloud."
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/ProductImage",
+        "queryParams": {
+          "productID": "$product_id"
+        }
+      }
+    },
+    {
+      "name": "sellercloud_get_product_variations",
+      "description": "Get the variation family of a product: the parent and its child SKUs with the variation values (size, colour, ...). Up to 50 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id (SKU), exactly as in Sellercloud."
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 50.",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 50
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/Catalog/Variation",
+        "queryParams": {
+          "model.productID": "$product_id",
+          "model.pageNumber": "$page_number",
+          "model.pageSize": "$page_size"
+        }
+      }
+    },
+    {
+      "name": "sellercloud_list_catalog_views",
+      "description": "List the saved product (catalog) views of this employee: view id and name. Pass the id to sellercloud_list_products_by_view.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/Catalog/Views"
+      }
+    },
+    {
+      "name": "sellercloud_list_products_by_view",
+      "description": "List the products a saved catalog view shows, with the view's own filters and columns. Up to 50 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "view_id": {
+            "type": "integer",
+            "description": "Catalog view id from sellercloud_list_catalog_views."
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 50.",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 50
+          }
+        },
+        "required": [
+          "view_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/Catalog/GetAllByView",
+        "queryParams": {
+          "viewID": "$view_id",
+          "pageNumber": "$page_number",
+          "pageSize": "$page_size"
+        }
+      }
+    },
+    {
+      "name": "sellercloud_get_product_custom_columns",
+      "description": "Get the custom column values of one product: column name, type and value.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id (SKU), exactly as in Sellercloud."
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/Products/CustomColumns",
+        "queryParams": {
+          "productID": "$product_id"
+        }
+      }
+    },
+    {
+      "name": "sellercloud_list_order_documents",
+      "description": "List the documents attached to one sales order: document id, file name, type and upload date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Sellercloud order id."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/Orders/{order_id}/Documents"
+      }
+    },
+    {
+      "name": "sellercloud_list_customer_service_statuses",
+      "description": "List the customer service statuses defined in this Sellercloud account (id and name), the values sellercloud_set_customer_service_status takes.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/Orders/CustomerServiceStatus/Statuses"
+      }
+    },
+    {
+      "name": "sellercloud_list_shipping_carriers",
+      "description": "List the shipping carriers known for a marketplace site (names such as USPS, UPS, FedEx), as sellercloud_update_order_shipping_status expects them.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "site_code": {
+            "type": "integer",
+            "description": "Marketplace site the list is for: 0 US (default), 1 Canada, 2 UK, 3 Australia, 7 Germany, 6 France, 8 Italy, 11 Spain.",
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/Settings/ShippingCarriers",
+        "queryParams": {
+          "siteCode": "$site_code"
+        }
+      }
+    },
+    {
+      "name": "sellercloud_list_shipping_services",
+      "description": "List the shipping services of one carrier for a marketplace site (e.g. Priority Mail, Ground), as sellercloud_update_order_shipping_status expects them.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "carrier": {
+            "type": "string",
+            "description": "Carrier name from sellercloud_list_shipping_carriers."
+          },
+          "site_code": {
+            "type": "integer",
+            "description": "Marketplace site the list is for: 0 US (default), 1 Canada, 2 UK, 3 Australia, 7 Germany, 6 France, 8 Italy, 11 Spain.",
+            "default": 0
+          }
+        },
+        "required": [
+          "carrier"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/Settings/ShippingServices",
+        "queryParams": {
+          "carrier": "$carrier",
+          "siteCode": "$site_code"
+        }
+      }
+    },
+    {
+      "name": "sellercloud_get_warehouse_transfer",
+      "description": "Get one warehouse inventory transfer: from and to warehouse, status, dates, tracking and the products with requested, shipped and received quantities.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "transfer_id": {
+            "type": "integer",
+            "description": "Transfer id from sellercloud_list_warehouse_transfers."
+          }
+        },
+        "required": [
+          "transfer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/WarehouseInventoryTransfers/{transfer_id}"
+      }
+    },
+    {
+      "name": "sellercloud_update_product_prices",
+      "description": "Change the site price of a product and, optionally, its price on individual sales channels. Writes to the live catalog; channel prices are pushed to the marketplaces on the next sync. Read the current prices first with sellercloud_get_product_prices.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id (SKU), exactly as in Sellercloud."
+          },
+          "site_price": {
+            "type": "number",
+            "description": "New site (default selling) price in the company currency."
+          },
+          "channel_prices": {
+            "type": "array",
+            "description": "Channel prices to set. Channel ids: 0 local store, 1 eBay, 4 Amazon, 6 website, 21 Walmart (see sellercloud_get_product_prices for the channels in use).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ChannelID": {
+                  "type": "integer",
+                  "description": "Sales channel id."
+                },
+                "Price": {
+                  "type": "number",
+                  "description": "Price on that channel."
+                },
+                "UseDefaultSitePrice": {
+                  "type": "boolean",
+                  "description": "true to follow the site price instead of a channel price."
+                }
+              },
+              "required": [
+                "ChannelID"
+              ]
+            }
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/Catalog/Prices",
+        "bodyMapping": {
+          "ProductID": "$product_id",
+          "SitePrice": "$site_price",
+          "ChannelsPrices": "$channel_prices"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "sellercloud_update_product_basic_info",
+      "description": "Change the basic catalog fields of a product: name, short and long description, list, site price and site cost, active flag and identifiers (UPC, EAN, GTIN, ASIN, FNSKU, manufacturer SKU, master SKU). Only the fields given are changed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id (SKU), exactly as in Sellercloud."
+          },
+          "product_name": {
+            "type": "string",
+            "description": "Product name."
+          },
+          "short_description": {
+            "type": "string",
+            "description": "Short description."
+          },
+          "long_description": {
+            "type": "string",
+            "description": "Long description; HTML allowed."
+          },
+          "list_price": {
+            "type": "number",
+            "description": "List price (MSRP)."
+          },
+          "site_price": {
+            "type": "number",
+            "description": "Site (default selling) price."
+          },
+          "site_cost": {
+            "type": "number",
+            "description": "Site cost."
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "false deactivates the product."
+          },
+          "master_sku": {
+            "type": "string",
+            "description": "Master SKU."
+          },
+          "manufacturer_sku": {
+            "type": "string",
+            "description": "Manufacturer SKU (MPN)."
+          },
+          "upc": {
+            "type": "string",
+            "description": "UPC."
+          },
+          "ean": {
+            "type": "string",
+            "description": "EAN."
+          },
+          "gtin": {
+            "type": "string",
+            "description": "GTIN."
+          },
+          "asin": {
+            "type": "string",
+            "description": "Amazon ASIN."
+          },
+          "fnsku": {
+            "type": "string",
+            "description": "Amazon FNSKU."
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/Catalog/BasicInfo",
+        "bodyMapping": {
+          "ProductID": "$product_id",
+          "ProductName": "$product_name",
+          "ShortDescription": "$short_description",
+          "LongDescription": "$long_description",
+          "ListPrice": "$list_price",
+          "SitePrice": "$site_price",
+          "SiteCost": "$site_cost",
+          "IsActive": "$is_active",
+          "MasterSKU": "$master_sku",
+          "ManufacturerSKU": "$manufacturer_sku",
+          "UPC": "$upc",
+          "EAN": "$ean",
+          "GTIN": "$gtin",
+          "ASIN": "$asin",
+          "FNSKU": "$fnsku"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "sellercloud_update_product_custom_columns",
+      "description": "Set one or more custom column values of a product. Column names must exist in Sellercloud; see sellercloud_get_product_custom_columns.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id (SKU), exactly as in Sellercloud."
+          },
+          "custom_columns": {
+            "type": "array",
+            "description": "Columns to set.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ColumnName": {
+                  "type": "string",
+                  "description": "Custom column name."
+                },
+                "Value": {
+                  "type": "string",
+                  "description": "New value (text, number or true/false as the column type expects)."
+                }
+              },
+              "required": [
+                "ColumnName"
+              ]
+            }
+          }
+        },
+        "required": [
+          "product_id",
+          "custom_columns"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/Products/CustomColumns",
+        "bodyMapping": {
+          "ProductID": "$product_id",
+          "CustomColumns": "$custom_columns"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "sellercloud_adjust_inventory",
+      "description": "Add or subtract physical stock of a product in one warehouse, with a reason that is kept in the inventory history. Relative change, not an absolute count.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id (SKU), exactly as in Sellercloud."
+          },
+          "warehouse_id": {
+            "type": "integer",
+            "description": "Warehouse id from sellercloud_list_warehouses."
+          },
+          "qty": {
+            "type": "integer",
+            "description": "Quantity to add or subtract (positive number).",
+            "minimum": 1
+          },
+          "adjustment_type": {
+            "type": "string",
+            "description": "1 adds the quantity, 0 subtracts it.",
+            "enum": [
+              "1",
+              "0"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Reason for the adjustment, e.g. damaged, recount."
+          }
+        },
+        "required": [
+          "product_id",
+          "warehouse_id",
+          "qty",
+          "adjustment_type",
+          "reason"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/Inventory/AdjustPhysicalInventory",
+        "bodyMapping": {
+          "ProductID": "$product_id",
+          "WarehouseID": "$warehouse_id",
+          "Qty": "$qty",
+          "AdjustmentType": "$adjustment_type",
+          "Reason": "$reason"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "sellercloud_add_order_note",
+      "description": "Add a note to a sales order: general note, customer instructions or customer service note, optionally pinned.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Sellercloud order id."
+          },
+          "message": {
+            "type": "string",
+            "description": "Note text."
+          },
+          "category": {
+            "type": "string",
+            "description": "0 general (default), 1 customer instructions, 2 customer service note.",
+            "enum": [
+              "0",
+              "1",
+              "2"
+            ],
+            "default": "0"
+          },
+          "is_pinned": {
+            "type": "boolean",
+            "description": "true pins the note at the top of the order."
+          }
+        },
+        "required": [
+          "order_id",
+          "message"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/Orders/{order_id}/Notes",
+        "bodyMapping": {
+          "Message": "$message",
+          "Category": "$category",
+          "IsPinned": "$is_pinned"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "sellercloud_update_order_shipping_status",
+      "description": "Mark a sales order as shipped with carrier, service, tracking number and ship date. Sellercloud then reports the shipment to the sales channel. Carrier and service names come from sellercloud_list_shipping_carriers and sellercloud_list_shipping_services.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Sellercloud order id."
+          },
+          "shipping_carrier": {
+            "type": "string",
+            "description": "Carrier name, e.g. USPS."
+          },
+          "shipping_service": {
+            "type": "string",
+            "description": "Service name, e.g. Priority Mail."
+          },
+          "tracking_number": {
+            "type": "string",
+            "description": "Tracking number."
+          },
+          "ship_date": {
+            "type": "string",
+            "description": "Ship date as MM/DD/YYYY."
+          },
+          "ship_from_warehouse_id": {
+            "type": "integer",
+            "description": "Warehouse the order ships from."
+          },
+          "shipping_cost": {
+            "type": "number",
+            "description": "Postage paid."
+          },
+          "weight": {
+            "type": "number",
+            "description": "Package weight."
+          }
+        },
+        "required": [
+          "order_id",
+          "shipping_carrier",
+          "shipping_service"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/Orders/ShippingStatus",
+        "bodyMapping": {
+          "OrderID": "$order_id",
+          "ShippingCarrier": "$shipping_carrier",
+          "ShippingService": "$shipping_service",
+          "TrackingNumber": "$tracking_number",
+          "ShipDate": "$ship_date",
+          "ShipFromWarehouseID": "$ship_from_warehouse_id",
+          "ShippingCost": "$shipping_cost",
+          "Weight": "$weight"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "sellercloud_update_order_status",
+      "description": "Set the status of one or more sales orders: 1 shopping cart, 2 in process, 3 completed, 100 problem order, 200 on hold, 300 quote. Voiding and cancelling are not offered here.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Order ids to change."
+          },
+          "status": {
+            "type": "string",
+            "description": "New status code.",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "100",
+              "200",
+              "300"
+            ]
+          }
+        },
+        "required": [
+          "order_ids",
+          "status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/Orders/StatusCode",
+        "bodyMapping": {
+          "Orders": "$order_ids",
+          "Status": "$status"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "sellercloud_set_customer_service_status",
+      "description": "Set the customer service status of one or more sales orders, e.g. to flag them for follow-up. Status ids come from sellercloud_list_customer_service_statuses.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Order ids to change."
+          },
+          "customer_service_status": {
+            "type": "integer",
+            "description": "Customer service status id."
+          }
+        },
+        "required": [
+          "order_ids",
+          "customer_service_status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/Orders/CustomerServiceStatus",
+        "bodyMapping": {
+          "Orders": "$order_ids",
+          "CustomerServiceStatus": "$customer_service_status"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "sellercloud_update_purchase_order_items",
+      "description": "Change items of a purchase order: units or cases ordered, unit or case price, units per case and expected delivery date. Item ids come from sellercloud_get_purchase_order_items.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "po_id": {
+            "type": "integer",
+            "description": "Purchase order id."
+          },
+          "items": {
+            "type": "array",
+            "description": "Items to change; ID is the purchase order item id.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ID": {
+                  "type": "integer",
+                  "description": "Purchase order item id."
+                },
+                "QtyUnitsOrdered": {
+                  "type": "integer",
+                  "description": "Units ordered."
+                },
+                "UnitPrice": {
+                  "type": "number",
+                  "description": "Price per unit."
+                },
+                "QtyCasesOrdered": {
+                  "type": "integer",
+                  "description": "Cases ordered."
+                },
+                "QtyUnitsPerCase": {
+                  "type": "integer",
+                  "description": "Units per case."
+                },
+                "CasePrice": {
+                  "type": "number",
+                  "description": "Price per case."
+                },
+                "ExpectedDeliveryDate": {
+                  "type": "string",
+                  "description": "Expected delivery date as MM/DD/YYYY."
+                }
+              },
+              "required": [
+                "ID"
+              ]
+            }
+          }
+        },
+        "required": [
+          "po_id",
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/PurchaseOrders/{po_id}/Items",
+        "bodyMapping": {
+          "Items": "$items"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "sellercloud_add_rma_note",
+      "description": "Add a note to a return (RMA): a return note or a merchant note.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "rma_id": {
+            "type": "integer",
+            "description": "RMA id."
+          },
+          "message": {
+            "type": "string",
+            "description": "Note text."
+          },
+          "category": {
+            "type": "string",
+            "description": "0 return note (default), 1 merchant note.",
+            "enum": [
+              "0",
+              "1"
+            ],
+            "default": "0"
+          }
+        },
+        "required": [
+          "rma_id",
+          "message"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/Rma/{rma_id}/Notes",
+        "bodyMapping": {
+          "Message": "$message",
+          "Category": "$category"
+        }
+      },
+      "enabled": false
     }
   ]
 }

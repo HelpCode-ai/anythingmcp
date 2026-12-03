@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="MiniCRM connector">
+  <rect width="128" height="128" rx="24" fill="#1F7FD1"/>
+  <path d="M26 96V32h16l22 32 22-32h16v64H88V56L64 90 40 56v40Z" fill="#fff"/>
+</svg>

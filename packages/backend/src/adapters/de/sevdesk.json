@@ -6,7 +6,7 @@
   "category": "accounting",
   "icon": "sevdesk",
   "docsUrl": "https://api.sevdesk.de/",
-  "instructions": "**Getting a key**\n1. Sign in to sevDesk and open **Einstellungen → Benutzer → (your user) → API-Token**.\n2. Copy the token into `SEVDESK_API_KEY`. It belongs to one user in one client (Mandant) and inherits that user's permissions — create a dedicated API user with read rights if the agent should not be able to write.\n\n**The Authorization header has no scheme.** sevDesk expects the raw token (`Authorization: abc123…`), *not* `Bearer abc123…`. This adapter sends it that way; if you build a custom connector against sevDesk by hand, that is the single most common reason for a 401.\n\n**Object names are capitalised and singular**: the collection is `/Contact`, `/Invoice`, `/Voucher`, `/Order`, `/Part` — not `/contacts`. Responses wrap the rows in `{\"objects\": [...]}`.\n\n**Embedded objects**: most rows reference other objects only by `{id, objectName}`. Pass a comma-separated `embed` (e.g. `embed=contact,contactPerson`) to have sevDesk expand them inline rather than making the agent fetch each one.\n\n**API version**: v1 at `https://my.sevdesk.de/api/v1`. sevDesk has published a v2 preview; v1 remains the supported production surface.\n\n**Writes**: `sevdesk_create_contact` creates a real contact. Invoice creation is deliberately not exposed — sevDesk requires a multi-step create-position-then-book flow whose partial failure leaves an unusable draft, so an invoice is better created in the UI.\n\n**Cloud reachability**: my.sevdesk.de is public with a valid certificate; AnythingMCP Cloud reaches it directly.",
+  "instructions": "**Getting a key**\n1. Sign in to sevDesk and open **Einstellungen → Benutzer → (your user) → API-Token**.\n2. Copy the token into `SEVDESK_API_KEY`. It belongs to one user in one client (Mandant) and inherits that user's permissions — create a dedicated API user with read rights if the agent should not be able to write.\n\n**The Authorization header has no scheme.** sevDesk expects the raw token (`Authorization: abc123…`), *not* `Bearer abc123…`. This adapter sends it that way; if you build a custom connector against sevDesk by hand, that is the single most common reason for a 401.\n\n**Object names are capitalised and singular**: the collection is `/Contact`, `/Invoice`, `/Voucher`, `/Order`, `/Part` — not `/contacts`. Responses wrap the rows in `{\"objects\": [...]}`.\n\n**Embedded objects**: most rows reference other objects only by `{id, objectName}`. Pass a comma-separated `embed` (e.g. `embed=contact,contactPerson`) to have sevDesk expand them inline rather than making the agent fetch each one.\n\n**API version**: v1 at `https://my.sevdesk.de/api/v1`. sevDesk has published a v2 preview; v1 remains the supported production surface.\n\n**Lists**: `sevdesk_list_contacts` and `sevdesk_get_contact`, `sevdesk_list_invoices` with `sevdesk_get_invoice_positions`, `sevdesk_list_vouchers`, `sevdesk_list_orders`, `sevdesk_list_parts`, `sevdesk_list_check_accounts` and `sevdesk_list_transactions` page through the main collections.\n\n**Reading documents**: `sevdesk_get_invoice`, `sevdesk_find_invoices` (by number or contact), `sevdesk_get_invoice_pdf`, `sevdesk_get_invoice_xml` (e-invoices); `sevdesk_get_order`, `sevdesk_find_orders`, `sevdesk_get_order_positions`, `sevdesk_get_order_pdf`; `sevdesk_get_voucher`, `sevdesk_find_vouchers`, `sevdesk_list_voucher_positions`; `sevdesk_list_credit_notes`, `sevdesk_get_credit_note`. The PDF tools always send `preventSendBy=true`, so downloading a PDF never marks a document as sent.\n\n**Master data**: `sevdesk_list_contact_addresses`, `sevdesk_list_communication_ways`, `sevdesk_get_next_customer_number`, `sevdesk_get_part`, `sevdesk_get_part_stock`, `sevdesk_list_tags`, `sevdesk_get_account_balance`.\n\n**Writes**: `sevdesk_create_contact`, `sevdesk_update_contact`, `sevdesk_create_contact_address`, `sevdesk_create_communication_way`, `sevdesk_create_part` and `sevdesk_update_part` change master data. `sevdesk_create_order` creates a draft quotation, order confirmation or delivery note; `sevdesk_update_order` and `sevdesk_update_order_position` edit it. `sevdesk_create_invoice_draft` and `sevdesk_create_invoice_from_order` create invoices only as drafts (status 100): no final number, nothing booked, nothing sent; a person reviews and finalises them in sevDesk. `sevdesk_create_voucher_draft` records a supplier invoice or receipt as a draft voucher (status 50); attach the file by uploading it first with `sevdesk_upload_voucher_file` and passing the returned filename.\n\n**Tax rules (sevDesk-Update 2.0)**: the create tools send `taxRule` (and `accountDatev` on voucher positions), which needs bookkeeping system 2.0; `sevdesk_get_bookkeeping_version` tells which one the client runs. Revenue: 1 domestic taxable sales, 2 exports, 3 intra-EU deliveries, 11 small business (section 19 UStG). Expenses: 9 deductible input tax, 10 not deductible, 8 intra-EU acquisition. Position tax rates must fit the rule (rule 1: 0, 7 or 19), and a voucher position's account must allow both: check with `sevdesk_get_receipt_guidance`. A mismatch returns HTTP 422.\n\n**Ids you need**: `contactPersonId` is a SevUser id from `sevdesk_list_users`. Position units are objects such as `unity` with id 1 (piece) and objectName Unity. Country 1 is Germany. Dates in bodies are dd.mm.yyyy; list filters take Unix timestamps in seconds.\n\n**Switched off at install**: `sevdesk_send_invoice_email` (finalises and sends the invoice), `sevdesk_book_invoice_payment` (records a payment in the books) and `sevdesk_cancel_invoice` (creates a cancellation invoice). Letters by post cost money per letter in sevDesk and are not offered at all.\n\n**Cloud reachability**: my.sevdesk.de is public with a valid certificate; AnythingMCP Cloud reaches it directly.",
   "requiredEnvVars": [
     "SEVDESK_API_KEY"
   ],
@@ -413,6 +413,1960 @@
           "vatNumber": "$vatNumber",
           "description": "$description"
         }
+      }
+    },
+    {
+      "name": "sevdesk_get_bookkeeping_version",
+      "description": "Tell whether this sevDesk client runs bookkeeping system 1.0 or 2.0 (sevDesk-Update 2.0). Answers with the version string; 2.0 means documents use taxRule and voucher positions use accountDatev, which is what the create tools of this connector send.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Tools/bookkeepingSystemVersion"
+      }
+    },
+    {
+      "name": "sevdesk_get_invoice",
+      "description": "Read one outgoing invoice by its numeric id: number, status (100 draft, 200 open, 750 partially paid, 1000 paid), dates, contact, address, currency, net and gross sums, paid amount and tax rule.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number",
+            "description": "Numeric invoice id, from sevdesk_list_invoices or sevdesk_find_invoices."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand inline, e.g. contact,contactPerson."
+          }
+        },
+        "required": [
+          "invoiceId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Invoice/{invoiceId}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_find_invoices",
+      "description": "Search outgoing invoices by invoice number or by contact, optionally with status and a date range. Answers with the invoice rows (id, invoiceNumber, status, invoiceDate, sumNet, sumGross). Use sevdesk_list_invoices for a plain list.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoiceNumber": {
+            "type": "string",
+            "description": "Exact invoice number, e.g. RE-1042."
+          },
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id: only invoices of this contact."
+          },
+          "status": {
+            "type": "number",
+            "description": "Invoice status: 100 draft, 200 open, 1000 paid."
+          },
+          "startDate": {
+            "type": "number",
+            "description": "Earliest invoice date as a Unix timestamp in seconds."
+          },
+          "endDate": {
+            "type": "number",
+            "description": "Latest invoice date as a Unix timestamp in seconds."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum rows to return (default 100)."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Rows to skip, for paging."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand inline, e.g. contact,contactPerson."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Invoice",
+        "queryParams": {
+          "invoiceNumber": "$invoiceNumber",
+          "__rawquery": "contact[id]=${contactId}&contact[objectName]=Contact",
+          "status": "$status",
+          "startDate": "$startDate",
+          "endDate": "$endDate",
+          "limit": "$limit",
+          "offset": "$offset",
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_get_invoice_pdf",
+      "description": "Get the PDF of an invoice as base64 (fields filename, mimeType, content). The call never marks the invoice as sent: preventSendBy is always set. Files are often 50-300 KB.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number",
+            "description": "Numeric invoice id."
+          }
+        },
+        "required": [
+          "invoiceId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Invoice/{invoiceId}/getPdf",
+        "queryParams": {
+          "preventSendBy": "true"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_get_invoice_xml",
+      "description": "Get the XML (XRechnung or ZUGFeRD data) of an invoice that was created as an e-invoice. Answers with the XML text in objects; a normal invoice returns an error.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number",
+            "description": "Numeric invoice id of an e-invoice."
+          }
+        },
+        "required": [
+          "invoiceId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Invoice/{invoiceId}/getXml"
+      }
+    },
+    {
+      "name": "sevdesk_get_order",
+      "description": "Read one order, quotation or delivery note by its numeric id: orderNumber, orderType (AN quotation, AB order confirmation, LI delivery note), status, orderDate, contact, header and texts, sums.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number",
+            "description": "Numeric order id, from sevdesk_list_orders or sevdesk_find_orders."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand inline, e.g. contact,contactPerson."
+          }
+        },
+        "required": [
+          "orderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Order/{orderId}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_find_orders",
+      "description": "Search orders and quotations by order number or by contact, optionally with status and a date range. Answers with the order rows (id, orderNumber, orderType, status, orderDate, sumNet, sumGross).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderNumber": {
+            "type": "string",
+            "description": "Exact order number, e.g. AN-1007."
+          },
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id: only orders of this contact."
+          },
+          "status": {
+            "type": "number",
+            "description": "Order status: 100 draft, 200 delivered, 300 rejected, 500 accepted, 750 partially calculated, 1000 calculated."
+          },
+          "startDate": {
+            "type": "number",
+            "description": "Earliest order date as a Unix timestamp in seconds."
+          },
+          "endDate": {
+            "type": "number",
+            "description": "Latest order date as a Unix timestamp in seconds."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum rows to return (default 100)."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Rows to skip, for paging."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand inline, e.g. contact,contactPerson."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Order",
+        "queryParams": {
+          "orderNumber": "$orderNumber",
+          "__rawquery": "contact[id]=${contactId}&contact[objectName]=Contact",
+          "status": "$status",
+          "startDate": "$startDate",
+          "endDate": "$endDate",
+          "limit": "$limit",
+          "offset": "$offset",
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_get_order_positions",
+      "description": "Read the line items of one order or quotation: id, name, text, quantity, unit price, tax rate, discount and sums. The position ids are what sevdesk_update_order_position takes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number",
+            "description": "Numeric order id."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum line items to return."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Rows to skip, for paging."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand, e.g. part,unity."
+          }
+        },
+        "required": [
+          "orderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Order/{orderId}/getPositions",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset",
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_get_order_pdf",
+      "description": "Get the PDF of an order, quotation or delivery note as base64 (fields filename, mimeType, content). The call never marks the order as sent: preventSendBy is always set.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number",
+            "description": "Numeric order id."
+          }
+        },
+        "required": [
+          "orderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Order/{orderId}/getPdf",
+        "queryParams": {
+          "preventSendBy": "true"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_get_voucher",
+      "description": "Read one voucher (Beleg) by its numeric id: voucherDate, supplier or supplierName, description, status (50 draft, 100 unpaid, 1000 paid), creditDebit, tax rule, sums and the attached document reference.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "voucherId": {
+            "type": "number",
+            "description": "Numeric voucher id, from sevdesk_list_vouchers or sevdesk_find_vouchers."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand, e.g. supplier,document."
+          }
+        },
+        "required": [
+          "voucherId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Voucher/{voucherId}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_find_vouchers",
+      "description": "Search vouchers by description text or by supplier contact, optionally with status, credit/debit and a date range. Answers with the voucher rows (id, voucherDate, supplierName, description, status, sumNet, sumGross).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "descriptionLike": {
+            "type": "string",
+            "description": "Part of the voucher description, which usually holds the supplier's invoice number."
+          },
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id of the supplier."
+          },
+          "status": {
+            "type": "number",
+            "description": "Voucher status: 50 draft, 100 unpaid, 1000 paid."
+          },
+          "creditDebit": {
+            "type": "string",
+            "description": "`C` credit (income) or `D` debit (expense).",
+            "enum": [
+              "C",
+              "D"
+            ]
+          },
+          "startDate": {
+            "type": "number",
+            "description": "Earliest voucher date as a Unix timestamp in seconds."
+          },
+          "endDate": {
+            "type": "number",
+            "description": "Latest voucher date as a Unix timestamp in seconds."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum rows to return (default 100)."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Rows to skip, for paging."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand, e.g. supplier."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Voucher",
+        "queryParams": {
+          "descriptionLike": "$descriptionLike",
+          "__rawquery": "contact[id]=${contactId}&contact[objectName]=Contact",
+          "status": "$status",
+          "creditDebit": "$creditDebit",
+          "startDate": "$startDate",
+          "endDate": "$endDate",
+          "limit": "$limit",
+          "offset": "$offset",
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_list_voucher_positions",
+      "description": "Read the positions of one voucher: booking account (accountDatev), tax rate, net and gross sum and comment.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "voucherId": {
+            "type": "number",
+            "description": "Numeric voucher id."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum positions to return."
+          }
+        },
+        "required": [
+          "voucherId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/VoucherPos",
+        "queryParams": {
+          "voucher[id]": "$voucherId",
+          "voucher[objectName]": "Voucher",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_list_credit_notes",
+      "description": "List credit notes (Gutschriften), optionally filtered by number, contact, status or date range. Answers with id, creditNoteNumber, status, creditNoteDate, contact and sums.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "creditNoteNumber": {
+            "type": "string",
+            "description": "Exact credit note number."
+          },
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id."
+          },
+          "status": {
+            "type": "string",
+            "description": "Credit note status: 100 draft, 200 open, 300 rejected, 500 accepted, 750 partially paid, 1000 paid.",
+            "enum": [
+              "100",
+              "200",
+              "300",
+              "500",
+              "750",
+              "1000"
+            ]
+          },
+          "startDate": {
+            "type": "number",
+            "description": "Earliest date as a Unix timestamp in seconds."
+          },
+          "endDate": {
+            "type": "number",
+            "description": "Latest date as a Unix timestamp in seconds."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum rows to return (default 100)."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Rows to skip, for paging."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand inline, e.g. contact,contactPerson."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/CreditNote",
+        "queryParams": {
+          "creditNoteNumber": "$creditNoteNumber",
+          "__rawquery": "contact[id]=${contactId}&contact[objectName]=Contact",
+          "status": "$status",
+          "startDate": "$startDate",
+          "endDate": "$endDate",
+          "limit": "$limit",
+          "offset": "$offset",
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_get_credit_note",
+      "description": "Read one credit note by its numeric id, with number, status, dates, contact, tax rule and sums.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "creditNoteId": {
+            "type": "number",
+            "description": "Numeric credit note id."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand inline, e.g. contact,contactPerson."
+          }
+        },
+        "required": [
+          "creditNoteId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/CreditNote/{creditNoteId}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_get_part",
+      "description": "Read one catalogue article (Part) by its numeric id: name, partNumber, net and gross price, purchase price, tax rate, unit, stock and status (100 active, 50 inactive).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "number",
+            "description": "Numeric part id, from sevdesk_list_parts."
+          }
+        },
+        "required": [
+          "partId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Part/{partId}"
+      }
+    },
+    {
+      "name": "sevdesk_get_part_stock",
+      "description": "Get the current stock level of one article as a number in objects.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "number",
+            "description": "Numeric part id."
+          }
+        },
+        "required": [
+          "partId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Part/{partId}/getStock"
+      }
+    },
+    {
+      "name": "sevdesk_list_contact_addresses",
+      "description": "List the postal addresses of one contact: street, zip, city, country and category (invoice, delivery, ...).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id."
+          },
+          "embed": {
+            "type": "string",
+            "description": "Comma-separated related objects to expand, e.g. country,category."
+          }
+        },
+        "required": [
+          "contactId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/ContactAddress",
+        "queryParams": {
+          "contact[id]": "$contactId",
+          "contact[objectName]": "Contact",
+          "embed": "$embed"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_list_communication_ways",
+      "description": "List e-mail addresses, phone numbers and websites of one contact (or of all contacts when no contact is given). Answers with type, value, key and whether it is the main entry.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id."
+          },
+          "type": {
+            "type": "string",
+            "description": "Only this kind.",
+            "enum": [
+              "EMAIL",
+              "PHONE",
+              "MOBILE",
+              "WEB"
+            ]
+          },
+          "main": {
+            "type": "string",
+            "description": "`1` for the main entry only.",
+            "enum": [
+              "0",
+              "1"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/CommunicationWay",
+        "queryParams": {
+          "__rawquery": "contact[id]=${contactId}&contact[objectName]=Contact",
+          "type": "$type",
+          "main": "$main"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_get_next_customer_number",
+      "description": "Get the next free customer number (Kundennummer) that sevDesk would assign, as a string in objects.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Contact/Factory/getNextCustomerNumber"
+      }
+    },
+    {
+      "name": "sevdesk_get_account_balance",
+      "description": "Get the balance of one bank or cash account at the end of a given day, counting transactions up to 23:59:59 of that date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "checkAccountId": {
+            "type": "number",
+            "description": "Numeric check account id, from sevdesk_list_check_accounts."
+          },
+          "date": {
+            "type": "string",
+            "description": "Date as YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "checkAccountId",
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/CheckAccount/{checkAccountId}/getBalanceAtDate",
+        "queryParams": {
+          "date": "$date"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_list_tags",
+      "description": "List the tags defined in sevDesk (id and name), optionally one tag by name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Exact tag name."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Tag",
+        "queryParams": {
+          "name": "$name"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_get_receipt_guidance",
+      "description": "List the booking accounts (accountDatevId, name, number) a voucher position may use, with the tax rules and tax rates each account allows. Use it before sevdesk_create_voucher_draft to pick accountDatevId and taxRule.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "description": "forExpense for expense accounts, forRevenue for revenue accounts, forAllAccounts for both (default).",
+            "enum": [
+              "forAllAccounts",
+              "forExpense",
+              "forRevenue"
+            ],
+            "default": "forAllAccounts"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/ReceiptGuidance/{scope}"
+      }
+    },
+    {
+      "name": "sevdesk_create_order",
+      "description": "Create a draft quotation, order confirmation or delivery note (status 100) with its positions. Writes to the live client; nothing is sent to the customer. Each position needs objectName OrderPos and mapAll true. Answers with the new order and its positions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderType": {
+            "type": "string",
+            "description": "AN quotation (Angebot), AB order confirmation (Auftragsbestätigung), LI delivery note (Lieferschein).",
+            "enum": [
+              "AN",
+              "AB",
+              "LI"
+            ],
+            "default": "AN"
+          },
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id of the customer."
+          },
+          "contactPersonId": {
+            "type": "number",
+            "description": "Numeric SevUser id of the user responsible, from sevdesk_list_users."
+          },
+          "orderDate": {
+            "type": "string",
+            "description": "Order date as dd.mm.yyyy."
+          },
+          "orderNumber": {
+            "type": "string",
+            "description": "Order number, e.g. AN-1008. Use the next number of the series shown by sevdesk_find_orders."
+          },
+          "header": {
+            "type": "string",
+            "description": "Document title, e.g. Angebot AN-1008."
+          },
+          "headText": {
+            "type": "string",
+            "description": "Introductory text above the positions; simple HTML allowed."
+          },
+          "footText": {
+            "type": "string",
+            "description": "Closing text below the positions; simple HTML allowed."
+          },
+          "address": {
+            "type": "string",
+            "description": "Full recipient address with line breaks. Left out, sevDesk uses the contact's address."
+          },
+          "addressCountryId": {
+            "type": "number",
+            "description": "StaticCountry id of the address country (default 1, Germany).",
+            "default": 1
+          },
+          "taxRuleId": {
+            "type": "string",
+            "description": "sevDesk-Update 2.0 tax rule id (default 1): 1 domestic taxable sales (positions 0, 7 or 19 %), 2 exports, 3 intra-EU deliveries, 4 tax-free sales under section 4 UStG, 5 reverse charge section 13b, 11 small business (Kleinunternehmer, section 19 UStG), 17 service not taxable in Germany, 21 reverse charge section 18b.",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "11",
+              "17",
+              "21"
+            ],
+            "default": "1"
+          },
+          "taxText": {
+            "type": "string",
+            "description": "Tax text shown on the document, e.g. Umsatzsteuer 19%.",
+            "default": "Umsatzsteuer"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 currency code (default EUR).",
+            "default": "EUR"
+          },
+          "deliveryTerms": {
+            "type": "string",
+            "description": "Delivery terms text."
+          },
+          "paymentTerms": {
+            "type": "string",
+            "description": "Payment terms text."
+          },
+          "customerInternalNote": {
+            "type": "string",
+            "description": "Customer reference or order number (field Referenz/Bestellnummer)."
+          },
+          "positions": {
+            "type": "array",
+            "description": "Positions; each one needs objectName OrderPos and mapAll true.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "objectName": {
+                  "type": "string",
+                  "description": "Always the position object name given in the tool description."
+                },
+                "mapAll": {
+                  "type": "boolean",
+                  "description": "Always true."
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "Quantity."
+                },
+                "price": {
+                  "type": "number",
+                  "description": "Unit price, net or gross depending on the account setting."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Position name (article name)."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Longer description shown under the name."
+                },
+                "taxRate": {
+                  "type": "number",
+                  "description": "VAT rate in percent, e.g. 19, 7 or 0."
+                },
+                "discount": {
+                  "type": "number",
+                  "description": "Optional discount of the position in percent."
+                },
+                "unity": {
+                  "type": "object",
+                  "description": "Unit, as an object with id and objectName Unity; id 1 is piece (Stück), 9 is hour."
+                },
+                "part": {
+                  "type": "object",
+                  "description": "Optional catalogue article, as an object with id and objectName Part."
+                },
+                "positionNumber": {
+                  "type": "number",
+                  "description": "Optional sort position, starting at 0."
+                }
+              },
+              "required": [
+                "objectName",
+                "mapAll",
+                "quantity",
+                "taxRate",
+                "unity"
+              ]
+            }
+          }
+        },
+        "required": [
+          "contactId",
+          "contactPersonId",
+          "orderDate",
+          "orderNumber",
+          "header",
+          "positions"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Order/Factory/saveOrder",
+        "bodyMapping": {
+          "order": {
+            "objectName": "Order",
+            "mapAll": true,
+            "orderNumber": "$orderNumber",
+            "orderType": "$orderType",
+            "contact": {
+              "id": "$contactId",
+              "objectName": "Contact"
+            },
+            "contactPerson": {
+              "id": "$contactPersonId",
+              "objectName": "SevUser"
+            },
+            "orderDate": "$orderDate",
+            "status": 100,
+            "version": 0,
+            "header": "$header",
+            "headText": "$headText",
+            "footText": "$footText",
+            "address": "$address",
+            "addressCountry": {
+              "id": "$addressCountryId",
+              "objectName": "StaticCountry"
+            },
+            "taxRate": 0,
+            "taxRule": {
+              "id": "$taxRuleId",
+              "objectName": "TaxRule"
+            },
+            "taxText": "$taxText",
+            "currency": "$currency",
+            "deliveryTerms": "$deliveryTerms",
+            "paymentTerms": "$paymentTerms",
+            "customerInternalNote": "$customerInternalNote"
+          },
+          "orderPosSave": "$positions"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_update_order",
+      "description": "Change fields of an existing order or quotation: texts, dates, terms, number or status (e.g. 500 accepted, 300 rejected). Only the fields given are changed. Answers with the updated order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number",
+            "description": "Numeric order id."
+          },
+          "header": {
+            "type": "string",
+            "description": "Document title."
+          },
+          "headText": {
+            "type": "string",
+            "description": "Introductory text; simple HTML allowed."
+          },
+          "footText": {
+            "type": "string",
+            "description": "Closing text; simple HTML allowed."
+          },
+          "address": {
+            "type": "string",
+            "description": "Full recipient address with line breaks."
+          },
+          "orderDate": {
+            "type": "string",
+            "description": "Order date as dd.mm.yyyy."
+          },
+          "orderNumber": {
+            "type": "string",
+            "description": "Order number."
+          },
+          "status": {
+            "type": "number",
+            "description": "Order status: 100 draft, 200 delivered, 300 rejected, 500 accepted, 750 partially calculated, 1000 calculated."
+          },
+          "deliveryTerms": {
+            "type": "string",
+            "description": "Delivery terms text."
+          },
+          "paymentTerms": {
+            "type": "string",
+            "description": "Payment terms text."
+          },
+          "customerInternalNote": {
+            "type": "string",
+            "description": "Customer reference or order number."
+          }
+        },
+        "required": [
+          "orderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/Order/{orderId}",
+        "bodyMapping": {
+          "header": "$header",
+          "headText": "$headText",
+          "footText": "$footText",
+          "address": "$address",
+          "orderDate": "$orderDate",
+          "orderNumber": "$orderNumber",
+          "status": "$status",
+          "deliveryTerms": "$deliveryTerms",
+          "paymentTerms": "$paymentTerms",
+          "customerInternalNote": "$customerInternalNote"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_update_order_position",
+      "description": "Change one line item of an order or quotation: quantity, price, name, text, tax rate, discount or sort position. Get position ids from sevdesk_get_order_positions. Answers with the updated position.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderPosId": {
+            "type": "number",
+            "description": "Numeric order position id."
+          },
+          "quantity": {
+            "type": "number",
+            "description": "New quantity."
+          },
+          "price": {
+            "type": "number",
+            "description": "New unit price, net or gross depending on the account setting."
+          },
+          "name": {
+            "type": "string",
+            "description": "New position name."
+          },
+          "text": {
+            "type": "string",
+            "description": "New description text."
+          },
+          "taxRate": {
+            "type": "number",
+            "description": "VAT rate in percent."
+          },
+          "discount": {
+            "type": "number",
+            "description": "Discount of the position in percent."
+          },
+          "positionNumber": {
+            "type": "number",
+            "description": "Sort position."
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "true marks the position as optional."
+          }
+        },
+        "required": [
+          "orderPosId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/OrderPos/{orderPosId}",
+        "bodyMapping": {
+          "quantity": "$quantity",
+          "price": "$price",
+          "name": "$name",
+          "text": "$text",
+          "taxRate": "$taxRate",
+          "discount": "$discount",
+          "positionNumber": "$positionNumber",
+          "optional": "$optional"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_create_invoice_draft",
+      "description": "Create a draft invoice (status 100) with its positions. Writes to the live client, but a draft has no final number, is not booked and is not sent: review and finalise it in sevDesk. Each position needs objectName InvoicePos and mapAll true. Answers with the new invoice and its positions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id of the customer."
+          },
+          "contactPersonId": {
+            "type": "number",
+            "description": "Numeric SevUser id of the user responsible, from sevdesk_list_users."
+          },
+          "invoiceDate": {
+            "type": "string",
+            "description": "Invoice date as dd.mm.yyyy."
+          },
+          "deliveryDate": {
+            "type": "string",
+            "description": "Delivery or service date as dd.mm.yyyy."
+          },
+          "invoiceType": {
+            "type": "string",
+            "description": "RE normal invoice (default), AR advance invoice, TR partial invoice, ER final invoice.",
+            "enum": [
+              "RE",
+              "AR",
+              "TR",
+              "ER"
+            ],
+            "default": "RE"
+          },
+          "header": {
+            "type": "string",
+            "description": "Invoice title, e.g. Rechnung."
+          },
+          "headText": {
+            "type": "string",
+            "description": "Introductory text above the positions; simple HTML allowed."
+          },
+          "footText": {
+            "type": "string",
+            "description": "Closing text below the positions; simple HTML allowed."
+          },
+          "address": {
+            "type": "string",
+            "description": "Full recipient address with line breaks. Left out, sevDesk fills in the contact's address."
+          },
+          "addressCountryId": {
+            "type": "number",
+            "description": "StaticCountry id of the address country (default 1, Germany).",
+            "default": 1
+          },
+          "timeToPay": {
+            "type": "number",
+            "description": "Payment term in days."
+          },
+          "taxRuleId": {
+            "type": "string",
+            "description": "sevDesk-Update 2.0 tax rule id (default 1): 1 domestic taxable sales (positions 0, 7 or 19 %), 2 exports, 3 intra-EU deliveries, 4 tax-free sales under section 4 UStG, 5 reverse charge section 13b, 11 small business (Kleinunternehmer, section 19 UStG), 17 service not taxable in Germany, 21 reverse charge section 18b.",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "11",
+              "17",
+              "21"
+            ],
+            "default": "1"
+          },
+          "taxText": {
+            "type": "string",
+            "description": "Tax text shown on the invoice, e.g. Umsatzsteuer 19%.",
+            "default": "Umsatzsteuer"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 currency code (default EUR).",
+            "default": "EUR"
+          },
+          "customerInternalNote": {
+            "type": "string",
+            "description": "Customer reference or order number."
+          },
+          "positions": {
+            "type": "array",
+            "description": "Positions; each one needs objectName InvoicePos and mapAll true.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "objectName": {
+                  "type": "string",
+                  "description": "Always the position object name given in the tool description."
+                },
+                "mapAll": {
+                  "type": "boolean",
+                  "description": "Always true."
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "Quantity."
+                },
+                "price": {
+                  "type": "number",
+                  "description": "Unit price, net or gross depending on the account setting."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Position name (article name)."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Longer description shown under the name."
+                },
+                "taxRate": {
+                  "type": "number",
+                  "description": "VAT rate in percent, e.g. 19, 7 or 0."
+                },
+                "discount": {
+                  "type": "number",
+                  "description": "Optional discount of the position in percent."
+                },
+                "unity": {
+                  "type": "object",
+                  "description": "Unit, as an object with id and objectName Unity; id 1 is piece (Stück), 9 is hour."
+                },
+                "part": {
+                  "type": "object",
+                  "description": "Optional catalogue article, as an object with id and objectName Part."
+                },
+                "positionNumber": {
+                  "type": "number",
+                  "description": "Optional sort position, starting at 0."
+                }
+              },
+              "required": [
+                "objectName",
+                "mapAll",
+                "quantity",
+                "taxRate",
+                "unity"
+              ]
+            }
+          }
+        },
+        "required": [
+          "contactId",
+          "contactPersonId",
+          "invoiceDate",
+          "positions"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Invoice/Factory/saveInvoice",
+        "bodyMapping": {
+          "invoice": {
+            "objectName": "Invoice",
+            "mapAll": true,
+            "contact": {
+              "id": "$contactId",
+              "objectName": "Contact"
+            },
+            "contactPerson": {
+              "id": "$contactPersonId",
+              "objectName": "SevUser"
+            },
+            "invoiceDate": "$invoiceDate",
+            "deliveryDate": "$deliveryDate",
+            "invoiceType": "$invoiceType",
+            "status": "100",
+            "discount": 0,
+            "header": "$header",
+            "headText": "$headText",
+            "footText": "$footText",
+            "address": "$address",
+            "addressCountry": {
+              "id": "$addressCountryId",
+              "objectName": "StaticCountry"
+            },
+            "timeToPay": "$timeToPay",
+            "taxRate": 0,
+            "taxRule": {
+              "id": "$taxRuleId",
+              "objectName": "TaxRule"
+            },
+            "taxText": "$taxText",
+            "currency": "$currency",
+            "customerInternalNote": "$customerInternalNote"
+          },
+          "invoicePosSave": "$positions"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_create_invoice_from_order",
+      "description": "Create a draft invoice from an existing order or quotation, copying its positions. Optionally as a partial (TR) or advance (AR) invoice for a share of the amount. Nothing is sent or booked. Answers with the new invoice.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number",
+            "description": "Numeric order id."
+          },
+          "partialType": {
+            "type": "string",
+            "description": "RE final invoice for the order (default), TR partial invoice, AR advance invoice.",
+            "enum": [
+              "RE",
+              "TR",
+              "AR"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "description": "How amount is read: percentage, net or gross.",
+            "enum": [
+              "percentage",
+              "net",
+              "gross"
+            ]
+          },
+          "amount": {
+            "type": "number",
+            "description": "Share of the order to invoice, read according to type."
+          }
+        },
+        "required": [
+          "orderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Invoice/Factory/createInvoiceFromOrder",
+        "bodyMapping": {
+          "order": {
+            "id": "$orderId",
+            "objectName": "Order"
+          },
+          "partialType": "$partialType",
+          "type": "$type",
+          "amount": "$amount"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_upload_voucher_file",
+      "description": "Upload a receipt (PDF or image) to sevDesk's temporary storage. Answers with an internal filename in objects.filename; pass it as filename to sevdesk_create_voucher_draft to attach the file.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Link to the file (https URL) or an uploaded file reference.",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "file"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Voucher/Factory/uploadTempFile",
+        "bodyEncoding": "form-data",
+        "bodyMapping": {
+          "file": {
+            "__file": "$file"
+          }
+        }
+      }
+    },
+    {
+      "name": "sevdesk_create_voucher_draft",
+      "description": "Create a draft voucher (Beleg, status 50) for a supplier invoice or receipt, with its positions and optionally an attached file. Writes to the live client; it is not booked or paid. Each position needs objectName VoucherPos, mapAll true, accountDatev (from sevdesk_get_receipt_guidance), taxRate, net and sumNet or sumGross. Answers with the new voucher.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "voucherDate": {
+            "type": "string",
+            "description": "Voucher date as dd.mm.yyyy."
+          },
+          "supplierName": {
+            "type": "string",
+            "description": "Supplier name shown when no supplier contact is given."
+          },
+          "description": {
+            "type": "string",
+            "description": "Voucher description, usually the supplier's invoice number."
+          },
+          "creditDebit": {
+            "type": "string",
+            "description": "D expense (default) or C income.",
+            "enum": [
+              "D",
+              "C"
+            ],
+            "default": "D"
+          },
+          "voucherType": {
+            "type": "string",
+            "description": "VOU normal voucher (default), RV recurring voucher.",
+            "enum": [
+              "VOU",
+              "RV"
+            ],
+            "default": "VOU"
+          },
+          "taxRuleId": {
+            "type": "string",
+            "description": "Tax rule id. Expenses: 9 deductible input tax (default), 8 intra-EU acquisition, 10 not deductible, 12 reverse charge with deduction, 13 reverse charge without deduction, 14 reverse charge EU. Income: 1 domestic taxable sales.",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "8",
+              "9",
+              "10",
+              "11",
+              "12",
+              "13",
+              "14",
+              "17"
+            ],
+            "default": "9"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 currency code; only when it differs from the account currency."
+          },
+          "paymentDeadline": {
+            "type": "string",
+            "description": "Payment deadline as dd.mm.yyyy."
+          },
+          "deliveryDate": {
+            "type": "string",
+            "description": "Delivery or service date as dd.mm.yyyy."
+          },
+          "filename": {
+            "type": "string",
+            "description": "Internal filename returned by sevdesk_upload_voucher_file."
+          },
+          "positions": {
+            "type": "array",
+            "description": "Positions; each one needs objectName VoucherPos and mapAll true.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "objectName": {
+                  "type": "string",
+                  "description": "Always VoucherPos."
+                },
+                "mapAll": {
+                  "type": "boolean",
+                  "description": "Always true."
+                },
+                "accountDatev": {
+                  "type": "object",
+                  "description": "Booking account, as an object with id (accountDatevId from sevdesk_get_receipt_guidance) and objectName AccountDatev."
+                },
+                "taxRate": {
+                  "type": "number",
+                  "description": "VAT rate in percent, allowed by the account and tax rule."
+                },
+                "net": {
+                  "type": "boolean",
+                  "description": "true: sumNet is read; false: sumGross is read."
+                },
+                "sumNet": {
+                  "type": "number",
+                  "description": "Net amount of the position."
+                },
+                "sumGross": {
+                  "type": "number",
+                  "description": "Gross amount of the position."
+                },
+                "comment": {
+                  "type": "string",
+                  "description": "Optional comment."
+                }
+              },
+              "required": [
+                "objectName",
+                "mapAll",
+                "accountDatev",
+                "taxRate",
+                "net"
+              ]
+            }
+          },
+          "supplier": {
+            "type": "object",
+            "description": "Optional supplier contact, as an object with id (numeric contact id) and objectName Contact. Without it, set supplierName."
+          }
+        },
+        "required": [
+          "voucherDate",
+          "positions"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Voucher/Factory/saveVoucher",
+        "bodyMapping": {
+          "voucher": {
+            "objectName": "Voucher",
+            "mapAll": true,
+            "voucherDate": "$voucherDate",
+            "supplier": "$supplier",
+            "supplierName": "$supplierName",
+            "description": "$description",
+            "status": 50,
+            "taxRule": {
+              "id": "$taxRuleId",
+              "objectName": "TaxRule"
+            },
+            "creditDebit": "$creditDebit",
+            "voucherType": "$voucherType",
+            "currency": "$currency",
+            "paymentDeadline": "$paymentDeadline",
+            "deliveryDate": "$deliveryDate"
+          },
+          "voucherPosSave": "$positions",
+          "filename": "$filename"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_update_contact",
+      "description": "Change fields of an existing contact: name, status, customer number, names of a person, VAT and tax number, IBAN, payment term or note. Only the fields given are changed. Answers with the updated contact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Organisation name (organisations only)."
+          },
+          "surename": {
+            "type": "string",
+            "description": "Given name (persons only)."
+          },
+          "familyname": {
+            "type": "string",
+            "description": "Family name (persons only)."
+          },
+          "customerNumber": {
+            "type": "string",
+            "description": "Customer number."
+          },
+          "status": {
+            "type": "number",
+            "description": "Contact status: 100 lead, 500 pending, 1000 active."
+          },
+          "vatNumber": {
+            "type": "string",
+            "description": "VAT identification number (USt-IdNr.)."
+          },
+          "taxNumber": {
+            "type": "string",
+            "description": "Tax number (Steuernummer)."
+          },
+          "bankAccount": {
+            "type": "string",
+            "description": "IBAN."
+          },
+          "defaultTimeToPay": {
+            "type": "number",
+            "description": "Default payment term in days for new invoices."
+          },
+          "exemptVat": {
+            "type": "boolean",
+            "description": "true when the contact is exempt from VAT."
+          },
+          "buyerReference": {
+            "type": "string",
+            "description": "Buyer reference (Leitweg-ID) for e-invoices to public bodies."
+          },
+          "description": {
+            "type": "string",
+            "description": "Free-text note on the contact."
+          }
+        },
+        "required": [
+          "contactId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/Contact/{contactId}",
+        "bodyMapping": {
+          "name": "$name",
+          "surename": "$surename",
+          "familyname": "$familyname",
+          "customerNumber": "$customerNumber",
+          "status": "$status",
+          "vatNumber": "$vatNumber",
+          "taxNumber": "$taxNumber",
+          "bankAccount": "$bankAccount",
+          "defaultTimeToPay": "$defaultTimeToPay",
+          "exemptVat": "$exemptVat",
+          "buyerReference": "$buyerReference",
+          "description": "$description"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_create_contact_address",
+      "description": "Add a postal address to a contact. Answers with the new address.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id."
+          },
+          "street": {
+            "type": "string",
+            "description": "Street and house number."
+          },
+          "zip": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "city": {
+            "type": "string",
+            "description": "City."
+          },
+          "countryId": {
+            "type": "number",
+            "description": "StaticCountry id (default 1, Germany).",
+            "default": 1
+          },
+          "categoryId": {
+            "type": "number",
+            "description": "Address category id: 43 work (default), 44 private, 47 invoice address, 48 delivery address, 49 pickup address.",
+            "default": 43
+          },
+          "name": {
+            "type": "string",
+            "description": "Name line of the address, if it differs from the contact name."
+          },
+          "name2": {
+            "type": "string",
+            "description": "Second name line, e.g. a department."
+          }
+        },
+        "required": [
+          "contactId",
+          "city"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ContactAddress",
+        "bodyMapping": {
+          "contact": {
+            "id": "$contactId",
+            "objectName": "Contact"
+          },
+          "street": "$street",
+          "zip": "$zip",
+          "city": "$city",
+          "country": {
+            "id": "$countryId",
+            "objectName": "StaticCountry"
+          },
+          "category": {
+            "id": "$categoryId",
+            "objectName": "Category"
+          },
+          "name": "$name",
+          "name2": "$name2"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_create_communication_way",
+      "description": "Add an e-mail address, phone or mobile number or website to a contact. Answers with the new entry.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "number",
+            "description": "Numeric contact id."
+          },
+          "type": {
+            "type": "string",
+            "description": "Kind of entry.",
+            "enum": [
+              "EMAIL",
+              "PHONE",
+              "MOBILE",
+              "WEB"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "description": "The e-mail address, number or URL."
+          },
+          "keyId": {
+            "type": "number",
+            "description": "CommunicationWayKey id: 1 private, 2 work (default), 3 fax, 4 mobile, 6 autobox, 7 newsletter, 8 invoice address.",
+            "default": 2
+          },
+          "main": {
+            "type": "boolean",
+            "description": "true makes it the main entry of its kind."
+          }
+        },
+        "required": [
+          "contactId",
+          "type",
+          "value"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/CommunicationWay",
+        "bodyMapping": {
+          "contact": {
+            "id": "$contactId",
+            "objectName": "Contact"
+          },
+          "type": "$type",
+          "value": "$value",
+          "key": {
+            "id": "$keyId",
+            "objectName": "CommunicationWayKey"
+          },
+          "main": "$main"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_create_part",
+      "description": "Create a catalogue article (Part). Answers with the new part and its id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Article name."
+          },
+          "partNumber": {
+            "type": "string",
+            "description": "Article number; must be unique."
+          },
+          "text": {
+            "type": "string",
+            "description": "Description used on documents."
+          },
+          "priceNet": {
+            "type": "number",
+            "description": "Net sales price."
+          },
+          "priceGross": {
+            "type": "number",
+            "description": "Gross sales price."
+          },
+          "pricePurchase": {
+            "type": "number",
+            "description": "Purchase price."
+          },
+          "taxRate": {
+            "type": "number",
+            "description": "VAT rate in percent, e.g. 19."
+          },
+          "stock": {
+            "type": "number",
+            "description": "Current stock (default 0).",
+            "default": 0
+          },
+          "stockEnabled": {
+            "type": "boolean",
+            "description": "true to track stock for this article."
+          },
+          "unityId": {
+            "type": "number",
+            "description": "Unit id: 1 piece (default), 7 lump sum, 9 hour, 13 days, 3 metre, 4 kg.",
+            "default": 1
+          },
+          "internalComment": {
+            "type": "string",
+            "description": "Internal note, not printed."
+          }
+        },
+        "required": [
+          "name",
+          "partNumber",
+          "taxRate"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Part",
+        "bodyMapping": {
+          "name": "$name",
+          "partNumber": "$partNumber",
+          "text": "$text",
+          "priceNet": "$priceNet",
+          "priceGross": "$priceGross",
+          "pricePurchase": "$pricePurchase",
+          "taxRate": "$taxRate",
+          "stock": "$stock",
+          "stockEnabled": "$stockEnabled",
+          "unity": {
+            "id": "$unityId",
+            "objectName": "Unity"
+          },
+          "internalComment": "$internalComment"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_update_part",
+      "description": "Change fields of a catalogue article: name, number, text, prices, tax rate, stock or status. Only the fields given are changed. Answers with the updated part.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "partId": {
+            "type": "number",
+            "description": "Numeric part id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Article name."
+          },
+          "partNumber": {
+            "type": "string",
+            "description": "Article number."
+          },
+          "text": {
+            "type": "string",
+            "description": "Description used on documents."
+          },
+          "priceNet": {
+            "type": "number",
+            "description": "Net sales price."
+          },
+          "priceGross": {
+            "type": "number",
+            "description": "Gross sales price."
+          },
+          "pricePurchase": {
+            "type": "number",
+            "description": "Purchase price."
+          },
+          "taxRate": {
+            "type": "number",
+            "description": "VAT rate in percent."
+          },
+          "stock": {
+            "type": "number",
+            "description": "Stock level."
+          },
+          "status": {
+            "type": "number",
+            "description": "100 active, 50 inactive."
+          },
+          "internalComment": {
+            "type": "string",
+            "description": "Internal note, not printed."
+          }
+        },
+        "required": [
+          "partId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/Part/{partId}",
+        "bodyMapping": {
+          "name": "$name",
+          "partNumber": "$partNumber",
+          "text": "$text",
+          "priceNet": "$priceNet",
+          "priceGross": "$priceGross",
+          "pricePurchase": "$pricePurchase",
+          "taxRate": "$taxRate",
+          "stock": "$stock",
+          "status": "$status",
+          "internalComment": "$internalComment"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_send_invoice_email",
+      "description": "Send an invoice to the customer by e-mail from sevDesk. This finalises the invoice (it gets its number and is marked as sent) and cannot be undone. Switched off at install.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number",
+            "description": "Numeric invoice id."
+          },
+          "toEmail": {
+            "type": "string",
+            "description": "Recipient e-mail address."
+          },
+          "subject": {
+            "type": "string",
+            "description": "E-mail subject."
+          },
+          "text": {
+            "type": "string",
+            "description": "E-mail text; simple HTML allowed."
+          },
+          "ccEmail": {
+            "type": "string",
+            "description": "Comma-separated CC addresses."
+          },
+          "copy": {
+            "type": "boolean",
+            "description": "true sends a copy to the sevDesk user."
+          },
+          "sendXml": {
+            "type": "boolean",
+            "description": "true attaches the e-invoice XML instead of the PDF."
+          }
+        },
+        "required": [
+          "invoiceId",
+          "toEmail",
+          "subject",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Invoice/{invoiceId}/sendViaEmail",
+        "bodyMapping": {
+          "toEmail": "$toEmail",
+          "subject": "$subject",
+          "text": "$text",
+          "ccEmail": "$ccEmail",
+          "copy": "$copy",
+          "sendXml": "$sendXml"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_book_invoice_payment",
+      "description": "Record a payment on an invoice against a bank or cash account (full or partial), optionally linked to a bank transaction. Changes the bookkeeping; switched off at install.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number",
+            "description": "Numeric invoice id."
+          },
+          "amount": {
+            "type": "number",
+            "description": "Amount to book; may be partial."
+          },
+          "date": {
+            "type": "number",
+            "description": "Booking date as a Unix timestamp in seconds."
+          },
+          "type": {
+            "type": "string",
+            "description": "FULL_PAYMENT, N normal (partial), CB cash discount, CF currency difference, O other, OF other with fee, MTC monetary transit.",
+            "enum": [
+              "FULL_PAYMENT",
+              "N",
+              "CB",
+              "CF",
+              "O",
+              "OF",
+              "MTC"
+            ]
+          },
+          "checkAccountId": {
+            "type": "number",
+            "description": "Numeric check account id."
+          },
+          "checkAccountTransaction": {
+            "type": "object",
+            "description": "Optional bank transaction to link, as an object with id (from sevdesk_list_transactions) and objectName CheckAccountTransaction."
+          }
+        },
+        "required": [
+          "invoiceId",
+          "amount",
+          "date",
+          "type",
+          "checkAccountId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/Invoice/{invoiceId}/bookAmount",
+        "bodyMapping": {
+          "amount": "$amount",
+          "date": "$date",
+          "type": "$type",
+          "checkAccount": {
+            "id": "$checkAccountId",
+            "objectName": "CheckAccount"
+          },
+          "checkAccountTransaction": "$checkAccountTransaction"
+        }
+      }
+    },
+    {
+      "name": "sevdesk_cancel_invoice",
+      "description": "Cancel an invoice by creating a cancellation invoice (Stornorechnung). Cannot be undone; switched off at install.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "number",
+            "description": "Numeric invoice id."
+          }
+        },
+        "required": [
+          "invoiceId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Invoice/{invoiceId}/cancelInvoice"
       }
     }
   ]
