@@ -122,7 +122,7 @@ describe('digisac adapter: static spec conformance', () => {
     const described = describeAdapterEnvVars(a as never);
     for (const name of a.requiredEnvVars) expect(described.find((d) => d.name === name)).toBeDefined();
     const url = new RegExp(a.envVarMeta.DIGISAC_URL.pattern!);
-    for (const ok of ['https://empresa.digisac.co', 'https://empresa.digisac.app', 'https://empresa-api.digisac.com.br']) expect(url.test(ok)).toBe(true);
+    for (const ok of ['https://empresa.digisac.co', 'https://empresa.digisac.app', 'https://empresa.digisac.biz', 'https://empresa.digisac.biz/', 'https://empresa-api.digisac.com.br']) expect(url.test(ok)).toBe(true);
     for (const bad of ['http://empresa.digisac.co', 'https://empresa.digisac.co/api/v1', 'https://evil.example.com', 'https://digisac.co.evil.com']) expect(url.test(bad)).toBe(false);
     const tok = new RegExp(a.envVarMeta.DIGISAC_API_TOKEN.pattern!);
     expect(tok.test(TOKEN)).toBe(true);
