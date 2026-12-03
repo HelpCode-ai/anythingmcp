@@ -2,7 +2,7 @@
   "slug": "mfr-fieldservice",
   "name": "MFR Mobile Field Report",
   "description": "Manage field service operations with Mobile Field Report (MFR). Access service requests, appointments, companies, contacts, technicians, service objects, products, documents, time tracking, invoices, checklists, items, tags, qualifications, cost centers, and reports via OData API.",
-  "instructions": "This connector uses the MFR OData v3 REST API. Key conventions:\n\n**Date format**: Use `datetime'YYYY-MM-DDTHH:mm:ssZ'` for all date filters (e.g. `DateModified gt datetime'2025-01-01T00:00:00Z'`).\n\n**ID format**: Entity IDs are numeric. When used in URL paths, append an 'L' suffix (e.g. `/ServiceRequests(11164418048L)`). The tools handle this automatically.\n\n**OData filtering**: All list endpoints support `$filter`, `$orderby`, `$top`, `$skip`, `$select`, and `$expand`. Combine filters with `and`/`or`. Operators: `eq`, `ne`, `gt`, `ge`, `lt`, `le`.\n\n**Common entity states**:\n- ServiceRequest: ReadyForScheduling, Scheduled, InProgress, Released, Closed\n- Appointment: NotVisited, InProgress, IsWorkDone, Rejected\n- Invoice: eIsDraft, eIsPaid, eIsSent, eIsOverdue\n\n**Pagination**: Use `$top` (max 100) and `$skip` for pagination. Default is 20 results.\n\n**Expanding relations**: Use `$expand` to include related entities in a single request (e.g. `$expand=Appointments,Customer,Tags`). This avoids N+1 queries.\n\n**Workflow**: A typical field service flow is: Create ServiceRequest → Create Appointment(s) → Assign technician → Track time → Complete steps → Generate report → Create invoice.",
+  "instructions": "This connector uses the MFR OData v3 REST API. Key conventions:\n\n**Date format**: Use `datetime'YYYY-MM-DDTHH:mm:ssZ'` for all date filters (e.g. `DateModified gt datetime'2025-01-01T00:00:00Z'`).\n\n**ID format**: Entity IDs are numeric. When used in URL paths, append an 'L' suffix (e.g. `/ServiceRequests(11164418048L)`). The tools handle this automatically.\n\n**OData filtering**: All list endpoints support `$filter`, `$orderby`, `$top`, `$skip`, `$select`, and `$expand`. Combine filters with `and`/`or`. Operators: `eq`, `ne`, `gt`, `ge`, `lt`, `le`.\n\n**Common entity states**:\n- ServiceRequest: ReadyForScheduling, Scheduled, InProgress, Released, Closed\n- Appointment: NotVisited, InProgress, IsWorkDone, Rejected\n- Invoice: eIsDraft, eIsPaid, eIsSent, eIsOverdue\n\n**Pagination**: Use `$top` (max 100) and `$skip` for pagination. Default is 20 results.\n\n**Expanding relations**: Use `$expand` to include related entities in a single request (e.g. `$expand=Appointments,Customer,Tags`). This avoids N+1 queries.\n\n**Workflow**: A typical field service flow is: Create ServiceRequest → Create Appointment(s) → Assign technician → Track time → Complete steps → Generate report → Create invoice.\n\n**Attach a file to a service request**: `mfr_upload_document` uploads it (a URL or an uploaded file reference, up to 10 MB) and returns the new document's Id; then `mfr_link_service_request_document` attaches it. `mfr_list_service_request_documents` lists what a service request already has.",
   "region": "de",
   "category": "field-service",
   "icon": "mfr",
@@ -79,7 +79,7 @@
           },
           "$expand": {
             "type": "string",
-            "description": "Expand related entities. Options: ServiceObjects, Customer, Reports, Items, Steps, Comments, Appointments, Appointments/Contacts, Tags, Qualifications"
+            "description": "Expand related entities. Options: ServiceObjects, Customer, Reports, Items, Steps, Comments, Appointments, Appointments/Contacts, Tags, Qualifications, Documents"
           }
         },
         "required": [
@@ -202,7 +202,7 @@
     },
     {
       "name": "mfr_update_service_request",
-      "description": "Update an existing service request. Only include fields you want to change.",
+      "description": "Update an existing service request. MFR replaces the record on update and refuses it without a Name (500 'not-null property ... ServiceRequest.Name'): read the request first with mfr_get_service_request and always send its Name, changed or not, plus the fields you want to change.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -212,7 +212,7 @@
           },
           "Name": {
             "type": "string",
-            "description": "Updated title/name"
+            "description": "Title/name of the service request. Required by MFR on every update: send the current name if it does not change."
           },
           "Description": {
             "type": "string",
@@ -244,7 +244,8 @@
           }
         },
         "required": [
-          "requestId"
+          "requestId",
+          "Name"
         ]
       },
       "endpointMapping": {
@@ -311,7 +312,7 @@
     },
     {
       "name": "mfr_link_service_request_document",
-      "description": "Link a document to a service request.",
+      "description": "Link a document to a service request, for example a PDF report uploaded with mfr_upload_document (pass the Id it returned as documentId).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -333,6 +334,65 @@
         "method": "POST",
         "path": "/ServiceRequests({requestId}L)/$links/Documents",
         "bodyTemplate": "{\"url\":\"https://portal.mobilefieldreport.com/odata/Documents(${documentId}L)\"}"
+      }
+    },
+    {
+      "name": "mfr_upload_document",
+      "description": "Upload a file (for example a PDF report or a photo) to MFR as a new document. Returns the document with its Id, FileName, ContentType and URI. The file is not attached to anything yet: call mfr_link_service_request_document with the returned Id to attach it to a service request. Pass the file as a URL or as an uploaded file reference; the file name and type come from the file itself. Up to 10 MB.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The file to upload: an https URL the server can download, or an uploaded file reference (amcp-file:...). The file's name and content type become the document's FileName and ContentType."
+          }
+        },
+        "required": [
+          "file_url"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://portal.mobilefieldreport.com/mfr/Document/UploadAndCreate",
+        "bodyEncoding": "form-data",
+        "bodyMapping": {
+          "Filedata": {
+            "__file": "$file_url"
+          }
+        }
+      }
+    },
+    {
+      "name": "mfr_list_service_request_documents",
+      "description": "List the documents attached to one service request (reports, photos, PDFs). Returns Id, FileName, URI (download link), ContentType, UploadDate, Note and ExternalId for each.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "description": "The service request numeric ID"
+          },
+          "$top": {
+            "type": "number",
+            "description": "Max results to return"
+          },
+          "$select": {
+            "type": "string",
+            "description": "Select specific fields, e.g. 'Id,FileName,URI,ContentType'"
+          }
+        },
+        "required": [
+          "requestId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/ServiceRequests({requestId}L)/Documents",
+        "queryParams": {
+          "$top": "${$top}",
+          "$select": "${$select}"
+        }
       }
     },
     {
@@ -455,7 +515,7 @@
           },
           "$filter": {
             "type": "string",
-            "description": "OData filter. Filterable fields: State ('NotVisited', 'InProgress', 'IsWorkDone', 'Rejected'), Type/AppointmentType ('Standard', 'Vacation', 'Illness', 'Other', 'Task'), StartDateTime, EndDateTime, ContactId, ServiceRequestId. Examples: \"State eq 'InProgress'\", \"StartDateTime ge datetime'2026-03-01T00:00:00' and StartDateTime le datetime'2026-03-31T23:59:59'\", \"ContactId eq '410583043'\", \"Type eq 'Vacation'\""
+            "description": "OData filter. Filterable fields: State ('NotVisited', 'InProgress', 'IsWorkDone', 'Rejected'), Type/AppointmentType ('Standard', 'Vacation', 'Illness', 'Other', 'Task'), StartDateTime, EndDateTime, ServiceRequestId. Examples: \"State eq 'InProgress'\", \"StartDateTime ge 2026-03-01T00:00:00Z and StartDateTime le 2026-03-31T23:59:59Z\", \"ServiceRequestId eq 11164418048L\", \"Type eq 'Vacation'\". ContactId is returned but cannot be used in $filter (MFR answers 500): to find one technician's appointments, filter by date, pass $expand=Contacts and check the Contacts of each appointment."
           },
           "$orderby": {
             "type": "string",
@@ -1430,7 +1490,7 @@
     },
     {
       "name": "mfr_list_documents",
-      "description": "List documents (PDFs, images, attachments). Returns Id, FileName, URI (download link), ContentType, State, ExternalId, IsGlobal, IsLink, StartDateTime, EndDateTime, UploadDate, DateModified, ServiceRequestId, Note, HTMLCode, CustomValues, and Version.",
+      "description": "List documents (PDFs, images, attachments). Returns Id, FileName, URI (download link), ContentType, State, ExternalId, IsGlobal, IsLink, StartDateTime, EndDateTime, UploadDate, DateModified, ServiceRequestId, Note, HTMLCode, CustomValues, and Version. To list the documents of one service request, use mfr_list_service_request_documents: Documents cannot be filtered by ServiceRequestId.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1444,7 +1504,7 @@
           },
           "$filter": {
             "type": "string",
-            "description": "OData filter. Filterable fields: FileName, ContentType, IsGlobal, ExternalId, ServiceRequestId, DateModified. Examples: \"ContentType eq 'application/pdf'\", \"IsGlobal eq true\", \"ServiceRequestId eq '11164418048'\""
+            "description": "OData filter. Filterable fields: FileName, ContentType, IsGlobal, ExternalId, DateModified. Examples: \"ContentType eq 'application/pdf'\", \"IsGlobal eq true\", \"substringof('Bericht', FileName)\". ServiceRequestId is returned but cannot be used in $filter (MFR answers 500): use mfr_list_service_request_documents instead."
           },
           "$expand": {
             "type": "string",
