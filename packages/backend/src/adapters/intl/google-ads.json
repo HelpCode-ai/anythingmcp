@@ -3,7 +3,7 @@
   "name": "Google Ads",
   "aliases": ["AdWords"],
   "description": "Google Ads for AI agents: campaign, ad group, ad and keyword performance, search terms, Quality Score, budget pacing and impression share, conversion actions, change history, recommendations, manager (MCC) accounts and any GAQL query. 17 read-only tools, OAuth2.",
-  "instructions": "This connector reads the **Google Ads API** (`googleads.googleapis.com`, v25) with Google Ads Query Language (GAQL): accounts and manager (MCC) hierarchies, campaigns, ad groups, ads, keywords, search terms, budgets and impression share, conversion actions, change history and recommendations. 17 tools, all read-only.\n\n**Start with `gads_playbook`.** It costs no API call and maps common questions (account health, wasted spend, negative keywords, Quality Score, budget pacing, period comparison, tracking audit, Performance Max, MCC roll-ups) to the right tools and tested GAQL queries.\n\n**Setup (one-time, about 15 minutes)**\n1. Open https://console.cloud.google.com, pick or create a project, then **APIs & Services → Library** → enable **Google Ads API**.\n2. Open the **Google Ads API** page of that project and check its **access level**. Since 9 September 2026 access is granted to the Cloud project: no developer token and no manager account are needed. A new project starts at **Test** access, which only reaches test accounts (production accounts answer `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`). Request **Explorer** access (production accounts, 2,880 operations a day, often approved automatically) or **Basic** access (15,000 a day, needs brand verification of the project).\n3. **APIs & Services → OAuth consent screen**: **Internal** on Google Workspace, otherwise **External** with publishing status **In production**. While an app is in *Testing*, Google revokes its refresh tokens after 7 days.\n4. **Credentials → Create credentials → OAuth client ID** → **Web application** → authorized redirect URI `<your AnythingMCP URL>/api/mcp-oauth/callback` (on AnythingMCP Cloud: `https://cloud.anythingmcp.com/api/mcp-oauth/callback`).\n5. Paste the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. If you reach client accounts **through a manager account**, also set `GOOGLE_ADS_LOGIN_CUSTOMER_ID` to the manager's 10-digit id; leave it empty for accounts you were invited to directly.\n6. On the connector page click **Authorize with Provider** and sign in with a Google user that has access to the Google Ads accounts. The refresh token is stored encrypted.\n\n**Permissions**: Google Ads has a single OAuth scope (`adwords`) and it is not read-only, but this connector only exposes read tools. What the agent can see is what the signing-in user can see; a Google Ads user with the *Read only* role is the safest choice.\n\n**Accounts (`customer_id`)**\n- Always 10 digits without dashes. `gads_list_accessible_customers` lists accounts the user can open directly; `gads_list_client_accounts` on a manager id lists the accounts below it.\n- A manager account holds no campaigns: querying campaigns on a manager id returns nothing or an error. Query its client accounts.\n- `USER_PERMISSION_DENIED` on a client account usually means `GOOGLE_ADS_LOGIN_CUSTOMER_ID` is missing or is not a manager above that account.\n\n**Reading the numbers**\n- Money is in **micros** of the account currency: `cost_micros` 12500000 = 12.50. Divide by 1,000,000 and name the currency from `gads_get_customer`. `average_cpc` and `cost_per_conversion` are micros too.\n- 64-bit numbers (ids, `impressions`, `clicks`, `cost_micros`) arrive as JSON strings. `ctr` and impression shares are fractions (0.034 = 3.4%).\n- Dates are `YYYY-MM-DD` in the **account's time zone**. Report tools need `start_date` and `end_date`; compute them from today. Today's data is partial and conversions keep arriving for days after a click, so the last 2-3 days understate conversions.\n- Report tools can return campaigns, ad groups or ads with zero metrics (paused, or idle in the range); they sort last, so skip them when summarising. Keyword and search-term reports only return rows with impressions. Results are capped by `limit`; if you get exactly `limit` rows, there are probably more.\n\n**GAQL (`gads_run_gaql`)**: `SELECT fields FROM resource WHERE … ORDER BY … LIMIT n`. Conditions combine with `AND` only (no `OR`; use `IN`). `LIKE` is case-sensitive; `REGEXP_MATCH` takes RE2 (`'(?i)brand'`). Relative ranges: `segments.date DURING LAST_30_DAYS` (also `LAST_7_DAYS`, `LAST_14_DAYS`, `LAST_MONTH`, `THIS_MONTH`, `YESTERDAY`, `TODAY`). A field used in `WHERE` on `segments.*` other than date must also be selected. Not every field combines with every resource: when the API says a field is incompatible, check it with `gads_query_field_catalog`.\n\n**Errors**: `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION` = the Cloud project still has Test access (step 2). `RESOURCE_EXHAUSTED` = daily or per-minute quota of the Cloud project, which every connector sharing that project draws from. `UNRECOGNIZED_FIELD` / `PROHIBITED_*` = a GAQL field name or combination problem. `CUSTOMER_NOT_ENABLED` = the account is cancelled or not yet set up. 401 = authorize again from the connector page.",
+  "instructions": "This connector reads the **Google Ads API** (`googleads.googleapis.com`, v25) with Google Ads Query Language (GAQL): accounts and manager (MCC) hierarchies, campaigns, ad groups, ads, keywords, search terms, budgets and impression share, conversion actions, change history and recommendations. 17 tools, all read-only.\n\n**Start with `gads_playbook`.** It costs no API call and maps common questions (account health, wasted spend, negative keywords, Quality Score, budget pacing, period comparison, tracking audit, Performance Max, MCC roll-ups) to the right tools and tested GAQL queries.\n\n**Setup (one-time, about 15 minutes)**\n1. Open https://console.cloud.google.com, pick or create a project, then **APIs & Services → Library** → enable **Google Ads API**.\n2. Open the **Google Ads API** page of that project and check its **access level**. Since 9 September 2026 access is granted to the Cloud project: no developer token and no manager account are needed. A new project starts at **Test** access, which only reaches test accounts (production accounts answer `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`). Request **Explorer** access (production accounts, 2,880 operations a day, often approved automatically) or **Basic** access (15,000 a day, needs brand verification of the project).\n3. **APIs & Services → OAuth consent screen**: **Internal** on Google Workspace, otherwise **External** with publishing status **In production**. While an app is in *Testing*, Google revokes its refresh tokens after 7 days.\n4. **Credentials → Create credentials → OAuth client ID** → **Web application** → authorized redirect URI `<your AnythingMCP URL>/api/mcp-oauth/callback` (on AnythingMCP Cloud: `https://cloud.anythingmcp.com/api/mcp-oauth/callback`).\n5. Paste the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. If you reach client accounts **through a manager account**, also set `GOOGLE_ADS_LOGIN_CUSTOMER_ID` to the manager's 10-digit id; leave it empty for accounts you were invited to directly.\n6. On the connector page click **Authorize with Provider** and sign in with a Google user that has access to the Google Ads accounts. The refresh token is stored encrypted.\n\n**Permissions**: Google Ads has a single OAuth scope (`adwords`) and it is not read-only, but this connector only exposes read tools. What the agent can see is what the signing-in user can see; a Google Ads user with the *Read only* role is the safest choice.\n\n**Accounts (`customer_id`)**\n- Always 10 digits without dashes. `gads_list_accessible_customers` lists accounts the user can open directly; `gads_list_client_accounts` on a manager id lists the accounts below it.\n- A manager account holds no campaigns: querying campaigns on a manager id returns nothing or an error. Query its client accounts.\n- `USER_PERMISSION_DENIED` on a client account usually means `GOOGLE_ADS_LOGIN_CUSTOMER_ID` is missing or is not a manager above that account.\n- **Limit to some accounts (optional)**: set `GOOGLE_ADS_CUSTOMER_IDS` to one or more customer IDs, comma-separated, for example one client's accounts at an agency. With one ID, `customer_id` can be left out and the tools use it; with several, pass one of them. A call to any other account is refused before it reaches Google. `gads_list_accessible_customers` and `gads_list_client_accounts` still list every account; use only the IDs this connector is limited to.\n\n**Reading the numbers**\n- Money is in **micros** of the account currency: `cost_micros` 12500000 = 12.50. Divide by 1,000,000 and name the currency from `gads_get_customer`. `average_cpc` and `cost_per_conversion` are micros too.\n- 64-bit numbers (ids, `impressions`, `clicks`, `cost_micros`) arrive as JSON strings. `ctr` and impression shares are fractions (0.034 = 3.4%).\n- Dates are `YYYY-MM-DD` in the **account's time zone**. Report tools need `start_date` and `end_date`; compute them from today. Today's data is partial and conversions keep arriving for days after a click, so the last 2-3 days understate conversions.\n- Report tools can return campaigns, ad groups or ads with zero metrics (paused, or idle in the range); they sort last, so skip them when summarising. Keyword and search-term reports only return rows with impressions. Results are capped by `limit`; if you get exactly `limit` rows, there are probably more.\n\n**GAQL (`gads_run_gaql`)**: `SELECT fields FROM resource WHERE … ORDER BY … LIMIT n`. Conditions combine with `AND` only (no `OR`; use `IN`). `LIKE` is case-sensitive; `REGEXP_MATCH` takes RE2 (`'(?i)brand'`). Relative ranges: `segments.date DURING LAST_30_DAYS` (also `LAST_7_DAYS`, `LAST_14_DAYS`, `LAST_MONTH`, `THIS_MONTH`, `YESTERDAY`, `TODAY`). A field used in `WHERE` on `segments.*` other than date must also be selected. Not every field combines with every resource: when the API says a field is incompatible, check it with `gads_query_field_catalog`.\n\n**Errors**: `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION` = the Cloud project still has Test access (step 2). `RESOURCE_EXHAUSTED` = daily or per-minute quota of the Cloud project, which every connector sharing that project draws from. `UNRECOGNIZED_FIELD` / `PROHIBITED_*` = a GAQL field name or combination problem. `CUSTOMER_NOT_ENABLED` = the account is cancelled or not yet set up. 401 = authorize again from the connector page.",
   "region": "intl",
   "category": "advertising",
   "icon": "google-ads",
@@ -13,7 +13,8 @@
     "GOOGLE_CLIENT_SECRET"
   ],
   "optionalEnvVars": [
-    "GOOGLE_ADS_LOGIN_CUSTOMER_ID"
+    "GOOGLE_ADS_LOGIN_CUSTOMER_ID",
+    "GOOGLE_ADS_CUSTOMER_IDS"
   ],
   "appRegistrationUrl": "https://console.cloud.google.com/auth/clients",
   "envVarMeta": {
@@ -33,8 +34,19 @@
       "label": "Manager account ID",
       "help": "Only if you reach client accounts through a manager account: its 10-digit id, without dashes. Leave empty otherwise.",
       "pattern": "^[0-9]{10}$"
+    },
+    "GOOGLE_ADS_CUSTOMER_IDS": {
+      "label": "Allowed Google Ads accounts",
+      "kind": "setting",
+      "help": "Optional. Limit this connector to some Google Ads accounts, for example one client's: their 10-digit customer IDs, separated by commas (dashes are fine). With one ID the tools use it when no account is named; calls to any other account are refused before they reach Google. Leave empty to reach every account the authorized Google user can see. The manager account stays in Manager account ID.",
+      "example": "1234567890,9876543210",
+      "pattern": "^\\s*\\d{3}-?\\d{3}-?\\d{4}\\s*(,\\s*\\d{3}-?\\d{3}-?\\d{4}\\s*)*$",
+      "patternMessage": "10-digit Google Ads customer IDs (123-456-7890 or 1234567890), separated by commas."
     }
   },
+  "instructionFacts": [
+    "This connector is limited to the Google Ads accounts {{GOOGLE_ADS_CUSTOMER_IDS}}: use only these. With a single account, leave customer_id out and the tools use it; calls to any other account are refused before they reach Google."
+  ],
   "prerequisites": "A Google Cloud project with the Google Ads API enabled and at least **Explorer access** (Test access only reaches test accounts), an OAuth consent screen *In production*, and a Web OAuth client with the redirect URI below. About 15 minutes the first time.",
   "connector": {
     "name": "Google Ads",
@@ -85,16 +97,14 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           }
-        },
-        "required": [
-          "customer_id"
-        ]
+        }
       },
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager, customer.test_account, customer.auto_tagging_enabled, customer.status, customer.optimization_score FROM customer"
         },
@@ -115,7 +125,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "max_level": {
             "type": "integer",
@@ -131,14 +141,12 @@
             "default": 1000,
             "description": "Maximum rows, 1-10000. Default 1000."
           }
-        },
-        "required": [
-          "customer_id"
-        ]
+        }
       },
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT customer_client.id, customer_client.descriptive_name, customer_client.level, customer_client.manager, customer_client.currency_code, customer_client.time_zone, customer_client.status, customer_client.test_account, customer_client.hidden FROM customer_client WHERE customer_client.level <= ${max_level} ORDER BY customer_client.level, customer_client.descriptive_name LIMIT ${limit}"
         },
@@ -159,7 +167,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "query": {
             "type": "string",
@@ -171,13 +179,13 @@
           }
         },
         "required": [
-          "customer_id",
           "query"
         ]
       },
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "$query",
           "pageToken": "$page_token"
@@ -225,7 +233,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "start_date": {
             "type": "string",
@@ -239,7 +247,6 @@
           }
         },
         "required": [
-          "customer_id",
           "start_date",
           "end_date"
         ]
@@ -247,6 +254,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT segments.date, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value FROM customer WHERE segments.date BETWEEN '${start_date}' AND '${end_date}' ORDER BY segments.date"
         },
@@ -267,7 +275,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "campaign_name": {
             "type": "string",
@@ -281,14 +289,12 @@
             "default": 500,
             "description": "Maximum rows, 1-10000. Default 500."
           }
-        },
-        "required": [
-          "customer_id"
-        ]
+        }
       },
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT campaign.id, campaign.name, campaign.status, campaign.serving_status, campaign.primary_status, campaign.primary_status_reasons, campaign.advertising_channel_type, campaign.advertising_channel_sub_type, campaign.bidding_strategy_type, campaign_budget.amount_micros FROM campaign WHERE campaign.status != 'REMOVED' AND campaign.name LIKE '${campaign_name}' ORDER BY campaign.name LIMIT ${limit}"
         },
@@ -309,7 +315,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "start_date": {
             "type": "string",
@@ -335,7 +341,6 @@
           }
         },
         "required": [
-          "customer_id",
           "start_date",
           "end_date"
         ]
@@ -343,6 +348,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.bidding_strategy_type, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion FROM campaign WHERE segments.date BETWEEN '${start_date}' AND '${end_date}' AND campaign.name LIKE '${campaign_name}' ORDER BY metrics.cost_micros DESC LIMIT ${limit}"
         },
@@ -363,7 +369,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "start_date": {
             "type": "string",
@@ -389,7 +395,6 @@
           }
         },
         "required": [
-          "customer_id",
           "start_date",
           "end_date"
         ]
@@ -397,6 +402,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT campaign.name, ad_group.id, ad_group.name, ad_group.status, ad_group.type, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion FROM ad_group WHERE segments.date BETWEEN '${start_date}' AND '${end_date}' AND campaign.name LIKE '${campaign_name}' ORDER BY metrics.cost_micros DESC LIMIT ${limit}"
         },
@@ -417,7 +423,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "start_date": {
             "type": "string",
@@ -443,7 +449,6 @@
           }
         },
         "required": [
-          "customer_id",
           "start_date",
           "end_date"
         ]
@@ -451,6 +456,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT campaign.name, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.type, ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.status, ad_group_ad.ad_strength, ad_group_ad.policy_summary.approval_status, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion FROM ad_group_ad WHERE segments.date BETWEEN '${start_date}' AND '${end_date}' AND campaign.name LIKE '${campaign_name}' AND ad_group_ad.status != 'REMOVED' ORDER BY metrics.cost_micros DESC LIMIT ${limit}"
         },
@@ -471,7 +477,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "start_date": {
             "type": "string",
@@ -497,7 +503,6 @@
           }
         },
         "required": [
-          "customer_id",
           "start_date",
           "end_date"
         ]
@@ -505,6 +510,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT campaign.name, ad_group.name, ad_group_criterion.criterion_id, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, ad_group_criterion.status, ad_group_criterion.quality_info.quality_score, ad_group_criterion.quality_info.search_predicted_ctr, ad_group_criterion.quality_info.creative_quality_score, ad_group_criterion.quality_info.post_click_quality_score, metrics.impressions, metrics.clicks, metrics.ctr, metrics.average_cpc, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.cost_per_conversion FROM keyword_view WHERE segments.date BETWEEN '${start_date}' AND '${end_date}' AND campaign.name LIKE '${campaign_name}' AND ad_group_criterion.negative = FALSE AND metrics.impressions > 0 ORDER BY metrics.cost_micros DESC LIMIT ${limit}"
         },
@@ -525,7 +531,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "start_date": {
             "type": "string",
@@ -551,7 +557,6 @@
           }
         },
         "required": [
-          "customer_id",
           "start_date",
           "end_date"
         ]
@@ -559,6 +564,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT campaign.name, ad_group.name, search_term_view.search_term, search_term_view.status, metrics.impressions, metrics.clicks, metrics.ctr, metrics.cost_micros, metrics.conversions, metrics.conversions_value FROM search_term_view WHERE segments.date BETWEEN '${start_date}' AND '${end_date}' AND campaign.name LIKE '${campaign_name}' ORDER BY metrics.cost_micros DESC LIMIT ${limit}"
         },
@@ -579,7 +585,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "start_date": {
             "type": "string",
@@ -600,7 +606,6 @@
           }
         },
         "required": [
-          "customer_id",
           "start_date",
           "end_date"
         ]
@@ -608,6 +613,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT campaign.id, campaign.name, campaign.advertising_channel_type, campaign.bidding_strategy_type, campaign_budget.amount_micros, campaign_budget.explicitly_shared, metrics.cost_micros, metrics.impressions, metrics.search_impression_share, metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share FROM campaign WHERE segments.date BETWEEN '${start_date}' AND '${end_date}' AND campaign.status = 'ENABLED' ORDER BY metrics.cost_micros DESC LIMIT ${limit}"
         },
@@ -628,7 +634,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "limit": {
             "type": "integer",
@@ -637,14 +643,12 @@
             "default": 200,
             "description": "Maximum rows, 1-10000. Default 200."
           }
-        },
-        "required": [
-          "customer_id"
-        ]
+        }
       },
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT conversion_action.id, conversion_action.name, conversion_action.type, conversion_action.origin, conversion_action.category, conversion_action.status, conversion_action.primary_for_goal, conversion_action.counting_type, conversion_action.click_through_lookback_window_days, conversion_action.value_settings.default_value FROM conversion_action WHERE conversion_action.status != 'REMOVED' ORDER BY conversion_action.name LIMIT ${limit}"
         },
@@ -665,7 +669,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "start_date": {
             "type": "string",
@@ -684,7 +688,6 @@
           }
         },
         "required": [
-          "customer_id",
           "start_date",
           "end_date"
         ]
@@ -692,6 +695,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT change_event.change_date_time, change_event.user_email, change_event.client_type, change_event.change_resource_type, change_event.change_resource_name, change_event.resource_change_operation, change_event.changed_fields, change_event.campaign, change_event.ad_group FROM change_event WHERE change_event.change_date_time >= '${start_date}' AND change_event.change_date_time <= '${end_date}' ORDER BY change_event.change_date_time DESC LIMIT ${limit}"
         },
@@ -712,7 +716,7 @@
           "customer_id": {
             "type": "string",
             "pattern": "^[0-9]{10}$",
-            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts."
+            "description": "The Google Ads account to read: 10 digits, no dashes ('123-456-7890' becomes '1234567890'). Get it from gads_list_accessible_customers or gads_list_client_accounts. Leave it out when the connector is limited to one account (GOOGLE_ADS_CUSTOMER_IDS); an account outside that setting is refused."
           },
           "limit": {
             "type": "integer",
@@ -721,14 +725,12 @@
             "default": 100,
             "description": "Maximum rows, 1-10000. Default 100."
           }
-        },
-        "required": [
-          "customer_id"
-        ]
+        }
       },
       "endpointMapping": {
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
+        "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
         "bodyMapping": {
           "query": "SELECT recommendation.resource_name, recommendation.type, recommendation.campaign, recommendation.impact FROM recommendation LIMIT ${limit}"
         },
