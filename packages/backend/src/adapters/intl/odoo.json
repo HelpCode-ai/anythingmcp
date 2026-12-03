@@ -488,6 +488,7 @@
         ]
       },
       "endpointMapping": {
+        "timeoutMs": 90000,
         "method": "POST",
         "path": "/{model}/{method}",
         "bodyMapping": {
