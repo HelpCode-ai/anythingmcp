@@ -1,0 +1,2270 @@
+{
+  "slug": "conta-azul",
+  "name": "Conta Azul",
+  "description": "Conta Azul, the Brazilian online ERP for small businesses: customers and suppliers, products and services, sales and contracts, receivables and payables, financial accounts and balances, categories, cost centers and issued NF-e and NFS-e. OAuth sign-in with your own Conta Azul app.",
+  "instructions": "## Conta Azul\nThis connector works with the **Conta Azul API v2** (`https://api-v2.contaazul.com`), the Brazilian online ERP for small businesses: customers and suppliers, products and services, sales and contracts, receivables and payables, financial accounts and balances, categories and cost centers, and issued NF-e and NFS-e.\n\n**Setup (about 10 minutes)**\n1. Sign in at the Conta Azul developer portal (https://developers-portal.contaazul.com) and create an application. Register the redirect URI `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself.\n2. Copy the application's **Client ID** and **Client Secret** into `CONTA_AZUL_CLIENT_ID` and `CONTA_AZUL_CLIENT_SECRET` and install.\n3. On the connector page click **Authorize with Provider** and sign in with a Conta Azul user of the company. Access tokens last one hour and are renewed automatically. A development application only returns test data; publish it in the portal for the real company.\n\n**Where to start**: `conta_azul_get_connected_company` checks the connection. Most ids are UUIDs: find them with the list tools first.\n\n**People**: `conta_azul_list_people` (customers by default; tipo_perfil Fornecedor for suppliers), `conta_azul_get_person`, `conta_azul_create_person`, `conta_azul_update_person`.\n\n**Products and services**: `conta_azul_list_products`, `conta_azul_get_product`, `conta_azul_create_product`, `conta_azul_update_product`, `conta_azul_list_product_categories`, `conta_azul_list_services`, `conta_azul_get_service`.\n\n**Sales and contracts (read-only)**: `conta_azul_list_sales`, `conta_azul_get_sale`, `conta_azul_list_sale_items`, `conta_azul_list_sellers`, `conta_azul_list_contracts`.\n\n**Finance**: `conta_azul_list_receivables` and `conta_azul_list_payables` need a due-date range (data_vencimento_de and data_vencimento_ate). Details with `conta_azul_get_installment` and `conta_azul_list_event_installments`; incremental sync with `conta_azul_list_changed_financial_events`. Book new entries with `conta_azul_create_receivable` and `conta_azul_create_payable`: `valor` must equal the sum of `rateio` and of the installments' valor_bruto. They only record entries; no tool settles an installment, issues a charge or boleto, or pays anything.\n\n**Accounts and structure**: `conta_azul_list_financial_accounts`, `conta_azul_get_account_balance`, `conta_azul_list_transfers`, `conta_azul_list_categories`, `conta_azul_list_dre_categories`, `conta_azul_list_cost_centers`.\n\n**Invoices (read-only)**: `conta_azul_list_product_invoices` (NF-e, date range required), `conta_azul_list_service_invoices` (NFS-e, at most 15 days per call).\n\n**Field notes**: dates are `YYYY-MM-DD`; change filters (data_alteracao) take ISO 8601 in Sao Paulo time. Pages use `pagina` (from 1) and `tamanho_pagina`, which only accepts 10, 20, 50, 100, 200, 500 or 1000 (invoices up to 100, contracts up to 50). Amounts are in BRL with a dot as decimal separator. Conta Azul answers 429 when called too fast: wait and retry.",
+  "aliases": [
+    "ContaAzul",
+    "Conta Azul ERP",
+    "Conta Azul API"
+  ],
+  "region": "br",
+  "category": "accounting",
+  "icon": "conta-azul",
+  "docsUrl": "https://developers.contaazul.com/",
+  "requiredEnvVars": [
+    "CONTA_AZUL_CLIENT_ID",
+    "CONTA_AZUL_CLIENT_SECRET"
+  ],
+  "envVarMeta": {
+    "CONTA_AZUL_CLIENT_ID": {
+      "label": "Client ID",
+      "kind": "credential",
+      "help": "Client ID of your application in the Conta Azul developer portal (Minhas aplicacoes).",
+      "link": "https://developers-portal.contaazul.com",
+      "pattern": "^[A-Za-z0-9]{10,128}$",
+      "patternMessage": "Paste the Client ID alone: letters and digits, no spaces."
+    },
+    "CONTA_AZUL_CLIENT_SECRET": {
+      "label": "Client Secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "Client Secret of the same application in the Conta Azul developer portal.",
+      "link": "https://developers-portal.contaazul.com",
+      "pattern": "^\\S{10,256}$",
+      "patternMessage": "Paste the Client Secret alone, without spaces."
+    }
+  },
+  "verifyHints": {
+    "400": "Conta Azul refused a value: the answer names the field (often tamanho_pagina outside 10, 20, 50, 100, 200, 500, 1000, or a missing date range).",
+    "401": "The sign-in is missing or expired. Click Authorize with Provider again; if the token request fails, check the Client ID and Client Secret and the redirect URI registered in the developer portal.",
+    "403": "The signed-in Conta Azul user may not use this area (finance, sales or invoices), or the application lacks access. Sign in with an administrator.",
+    "404": "Conta Azul found no record with that id in this company. Ids are UUIDs from the list tools.",
+    "rate_limited": "Conta Azul limited the request rate. Wait a few seconds and send fewer calls."
+  },
+  "probe": {
+    "tool": "conta_azul_get_connected_company",
+    "params": {}
+  },
+  "prerequisites": "A Conta Azul company account and an application created in the Conta Azul developer portal with the AnythingMCP redirect URI. Development applications return test data only.",
+  "connector": {
+    "name": "Conta Azul API v2",
+    "type": "REST",
+    "baseUrl": "https://api-v2.contaazul.com",
+    "authType": "OAUTH2",
+    "authConfig": {
+      "clientId": "{{CONTA_AZUL_CLIENT_ID}}",
+      "clientSecret": "{{CONTA_AZUL_CLIENT_SECRET}}",
+      "authorizationUrl": "https://api-v2.contaazul.com/oauth/authorize",
+      "tokenUrl": "https://api-v2.contaazul.com/oauth/token",
+      "scopes": "openid profile aws.cognito.signin.user.admin",
+      "tokenAuthMethod": "client_secret_basic",
+      "pkce": false
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "conta_azul_get_connected_company",
+      "description": "Read the company (empresa) of the connected Conta Azul account: name, CNPJ, email and address. Cheap call to check the connection. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/pessoas/conta-conectada"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_people",
+      "description": "Search people (pessoas): customers, suppliers and carriers with id, nome, documento (CPF or CNPJ), email, telefone, tipo_pessoa, perfis and ativo. Conta Azul returns customers when tipo_perfil is left out; pass Fornecedor for suppliers or Transportadora for carriers. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "busca": {
+            "type": "string",
+            "description": "Text search in the name or document (CPF or CNPJ)."
+          },
+          "tipo_perfil": {
+            "type": "string",
+            "enum": [
+              "Cliente",
+              "Fornecedor",
+              "Transportadora"
+            ],
+            "description": "Profile: Cliente (customer, the default), Fornecedor (supplier) or Transportadora (carrier)."
+          },
+          "tipos_pessoa": {
+            "type": "string",
+            "enum": [
+              "Física",
+              "Jurídica",
+              "Estrangeira"
+            ],
+            "description": "Física (individual), Jurídica (company) or Estrangeira (foreign)."
+          },
+          "documentos": {
+            "type": "string",
+            "description": "CPF or CNPJ, digits only; several comma-separated."
+          },
+          "emails": {
+            "type": "string",
+            "description": "Email address; several comma-separated."
+          },
+          "nomes": {
+            "type": "string",
+            "description": "Exact names; several comma-separated."
+          },
+          "ufs": {
+            "type": "string",
+            "description": "State abbreviations, e.g. SP or SP,RJ."
+          },
+          "cidades": {
+            "type": "string",
+            "description": "City names, comma-separated."
+          },
+          "codigos_pessoa": {
+            "type": "string",
+            "description": "Registration codes (codigo) in Conta Azul, comma-separated."
+          },
+          "data_alteracao_de": {
+            "type": "string",
+            "description": "Changed from, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "data_alteracao_ate": {
+            "type": "string",
+            "description": "Changed until, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "com_endereco": {
+            "type": "boolean",
+            "description": "true: include the addresses."
+          },
+          "tipo_ordenacao": {
+            "type": "string",
+            "enum": [
+              "NOME",
+              "EMAIL",
+              "DOCUMENTO",
+              "ATIVO"
+            ],
+            "description": "Sort field (default NOME)."
+          },
+          "ordem_ordenacao": {
+            "type": "string",
+            "enum": [
+              "ASC",
+              "DESC"
+            ],
+            "description": "Sort direction (default ASC)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/pessoas",
+        "queryParams": {
+          "busca": "$busca",
+          "tipo_perfil": "$tipo_perfil",
+          "tipos_pessoa": "$tipos_pessoa",
+          "documentos": "$documentos",
+          "emails": "$emails",
+          "nomes": "$nomes",
+          "ufs": "$ufs",
+          "cidades": "$cidades",
+          "codigos_pessoa": "$codigos_pessoa",
+          "data_alteracao_de": "$data_alteracao_de",
+          "data_alteracao_ate": "$data_alteracao_ate",
+          "com_endereco": "$com_endereco",
+          "tipo_ordenacao": "$tipo_ordenacao",
+          "ordem_ordenacao": "$ordem_ordenacao",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_get_person",
+      "description": "Read one person (customer, supplier or carrier) by id: documents, emails, phones, addresses, state and municipal registrations, profiles and notes. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Person id (UUID) from conta_azul_list_people."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/pessoas/{id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_create_person",
+      "description": "Register a customer, supplier or carrier with name, person type, profiles, documents, contacts and addresses. Returns the new id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "description": "Name (company name for a Jurídica)."
+          },
+          "tipo_pessoa": {
+            "type": "string",
+            "enum": [
+              "Física",
+              "Jurídica",
+              "Estrangeira"
+            ],
+            "description": "Física (individual), Jurídica (company) or Estrangeira (foreign)."
+          },
+          "perfis": {
+            "type": "array",
+            "description": "Profiles, e.g. one item with tipo_perfil Cliente. Values: Cliente, Fornecedor, Transportadora.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tipo_perfil": {
+                  "type": "string",
+                  "enum": [
+                    "Cliente",
+                    "Fornecedor",
+                    "Transportadora"
+                  ]
+                }
+              },
+              "required": [
+                "tipo_perfil"
+              ]
+            }
+          },
+          "nome_fantasia": {
+            "type": "string",
+            "description": "Trade name of a company."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email; several comma-separated."
+          },
+          "telefone_celular": {
+            "type": "string",
+            "description": "Mobile phone with area code."
+          },
+          "telefone_comercial": {
+            "type": "string",
+            "description": "Business phone with area code."
+          },
+          "cpf": {
+            "type": "string",
+            "description": "CPF for an individual, digits only."
+          },
+          "cnpj": {
+            "type": "string",
+            "description": "CNPJ for a company, digits only."
+          },
+          "observacao": {
+            "type": "string",
+            "description": "Notes."
+          },
+          "codigo": {
+            "type": "string",
+            "description": "Your own registration code."
+          },
+          "enderecos": {
+            "type": "array",
+            "description": "Addresses, each with logradouro, numero, complemento, bairro, cidade, estado, cep and pais.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "logradouro": {
+                  "type": "string"
+                },
+                "numero": {
+                  "type": "string"
+                },
+                "complemento": {
+                  "type": "string"
+                },
+                "bairro": {
+                  "type": "string"
+                },
+                "cidade": {
+                  "type": "string"
+                },
+                "estado": {
+                  "type": "string"
+                },
+                "cep": {
+                  "type": "string"
+                },
+                "pais": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "nome",
+          "tipo_pessoa"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/pessoas",
+        "bodyMapping": {
+          "nome": "$nome",
+          "tipo_pessoa": "$tipo_pessoa",
+          "perfis": "$perfis",
+          "nome_fantasia": "$nome_fantasia",
+          "email": "$email",
+          "telefone_celular": "$telefone_celular",
+          "telefone_comercial": "$telefone_comercial",
+          "cpf": "$cpf",
+          "cnpj": "$cnpj",
+          "observacao": "$observacao",
+          "codigo": "$codigo",
+          "enderecos": "$enderecos"
+        }
+      }
+    },
+    {
+      "name": "conta_azul_update_person",
+      "description": "Change some fields of a person: only the fields you pass change (email, phones, notes, documents, addresses, active flag).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Person id (UUID)."
+          },
+          "nome": {
+            "type": "string",
+            "description": "New name."
+          },
+          "ativo": {
+            "type": "boolean",
+            "description": "false deactivates the person, true reactivates."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email; several comma-separated."
+          },
+          "telefone_celular": {
+            "type": "string",
+            "description": "Mobile phone with area code."
+          },
+          "telefone_comercial": {
+            "type": "string",
+            "description": "Business phone with area code."
+          },
+          "cpf": {
+            "type": "string",
+            "description": "CPF for an individual, digits only."
+          },
+          "cnpj": {
+            "type": "string",
+            "description": "CNPJ for a company, digits only."
+          },
+          "observacao": {
+            "type": "string",
+            "description": "Notes."
+          },
+          "codigo": {
+            "type": "string",
+            "description": "Your own registration code."
+          },
+          "enderecos": {
+            "type": "array",
+            "description": "Addresses, each with logradouro, numero, complemento, bairro, cidade, estado, cep and pais.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "logradouro": {
+                  "type": "string"
+                },
+                "numero": {
+                  "type": "string"
+                },
+                "complemento": {
+                  "type": "string"
+                },
+                "bairro": {
+                  "type": "string"
+                },
+                "cidade": {
+                  "type": "string"
+                },
+                "estado": {
+                  "type": "string"
+                },
+                "cep": {
+                  "type": "string"
+                },
+                "pais": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v1/pessoas/{id}",
+        "bodyMapping": {
+          "nome": "$nome",
+          "ativo": "$ativo",
+          "email": "$email",
+          "telefone_celular": "$telefone_celular",
+          "telefone_comercial": "$telefone_comercial",
+          "cpf": "$cpf",
+          "cnpj": "$cnpj",
+          "observacao": "$observacao",
+          "codigo": "$codigo",
+          "enderecos": "$enderecos"
+        }
+      }
+    },
+    {
+      "name": "conta_azul_list_products",
+      "description": "Search products: id, nome, codigo (SKU), EAN, valor_venda, custo_medio, stock (saldo), status and formato. Filter by text, exact SKU, status, price range and change date. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "busca": {
+            "type": "string",
+            "description": "Text search in name, EAN or SKU."
+          },
+          "sku": {
+            "type": "string",
+            "description": "Exact SKU."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ATIVO",
+              "INATIVO"
+            ],
+            "description": "ATIVO (default) or INATIVO."
+          },
+          "valor_venda_inicial": {
+            "type": "number",
+            "description": "Minimum sale price."
+          },
+          "valor_venda_final": {
+            "type": "number",
+            "description": "Maximum sale price."
+          },
+          "data_alteracao_de": {
+            "type": "string",
+            "description": "Changed from, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "data_alteracao_ate": {
+            "type": "string",
+            "description": "Changed until, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "campo_ordenacao": {
+            "type": "string",
+            "enum": [
+              "NOME",
+              "CODIGO",
+              "VALOR_VENDA"
+            ],
+            "description": "Sort field (default NOME)."
+          },
+          "direcao_ordenacao": {
+            "type": "string",
+            "enum": [
+              "ASC",
+              "DESC"
+            ],
+            "description": "Sort direction (default ASC)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/produtos",
+        "queryParams": {
+          "busca": "$busca",
+          "sku": "$sku",
+          "status": "$status",
+          "valor_venda_inicial": "$valor_venda_inicial",
+          "valor_venda_final": "$valor_venda_final",
+          "data_alteracao_de": "$data_alteracao_de",
+          "data_alteracao_ate": "$data_alteracao_ate",
+          "campo_ordenacao": "$campo_ordenacao",
+          "direcao_ordenacao": "$direcao_ordenacao",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_get_product",
+      "description": "Read one product by id with stock (quantidade_disponivel, reservada, total), prices, fiscal data (NCM, CEST, origin), unit, category, dimensions and variations. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Product id (UUID) from conta_azul_list_products."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/produtos/{id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_create_product",
+      "description": "Create a product with name, SKU, EAN, description and optional stock and price data. Returns the new product.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "description": "Product name."
+          },
+          "codigo_sku": {
+            "type": "string",
+            "description": "SKU (product code)."
+          },
+          "codigo_ean": {
+            "type": "string",
+            "description": "EAN barcode."
+          },
+          "descricao": {
+            "type": "string",
+            "description": "Description."
+          },
+          "estoque": {
+            "type": "object",
+            "description": "Stock and price: valor_venda (sale price), custo_medio, estoque_disponivel, estoque_minimo, estoque_maximo.",
+            "properties": {
+              "valor_venda": {
+                "type": "number"
+              },
+              "custo_medio": {
+                "type": "number"
+              },
+              "estoque_disponivel": {
+                "type": "number"
+              },
+              "estoque_minimo": {
+                "type": "number"
+              },
+              "estoque_maximo": {
+                "type": "number"
+              }
+            }
+          },
+          "id_centro_custo": {
+            "type": "string",
+            "description": "Cost center id (UUID) from conta_azul_list_cost_centers."
+          }
+        },
+        "required": [
+          "nome"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/produtos",
+        "bodyMapping": {
+          "nome": "$nome",
+          "codigo_sku": "$codigo_sku",
+          "codigo_ean": "$codigo_ean",
+          "descricao": "$descricao",
+          "estoque": "$estoque",
+          "id_centro_custo": "$id_centro_custo"
+        }
+      }
+    },
+    {
+      "name": "conta_azul_update_product",
+      "description": "Change some fields of a product: name, SKU, EAN, sale price, weights, NCM, CEST or unit. Only the fields you pass change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Product id (UUID)."
+          },
+          "nome": {
+            "type": "string",
+            "description": "New name."
+          },
+          "codigo_sku": {
+            "type": "string",
+            "description": "New SKU."
+          },
+          "codigo_ean": {
+            "type": "string",
+            "description": "New EAN."
+          },
+          "valor_venda": {
+            "type": "number",
+            "description": "New sale price in BRL."
+          },
+          "peso_bruto": {
+            "type": "number",
+            "description": "Gross weight."
+          },
+          "peso_liquido": {
+            "type": "number",
+            "description": "Net weight."
+          },
+          "ncm": {
+            "type": "integer",
+            "description": "NCM id as Conta Azul lists it."
+          },
+          "cest": {
+            "type": "integer",
+            "description": "CEST id as Conta Azul lists it."
+          },
+          "unidade_medida": {
+            "type": "integer",
+            "description": "Unit of measure id."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v1/produtos/{id}",
+        "bodyMapping": {
+          "nome": "$nome",
+          "codigo_sku": "$codigo_sku",
+          "codigo_ean": "$codigo_ean",
+          "valor_venda": "$valor_venda",
+          "peso_bruto": "$peso_bruto",
+          "peso_liquido": "$peso_liquido",
+          "ncm": "$ncm",
+          "cest": "$cest",
+          "unidade_medida": "$unidade_medida"
+        }
+      }
+    },
+    {
+      "name": "conta_azul_list_product_categories",
+      "description": "List the product categories (grupos de produto) with id and name. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/produtos/categorias"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_services",
+      "description": "Search services: id, codigo, descricao, preco (price), custo, status and service tax codes. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "busca_textual": {
+            "type": "string",
+            "description": "Text search in name, code or description."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Items per page (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/servicos",
+        "queryParams": {
+          "busca_textual": "$busca_textual",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_get_service",
+      "description": "Read one service by id with price, cost, municipal service code and taxes. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Service id (UUID)."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/servicos/{id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_sales",
+      "description": "Search sales (vendas): id, numero, data, cliente, situacao, tipo, total and seller, with totals per state. Filter by issue, creation or change dates, customers, sellers, products, categories, numbers and states. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "termo_busca": {
+            "type": "string",
+            "description": "Text search (customer name, number)."
+          },
+          "data_inicio": {
+            "type": "string",
+            "format": "date",
+            "description": "Issued from, YYYY-MM-DD."
+          },
+          "data_fim": {
+            "type": "string",
+            "format": "date",
+            "description": "Issued until, YYYY-MM-DD."
+          },
+          "data_criacao_de": {
+            "type": "string",
+            "format": "date",
+            "description": "Created from, YYYY-MM-DD."
+          },
+          "data_criacao_ate": {
+            "type": "string",
+            "format": "date",
+            "description": "Created until, YYYY-MM-DD."
+          },
+          "data_alteracao_de": {
+            "type": "string",
+            "description": "Changed from, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "data_alteracao_ate": {
+            "type": "string",
+            "description": "Changed until, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "ids_clientes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Customer ids (UUID)."
+          },
+          "ids_vendedores": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Seller ids (UUID) from conta_azul_list_sellers."
+          },
+          "ids_produtos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Product ids (UUID)."
+          },
+          "ids_categorias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Category ids (UUID)."
+          },
+          "numeros": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Sale numbers."
+          },
+          "situacoes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Sale states as Conta Azul names them, e.g. APROVADO, EM_ANDAMENTO, CANCELADO."
+          },
+          "tipos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Sale types, e.g. SALE or SCHEDULED_SALE as returned in the list."
+          },
+          "pendente": {
+            "type": "boolean",
+            "description": "true: only pending sales."
+          },
+          "totais": {
+            "type": "string",
+            "enum": [
+              "WAITING_APPROVED",
+              "APPROVED",
+              "CANCELED",
+              "ALL"
+            ],
+            "description": "Which totals to compute."
+          },
+          "campo_ordenado_ascendente": {
+            "type": "string",
+            "enum": [
+              "NUMERO",
+              "CLIENTE",
+              "DATA"
+            ],
+            "description": "Sort ascending by this field."
+          },
+          "campo_ordenado_descendente": {
+            "type": "string",
+            "enum": [
+              "NUMERO",
+              "CLIENTE",
+              "DATA"
+            ],
+            "description": "Sort descending by this field (leave the ascending one out)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/venda/busca",
+        "queryParams": {
+          "termo_busca": "$termo_busca",
+          "data_inicio": "$data_inicio",
+          "data_fim": "$data_fim",
+          "data_criacao_de": "$data_criacao_de",
+          "data_criacao_ate": "$data_criacao_ate",
+          "data_alteracao_de": "$data_alteracao_de",
+          "data_alteracao_ate": "$data_alteracao_ate",
+          "ids_clientes": "$ids_clientes",
+          "ids_vendedores": "$ids_vendedores",
+          "ids_produtos": "$ids_produtos",
+          "ids_categorias": "$ids_categorias",
+          "numeros": "$numeros",
+          "situacoes": "$situacoes",
+          "tipos": "$tipos",
+          "pendente": "$pendente",
+          "totais": "$totais",
+          "campo_ordenado_ascendente": "$campo_ordenado_ascendente",
+          "campo_ordenado_descendente": "$campo_ordenado_descendente",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_get_sale",
+      "description": "Read one sale by id (UUID or legacy number id): customer, seller, operation nature, financial event with installments, contract and notification data. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Sale id (UUID) or legacy id."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/venda/{id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_sale_items",
+      "description": "List the items (products and services) of one sale with quantity, unit price, discount and total. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_venda": {
+            "type": "string",
+            "description": "Sale id (UUID)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 50)."
+          }
+        },
+        "required": [
+          "id_venda"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/venda/{id_venda}/itens",
+        "queryParams": {
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_sellers",
+      "description": "List the sellers (vendedores) with id, nome and legacy id. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/venda/vendedores"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_contracts",
+      "description": "Search recurring contracts (contratos) whose period overlaps a date range: id, numero, cliente, data_inicio, data_fim, status and value. Read-only, at most 50 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "data_inicio": {
+            "type": "string",
+            "format": "date",
+            "description": "Range start, YYYY-MM-DD."
+          },
+          "data_fim": {
+            "type": "string",
+            "format": "date",
+            "description": "Range end, YYYY-MM-DD."
+          },
+          "busca_textual": {
+            "type": "string",
+            "description": "Text search by name."
+          },
+          "cliente_id": {
+            "type": "string",
+            "description": "Only contracts of this customer (UUID)."
+          },
+          "campo_ordenado_ascendente": {
+            "type": "string",
+            "enum": [
+              "DATA_INICIO",
+              "DATA_FIM"
+            ],
+            "description": "Sort ascending by this field."
+          },
+          "campo_ordenado_descendente": {
+            "type": "string",
+            "enum": [
+              "DATA_INICIO",
+              "DATA_FIM"
+            ],
+            "description": "Sort descending by this field."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 50,
+            "description": "Items per page, at most 50 (default 50)."
+          }
+        },
+        "required": [
+          "data_inicio",
+          "data_fim"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/contratos",
+        "queryParams": {
+          "data_inicio": "$data_inicio",
+          "data_fim": "$data_fim",
+          "busca_textual": "$busca_textual",
+          "cliente_id": "$cliente_id",
+          "campo_ordenado_ascendente": "$campo_ordenado_ascendente",
+          "campo_ordenado_descendente": "$campo_ordenado_descendente",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_receivables",
+      "description": "Search receivable installments (contas a receber) due in a date range: id, descricao, data_vencimento, total, nao_pago, pago, status, cliente, categories and cost centers, with totals. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "data_vencimento_de": {
+            "type": "string",
+            "format": "date",
+            "description": "Due from, YYYY-MM-DD."
+          },
+          "data_vencimento_ate": {
+            "type": "string",
+            "format": "date",
+            "description": "Due until, YYYY-MM-DD."
+          },
+          "descricao": {
+            "type": "string",
+            "description": "Text in the description."
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "EM_ABERTO",
+                "ATRASADO",
+                "RECEBIDO",
+                "RECEBIDO_PARCIAL",
+                "RENEGOCIADO",
+                "PERDIDO"
+              ]
+            },
+            "description": "States: EM_ABERTO, ATRASADO, RECEBIDO, RECEBIDO_PARCIAL, RENEGOCIADO, PERDIDO."
+          },
+          "data_competencia_de": {
+            "type": "string",
+            "format": "date",
+            "description": "Accrual (competencia) from, YYYY-MM-DD."
+          },
+          "data_competencia_ate": {
+            "type": "string",
+            "format": "date",
+            "description": "Accrual (competencia) until, YYYY-MM-DD."
+          },
+          "data_pagamento_de": {
+            "type": "string",
+            "format": "date",
+            "description": "Paid from, YYYY-MM-DD."
+          },
+          "data_pagamento_ate": {
+            "type": "string",
+            "format": "date",
+            "description": "Paid until, YYYY-MM-DD."
+          },
+          "data_alteracao_de": {
+            "type": "string",
+            "description": "Changed from, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "data_alteracao_ate": {
+            "type": "string",
+            "description": "Changed until, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "valor_de": {
+            "type": "string",
+            "description": "Minimum amount, e.g. 100.00."
+          },
+          "valor_ate": {
+            "type": "string",
+            "description": "Maximum amount."
+          },
+          "ids_contas_financeiras": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Financial account ids (UUID)."
+          },
+          "ids_categorias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Category ids (UUID)."
+          },
+          "ids_centros_de_custo": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Cost center ids (UUID)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 50)."
+          },
+          "ids_clientes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Customer ids (UUID)."
+          }
+        },
+        "required": [
+          "data_vencimento_de",
+          "data_vencimento_ate"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/financeiro/eventos-financeiros/contas-a-receber/buscar",
+        "queryParams": {
+          "data_vencimento_de": "$data_vencimento_de",
+          "data_vencimento_ate": "$data_vencimento_ate",
+          "descricao": "$descricao",
+          "status": "$status",
+          "data_competencia_de": "$data_competencia_de",
+          "data_competencia_ate": "$data_competencia_ate",
+          "data_pagamento_de": "$data_pagamento_de",
+          "data_pagamento_ate": "$data_pagamento_ate",
+          "data_alteracao_de": "$data_alteracao_de",
+          "data_alteracao_ate": "$data_alteracao_ate",
+          "valor_de": "$valor_de",
+          "valor_ate": "$valor_ate",
+          "ids_contas_financeiras": "$ids_contas_financeiras",
+          "ids_categorias": "$ids_categorias",
+          "ids_centros_de_custo": "$ids_centros_de_custo",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina",
+          "ids_clientes": "$ids_clientes"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_payables",
+      "description": "Search payable installments (contas a pagar) due in a date range: id, descricao, data_vencimento, total, nao_pago, pago, status, fornecedor, categories and cost centers, with totals. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "data_vencimento_de": {
+            "type": "string",
+            "format": "date",
+            "description": "Due from, YYYY-MM-DD."
+          },
+          "data_vencimento_ate": {
+            "type": "string",
+            "format": "date",
+            "description": "Due until, YYYY-MM-DD."
+          },
+          "descricao": {
+            "type": "string",
+            "description": "Text in the description."
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "EM_ABERTO",
+                "ATRASADO",
+                "RECEBIDO",
+                "RECEBIDO_PARCIAL",
+                "RENEGOCIADO",
+                "PERDIDO"
+              ]
+            },
+            "description": "States: EM_ABERTO, ATRASADO, RECEBIDO, RECEBIDO_PARCIAL, RENEGOCIADO, PERDIDO."
+          },
+          "data_competencia_de": {
+            "type": "string",
+            "format": "date",
+            "description": "Accrual (competencia) from, YYYY-MM-DD."
+          },
+          "data_competencia_ate": {
+            "type": "string",
+            "format": "date",
+            "description": "Accrual (competencia) until, YYYY-MM-DD."
+          },
+          "data_pagamento_de": {
+            "type": "string",
+            "format": "date",
+            "description": "Paid from, YYYY-MM-DD."
+          },
+          "data_pagamento_ate": {
+            "type": "string",
+            "format": "date",
+            "description": "Paid until, YYYY-MM-DD."
+          },
+          "data_alteracao_de": {
+            "type": "string",
+            "description": "Changed from, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "data_alteracao_ate": {
+            "type": "string",
+            "description": "Changed until, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "valor_de": {
+            "type": "string",
+            "description": "Minimum amount, e.g. 100.00."
+          },
+          "valor_ate": {
+            "type": "string",
+            "description": "Maximum amount."
+          },
+          "ids_contas_financeiras": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Financial account ids (UUID)."
+          },
+          "ids_categorias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Category ids (UUID)."
+          },
+          "ids_centros_de_custo": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Cost center ids (UUID)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 50)."
+          }
+        },
+        "required": [
+          "data_vencimento_de",
+          "data_vencimento_ate"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/financeiro/eventos-financeiros/contas-a-pagar/buscar",
+        "queryParams": {
+          "data_vencimento_de": "$data_vencimento_de",
+          "data_vencimento_ate": "$data_vencimento_ate",
+          "descricao": "$descricao",
+          "status": "$status",
+          "data_competencia_de": "$data_competencia_de",
+          "data_competencia_ate": "$data_competencia_ate",
+          "data_pagamento_de": "$data_pagamento_de",
+          "data_pagamento_ate": "$data_pagamento_ate",
+          "data_alteracao_de": "$data_alteracao_de",
+          "data_alteracao_ate": "$data_alteracao_ate",
+          "valor_de": "$valor_de",
+          "valor_ate": "$valor_ate",
+          "ids_contas_financeiras": "$ids_contas_financeiras",
+          "ids_categorias": "$ids_categorias",
+          "ids_centros_de_custo": "$ids_centros_de_custo",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_get_installment",
+      "description": "Read one installment (parcela) of a receivable or payable: status, valor_pago, nao_pago, data_vencimento, financial account, payment method, value composition (gross, discount, interest, fine) and the settlements (baixas). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Installment id (UUID) from conta_azul_list_receivables or conta_azul_list_payables."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/financeiro/eventos-financeiros/parcelas/{id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_event_installments",
+      "description": "List all installments of one financial event (a receivable or payable entry) by the event id. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_evento": {
+            "type": "string",
+            "description": "Financial event id (UUID or legacy id)."
+          }
+        },
+        "required": [
+          "id_evento"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/financeiro/eventos-financeiros/{id_evento}/parcelas"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_changed_financial_events",
+      "description": "List the ids of receivable and payable events saved in a period, for incremental sync. Saving without changes also counts. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "data_inicio": {
+            "type": "string",
+            "description": "From, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "data_fim": {
+            "type": "string",
+            "description": "Until, ISO 8601 in Sao Paulo time, e.g. 2026-12-01T00:00:00."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100,
+            "description": "Items per page (default 100)."
+          }
+        },
+        "required": [
+          "data_inicio",
+          "data_fim"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/financeiro/eventos-financeiros/alteracoes",
+        "queryParams": {
+          "data_inicio": "$data_inicio",
+          "data_fim": "$data_fim",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_create_receivable",
+      "description": "Record a receivable (conta a receber) for a customer with category split and installments. It only books the entry in Conta Azul: no charge, boleto or payment is sent. Returns the event with its installments.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "descricao": {
+            "type": "string",
+            "description": "Description of the entry."
+          },
+          "data_competencia": {
+            "type": "string",
+            "format": "date",
+            "description": "Accrual date (competencia), YYYY-MM-DD."
+          },
+          "valor": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Total amount in BRL; equals the sum of rateio and of the installments."
+          },
+          "conta_financeira": {
+            "type": "string",
+            "description": "Financial account id (UUID) from conta_azul_list_financial_accounts."
+          },
+          "rateio": {
+            "type": "array",
+            "description": "Split by category: each item has id_categoria (UUID from conta_azul_list_categories), valor, and optionally rateio_centro_custo, a list of id_centro_custo plus valor. The values must add up to valor.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id_categoria": {
+                  "type": "string"
+                },
+                "valor": {
+                  "type": "number"
+                },
+                "rateio_centro_custo": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id_centro_custo": {
+                        "type": "string"
+                      },
+                      "valor": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id_centro_custo",
+                      "valor"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id_categoria",
+                "valor"
+              ]
+            }
+          },
+          "parcelas": {
+            "type": "array",
+            "description": "Installments: each item has descricao, data_vencimento (YYYY-MM-DD), conta_financeira (UUID), detalhe_valor with valor_bruto (and optional desconto, juros, multa, taxa), optional metodo_pagamento (e.g. PIX_PAGAMENTO_INSTANTANEO, BOLETO_BANCARIO, TRANSFERENCIA_BANCARIA, DINHEIRO) and nota. Their valor_bruto values must add up to valor.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "descricao": {
+                  "type": "string"
+                },
+                "data_vencimento": {
+                  "type": "string"
+                },
+                "conta_financeira": {
+                  "type": "string"
+                },
+                "metodo_pagamento": {
+                  "type": "string"
+                },
+                "nota": {
+                  "type": "string"
+                },
+                "detalhe_valor": {
+                  "type": "object",
+                  "properties": {
+                    "valor_bruto": {
+                      "type": "number"
+                    },
+                    "desconto": {
+                      "type": "number"
+                    },
+                    "juros": {
+                      "type": "number"
+                    },
+                    "multa": {
+                      "type": "number"
+                    },
+                    "taxa": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "valor_bruto"
+                  ]
+                }
+              },
+              "required": [
+                "descricao",
+                "data_vencimento",
+                "conta_financeira",
+                "detalhe_valor"
+              ]
+            }
+          },
+          "observacao": {
+            "type": "string",
+            "description": "Notes."
+          },
+          "referencia_externa": {
+            "type": "string",
+            "description": "Your own reference for this entry."
+          },
+          "id_cliente": {
+            "type": "string",
+            "description": "Customer id (UUID) from conta_azul_list_people."
+          }
+        },
+        "required": [
+          "descricao",
+          "data_competencia",
+          "valor",
+          "conta_financeira",
+          "id_cliente",
+          "rateio",
+          "parcelas"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/financeiro/contas-a-receber",
+        "bodyMapping": {
+          "descricao": "$descricao",
+          "data_competencia": "$data_competencia",
+          "valor": "$valor",
+          "conta_financeira": "$conta_financeira",
+          "rateio": "$rateio",
+          "condicao_pagamento": {
+            "parcelas": "$parcelas"
+          },
+          "observacao": "$observacao",
+          "referencia_externa": "$referencia_externa",
+          "id_cliente": "$id_cliente"
+        }
+      }
+    },
+    {
+      "name": "conta_azul_create_payable",
+      "description": "Record a payable (conta a pagar, a bill) from a supplier with category split and installments. It only books the entry in Conta Azul: nothing is paid. Returns the event with its installments.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "descricao": {
+            "type": "string",
+            "description": "Description of the entry."
+          },
+          "data_competencia": {
+            "type": "string",
+            "format": "date",
+            "description": "Accrual date (competencia), YYYY-MM-DD."
+          },
+          "valor": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Total amount in BRL; equals the sum of rateio and of the installments."
+          },
+          "conta_financeira": {
+            "type": "string",
+            "description": "Financial account id (UUID) from conta_azul_list_financial_accounts."
+          },
+          "rateio": {
+            "type": "array",
+            "description": "Split by category: each item has id_categoria (UUID from conta_azul_list_categories), valor, and optionally rateio_centro_custo, a list of id_centro_custo plus valor. The values must add up to valor.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id_categoria": {
+                  "type": "string"
+                },
+                "valor": {
+                  "type": "number"
+                },
+                "rateio_centro_custo": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id_centro_custo": {
+                        "type": "string"
+                      },
+                      "valor": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id_centro_custo",
+                      "valor"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id_categoria",
+                "valor"
+              ]
+            }
+          },
+          "parcelas": {
+            "type": "array",
+            "description": "Installments: each item has descricao, data_vencimento (YYYY-MM-DD), conta_financeira (UUID), detalhe_valor with valor_bruto (and optional desconto, juros, multa, taxa), optional metodo_pagamento (e.g. PIX_PAGAMENTO_INSTANTANEO, BOLETO_BANCARIO, TRANSFERENCIA_BANCARIA, DINHEIRO) and nota. Their valor_bruto values must add up to valor.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "descricao": {
+                  "type": "string"
+                },
+                "data_vencimento": {
+                  "type": "string"
+                },
+                "conta_financeira": {
+                  "type": "string"
+                },
+                "metodo_pagamento": {
+                  "type": "string"
+                },
+                "nota": {
+                  "type": "string"
+                },
+                "detalhe_valor": {
+                  "type": "object",
+                  "properties": {
+                    "valor_bruto": {
+                      "type": "number"
+                    },
+                    "desconto": {
+                      "type": "number"
+                    },
+                    "juros": {
+                      "type": "number"
+                    },
+                    "multa": {
+                      "type": "number"
+                    },
+                    "taxa": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "valor_bruto"
+                  ]
+                }
+              },
+              "required": [
+                "descricao",
+                "data_vencimento",
+                "conta_financeira",
+                "detalhe_valor"
+              ]
+            }
+          },
+          "observacao": {
+            "type": "string",
+            "description": "Notes."
+          },
+          "referencia_externa": {
+            "type": "string",
+            "description": "Your own reference for this entry."
+          },
+          "id_fornecedor": {
+            "type": "string",
+            "description": "Supplier id (UUID) from conta_azul_list_people with tipo_perfil Fornecedor."
+          }
+        },
+        "required": [
+          "descricao",
+          "data_competencia",
+          "valor",
+          "conta_financeira",
+          "id_fornecedor",
+          "rateio",
+          "parcelas"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/financeiro/contas-a-pagar",
+        "bodyMapping": {
+          "descricao": "$descricao",
+          "data_competencia": "$data_competencia",
+          "valor": "$valor",
+          "conta_financeira": "$conta_financeira",
+          "rateio": "$rateio",
+          "condicao_pagamento": {
+            "parcelas": "$parcelas"
+          },
+          "observacao": "$observacao",
+          "referencia_externa": "$referencia_externa",
+          "id_fornecedor": "$id_fornecedor"
+        }
+      }
+    },
+    {
+      "name": "conta_azul_list_financial_accounts",
+      "description": "List the financial accounts (contas financeiras): bank accounts, cash, credit cards, savings, with id, nome, tipo, banco and ativo. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "description": "Part of the account name."
+          },
+          "tipos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Account types as Conta Azul names them, e.g. CONTA_CORRENTE, CAIXINHA, CARTAO_CREDITO, POUPANCA, INVESTIMENTO."
+          },
+          "apenas_ativo": {
+            "type": "boolean",
+            "description": "true: only active accounts."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/conta-financeira",
+        "queryParams": {
+          "nome": "$nome",
+          "tipos": "$tipos",
+          "apenas_ativo": "$apenas_ativo",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_get_account_balance",
+      "description": "Read the current balance (saldo atual) of one financial account. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_conta_financeira": {
+            "type": "string",
+            "description": "Financial account id (UUID)."
+          }
+        },
+        "required": [
+          "id_conta_financeira"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/conta-financeira/{id_conta_financeira}/saldo-atual"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_transfers",
+      "description": "List transfers between financial accounts in a period: date, value, source and destination account. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "data_inicio": {
+            "type": "string",
+            "format": "date",
+            "description": "From, YYYY-MM-DD."
+          },
+          "data_fim": {
+            "type": "string",
+            "format": "date",
+            "description": "Until, YYYY-MM-DD."
+          },
+          "ids_conta_financeira": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only transfers from or to these accounts (UUID)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/financeiro/transferencias",
+        "queryParams": {
+          "data_inicio": "$data_inicio",
+          "data_fim": "$data_fim",
+          "ids_conta_financeira": "$ids_conta_financeira",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_categories",
+      "description": "List the financial categories for income (RECEITA) and expenses (DESPESA) with id, nome, tipo and parent, used in rateio. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "RECEITA",
+              "DESPESA"
+            ],
+            "description": "RECEITA (income) or DESPESA (expense)."
+          },
+          "busca": {
+            "type": "string",
+            "description": "Text search by name or code."
+          },
+          "apenas_filhos": {
+            "type": "boolean",
+            "description": "true: only child categories (the ones entries can use)."
+          },
+          "permite_apenas_filhos": {
+            "type": "boolean",
+            "default": false,
+            "description": "Conta Azul flag that limits the list to categories allowing only children (default false)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 100,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 100)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/categorias",
+        "queryParams": {
+          "tipo": "$tipo",
+          "busca": "$busca",
+          "apenas_filhos": "$apenas_filhos",
+          "permite_apenas_filhos": "$permite_apenas_filhos",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_dre_categories",
+      "description": "Read the DRE (income statement) structure: the DRE groups and the categories under each. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/financeiro/categorias-dre"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_cost_centers",
+      "description": "List the cost centers (centros de custo) with id, codigo, nome and ativo. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "busca": {
+            "type": "string",
+            "description": "Text search by name or code."
+          },
+          "filtro_rapido": {
+            "type": "string",
+            "enum": [
+              "ATIVO",
+              "INATIVO",
+              "TODOS"
+            ],
+            "description": "ATIVO, INATIVO or TODOS."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100,
+              200,
+              500,
+              1000
+            ],
+            "default": 100,
+            "description": "Items per page, one of 10, 20, 50, 100, 200, 500, 1000 (default 100)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/centro-de-custo",
+        "queryParams": {
+          "busca": "$busca",
+          "filtro_rapido": "$filtro_rapido",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_product_invoices",
+      "description": "List issued product invoices (NF-e, status EMITIDA or CORRIGIDA) in a date range: numero, chave, data, cliente, valor and the sale. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "data_inicial": {
+            "type": "string",
+            "format": "date",
+            "description": "Issued from, YYYY-MM-DD."
+          },
+          "data_final": {
+            "type": "string",
+            "format": "date",
+            "description": "Issued until, YYYY-MM-DD."
+          },
+          "numero_nota": {
+            "type": "string",
+            "description": "Invoice number."
+          },
+          "documento_tomador": {
+            "type": "string",
+            "description": "CPF or CNPJ of the buyer."
+          },
+          "id_venda": {
+            "type": "string",
+            "description": "Only the invoice of this sale (UUID)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100 (default 50)."
+          }
+        },
+        "required": [
+          "data_inicial",
+          "data_final"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/notas-fiscais",
+        "queryParams": {
+          "data_inicial": "$data_inicial",
+          "data_final": "$data_final",
+          "numero_nota": "$numero_nota",
+          "documento_tomador": "$documento_tomador",
+          "id_venda": "$id_venda",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "conta_azul_list_service_invoices",
+      "description": "List service invoices (NFS-e) by accrual date, at most 15 days per call: numero_nfse, RPS, status, cliente, valor and the sale or contract. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "data_competencia_de": {
+            "type": "string",
+            "format": "date",
+            "description": "Accrual from, YYYY-MM-DD."
+          },
+          "data_competencia_ate": {
+            "type": "string",
+            "format": "date",
+            "description": "Accrual until, at most 15 days after the start, YYYY-MM-DD."
+          },
+          "id_cliente": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Customer ids (UUID)."
+          },
+          "numero_venda": {
+            "type": "integer",
+            "description": "Sale number."
+          },
+          "numero_nfse_inicial": {
+            "type": "integer",
+            "description": "First NFS-e number."
+          },
+          "numero_nfse_final": {
+            "type": "integer",
+            "description": "Last NFS-e number."
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Invoice states as Conta Azul names them, e.g. EMITIDA, CANCELADA."
+          },
+          "tipo_negociacao": {
+            "type": "string",
+            "enum": [
+              "VENDA",
+              "CONTRATO"
+            ],
+            "description": "VENDA (sale) or CONTRATO (contract)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "tamanho_pagina": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100
+            ],
+            "default": 50,
+            "description": "Items per page, one of 10, 20, 50, 100 (default 50)."
+          }
+        },
+        "required": [
+          "data_competencia_de",
+          "data_competencia_ate"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/notas-fiscais-servico",
+        "queryParams": {
+          "data_competencia_de": "$data_competencia_de",
+          "data_competencia_ate": "$data_competencia_ate",
+          "id_cliente": "$id_cliente",
+          "numero_venda": "$numero_venda",
+          "numero_nfse_inicial": "$numero_nfse_inicial",
+          "numero_nfse_final": "$numero_nfse_final",
+          "status": "$status",
+          "tipo_negociacao": "$tipo_negociacao",
+          "pagina": "$pagina",
+          "tamanho_pagina": "$tamanho_pagina"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

@@ -10,7 +10,7 @@
   "category": "e-commerce",
   "icon": "appstle-subscriptions",
   "docsUrl": "https://developers.appstle.com/subscription/introduction",
-  "instructions": "## Appstle Subscriptions\nThis connector uses the **Appstle Subscriptions Admin API** (`https://subscription-admin.appstle.com/api/external/v2`) of Appstle, the subscription app for Shopify stores. It reads subscription contracts, customers, upcoming and past renewal orders (billing attempts), subscription groups and selling plans, product swap rules, retention activity and per-contract revenue, and it can manage subscriptions: pause, resume, cancel, skip or reschedule orders, change frequency and next billing date, add, swap or remove products, apply or remove discounts, and change the delivery address.\n\n**Setup (2 minutes)**\n1. In the Shopify admin open the Appstle Subscriptions app, then **Settings**, **API Key Management** (API access needs an Appstle plan that includes it).\n2. Create an API key (up to 10 per store) and paste it into `APPSTLE_API_KEY`. It is sent in the `X-API-Key` header and gives full access to the store's subscriptions: keep it secret.\n3. Run `appstle_subscriptions_list_subscription_contracts` to check the key.\n\n**Workflow**\n- Find a subscription: `appstle_subscriptions_list_subscription_contracts` (by status, customer name or email, order number, product, next billing date), or `appstle_subscriptions_list_customers` then `appstle_subscriptions_get_customer`, `appstle_subscriptions_list_customer_subscriptions`. `appstle_subscriptions_get_contract` gives the full contract with line ids and discount ids.\n- Orders: `appstle_subscriptions_list_upcoming_orders` gives the billing attempt ids of the next orders; `appstle_subscriptions_list_past_orders` the processed renewals; `appstle_subscriptions_get_contract_fulfillments` tracking of the latest order.\n- Skips and dates: `appstle_subscriptions_skip_order`, `appstle_subscriptions_skip_upcoming_order`, `appstle_subscriptions_unskip_order`, `appstle_subscriptions_reschedule_order`, `appstle_subscriptions_update_next_billing_date`; `appstle_subscriptions_bill_order_now` charges an order at once.\n- Pause and cancel: `appstle_subscriptions_update_contract_status` pauses (PAUSED) or resumes (ACTIVE); `appstle_subscriptions_cancel_contract` cancels for good.\n- Frequency: `appstle_subscriptions_update_billing_interval`, `appstle_subscriptions_update_delivery_interval`, or switch the selling plan with `appstle_subscriptions_update_line_item` (`selling_plan_name` from `appstle_subscriptions_list_selling_plans`).\n- Products and swaps: `appstle_subscriptions_add_line_item`, `appstle_subscriptions_update_line_item`, `appstle_subscriptions_remove_line_item`; `appstle_subscriptions_list_product_swaps` shows the automatic swap rules.\n- Discounts: `appstle_subscriptions_apply_discount_code`, `appstle_subscriptions_add_custom_discount`, `appstle_subscriptions_remove_discount`.\n- Delivery and payment: `appstle_subscriptions_get_delivery_options`, `appstle_subscriptions_update_shipping_address`, `appstle_subscriptions_update_order_note`, `appstle_subscriptions_send_payment_method_update_email`.\n- Plans: `appstle_subscriptions_list_subscription_groups`, `appstle_subscriptions_get_subscription_group`, `appstle_subscriptions_list_selling_plans`.\n- Analytics: `appstle_subscriptions_get_contract_analytics`, `appstle_subscriptions_get_contract_current_cycle` per contract; `appstle_subscriptions_get_past_orders_report` (status SUCCESS for revenue, FAILURE for failed payments) and `appstle_subscriptions_list_retention_activities` (cancel and pause flows) across the shop.\n- Customer self-service: `appstle_subscriptions_get_customer_portal_link` creates a login link to the customer portal.\n\n**Writes** change real subscriptions and usually email the customer. Before a pause, skip, date or product change, say what will change and wait for a yes. `appstle_subscriptions_cancel_contract` and `appstle_subscriptions_bill_order_now` are installed switched off: an admin switches them on when the team needs them.\n\n**Reading the answers**: ids are numeric (contract, customer, billing attempt, group, product, variant), except line ids and discount ids, which are full Shopify GraphQL ids (`gid://shopify/SubscriptionLine/...`): pass them exactly as returned. Dates are ISO 8601 with time zone (`2026-11-01T00:00:00Z`). Amounts are in the shop currency. Statuses: contracts ACTIVE, PAUSED, CANCELLED; billing attempts QUEUED (upcoming), SUCCESS, FAILURE, SKIPPED and others.\n\n**Paging**: list tools take `page` (from 0) and `size` (default 20, at most 2000). The total is in `_headers.x-total-count`; the `link` header gives the next page. `sort` takes database column names in snake_case with a direction, e.g. `next_billing_date,asc`. `appstle_subscriptions_get_customer` pages contracts with `cursor`.\n\n**Errors**: 401 or 403 means the API key is wrong, revoked or the plan has no API access. 400 explains a refused change (e.g. a date in the past, a line below the minimum, an order that is no longer QUEUED). 404 an unknown id. 429 a rate limit: wait and retry.",
+  "instructions": "## Appstle Subscriptions\nThis connector uses the **Appstle Subscriptions Admin API** (`https://subscription-admin.appstle.com/api/external/v2`) of Appstle, the subscription app for Shopify stores. It reads subscription contracts, customers, upcoming and past renewal orders (billing attempts), subscription groups and selling plans, product swap rules, retention activity and per-contract revenue, and it can manage subscriptions: pause, resume, cancel, skip or reschedule orders, change frequency and next billing date, add, swap or remove products, apply or remove discounts, and change the delivery address.\n\n**Setup (2 minutes)**\n1. In the Shopify admin open the Appstle Subscriptions app, then **Settings**, **API Key Management** (API access needs an Appstle plan that includes it).\n2. Create an API key (up to 10 per store) and paste it into `APPSTLE_API_KEY`. It is sent in the `X-API-Key` header and gives full access to the store's subscriptions: keep it secret.\n3. Run `appstle_subscriptions_list_subscription_contracts` to check the key.\n\n**Workflow**\n- Find a subscription: `appstle_subscriptions_list_subscription_contracts` (by status, customer name or email, order number, product, next billing date), or `appstle_subscriptions_list_customers` then `appstle_subscriptions_get_customer`, `appstle_subscriptions_list_customer_subscriptions`. `appstle_subscriptions_get_contract` gives the full contract with line ids and discount ids.\n- Orders: `appstle_subscriptions_list_upcoming_orders` gives the billing attempt ids of the next orders; `appstle_subscriptions_list_past_orders` the processed renewals; `appstle_subscriptions_get_contract_fulfillments` tracking of the latest order.\n- Skips and dates: `appstle_subscriptions_skip_order`, `appstle_subscriptions_skip_upcoming_order`, `appstle_subscriptions_unskip_order`, `appstle_subscriptions_reschedule_order`, `appstle_subscriptions_update_next_billing_date`; `appstle_subscriptions_bill_order_now` charges an order at once.\n- Pause and cancel: `appstle_subscriptions_update_contract_status` pauses (PAUSED) or resumes (ACTIVE); `appstle_subscriptions_cancel_contract` cancels for good.\n- Frequency: `appstle_subscriptions_update_billing_interval`, `appstle_subscriptions_update_delivery_interval`, or switch the selling plan with `appstle_subscriptions_update_line_item` (`selling_plan_name` from `appstle_subscriptions_list_selling_plans`).\n- Products and swaps: `appstle_subscriptions_add_line_item`, `appstle_subscriptions_update_line_item`, `appstle_subscriptions_remove_line_item`; `appstle_subscriptions_list_product_swaps` shows the automatic swap rules.\n- Discounts: `appstle_subscriptions_apply_discount_code`, `appstle_subscriptions_add_custom_discount`, `appstle_subscriptions_remove_discount`.\n- History: `appstle_subscriptions_list_activity_logs` shows who changed a subscription and when (filter by `entity_id` = contract id, `event_source`, `event_type`).\n- One-time add-ons: `appstle_subscriptions_list_one_time_products`, `appstle_subscriptions_list_next_order_one_time_products`; `appstle_subscriptions_remove_one_time_product` is switched off at install.\n- More lookups: `appstle_subscriptions_list_customer_contract_ids` (contract ids of a customer), `appstle_subscriptions_list_customer_payment_methods` (cards on file, revoked ones), `appstle_subscriptions_list_quick_checkout_links`.\n- Frequency by plan: `appstle_subscriptions_get_selling_plan_frequencies`, then `appstle_subscriptions_update_frequency_by_selling_plan` (needs an Appstle plan with frequency changes).\n- Notes and portal: `appstle_subscriptions_update_upcoming_order_note` sets the note of one upcoming order; `appstle_subscriptions_email_portal_link` e-mails the customer a portal sign-in link.\n- Delivery and payment: `appstle_subscriptions_get_delivery_options`, `appstle_subscriptions_update_shipping_address`, `appstle_subscriptions_update_order_note`, `appstle_subscriptions_send_payment_method_update_email`.\n- Plans: `appstle_subscriptions_list_subscription_groups`, `appstle_subscriptions_get_subscription_group`, `appstle_subscriptions_list_selling_plans`.\n- Analytics: `appstle_subscriptions_get_contract_analytics`, `appstle_subscriptions_get_contract_current_cycle` per contract; `appstle_subscriptions_get_past_orders_report` (status SUCCESS for revenue, FAILURE for failed payments) and `appstle_subscriptions_list_retention_activities` (cancel and pause flows) across the shop.\n- Customer self-service: `appstle_subscriptions_get_customer_portal_link` creates a login link to the customer portal.\n\n**Writes** change real subscriptions and usually email the customer. Before a pause, skip, date or product change, say what will change and wait for a yes. `appstle_subscriptions_cancel_contract` and `appstle_subscriptions_bill_order_now` are installed switched off: an admin switches them on when the team needs them.\n\n**Reading the answers**: ids are numeric (contract, customer, billing attempt, group, product, variant), except line ids and discount ids, which are full Shopify GraphQL ids (`gid://shopify/SubscriptionLine/...`): pass them exactly as returned. Dates are ISO 8601 with time zone (`2026-11-01T00:00:00Z`). Amounts are in the shop currency. Statuses: contracts ACTIVE, PAUSED, CANCELLED; billing attempts QUEUED (upcoming), SUCCESS, FAILURE, SKIPPED and others.\n\n**Paging**: list tools take `page` (from 0) and `size` (default 20, at most 2000). The total is in `_headers.x-total-count`; the `link` header gives the next page. `sort` takes database column names in snake_case with a direction, e.g. `next_billing_date,asc`. `appstle_subscriptions_get_customer` pages contracts with `cursor`.\n\n**Errors**: 401 or 403 means the API key is wrong, revoked or the plan has no API access. 400 explains a refused change (e.g. a date in the past, a line below the minimum, an order that is no longer QUEUED). 404 an unknown id. 429 a rate limit: wait and retry.",
   "prerequisites": "A Shopify store with the Appstle Subscriptions app on a plan with API access, and an API key from Appstle Settings, API Key Management.",
   "requiredEnvVars": [
     "APPSTLE_API_KEY"
@@ -1546,6 +1546,378 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false
+      }
+    },
+    {
+      "name": "appstle_subscriptions_list_activity_logs",
+      "description": "Audit trail of subscription changes, newest first by default: who changed what and when (customer portal, merchant, Shopify, system, API, Flow), with event type (e.g. NEXT_BILLING_DATE_CHANGE, PRODUCT_ADD, CONTRACT_CANCELLED, BILLING_ATTEMPT_TRIGGERED), status and details in additionalInfo. Pages start at 0.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "entity_id": {
+            "type": "integer",
+            "description": "Only this entity, usually a subscription contract id or a billing attempt id."
+          },
+          "entity_type": {
+            "type": "string",
+            "description": "Kind of entity.",
+            "enum": [
+              "SUBSCRIPTION_CONTRACT_DETAILS",
+              "SUBSCRIPTION_BILLING_ATTEMPT",
+              "SUBSCRIPTION_GROUP_PLAN",
+              "PRODUCT_SWAP",
+              "CUSTOMER_PORTAL_SETTINGS",
+              "CANCELLATION_MANAGEMENT",
+              "DUNNING_MANAGEMENT",
+              "BULK_AUTOMATION"
+            ]
+          },
+          "event_source": {
+            "type": "string",
+            "description": "Where the change came from.",
+            "enum": [
+              "CUSTOMER_PORTAL",
+              "MERCHANT_PORTAL",
+              "SHOPIFY_EVENT",
+              "SYSTEM_EVENT",
+              "MERCHANT_PORTAL_BULK_AUTOMATION",
+              "SCHEDULED_BULK_AUTOMATION",
+              "MERCHANT_EXTERNAL_API",
+              "SHOPIFY_FLOW",
+              "CUSTOMER_HUB"
+            ]
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Exact event type, e.g. CONTRACT_CANCELLED, CONTRACT_PAUSED, NEXT_BILLING_DATE_CHANGE, PRODUCT_ADD, PRODUCT_REMOVE, DISCOUNT_APPLIED, BILLING_ATTEMPT_SKIPPED, SHIPPING_ADDRESS_CHANGE, PAYMENT_METHOD_UPDATED."
+          },
+          "status": {
+            "type": "string",
+            "description": "Outcome.",
+            "enum": [
+              "SUCCESS",
+              "FAILURE",
+              "INFO",
+              "SKIPPED",
+              "PARTIAL_FAILURE"
+            ]
+          },
+          "from_date": {
+            "type": "string",
+            "description": "From, ISO 8601 with time zone, e.g. 2026-11-01T00:00:00Z."
+          },
+          "to_date": {
+            "type": "string",
+            "description": "To, ISO 8601 with time zone."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0.",
+            "default": 0,
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "description": "Items per page.",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 200
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort as property,direction (default createAt,desc).",
+            "default": "createAt,desc"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/activity-logs",
+        "queryParams": {
+          "entityId.equals": "$entity_id",
+          "entityType.equals": "$entity_type",
+          "eventSource.equals": "$event_source",
+          "eventType.equals": "$event_type",
+          "status.equals": "$status",
+          "createAt.greaterThanOrEqual": "$from_date",
+          "createAt.lessThanOrEqual": "$to_date",
+          "page": "$page",
+          "size": "$size",
+          "sort": "$sort"
+        },
+        "exposeHeaders": [
+          "x-total-count",
+          "link"
+        ]
+      }
+    },
+    {
+      "name": "appstle_subscriptions_list_customer_contract_ids",
+      "description": "Quick lookup of the subscription contract ids a customer has that are not deleted (active, paused or cancelled). Answers with a list of ids only; use appstle_subscriptions_list_customer_subscriptions for details.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Shopify customer id (numeric, without the gid://shopify/Customer/ prefix)."
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-customers/valid/{customer_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "appstle_subscriptions_list_one_time_products",
+      "description": "List the one-time add-on products of a subscription across all queued orders: variant, quantity, price and the billing attempt (order) each one ships with.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Subscription contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_subscriptions_list_subscription_contracts."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contract-one-offs-by-contractId",
+        "queryParams": {
+          "contractId": "$contract_id"
+        }
+      }
+    },
+    {
+      "name": "appstle_subscriptions_list_next_order_one_time_products",
+      "description": "List only the one-time add-on products that ship with the next upcoming order of a subscription.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Subscription contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_subscriptions_list_subscription_contracts."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/upcoming-subscription-contract-one-offs-by-contractId",
+        "queryParams": {
+          "contractId": "$contract_id"
+        }
+      }
+    },
+    {
+      "name": "appstle_subscriptions_get_selling_plan_frequencies",
+      "description": "List the billing frequencies a customer can choose for one or more selling plans: interval, interval count, frequency name and discount. Use it before appstle_subscriptions_update_frequency_by_selling_plan.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "selling_plan_ids": {
+            "type": "string",
+            "description": "Selling plan id, or several separated by commas (numeric ids from appstle_subscriptions_list_selling_plans)."
+          }
+        },
+        "required": [
+          "selling_plan_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contract-details/billing-interval",
+        "queryParams": {
+          "sellingPlanIds": "$selling_plan_ids"
+        }
+      }
+    },
+    {
+      "name": "appstle_subscriptions_list_customer_payment_methods",
+      "description": "List a customer's saved payment methods as Shopify has them now: payment method id, card brand, last digits, expiry and whether Shopify revoked it (revokedAt, revokedReason). Useful to explain failed renewals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Shopify customer id (numeric, without the gid://shopify/Customer/ prefix)."
+          },
+          "include_revoked": {
+            "type": "boolean",
+            "description": "true also lists revoked payment methods.",
+            "default": false
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contract-details/shopify/customer/{customer_id}/payment-methods",
+        "encodePathParams": true,
+        "queryParams": {
+          "allowRevokedMethod": "$include_revoked"
+        }
+      }
+    },
+    {
+      "name": "appstle_subscriptions_list_quick_checkout_links",
+      "description": "List the quick checkout links configured in Appstle (links that put a subscription product straight into checkout), with their products and URLs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Links per page.",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "next_token": {
+            "type": "string",
+            "description": "nextToken from the previous page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/quick-checkout/links",
+        "queryParams": {
+          "limit": "$limit",
+          "nextToken": "$next_token"
+        }
+      }
+    },
+    {
+      "name": "appstle_subscriptions_update_upcoming_order_note",
+      "description": "Set the order note of one upcoming order (billing attempt) only; the note is copied to that Shopify order. Get the billing attempt id from appstle_subscriptions_list_upcoming_orders. For a note on every future order use appstle_subscriptions_update_order_note.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "billing_attempt_id": {
+            "type": "integer",
+            "description": "Billing attempt (upcoming order) id."
+          },
+          "order_note": {
+            "type": "string",
+            "description": "Note text."
+          }
+        },
+        "required": [
+          "billing_attempt_id",
+          "order_note"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-billing-attempts-update-order-note/{billing_attempt_id}",
+        "encodePathParams": true,
+        "queryParams": {
+          "orderNote": "$order_note"
+        }
+      }
+    },
+    {
+      "name": "appstle_subscriptions_update_frequency_by_selling_plan",
+      "description": "Change how often a subscription renews by moving it to another selling plan of its subscription group (e.g. from every 2 weeks to monthly). Needs an Appstle plan that includes frequency changes; otherwise Appstle answers 400 permissionDenied.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Subscription contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_subscriptions_list_subscription_contracts."
+          },
+          "selling_plan_id": {
+            "type": "integer",
+            "description": "Numeric id of the new selling plan, from appstle_subscriptions_list_selling_plans."
+          }
+        },
+        "required": [
+          "contract_id",
+          "selling_plan_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-frequency-by-selling-plan",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "sellingPlanId": "$selling_plan_id"
+        }
+      }
+    },
+    {
+      "name": "appstle_subscriptions_email_portal_link",
+      "description": "E-mail a customer a sign-in link (magic link) to their subscription portal, using the store's Appstle e-mail template. The customer must have a subscription.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Customer e-mail address."
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contracts-email-magic-link",
+        "queryParams": {
+          "email": "$email"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "appstle_subscriptions_remove_one_time_product",
+      "description": "Remove a one-time add-on product from one upcoming order of a subscription. Switched off at install.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Subscription contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_subscriptions_list_subscription_contracts."
+          },
+          "billing_attempt_id": {
+            "type": "integer",
+            "description": "Billing attempt (upcoming order) id the product ships with, from appstle_subscriptions_list_one_time_products."
+          },
+          "variant_id": {
+            "type": "integer",
+            "description": "Shopify variant id of the product to remove."
+          }
+        },
+        "required": [
+          "contract_id",
+          "billing_attempt_id",
+          "variant_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/api/external/v2/subscription-contract-one-offs-by-contractId-and-billing-attempt-id",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "billingAttemptId": "$billing_attempt_id",
+          "variantId": "$variant_id"
+        }
       }
     }
   ]

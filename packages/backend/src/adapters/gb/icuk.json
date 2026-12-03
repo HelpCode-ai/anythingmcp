@@ -1,0 +1,833 @@
+{
+  "slug": "icuk",
+  "name": "ICUK",
+  "aliases": [
+    "ICUK.net",
+    "InterDNS",
+    "ICUK reseller"
+  ],
+  "description": "Let your AI support your ICUK broadband customers: users and online status, sessions, login attempts, IP and reverse DNS, usage, sync speeds, speed tests, diagnostics results, outages, availability checks and orders. API user name and password.",
+  "instructions": "## ICUK\nThis connector works with the **ICUK reseller API** (`https://api.interdns.co.uk`), the API of the ICUK reseller control panel, on its live platform. It covers the broadband side, the part ICUK documents publicly: broadband users and their contact details, online status, sessions and login attempts, IP and reverse DNS, data usage, sync speeds, speed tests, line stability, SNR and interleaving, Knowledge Based Diagnostics results, network notifications, availability and address checks, orders and products. Killing a session is included but switched off at install. Ordering, ceasing and migrating lines, which cost money, are not part of it.\n\n**Setup (about 5 minutes)**\n1. Sign in to the ICUK control panel (https://control.icuk.net) with the reseller account and open the API settings.\n2. Create an API user with a username and password and give it the broadband permissions. If the API user is restricted to IP addresses, add the outbound IP address of this AnythingMCP server.\n3. Paste the username into `ICUK_API_USERNAME` and the password into `ICUK_API_PASSWORD`. The connector exchanges them for an OAuth token (HTTP Basic on `/oauth/token`, client credentials), renews it before it expires and sends `ApiPlatform: LIVE` on every call.\n\n**Where to start**: `icuk_echo` checks the login. `icuk_list_broadband_users` lists the connections with their usernames (user@realm), which almost every other tool takes; `icuk_list_online_statuses` shows which are online.\n\n**Users**: `icuk_list_broadband_users`, `icuk_get_broadband_user`, `icuk_get_broadband_user_contact`, `icuk_list_online_statuses`, `icuk_get_online_status`, `icuk_get_ban_status`. Passwords of broadband users are removed from the answers.\n\n**Fault finding**: `icuk_get_session_history`, `icuk_get_authentication_logs`, `icuk_get_sync_profile`, `icuk_get_speedtests`, `icuk_get_line_stability`, `icuk_get_snr_logs`, `icuk_get_interleaving`, `icuk_get_kbd_results`, `icuk_list_user_notifications`, `icuk_list_network_notifications`, `icuk_get_session_kill_results`, `icuk_kill_broadband_session`. A typical check: online status, then the authentication logs (wrong password or login from another line), the session history (frequent drops), the sync profile and the notifications for the exchange.\n\n**IP and usage**: `icuk_get_ip_details`, `icuk_get_reverse_dns`, `icuk_get_daily_usage`, `icuk_get_hourly_usage`, `icuk_get_monthly_usage`, `icuk_get_speed_limit`, `icuk_get_quota_action`, `icuk_get_care_level`.\n\n**Sales and orders**: `icuk_check_availability`, `icuk_search_addresses`, `icuk_list_broadband_orders`, `icuk_list_orders_by_status`, `icuk_get_broadband_order`, `icuk_list_broadband_products`.\n\n**Switched off at install**: `icuk_kill_broadband_session` (drops the customer's session).\n\n**Field notes**\n- Broadband usernames always carry the realm: `user@realm`.\n- Several answers are a bare text value (ban status, stability, quota action, care level) rather than an object.\n- SNR logs and interleaving apply to BT Wholesale products, KBD results to BT Openreach lines; other lines answer with an error.\n- The token lasts for the period ICUK states in its answer (`expires_in`); the connector logs in again by itself when it runs out or is refused.\n- Not covered: domains, DNS, hosting, VoIP, SMS and billing. ICUK publishes their reference only inside the control panel, so they are left out rather than guessed.",
+  "region": "gb",
+  "category": "infrastructure",
+  "icon": "icuk",
+  "docsUrl": "https://www.icuk.net/features/api",
+  "prerequisites": "An ICUK reseller account and an API user (username and password) with broadband permissions, created in the ICUK control panel. About 5 minutes.",
+  "requiredEnvVars": [
+    "ICUK_API_USERNAME",
+    "ICUK_API_PASSWORD"
+  ],
+  "envVarMeta": {
+    "ICUK_API_USERNAME": {
+      "label": "API username",
+      "kind": "credential",
+      "help": "The username of the API user created in the ICUK control panel.",
+      "link": "https://control.icuk.net",
+      "pattern": "^\\S{2,100}$",
+      "patternMessage": "Paste the username without spaces."
+    },
+    "ICUK_API_PASSWORD": {
+      "label": "API password",
+      "kind": "credential",
+      "secret": true,
+      "help": "The password of that API user.",
+      "link": "https://control.icuk.net",
+      "pattern": "^.{4,200}$",
+      "patternMessage": "Paste the password of the API user."
+    }
+  },
+  "verifyHints": {
+    "auth_failed": "ICUK refused the API username and password (Invalid credentials). Check them in the ICUK control panel, and that the API user allows this server's IP address.",
+    "401": "ICUK refused the login or the token. Check the API username and password, and that the API user allows this server's IP address.",
+    "403": "The API user lacks the permission for this part of the API. Give it the broadband permissions in the ICUK control panel.",
+    "404": "ICUK found no broadband user or order with that name or id. Usernames are user@realm.",
+    "rate_limited": "ICUK is throttling this API user. Wait a moment and retry."
+  },
+  "probe": {
+    "tool": "icuk_echo"
+  },
+  "connector": {
+    "name": "ICUK reseller API",
+    "type": "REST",
+    "baseUrl": "https://api.interdns.co.uk",
+    "authType": "LOGIN_TOKEN",
+    "authConfig": {
+      "loginUrl": "https://api.interdns.co.uk/oauth/token?grant_type=client_credentials",
+      "loginMethod": "POST",
+      "loginBasicAuth": true,
+      "username": "{{ICUK_API_USERNAME}}",
+      "password": "{{ICUK_API_PASSWORD}}",
+      "loginBody": "grant_type=client_credentials",
+      "loginHeaders": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json",
+        "ApiPlatform": "LIVE"
+      },
+      "tokenJsonPath": "access_token",
+      "expiryJsonPath": "expires_in",
+      "expiryFormat": "ttl_seconds",
+      "tokenTTLSeconds": 3600,
+      "proactiveRefreshSeconds": 120,
+      "refreshOn401": true
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "ApiPlatform": "LIVE",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "icuk_echo",
+      "description": "Check that the API account, the login and the ApiPlatform header work: answers a short confirmation from the ICUK API. Costs nothing and changes nothing. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/echo"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_list_broadband_users",
+      "description": "List the broadband users (connections) of the reseller account: broadband_users with username (user@realm), cli (the phone line), product, provider, forename, surname, installation_address, is_online, reference, customer_id and tariff_id. Passwords are removed from the answer. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/user"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "responseMapping": {
+        "transform": {
+          "exclude": [
+            "broadband_users[*].password"
+          ]
+        }
+      }
+    },
+    {
+      "name": "icuk_get_broadband_user",
+      "description": "Read one broadband user: username, cli, product, provider, forename, surname, installation_address, is_online, reference, customer_id and tariff_id. The password is removed from the answer. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/user/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "responseMapping": {
+        "transform": {
+          "exclude": [
+            "password"
+          ]
+        }
+      }
+    },
+    {
+      "name": "icuk_get_broadband_user_contact",
+      "description": "Read the contact details stored for a broadband user: forename, surname, phone and email. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/user/contact/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_list_online_statuses",
+      "description": "List the online status of every broadband user: online_statuses with username, is_online, login_time (last login) and time_online. The quickest way to see which connections are down. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/online_status"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_online_status",
+      "description": "Read the online status of one broadband user: is_online, login_time and time_online. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/online_status/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_session_history",
+      "description": "Read the last 50 sessions of a broadband user: framed_ip, start_time, stop_time, time_online, data_in, data_out and termination_cause. Frequent short sessions point to an unstable line. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/session_history/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_authentication_logs",
+      "description": "Read the last 50 login attempts of a broadband user: time, reply (accepted or rejected) and additional_details, such as a login from another line. Use it when a router cannot connect. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/authentication_logs/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_ban_status",
+      "description": "Read whether a broadband user is barred from logging in (the ban status, as text). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/ban/status/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_ip_details",
+      "description": "Read the IP addresses of a broadband user: ip, allocation (dynamic or static), routed subnets and the IPv6 allocation. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/ip/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_reverse_dns",
+      "description": "Read the reverse DNS (PTR) records of a broadband user's static, routed and IPv6 addresses: ip and ptr_record of each. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/ip/rdns/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_daily_usage",
+      "description": "Read the daily data transfer of a broadband user for the current month: username, year, month, peak_hours and days with download and upload per day. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/data_transfer/daily/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_hourly_usage",
+      "description": "Read the hourly data transfer of a broadband user for today: download and upload per hour. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/data_transfer/hourly/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_monthly_usage",
+      "description": "Read the data transfer of all broadband users for the current month: download and upload per user, with peak and off-peak figures. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/data_transfer/monthly"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_sync_profile",
+      "description": "Read the current and past sync speeds of a connection: start_time, end_time, speed_start, speed_end and speed_average in kbps per session. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/sync_profile/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_speedtests",
+      "description": "Read the speed test history of a broadband user: date, ip_address, download and upload in Mbps, ping and jitter in ms. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/speedtest/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_line_stability",
+      "description": "Read the current stability option of the line (as text). It changes only once a stability order is complete. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/stability/current/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_snr_logs",
+      "description": "Read the SNR (signal to noise ratio) margin change log of a line: requested_date and status of each change. BT Wholesale products only. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/snr/logs/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_interleaving",
+      "description": "Read the current interleaving option of a line. BT Wholesale products only. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/interleaving/current/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_speed_limit",
+      "description": "Read the speed limit set on a broadband user: downstream and upstream. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/products/speed/current/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_quota_action",
+      "description": "Read what happens when the account exceeds its data quota (the default action, as text). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/products/quota/current/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_care_level",
+      "description": "Read the care level (repair service level) of a broadband product (as text). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/products/care/current/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_kbd_results",
+      "description": "Read the results of the Knowledge Based Diagnostics tests run on a BT Openreach line: id, requested_date, success, the decision (fault location and suggested action) and the sub-tests (radius, consistency check, copper line, access profile, IP test, status check). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/kbd/result/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_list_user_notifications",
+      "description": "List the network notifications (outages and planned work) that affect a broadband user: id, current_state, source, description, start_date, end_date, updated_date, exchanges, area_code and history. all=false keeps only the open ones. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          },
+          "all": {
+            "type": "boolean",
+            "description": "true lists closed notifications as well, false only open ones.",
+            "default": false
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/notifications/{username}/{all}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_list_network_notifications",
+      "description": "List all broadband network notifications for the reseller: id, current_state, source, geo_location, description, start_date, end_date, exchanges, area_code and history. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/notifications/get"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_check_availability",
+      "description": "Check which broadband products are available for a phone number, an Openreach access line id or a postcode: exchange, line_details and products with name, technology, provider, availability, availability_date, speed_range, likely_down_speed and likely_up_speed. Read-only; ordering is not part of this connector.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "description": "UK phone number (e.g. 01234567890), access line id or postcode (e.g. SW1A1AA)."
+          }
+        },
+        "required": [
+          "input"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/availability/{input}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_search_addresses",
+      "description": "List the BT addresses at a postcode: sub_premises, premises_name, organisation_name, thoroughfare_number, thoroughfare_name, locality, post_town, county, postcode, district_id, nad_key and uprn. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "postcode": {
+            "type": "string",
+            "description": "UK postcode, e.g. SW1A1AA."
+          }
+        },
+        "required": [
+          "postcode"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/address/{postcode}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_list_broadband_orders",
+      "description": "List the broadband orders of all users: order_id, reference, product_id, technology, cli, username, order_type, order_subtype, order_status, order_date, required_date, commit_date, last_update and appointment_timeslot. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/order"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_list_orders_by_status",
+      "description": "List the broadband orders of one type in one status, with the same fields as icuk_list_broadband_orders. Use the order_type and order_status values exactly as that list shows them. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_type": {
+            "type": "string",
+            "description": "Order type as shown in the order list, e.g. Provide or Migrate."
+          },
+          "order_status": {
+            "type": "string",
+            "description": "Order status as shown in the order list."
+          }
+        },
+        "required": [
+          "order_type",
+          "order_status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/order/{order_type}/{order_status}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_broadband_order",
+      "description": "Read one broadband order: order_summary (status, dates, product, appointment), broadband_user and order_history with the carrier updates. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Order id (from icuk_list_broadband_orders).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/order/{order_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_list_broadband_products",
+      "description": "List the broadband products the reseller can order, with their ids, names, technology and costs. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/products"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_get_session_kill_results",
+      "description": "Read the result of the latest session kill on a connection (the self-service tool that forces the router to reconnect). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/broadband/session_kill/results/{username}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "icuk_kill_broadband_session",
+      "description": "Force a broadband connection to drop its session so the router logs in again; the line is offline for a moment. Answers self_service_id; read the outcome with icuk_get_session_kill_results. Switched off at install because it interrupts the customer's connection.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Broadband username in the form user@realm, e.g. jsmith@example-isp.co.uk (from icuk_list_broadband_users).",
+            "pattern": "^[^/@\\s]+@[^/@\\s]+$"
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/broadband/session_kill",
+        "bodyMapping": {
+          "username": "$username"
+        }
+      }
+    }
+  ]
+}

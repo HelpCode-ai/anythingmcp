@@ -1,0 +1,1583 @@
+{
+  "slug": "appstle-memberships",
+  "name": "Appstle Memberships",
+  "aliases": [
+    "Appstle membership",
+    "Appstle Membership App"
+  ],
+  "description": "Manage Shopify memberships in Appstle Memberships from any AI agent: find membership contracts and members, see upcoming and past renewals and failed payments, pause, resume or cancel, skip or bill a renewal, change the billing date and frequency, upgrade or downgrade plans, change products, apply discounts, update the delivery address and read membership plan groups.",
+  "region": "intl",
+  "category": "e-commerce",
+  "icon": "appstle-memberships",
+  "docsUrl": "https://developers.appstle.com/memberships/introduction",
+  "instructions": "## Appstle Memberships\nThis connector uses the **Appstle Memberships Admin API** (`https://membership-admin.appstle.com/api/external/v2`) of Appstle Memberships, the membership app for Shopify stores. It reads membership contracts, members, upcoming and past renewals (billing attempts), membership plan groups, fulfillments, payment methods and scheduled downgrades, and it can manage memberships: pause, resume or cancel, skip or bill a renewal, change the billing date and frequency, change products and plans, apply discounts and change the delivery address.\n\nAppstle Memberships is a separate app from Appstle Subscriptions, with its own host and its own API keys. Stores that run Appstle Subscriptions use the Appstle Subscriptions connector instead.\n\n**Setup (2 minutes)**\n1. In the Shopify admin open the Appstle Memberships app, then **More**, **General Settings**, **API Access** (API access needs an Appstle plan that includes it; otherwise every call returns 401).\n2. Click **Create API key**, choose the permission and copy the key (it usually starts with `apst_`). It is shown only once; a store can have up to 10 keys.\n3. Paste it into `APPSTLE_MEMBERSHIPS_API_KEY`. It is sent in the `X-API-Key` header.\n4. Run `appstle_memberships_list_contracts` to check the key.\n\n**Read only or Read and Write**: a **Read only** key is enough for every read tool and is the safe choice for reporting. With it, every write tool returns 403, and so do GET calls that send email or return a sign-in token (`appstle_memberships_email_portal_link`, `appstle_memberships_get_portal_link`). The default **Read and Write** permission allows everything.\n\n**Workflow**\n- Find a membership: `appstle_memberships_list_contracts` (by status, customer name or email, order number, product, variant, selling plan, dates), or by customer with `appstle_memberships_list_customer_memberships`, `appstle_memberships_list_customer_contract_ids` and `appstle_memberships_get_customer`. `appstle_memberships_get_contract` gives the full contract with line ids and discount ids.\n- Renewals: `appstle_memberships_list_upcoming_orders` gives the Appstle billing attempt ids of the next renewals; `appstle_memberships_list_past_orders` the processed ones; `appstle_memberships_get_billing_attempts_report` all attempts of one status across the shop (FAILURE for dunning, SUCCESS for revenue); `appstle_memberships_get_contract_fulfillments` tracking of the latest order.\n- Plans: `appstle_memberships_list_plan_groups`, `appstle_memberships_get_plan_group`, `appstle_memberships_get_plan_frequencies`.\n- Pause and cancel: `appstle_memberships_update_contract_status` pauses (PAUSED) or resumes (ACTIVE); `appstle_memberships_cancel_contract` cancels.\n- Dates and frequency: `appstle_memberships_skip_order`, `appstle_memberships_update_next_billing_date`, `appstle_memberships_update_billing_interval`, `appstle_memberships_update_delivery_interval`; `appstle_memberships_bill_order_now` charges a renewal at once or retries a failed one.\n- Plan changes: `appstle_memberships_change_plan_variant` upgrades or downgrades; `appstle_memberships_get_pending_downgrade` shows a scheduled downgrade and `appstle_memberships_cancel_pending_downgrade` cancels it. Commitment: `appstle_memberships_update_min_cycles`, `appstle_memberships_update_max_cycles`.\n- Products: `appstle_memberships_add_line_item`, `appstle_memberships_update_line_item`, `appstle_memberships_remove_line_item`; one-time add-ons for one renewal: `appstle_memberships_list_one_time_products`, `appstle_memberships_add_one_time_product`, `appstle_memberships_remove_one_time_product`.\n- Discounts: `appstle_memberships_apply_discount_code`, `appstle_memberships_add_custom_discount`, `appstle_memberships_remove_discount`; history with `appstle_memberships_list_past_discount_codes`.\n- Delivery, notes and payment: `appstle_memberships_update_shipping_address`, `appstle_memberships_update_order_note`, `appstle_memberships_update_upcoming_order_note`, `appstle_memberships_list_customer_payment_methods`, `appstle_memberships_send_payment_method_update_email`.\n- Customer portal: `appstle_memberships_email_portal_link` emails the member a sign-in link; `appstle_memberships_get_portal_link` returns such a link (valid 2 hours). It signs in as the customer like a password: hand it only to that customer.\n\n**Writes** change real memberships, can charge the member and may email them. Before a pause, skip, date, plan or product change, say what will change and wait for a yes. Installed switched off, for an admin to switch on when the team needs them: `appstle_memberships_cancel_contract`, `appstle_memberships_bill_order_now`, `appstle_memberships_change_plan_variant`, `appstle_memberships_cancel_pending_downgrade`, `appstle_memberships_update_max_cycles`, `appstle_memberships_update_min_cycles`, `appstle_memberships_add_one_time_product` and `appstle_memberships_remove_one_time_product`.\n\n**Reading the answers**: ids are numeric (contract, customer, billing attempt, plan group, selling plan, product, variant), except line ids and discount ids, which are full Shopify GraphQL ids (`gid://shopify/SubscriptionLine/...`): pass them exactly as returned. The billing attempt id the skip, bill-now and note tools take is the `id` of a renewal row, not its `billingAttemptId` field (that is the Shopify id). Dates are ISO 8601 with time zone (`2026-11-01T00:00:00Z`). Amounts are in the shop currency. Contract statuses: ACTIVE, PAUSED, CANCELLED, FAILED, EXPIRED (lowercase in the customer views). Renewal statuses: QUEUED (upcoming), SUCCESS, FAILURE, SKIPPED, REQUESTING (being billed) and others.\n\n**Paging**: list tools take `page` (from 0) and `size` (default 20, at most 2000). The total is in `_headers.x-total-count`; the `link` header gives the next page. On `appstle_memberships_list_contracts`, `sort` takes snake_case column names with a direction, e.g. `next_billing_date,asc`; the renewal lists take camelCase fields such as `billingDate,desc`.\n\n**Rate limits**: 600 calls a minute per store, 60 a minute per endpoint and 5 writes at the same time. On 429 wait and retry; page with a large `size` instead of many small calls.\n\n**Errors**: 401 means the key is wrong or revoked, or the Appstle plan has no API access. 403 means a Read only key tried a write (or a link or email call). 400 explains a refused change (a date in the past, a renewal that is no longer QUEUED, a membership frozen before its minimum cycles, billing too soon after the last one). 404 an unknown id.",
+  "prerequisites": "A Shopify store with the Appstle Memberships app on a plan with API access, and an API key from More, General Settings, API Access in the app.",
+  "requiredEnvVars": [
+    "APPSTLE_MEMBERSHIPS_API_KEY"
+  ],
+  "envVarMeta": {
+    "APPSTLE_MEMBERSHIPS_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Appstle Memberships in the Shopify admin, More, General Settings, API Access: Create API key (Read and Write, or Read only for reporting) and copy it; it is shown once and usually starts with apst_.",
+      "link": "https://developers.appstle.com/memberships/authentication",
+      "pattern": "^\\S{16,}$",
+      "patternMessage": "Paste only the API key, without spaces or quotes."
+    }
+  },
+  "verifyHints": {
+    "401": "Appstle did not accept the API key. Copy it again from More, General Settings, API Access in the Appstle Memberships app (it may have been deleted), and check that the store's Appstle plan includes API access.",
+    "403": "The key was accepted but may not do this. A Read only key cannot run write tools or the portal link and email tools: create a Read and Write key.",
+    "404": "Appstle does not know this id. Look the contract or customer up again with appstle_memberships_list_contracts.",
+    "rate_limited": "Appstle is rate limiting this store (600 calls a minute, 60 per endpoint). Wait a moment and try again."
+  },
+  "probe": {
+    "tool": "appstle_memberships_list_contracts",
+    "params": {
+      "size": 1
+    }
+  },
+  "connector": {
+    "name": "Appstle Memberships Admin API",
+    "type": "REST",
+    "baseUrl": "https://membership-admin.appstle.com",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "X-API-Key",
+      "apiKey": "{{APPSTLE_MEMBERSHIPS_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    }
+  },
+  "tools": [
+    {
+      "name": "appstle_memberships_list_contracts",
+      "description": "List and search the membership contracts of the shop: contract id, status, customer name and email, next billing date, billing interval, plan and products (contractDetailsJson), order amount and the initial order. Filter by status, created or next billing date, customer, order number, product, variant, selling plan, plan type, record type, or contracts with deleted products or bounced emails. The total count is in _headers.x-total-count.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Only contracts with this status.",
+            "enum": [
+              "ACTIVE",
+              "PAUSED",
+              "CANCELLED",
+              "FAILED",
+              "EXPIRED"
+            ]
+          },
+          "customer_name": {
+            "type": "string",
+            "description": "Part of the customer name or email (case-insensitive)."
+          },
+          "order_name": {
+            "type": "string",
+            "description": "Shopify order number such as #1001."
+          },
+          "subscription_contract_id": {
+            "type": "string",
+            "description": "Contract id or part of it."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Created on or after, ISO 8601 with time zone, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Created on or before, ISO 8601 with time zone, e.g. 2026-11-01T00:00:00Z."
+          },
+          "next_billing_from": {
+            "type": "string",
+            "description": "Next billing date on or after, ISO 8601 with time zone, e.g. 2026-11-01T00:00:00Z."
+          },
+          "next_billing_to": {
+            "type": "string",
+            "description": "Next billing date on or before, ISO 8601 with time zone, e.g. 2026-11-01T00:00:00Z."
+          },
+          "billing_interval": {
+            "type": "string",
+            "description": "Billing interval unit (Appstle filter billingPolicyInterval).",
+            "enum": [
+              "DAY",
+              "WEEK",
+              "MONTH",
+              "YEAR"
+            ]
+          },
+          "billing_interval_count": {
+            "type": "integer",
+            "description": "Billing interval count, e.g. 1 for every month (Appstle filter billingPolicyIntervalCount)."
+          },
+          "plan_type": {
+            "type": "string",
+            "description": "PAY_AS_YOU_GO (billed every cycle) or PREPAID (several cycles paid at once).",
+            "enum": [
+              "PAY_AS_YOU_GO",
+              "PREPAID"
+            ]
+          },
+          "record_type": {
+            "type": "string",
+            "description": "Record type.",
+            "enum": [
+              "CONTRACT",
+              "SELLING_PLAN_GROUP"
+            ]
+          },
+          "product_id": {
+            "type": "integer",
+            "description": "Only contracts containing this Shopify product id (numeric)."
+          },
+          "variant_id": {
+            "type": "integer",
+            "description": "Only contracts containing this Shopify variant id (numeric)."
+          },
+          "selling_plan_ids": {
+            "type": "string",
+            "description": "Only contracts on these selling plans: one numeric id or several separated by commas, from appstle_memberships_list_plan_groups."
+          },
+          "with_deleted_products": {
+            "type": "boolean",
+            "description": "true: only contracts with products that were deleted from the Shopify store."
+          },
+          "email_bounced_or_failed": {
+            "type": "boolean",
+            "description": "true: only contracts whose notification emails bounced or failed."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0.",
+            "default": 0,
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "description": "Items per page (at most 2000).",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort by a database column name and direction, e.g. next_billing_date,asc or created_at,desc (snake_case; a camelCase name returns 400)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contract-details",
+        "queryParams": {
+          "status": "$status",
+          "customerName": "$customer_name",
+          "orderName": "$order_name",
+          "subscriptionContractId": "$subscription_contract_id",
+          "fromCreatedDate": "$created_from",
+          "toCreatedDate": "$created_to",
+          "fromNextDate": "$next_billing_from",
+          "toNextDate": "$next_billing_to",
+          "billingPolicyInterval": "$billing_interval",
+          "billingPolicyIntervalCount": "$billing_interval_count",
+          "planType": "$plan_type",
+          "recordType": "$record_type",
+          "productId": "$product_id",
+          "variantId": "$variant_id",
+          "sellingPlanIds": "$selling_plan_ids",
+          "havingProductsDeletedFromStore": "$with_deleted_products",
+          "emailBouncedOrFailed": "$email_bounced_or_failed",
+          "page": "$page",
+          "size": "$size",
+          "sort": "$sort"
+        },
+        "exposeHeaders": [
+          "x-total-count",
+          "link"
+        ]
+      }
+    },
+    {
+      "name": "appstle_memberships_get_contract",
+      "description": "One membership contract as Shopify holds it now: status, next billing date, billing and delivery policy, lines (with the line ids the line tools need, variant, quantity, price, selling plan), discounts (with discount ids), delivery address, customer and payment method.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contracts/contract-external/{contract_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "appstle_memberships_get_contract_fulfillments",
+      "description": "Fulfillment of the latest order of a membership contract: order name, fulfillment status (FULFILLED, PARTIAL, UNFULFILLED), tracking numbers and links, carrier and the fulfilled line items.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contract-details/subscription-fulfillments/{contract_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "appstle_memberships_get_pending_downgrade",
+      "description": "The scheduled plan downgrade of a membership contract, if any: when it takes effect (waitTillTimestamp), old and new variant, old and new price and the new selling plan. A 404 means no downgrade is pending.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contract-details/{contract_id}/pending-downgrade",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "appstle_memberships_list_past_discount_codes",
+      "description": "Discount codes that were applied to or linked with a membership contract, with code, value, usage limits and expiry as Shopify reports them.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/customer-discount-code-infos/get-past-discounts",
+        "queryParams": {
+          "contractId": "$contract_id"
+        }
+      }
+    },
+    {
+      "name": "appstle_memberships_list_upcoming_orders",
+      "description": "Upcoming membership renewals of the shop, a contract or a customer, by billing date: the Appstle billing attempt id (id), billing date and status (QUEUED, or SKIPPED for skipped ones). The id is what the skip, bill-now, order note and one-time product tools take.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "customer_id": {
+            "type": "integer",
+            "description": "Shopify customer id (numeric, the number at the end of gid://shopify/Customer/...)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-billing-attempts/top-orders",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "customerId": "$customer_id"
+        }
+      }
+    },
+    {
+      "name": "appstle_memberships_list_past_orders",
+      "description": "Past (processed) membership renewals of the shop, a contract or a customer, newest first: successful, failed and skipped billing attempts with order id and name, billing date, status and error. The initial checkout order is not included. The total count is in _headers.x-total-count.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "customer_id": {
+            "type": "integer",
+            "description": "Shopify customer id (numeric, the number at the end of gid://shopify/Customer/...)."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0.",
+            "default": 0,
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "description": "Items per page (at most 2000).",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "sort": {
+            "type": "string",
+            "description": "Tie-break sort on a billing attempt field (case-sensitive camelCase), e.g. billingDate,desc or id,asc."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-billing-attempts/past-orders",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "customerId": "$customer_id",
+          "page": "$page",
+          "size": "$size",
+          "sort": "$sort"
+        },
+        "exposeHeaders": [
+          "x-total-count",
+          "link"
+        ]
+      }
+    },
+    {
+      "name": "appstle_memberships_get_billing_attempts_report",
+      "description": "Billing attempts across the shop with one status, earliest billing date first: SUCCESS (paid renewals), FAILURE (failed payments to recover), QUEUED (scheduled renewals) or SKIPPED. Optionally for one contract. The base for revenue, churn and dunning analysis; the total count is in _headers.x-total-count.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Billing attempt status, usually SUCCESS, FAILURE, QUEUED or SKIPPED."
+          },
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0.",
+            "default": 0,
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "description": "Items per page (at most 2000).",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "sort": {
+            "type": "string",
+            "description": "Tie-break sort on a billing attempt field (case-sensitive camelCase), e.g. billingDate,desc or id,asc."
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-billing-attempts/past-orders/report",
+        "queryParams": {
+          "status": "$status",
+          "contractId": "$contract_id",
+          "page": "$page",
+          "size": "$size",
+          "sort": "$sort"
+        },
+        "exposeHeaders": [
+          "x-total-count",
+          "link"
+        ]
+      }
+    },
+    {
+      "name": "appstle_memberships_get_customer",
+      "description": "One customer as Shopify holds it: name, email, phone, default and other addresses, tags, note, account state and creation date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Shopify customer id (numeric, the number at the end of gid://shopify/Customer/...)."
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-customers/{customer_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "appstle_memberships_list_customer_memberships",
+      "description": "All membership contracts of one customer with full details: status (lowercase active, paused, cancelled, failed or expired), products, billing schedule, next billing date, prices and plan. Use it to check whether a customer is an active member.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Shopify customer id (numeric, the number at the end of gid://shopify/Customer/...)."
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-customers-detail/valid/{customer_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "appstle_memberships_list_customer_contract_ids",
+      "description": "Quick lookup of the membership contract ids of a customer, whatever their status (cancelled, failed and expired ones included). Answers with ids only; use appstle_memberships_list_customer_memberships for status and details.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Shopify customer id (numeric, the number at the end of gid://shopify/Customer/...)."
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-customers/valid/{customer_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "appstle_memberships_list_customer_payment_methods",
+      "description": "A customer's saved payment methods as Shopify has them now: payment method id, card brand, last digits, expiry and whether Shopify revoked it (revokedAt, revokedReason). Useful to explain failed renewals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Shopify customer id (numeric, the number at the end of gid://shopify/Customer/...)."
+          },
+          "include_revoked": {
+            "type": "boolean",
+            "description": "true also lists revoked payment methods.",
+            "default": false
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contract-details/shopify/customer/{customer_id}/payment-methods",
+        "encodePathParams": true,
+        "queryParams": {
+          "allowRevokedMethod": "$include_revoked"
+        }
+      }
+    },
+    {
+      "name": "appstle_memberships_list_plan_groups",
+      "description": "Membership plan groups (Shopify selling plan groups) of the shop with their plans (selling plan ids, billing frequency, discount, prepaid settings) and the products and variants they apply to.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-groups"
+      }
+    },
+    {
+      "name": "appstle_memberships_get_plan_group",
+      "description": "One membership plan group by its Shopify selling plan group id, with its plans and assigned products.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "group_id": {
+            "type": "integer",
+            "description": "Selling plan group id (numeric), from appstle_memberships_list_plan_groups."
+          }
+        },
+        "required": [
+          "group_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-groups/{group_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "appstle_memberships_get_plan_frequencies",
+      "description": "Billing frequencies configured for one or more selling plans: selling plan id, name, interval unit and count, billing and delivery policy. Use it before appstle_memberships_update_billing_interval to offer only frequencies the plan allows.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "selling_plan_ids": {
+            "type": "string",
+            "description": "Selling plan id, or several separated by commas (numeric ids from appstle_memberships_list_plan_groups)."
+          }
+        },
+        "required": [
+          "selling_plan_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contract-details/billing-interval",
+        "queryParams": {
+          "sellingPlanIds": "$selling_plan_ids"
+        }
+      }
+    },
+    {
+      "name": "appstle_memberships_list_one_time_products",
+      "description": "One-time add-on products of a membership contract across its upcoming orders: variant, quantity, price and the billing attempt (order) each one ships with.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contract-one-offs-by-contractId",
+        "queryParams": {
+          "contractId": "$contract_id"
+        }
+      }
+    },
+    {
+      "name": "appstle_memberships_get_portal_link",
+      "description": "Create a link that opens the Memberships customer portal signed in as this customer, without a password (manageSubscriptionLink, tokenExpirationTime; valid for 2 hours). Sensitive: the link works like a password, so give it only to that customer and never post it in shared channels. Needs a Read and Write key; any numeric id gets a link, so use a known customer id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Shopify customer id (numeric, the number at the end of gid://shopify/Customer/...)."
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/manage-subscription-link/{customer_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "appstle_memberships_update_contract_status",
+      "description": "Pause (PAUSED) or resume (ACTIVE) a membership. Paused memberships are not billed until resumed. ACTIVE or PAUSED on a cancelled membership reactivates it, and ACTIVE after a failed renewal charges again at once: read the status first and confirm with the user.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "status": {
+            "type": "string",
+            "description": "PAUSED to pause, ACTIVE to resume.",
+            "enum": [
+              "ACTIVE",
+              "PAUSED"
+            ]
+          }
+        },
+        "required": [
+          "contract_id",
+          "status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-status",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "status": "$status"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_cancel_contract",
+      "description": "Cancel a membership contract in Shopify and Appstle: no further renewals are billed and the store's cancellation email goes out if that template is active. The member keeps access until Appstle removes the plan tags (at once or at the end of the paid period, per store setting). Refused before the minimum cycles are billed. Show the user which contract it is and wait for a yes. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "cancellation_feedback": {
+            "type": "string",
+            "description": "Cancellation reason stored on the contract, e.g. Too expensive."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/api/external/v2/subscription-contracts/{contract_id}",
+        "encodePathParams": true,
+        "queryParams": {
+          "cancellationFeedback": "$cancellation_feedback"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "appstle_memberships_update_next_billing_date",
+      "description": "Move the next billing date of a membership; later dates follow its frequency. The date must be in the future, and paused or cancelled memberships are refused. If a plan upgrade or downgrade is scheduled, Appstle refuses unless cancel_pending_change is true.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "next_billing_date": {
+            "type": "string",
+            "description": "New date in the future, ISO 8601 with time zone, e.g. 2026-11-01T00:00:00Z."
+          },
+          "cancel_pending_change": {
+            "type": "boolean",
+            "description": "true: also cancel a pending scheduled upgrade or downgrade so the date change can go through (default false)."
+          }
+        },
+        "required": [
+          "contract_id",
+          "next_billing_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-billing-date",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "nextBillingDate": "$next_billing_date",
+          "cancelPendingScheduledChange": "$cancel_pending_change"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_update_billing_interval",
+      "description": "Change how often the member is charged, e.g. every 1 MONTH or every 1 YEAR. Billing dates and pricing are recalculated.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "interval_count": {
+            "type": "integer",
+            "description": "Number of units between billings, e.g. 1.",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "interval": {
+            "type": "string",
+            "description": "Interval unit.",
+            "enum": [
+              "DAY",
+              "WEEK",
+              "MONTH",
+              "YEAR"
+            ]
+          }
+        },
+        "required": [
+          "contract_id",
+          "interval_count",
+          "interval"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-billing-interval",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "intervalCount": "$interval_count",
+          "interval": "$interval"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_update_delivery_interval",
+      "description": "Change how often a membership delivers (for prepaid plans this can differ from the billing interval).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "delivery_interval_count": {
+            "type": "integer",
+            "description": "Number of units between deliveries.",
+            "minimum": 1
+          },
+          "delivery_interval": {
+            "type": "string",
+            "description": "Interval unit.",
+            "enum": [
+              "DAY",
+              "WEEK",
+              "MONTH",
+              "YEAR"
+            ]
+          }
+        },
+        "required": [
+          "contract_id",
+          "delivery_interval_count",
+          "delivery_interval"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-delivery-interval",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "deliveryIntervalCount": "$delivery_interval_count",
+          "deliveryInterval": "$delivery_interval"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_skip_order",
+      "description": "Skip one upcoming (QUEUED) renewal by its Appstle billing attempt id: it becomes SKIPPED, nothing is charged and no email is sent, and a new QUEUED renewal is added at the end. Skipping the first upcoming renewal moves the next billing date. For a prepaid membership pass is_prepaid true, the Shopify fulfillment order id as billing_attempt_id and the contract id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "billing_attempt_id": {
+            "type": "integer",
+            "description": "Appstle billing attempt id: the id of a row from appstle_memberships_list_upcoming_orders (not its billingAttemptId field, which is the Shopify id)."
+          },
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id; used only with is_prepaid true, to check that the fulfillment order belongs to it."
+          },
+          "is_prepaid": {
+            "type": "boolean",
+            "description": "true for a prepaid membership (then billing_attempt_id is the Shopify fulfillment order id)."
+          }
+        },
+        "required": [
+          "billing_attempt_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-billing-attempts/skip-order/{billing_attempt_id}",
+        "encodePathParams": true,
+        "queryParams": {
+          "subscriptionContractId": "$contract_id",
+          "isPrepaid": "$is_prepaid"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_bill_order_now",
+      "description": "Charge an upcoming renewal now instead of on its billing date, or retry a failed one. It charges the member's card: confirm with the user first. Processing is asynchronous (status REQUESTING); check the result later with appstle_memberships_list_past_orders. Refused within 24 hours of another billing of the same membership. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "billing_attempt_id": {
+            "type": "integer",
+            "description": "Appstle billing attempt id: the id of a row from appstle_memberships_list_upcoming_orders (bill now) or appstle_memberships_list_past_orders (retry a failure), not its billingAttemptId field."
+          }
+        },
+        "required": [
+          "billing_attempt_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-billing-attempts/attempt-billing/{billing_attempt_id}",
+        "encodePathParams": true
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "appstle_memberships_add_line_item",
+      "description": "Add a product variant to every future renewal of a membership. Refused while the membership is frozen before its minimum cycles.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "variant_id": {
+            "type": "string",
+            "description": "Shopify variant id, numeric or gid://shopify/ProductVariant/..."
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Quantity, 1 to 999.",
+            "minimum": 1,
+            "maximum": 999
+          }
+        },
+        "required": [
+          "contract_id",
+          "variant_id",
+          "quantity"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-add-line-item",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "variantId": "$variant_id",
+          "quantity": "$quantity"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "appstle_memberships_update_line_item",
+      "description": "Change a product line of a membership: quantity, variant and price in one call. Appstle needs all three: read the line with appstle_memberships_get_contract and send the current value for what does not change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "line_id": {
+            "type": "string",
+            "description": "Line id of the product in the contract, the full GraphQL id such as gid://shopify/SubscriptionLine/abc-123, from appstle_memberships_get_contract (lines)."
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "New (or current) quantity.",
+            "minimum": 1,
+            "maximum": 9999
+          },
+          "variant_id": {
+            "type": "string",
+            "description": "New (or current) variant, numeric or gid://shopify/ProductVariant/..."
+          },
+          "price": {
+            "type": "number",
+            "description": "New (or current) price per unit in the shop currency."
+          }
+        },
+        "required": [
+          "contract_id",
+          "line_id",
+          "quantity",
+          "variant_id",
+          "price"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-line-item",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "lineId": "$line_id",
+          "quantity": "$quantity",
+          "variantId": "$variant_id",
+          "price": "$price"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_remove_line_item",
+      "description": "Remove a product line from a membership. Appstle refuses when it would leave the membership empty or below its minimum. Confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "line_id": {
+            "type": "string",
+            "description": "Line id of the product in the contract, the full GraphQL id such as gid://shopify/SubscriptionLine/abc-123, from appstle_memberships_get_contract (lines)."
+          },
+          "remove_discount": {
+            "type": "boolean",
+            "description": "Also remove discounts that apply only to this line."
+          }
+        },
+        "required": [
+          "contract_id",
+          "line_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-remove-line-item",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "lineId": "$line_id",
+          "removeDiscount": "$remove_discount"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_change_plan_variant",
+      "description": "Upgrade or downgrade a membership by replacing a variant with another (keeps the quantity, the new variant's price applies). Identify the old line by old_line_id or old_variant_id. A plan change can charge or refund the member unless skip_billing is true: confirm with the user. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "new_variant_id": {
+            "type": "string",
+            "description": "Variant to switch to, numeric or gid://shopify/ProductVariant/..."
+          },
+          "old_line_id": {
+            "type": "string",
+            "description": "Line id to replace (gid://shopify/SubscriptionLine/...), from appstle_memberships_get_contract. Give this or old_variant_id."
+          },
+          "old_variant_id": {
+            "type": "string",
+            "description": "Variant id to replace. Give this or old_line_id."
+          },
+          "skip_billing": {
+            "type": "boolean",
+            "description": "true: no charge or refund for the plan change (default false)."
+          }
+        },
+        "required": [
+          "contract_id",
+          "new_variant_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contract-update-variant",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "newVariantId": "$new_variant_id",
+          "oldLineId": "$old_line_id",
+          "oldVariantId": "$old_variant_id",
+          "skipBilling": "$skip_billing"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "appstle_memberships_cancel_pending_downgrade",
+      "description": "Cancel the scheduled downgrade of a membership so it stays on its current plan (and price). Check it first with appstle_memberships_get_pending_downgrade. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/api/external/v2/subscription-contract-details/{contract_id}/pending-downgrade",
+        "encodePathParams": true
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "appstle_memberships_update_max_cycles",
+      "description": "Set the maximum number of billing cycles of a membership (the first order counts as cycle 1); leave max_cycles empty to remove the limit. At the limit Appstle stops billing and, depending on a store setting, pauses the membership; a limit already reached can pause it at once. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "max_cycles": {
+            "type": "integer",
+            "description": "Maximum billing cycles, greater than 0. Leave empty to remove the limit.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-max-cycles",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "maxCycles": "$max_cycles"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "appstle_memberships_update_min_cycles",
+      "description": "Set the minimum number of billing cycles a member must pay before cancelling (commitment period); 0 or empty removes it. The customer portal blocks cancellation until it is met. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "min_cycles": {
+            "type": "integer",
+            "description": "Minimum billing cycles; 0 or empty for no minimum.",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-min-cycles",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "minCycles": "$min_cycles"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "appstle_memberships_apply_discount_code",
+      "description": "Apply an existing Shopify discount code to the future renewals of a membership.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "discount_code": {
+            "type": "string",
+            "description": "Active Shopify discount code (case-sensitive)."
+          }
+        },
+        "required": [
+          "contract_id",
+          "discount_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-apply-discount",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "discountCode": "$discount_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "appstle_memberships_add_custom_discount",
+      "description": "Give a membership a manual discount without a code: PERCENTAGE (percentage) or FIXED_AMOUNT (amount off), optionally for a limited number of cycles and per item. Answers with the updated contract.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "discount_type": {
+            "type": "string",
+            "description": "Kind of discount.",
+            "enum": [
+              "PERCENTAGE",
+              "FIXED_AMOUNT"
+            ]
+          },
+          "percentage": {
+            "type": "integer",
+            "description": "Percent off, 1 to 100 (PERCENTAGE).",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "amount": {
+            "type": "number",
+            "description": "Amount off in the shop currency (FIXED_AMOUNT)."
+          },
+          "discount_title": {
+            "type": "string",
+            "description": "Title shown on orders, e.g. Loyalty discount."
+          },
+          "recurring_cycle_limit": {
+            "type": "integer",
+            "description": "Number of billing cycles it applies to; leave empty for no limit."
+          },
+          "applies_on_each_item": {
+            "type": "boolean",
+            "description": "true: per line item; false: on the order."
+          }
+        },
+        "required": [
+          "contract_id",
+          "discount_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-add-discount",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "discountType": "$discount_type",
+          "percentage": "$percentage",
+          "amount": "$amount",
+          "discountTitle": "$discount_title",
+          "recurringCycleLimit": "$recurring_cycle_limit",
+          "appliesOnEachItem": "$applies_on_each_item"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "appstle_memberships_remove_discount",
+      "description": "Remove a discount from a membership; future renewals are priced without it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "discount_id": {
+            "type": "string",
+            "description": "Discount id, the full gid://shopify/SubscriptionManualDiscount/... from appstle_memberships_get_contract (discounts)."
+          }
+        },
+        "required": [
+          "contract_id",
+          "discount_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-remove-discount",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "discountId": "$discount_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_update_shipping_address",
+      "description": "Change the delivery address of a membership for future orders. Send the complete address (first and last name, address1, city, zip, country code at least), not only the changed field: read the current one with appstle_memberships_get_contract. Shipping costs may change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "company": {
+            "type": "string",
+            "description": "Company."
+          },
+          "address1": {
+            "type": "string",
+            "description": "Street and number."
+          },
+          "address2": {
+            "type": "string",
+            "description": "Apartment, suite."
+          },
+          "city": {
+            "type": "string",
+            "description": "City."
+          },
+          "zip": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "province_code": {
+            "type": "string",
+            "description": "Province or state code, e.g. CA."
+          },
+          "country_code": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2 country code, e.g. US."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-shipping-address",
+        "queryParams": {
+          "contractId": "$contract_id"
+        },
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "company": "$company",
+          "address1": "$address1",
+          "address2": "$address2",
+          "city": "$city",
+          "zip": "$zip",
+          "provinceCode": "$province_code",
+          "countryCode": "$country_code",
+          "phone": "$phone"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_update_order_note",
+      "description": "Set the note added to every future order of a membership (empty text clears it).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "order_note": {
+            "type": "string",
+            "description": "Note text."
+          }
+        },
+        "required": [
+          "contract_id",
+          "order_note"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-order-note/{contract_id}",
+        "encodePathParams": true,
+        "queryParams": {
+          "orderNote": "$order_note"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_update_upcoming_order_note",
+      "description": "Set the order note of one upcoming renewal (billing attempt) only; the note is copied to that Shopify order. For a note on every future order use appstle_memberships_update_order_note.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "billing_attempt_id": {
+            "type": "integer",
+            "description": "Appstle billing attempt id: the id of a row from appstle_memberships_list_upcoming_orders (not its billingAttemptId field, which is the Shopify id)."
+          },
+          "order_note": {
+            "type": "string",
+            "description": "Note text."
+          }
+        },
+        "required": [
+          "billing_attempt_id",
+          "order_note"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-billing-attempts-update-order-note/{billing_attempt_id}",
+        "encodePathParams": true,
+        "queryParams": {
+          "orderNote": "$order_note"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "appstle_memberships_add_one_time_product",
+      "description": "Add a product to one upcoming renewal only (not to the recurring membership); it is charged with that order and adding the same variant again raises the quantity. Refused while the membership is frozen before its minimum cycles. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "billing_attempt_id": {
+            "type": "integer",
+            "description": "Appstle billing attempt id: the id of a row from appstle_memberships_list_upcoming_orders (not its billingAttemptId field, which is the Shopify id)."
+          },
+          "variant_id": {
+            "type": "integer",
+            "description": "Shopify variant id (numeric)."
+          },
+          "variant_handle": {
+            "type": "string",
+            "description": "Handle of the product, e.g. tote-bag."
+          }
+        },
+        "required": [
+          "contract_id",
+          "billing_attempt_id",
+          "variant_id",
+          "variant_handle"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contract-one-offs-by-contractId-and-billing-attempt-id",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "billingAttemptId": "$billing_attempt_id",
+          "variantId": "$variant_id",
+          "variantHandle": "$variant_handle"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "appstle_memberships_remove_one_time_product",
+      "description": "Remove a one-time add-on product from one upcoming renewal of a membership. Answers with the remaining one-time products. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          },
+          "billing_attempt_id": {
+            "type": "integer",
+            "description": "Billing attempt (upcoming order) id the product ships with, from appstle_memberships_list_one_time_products."
+          },
+          "variant_id": {
+            "type": "integer",
+            "description": "Shopify variant id of the product to remove."
+          }
+        },
+        "required": [
+          "contract_id",
+          "billing_attempt_id",
+          "variant_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/api/external/v2/subscription-contract-one-offs-by-contractId-and-billing-attempt-id",
+        "queryParams": {
+          "contractId": "$contract_id",
+          "billingAttemptId": "$billing_attempt_id",
+          "variantId": "$variant_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "appstle_memberships_send_payment_method_update_email",
+      "description": "Have Shopify email the member a secure link to update the payment method of a membership (e.g. after a failed renewal). Nothing changes until the member saves new details; a revoked payment method returns 400.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contract_id": {
+            "type": "integer",
+            "description": "Membership contract id (numeric, without the gid://shopify/SubscriptionContract/ prefix), from appstle_memberships_list_contracts."
+          }
+        },
+        "required": [
+          "contract_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/external/v2/subscription-contracts-update-payment-method",
+        "queryParams": {
+          "contractId": "$contract_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "appstle_memberships_email_portal_link",
+      "description": "Email a member a sign-in link (magic link) to the Memberships customer portal, using the store's email template. The customer must have a membership.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Customer email address."
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/external/v2/subscription-contracts-email-magic-link",
+        "queryParams": {
+          "email": "$email"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    }
+  ]
+}
