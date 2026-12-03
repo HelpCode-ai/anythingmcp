@@ -95,7 +95,7 @@ export class DatabaseEngine {
       if (readOnly) {
         this.validateQuery(sql, this.detectDriver(config.baseUrl));
       }
-      this.assertNoDeniedTables(sql, deniedTables);
+      this.assertNoDeniedTables(sql, deniedTables, this.detectDriver(config.baseUrl));
       return this.dispatch(config, sql, [], readOnly);
     }
 
@@ -110,7 +110,7 @@ export class DatabaseEngine {
     if (readOnly) {
       this.validateQuery(sql, driver);
     }
-    this.assertNoDeniedTables(sql, deniedTables);
+    this.assertNoDeniedTables(sql, deniedTables, driver);
     return this.dispatch(config, sql, values, readOnly);
   }
 
@@ -1247,17 +1247,32 @@ export class DatabaseEngine {
    * This is defence in depth against an agent wandering into HR or security
    * tables. The database user's grants remain the boundary.
    */
-  private assertNoDeniedTables(sql: string, denied: RegExp[]): void {
+  /**
+   * Refuse a statement that names a table on the connector's denied-tables
+   * list. The names are read twice: from the generic literal/comment strip
+   * (keeps SAP names such as `"/BIC/AZ"` whole) and from the masking the
+   * target database's own lexer implies (`maskSqlForReadOnlyCheck`, every
+   * backslash reading), so a name that the database reads as code is seen
+   * even where the generic strip took it for a comment or a string (a MySQL
+   * `/*! … *\/` block, a backslash-escaped quote).
+   */
+  private assertNoDeniedTables(sql: string, denied: RegExp[], driver: SqlDriver): void {
     if (denied.length === 0) return;
-    const stripped = this.stripLiteralsAndComments(sql);
-    const tokens = stripped.match(/"(?:[^"]|"")+"|[A-Za-z_/][A-Za-z0-9_/$#]*/g) || [];
-    for (const raw of tokens) {
-      const name = raw.startsWith('"') ? raw.slice(1, -1).replace(/""/g, '"') : raw;
-      if (denied.some((re) => re.test(name))) {
-        throw new Error(
-          `Access to table ${name.toUpperCase()} is blocked by this connector's denied-tables list. ` +
-            'Ask an administrator if you need it.',
-        );
+    const sources = [this.stripLiteralsAndComments(sql)];
+    const readings = driver === 'postgres' || driver === 'mysql' ? [false, true] : [false];
+    for (const backslashEscapes of readings) {
+      sources.push(maskSqlForReadOnlyCheck(sql, driver, backslashEscapes).names);
+    }
+    for (const source of sources) {
+      const tokens = source.match(/"(?:[^"]|"")+"|[A-Za-z_/][A-Za-z0-9_/$#]*/g) || [];
+      for (const raw of tokens) {
+        const name = raw.startsWith('"') ? raw.slice(1, -1).replace(/""/g, '"') : raw;
+        if (denied.some((re) => re.test(name))) {
+          throw new Error(
+            `Access to table ${name.toUpperCase()} is blocked by this connector's denied-tables list. ` +
+              'Ask an administrator if you need it.',
+          );
+        }
       }
     }
   }
@@ -1467,6 +1482,11 @@ const READ_ONLY_BLOCKED_FUNCTIONS: Partial<Record<SqlDriver, string[]>> = {
     'PG_RELOAD_CONF',
     'PG_ROTATE_LOGFILE',
     'QUERY_TO_XML\\w*',
+    // Read tables named in a string literal, out of sight of the
+    // denied-tables list.
+    'TABLE_TO_XML\\w*',
+    'SCHEMA_TO_XML\\w*',
+    'DATABASE_TO_XML\\w*',
     'TS_STAT',
     'TS_REWRITE',
     'CROSSTAB\\d*',
@@ -1517,6 +1537,11 @@ export function maskSqlForReadOnlyCheck(
 ): { code: string; names: string } {
   let code = '';
   let names = '';
+  // Oracle q-quote closers already searched for in vain: the search runs
+  // to the end of the statement, and a later q' of the same kind cannot
+  // find a closer that an earlier one did not (later start, same text), so
+  // a run of unclosed q' tags stays linear instead of searching each time.
+  const missingQuoteClosers = new Set<string>();
   const emit = (c: string, n = c) => {
     code += c;
     names += n;
@@ -1570,12 +1595,13 @@ export function maskSqlForReadOnlyCheck(
         next !== undefined
       ) {
         const close = ({ '[': ']', '{': '}', '(': ')', '<': '>' } as Record<string, string>)[next] ?? next;
-        const end = sql.indexOf(`${close}'`, i + 2);
+        const end = missingQuoteClosers.has(close) ? -1 : sql.indexOf(`${close}'`, i + 2);
         if (end !== -1) {
           i = end + 2;
           emit("''");
           continue;
         }
+        missingQuoteClosers.add(close);
       }
       const escapes =
         backslashEscapes ||
