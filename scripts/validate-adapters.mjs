@@ -109,6 +109,8 @@ function isPlaceholderReferenced(envVar, adapter) {
   if (json.includes(`{{${envVar}}}`) || json.includes(`\${${envVar}}`)) return true;
   // A tool parameter left out takes the variable named in envDefaults.
   if ((adapter.tools || []).some((tool) => Object.values(tool?.endpointMapping?.envDefaults || {}).includes(envVar))) return true;
+  // A tool parameter limited to the values the variable lists (envAllowlist).
+  if ((adapter.tools || []).some((tool) => Object.values(tool?.endpointMapping?.envAllowlist || {}).some((rule) => (typeof rule === 'string' ? rule : rule?.variable) === envVar))) return true;
   // A bearer-token renewal names its optional variables instead of using
   // placeholders (see bearer-token-renewal.service.ts); configIdVar is the
   // Meta Unified Login configuration the sign-in reads (meta-login.util.ts).
@@ -700,6 +702,42 @@ function envDefaultErrors(adapter, tool, base) {
 }
 
 /**
+ * `endpointMapping.envAllowlist` limits a parameter to the values a connector
+ * variable lists (comma-separated): `{ "property_id": "GA4_PROPERTY_IDS" }`, or
+ * `{ "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } }`.
+ * A single value is also the default, so the parameter must be one the tool
+ * has and does not require; the variable must be one the adapter declares and
+ * never a secret, since the allowed values are named in errors and logs
+ * (packages/backend/src/common/env-allowlist.util.ts).
+ */
+const ENV_ALLOWLIST_NORMALIZE = new Set(['digits']);
+function envAllowlistErrors(adapter, tool, base) {
+  const rules = tool.endpointMapping?.envAllowlist;
+  if (rules === undefined) return [];
+  const rule = 'env-allowlist';
+  const at = `${base}.endpointMapping.envAllowlist`;
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
+    return [error(rule, at, 'envAllowlist must map a tool parameter to a variable name', 'Use { "property_id": "GA4_PROPERTY_IDS" }.', 'tools')];
+  }
+  const errors = [];
+  const params = tool.parameters?.properties ?? {};
+  const required = Array.isArray(tool.parameters?.required) ? tool.parameters.required : [];
+  const known = new Set([...declaredVars(adapter), ...Object.keys(adapter.derivedEnvVars ?? {})]);
+  for (const [param, entry] of Object.entries(rules)) {
+    const objectForm = entry && typeof entry === 'object' && !Array.isArray(entry);
+    const variable = typeof entry === 'string' ? entry : objectForm ? entry.variable : undefined;
+    if (!(param in params)) errors.push(error(rule, `${at}.${param}`, `tool "${tool.name}" has no parameter "${param}"`, 'Name a parameter the tool declares.', 'tools'));
+    else if (required.includes(param)) errors.push(error(rule, `${at}.${param}`, `parameter "${param}" of tool "${tool.name}" is required, so a single allowed value can never be its default`, 'Remove it from "required"; the engine asks for it when the list holds no single value.', 'tools'));
+    if (objectForm && entry.normalize !== undefined && !ENV_ALLOWLIST_NORMALIZE.has(entry.normalize)) {
+      errors.push(error(rule, `${at}.${param}.normalize`, `unknown normalize "${entry.normalize}"`, `Use one of: ${[...ENV_ALLOWLIST_NORMALIZE].join(', ')}, or leave it out to compare exactly.`, 'tools'));
+    }
+    const secret = adapter.envVarMeta?.[variable]?.secret === true || adapter.envVarMeta?.[variable]?.kind === 'credential';
+    if (typeof variable !== 'string' || !known.has(variable) || secret) errors.push(error(rule, `${at}.${param}`, `"${variable}" is not a non-secret variable of this adapter`, 'Name a setting the adapter declares in requiredEnvVars or optionalEnvVars; a secret is never used as an allowlist.', 'tools'));
+  }
+  return errors;
+}
+
+/**
  * The GraphQL engine (packages/backend/src/connectors/engines/graphql.engine.ts)
  * builds `variables` from exactly two places: `endpointMapping.queryParams`, one
  * flat entry per variable whose value is `"$param"` or a literal, or the whole
@@ -1148,6 +1186,7 @@ export function validateAdapter(adapter, file, region) {
       errors.push(error('xml-template-blocks', `${base}.endpointMapping.bodyTemplate`, problem, 'Open a block with a parameter name and close it with the same name, on a mapping with bodyEncoding "xml".', 'xml-bodies'));
     }
     errors.push(...envDefaultErrors(adapter, tool, base));
+    errors.push(...envAllowlistErrors(adapter, tool, base));
     if (adapter.connector?.type === 'GRAPHQL') errors.push(...graphqlVariableErrors(adapter, tool, base));
   }
   // Last, so existing warnings keep their order.
