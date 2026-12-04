@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
 import { getAdapter } from '../adapters/catalog';
 import { CatalogResyncService } from './catalog-resync.service';
+import { McpServerService } from '../mcp-server/mcp-server.service';
 
 /**
  * On startup, auto-applies the **safe class** of catalog updates (description /
@@ -14,6 +15,12 @@ import { CatalogResyncService } from './catalog-resync.service';
  * This is what makes adapter fixes like the weclapp filter/description bug
  * self-heal across the fleet without manual DB surgery. Gated by
  * CATALOG_AUTOSYNC (default on); a self-hoster can set it to "false".
+ *
+ * Each synced connector is reloaded into this process's tool registry right
+ * away. The registry is loaded once at boot, and the release's registry
+ * catch-up can run before this scan ends, so without the reload a synced
+ * connector kept serving its old definitions (an old timeout, for example)
+ * until the next restart.
  */
 @Injectable()
 export class CatalogReconciler implements OnApplicationBootstrap {
@@ -23,6 +30,7 @@ export class CatalogReconciler implements OnApplicationBootstrap {
     private readonly prisma: PrismaService,
     private readonly resync: CatalogResyncService,
     private readonly config: ConfigService,
+    private readonly mcpServer: McpServerService,
   ) {}
 
   onApplicationBootstrap() {
@@ -75,6 +83,13 @@ export class CatalogReconciler implements OnApplicationBootstrap {
         if (CatalogResyncService.hasSafeWork(diff)) {
           await this.resync.resync(connector.id, 'safe');
           autoSynced++;
+          // Serve the new definitions now, not after the next restart. The
+          // knowledge graph and live sessions are left alone, as in the
+          // registry catch-up: this runs for many connectors at boot.
+          await this.mcpServer.reloadConnectorTools(connector.id, {
+            syncKg: false,
+            notifySessions: false,
+          });
         }
         if (!diff.isSafeClass) structuralPending++;
       } catch (err: any) {
