@@ -1,0 +1,87 @@
+{
+  "slug": "vpndetection",
+  "name": "VPNDetection",
+  "aliases": [
+    "vpndetection.io"
+  ],
+  "description": "VPN, Tor and privacy relay detection for IP addresses from VPNDetection, with the country, ASN and network owner. Works without an API key; read-only. A paid key adds proxy (residential, datacenter, mobile and public), hosting, CDN and bot flags, the VPN provider and city-level location.",
+  "region": "intl",
+  "category": "enrichment",
+  "icon": "vpndetection",
+  "docsUrl": "https://docs.vpndetection.io/api",
+  "instructions": "## VPNDetection\nThis connector checks IP addresses on **VPNDetection** (`https://api.vpndetection.io`): is it a VPN, a Tor node, a privacy relay such as iCloud Private Relay, and who runs it. Everything is read-only, and both tools work without an API key, within a quota per address ([terms](https://vpndetection.io/terms), [privacy](https://vpndetection.io/privacy)).\n\n**Setup**\nNothing to enter. Run `vpndetection_get_my_ip` to check the connection. A free key from https://app.vpndetection.io/api/keys gives your organization its own quota, and a paid key adds fields: paste it into `VPNDETECTION_API_KEY`, and it is sent as `Authorization: Bearer <key>`.\n\n**Workflow**\n- Is this IP a VPN, a Tor node or a relay, and where is it? `vpndetection_lookup_ip` (IPv4 or IPv6).\n- The server's own IP: `vpndetection_get_my_ip` reports the IP of the AnythingMCP server, not the user's.\n- Is it a residential, datacenter, mobile or public proxy, a hosting provider or a bot? `vpndetection_lookup_ip` with a key.\n\n**Reading the answers**: without a key, an address answers the flags `is_vpn`, `is_tor` (any Tor relay, not only exits), `is_relay` (privacy relays and enterprise web gateways, mostly ordinary users), `is_anycast` and `is_bogon`, with `relay` and `tor` detail, `location` (country and continent codes and names, time zone, currency), `asn` (`asn`, `name`, `domain`, `prefix`, `country`, `rpki_status`) and `hostname` (reverse DNS). A paid key adds the VPN provider in `vpn`, `is_resproxy`, `is_dcproxy`, `is_mobproxy`, `is_pubproxy`, `is_hosting`, `is_cdn`, `is_bot`, `is_carrier`, `is_satellite` and their detail, the ASN's `type`, the company, the abuse contact, and city, region and coordinates. A field that is not in the answer is one the plan does not include; treat it as unknown, never as `false`. Private and reserved addresses answer 200 with `is_bogon: true`. Answers come from VPNDetection's datasets, never from a live connection to the address.\n\n**Errors**: 400 means the input is not a valid IP address; 401 an invalid, revoked or expired key; 429 the allowance or rate limit was reached, and the body says how to go on (a free key, or a later retry).\n",
+  "prerequisites": "None: both tools work without an API key (terms: https://vpndetection.io/terms, privacy: https://vpndetection.io/privacy). A free VPNDetection key gives your organization its own quota, and a paid one adds the proxy, hosting, CDN and bot flags, the VPN provider and city-level location.",
+  "requiredEnvVars": [],
+  "optionalEnvVars": [
+    "VPNDETECTION_API_KEY"
+  ],
+  "envVarMeta": {
+    "VPNDETECTION_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "app.vpndetection.io, API, Keys. It is sent as Authorization: Bearer. Leave empty to use the lookups without a key.",
+      "link": "https://app.vpndetection.io/api/keys",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste only the key, without spaces or a Bearer prefix."
+    }
+  },
+  "verifyHints": {
+    "401": "VPNDetection refused the API key. Check VPNDETECTION_API_KEY, or leave it empty to use the lookups without a key.",
+    "429": "VPNDetection's quota or rate limit was reached. The answer says whether to add a free key or retry later."
+  },
+  "probe": {
+    "tool": "vpndetection_get_my_ip"
+  },
+  "connector": {
+    "name": "VPNDetection API",
+    "type": "REST",
+    "baseUrl": "https://api.vpndetection.io",
+    "authType": "NONE",
+    "headers": {
+      "Accept": "application/json"
+    }
+  },
+  "tools": [
+    {
+      "name": "vpndetection_lookup_ip",
+      "description": "Check an IP address: whether it is a VPN, a Tor node, a privacy relay (such as iCloud Private Relay) or anycast, its country, continent and time zone, the ASN that announces it (number, name, domain, prefix) and its hostname. A paid key adds the VPN provider, flags for residential, datacenter, mobile and public proxies, hosting, CDNs, bots, carrier and satellite networks, the company, the abuse contact and city-level location. Works without a key.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ip": {
+            "type": "string",
+            "description": "IPv4 or IPv6 address, e.g. 8.8.8.8 or 2001:4860:4860::8888.",
+            "pattern": "^[0-9A-Fa-f:.]{2,45}$",
+            "maxLength": 45
+          }
+        },
+        "required": [
+          "ip"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{ip}",
+        "headers": {
+          "Authorization": "Bearer ${VPNDETECTION_API_KEY}"
+        }
+      }
+    },
+    {
+      "name": "vpndetection_get_my_ip",
+      "description": "The same check for the IP address the request comes from (the AnythingMCP server's public IP, not the user's). Works without a key. Use it to check the connection.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/myip",
+        "headers": {
+          "Authorization": "Bearer ${VPNDETECTION_API_KEY}"
+        }
+      }
+    }
+  ]
+}
