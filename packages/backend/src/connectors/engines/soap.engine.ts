@@ -869,8 +869,16 @@ ${paramXml}
       const base = new URL(baseClean);
       const ep = new URL(wsdlEndpoint);
 
-      // If hosts already match, no override needed
-      if (ep.host === base.host) return wsdlEndpoint;
+      if (ep.host === base.host) {
+        // Same host: keep the WSDL address, but follow an https base URL. A
+        // WSDL often still names http://, and the server's redirect to https
+        // turns the POST into a GET that only returns the WSDL.
+        if (ep.protocol === 'http:' && base.protocol === 'https:') {
+          ep.protocol = 'https:';
+          return ep.toString();
+        }
+        return wsdlEndpoint;
+      }
 
       this.logger.debug(
         `Overriding WSDL endpoint host: ${ep.host} → ${base.host}`,

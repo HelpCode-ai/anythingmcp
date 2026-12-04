@@ -92,12 +92,14 @@ SOAP tools use a specific endpoint mapping format:
 |-------|-------------|
 | `method` | SOAP operation name |
 | `path` | SOAP port/binding path |
-| `bodyMapping` | Maps tool params to SOAP envelope parameters |
+| `bodyMapping` | Maps tool params to SOAP envelope parameters. `"$name"` takes the tool parameter `name`; any other value is sent as it is on every call, and `{{VARIABLE}}` inserts a connector variable (for example `"UyeKodu": "{{UYE_KODU}}"` for a member code every operation needs) |
 | `inputElement` | Body element that wraps the parameters, when the WSDL's input element is not named after the operation (set on import) |
 | `inputNamespace` | Namespace of that element, when it differs from the WSDL `targetNamespace` (set on import) |
 | `childElementsQualified` | `false` when the parameter elements carry no namespace: RPC style, or a schema with `elementFormDefault="unqualified"` (the XSD default, common in JAX-WS services) or `form="unqualified"`. The engine then writes `<customerId>` instead of `<tns:customerId>` (set on import; absent: qualified, as WCF needs) |
 | `soapVersion` | `"1.2"` for an operation of a SOAP 1.2 port (set on import; absent: SOAP 1.1) |
 | `elementOrder` | Order of the child elements of complex parameters, by path (`{"address": ["street", "city"]}`), because the schema's `xs:sequence` is order-sensitive and a stored tool does not keep the key order of objects (set on import) |
+
+The call goes to the address the WSDL names for the port, on the host of the connector's base URL. When the WSDL names `http://` and the base URL is `https://` on the same host, the call uses `https://`: a server that redirects http to https would otherwise turn the POST into a GET and answer with the WSDL.
 
 ### Parameter values
 
