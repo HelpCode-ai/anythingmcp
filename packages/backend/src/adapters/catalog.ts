@@ -415,6 +415,7 @@ import * as intruder from './intl/intruder.json';
 import * as invoiceNinja from './intl/invoice-ninja.json';
 import * as invoice123 from './intl/invoice123.json';
 import * as invoiced from './intl/invoiced.json';
+import * as ip2locationIo from './intl/ip2location-io.json';
 import * as ipinfo from './intl/ipinfo.json';
 import * as iterable from './intl/iterable.json';
 import * as jev from './intl/jev.json';
@@ -1709,6 +1710,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   invoiceNinja as unknown as AdapterDefinition,
   invoice123 as unknown as AdapterDefinition,
   invoiced as unknown as AdapterDefinition,
+  ip2locationIo as unknown as AdapterDefinition,
   ipinfo as unknown as AdapterDefinition,
   iterable as unknown as AdapterDefinition,
   jev as unknown as AdapterDefinition,
