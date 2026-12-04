@@ -4808,7 +4808,9 @@ tool call and on "Run test" alike. Values are compared whole after trimming;
 `properties/385356434` and `385-356-434` match `385356434`), and the
 normalised value is what is sent. As with `envDefaults`, the parameter must be
 one the tool declares and does not list in `required`, and the variable a
-non-secret one the adapter declares.
+non-secret one the adapter declares. A write that must always name its target
+sets `"fill": false`: the parameter stays in `required`, a single allowed value
+is never used as its default, and the list is still enforced.
 
 See [connector configuration](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md#connector>)
 and [authentication](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md#authentication>) for the nested connector fields.

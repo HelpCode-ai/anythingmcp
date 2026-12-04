@@ -4,6 +4,7 @@ import { RestEngine } from '../../connectors/engines/rest.engine';
 import { OAuth2TokenService } from '../../connectors/engines/oauth2-token.service';
 import { LoginTokenService } from '../../connectors/engines/login-token.service';
 import { deriveToolAnnotations } from '../../mcp-server/tool-annotations';
+import { applyEnvAllowlist } from '../../common/env-allowlist.util';
 
 /**
  * Two layers of verification for the Google Search Console adapter:
@@ -47,6 +48,7 @@ type Tool = {
     path: string;
     encodePathParams?: boolean;
     staticResponse?: string;
+    envAllowlist?: Record<string, unknown>;
   };
   annotations?: Record<string, unknown>;
 };
@@ -54,6 +56,9 @@ type Tool = {
 const a = adapter as unknown as {
   instructions: string;
   requiredEnvVars: string[];
+  optionalEnvVars?: string[];
+  envVarMeta: Record<string, { kind?: string; secret?: boolean; pattern?: string }>;
+  instructionFacts?: string[];
   connector: {
     baseUrl: string;
     authType: string;
@@ -258,6 +263,54 @@ describe('google-search-console adapter — static spec conformance', () => {
     ].map((m) => m[0]);
     expect(mentioned.length).toBeGreaterThan(10);
     for (const name of mentioned) expect(names).toContain(name);
+  });
+
+  // #1963: GSC_SITE_URLS limits the connector to some properties. Reads may
+  // take a single property as their default; writes always name site_url.
+  describe('property allowlist (GSC_SITE_URLS)', () => {
+    const reads = ['gsc_get_site', 'gsc_query_search_analytics', 'gsc_inspect_url', 'gsc_list_sitemaps', 'gsc_get_sitemap'];
+    const writes = ['gsc_submit_sitemap', 'gsc_delete_sitemap', 'gsc_add_site', 'gsc_remove_site'];
+
+    it('covers every tool that takes site_url', () => {
+      const withSite = a.tools.filter((t) => 'site_url' in (t.parameters.properties ?? {})).map((t) => t.name);
+      expect(withSite.sort()).toEqual([...reads, ...writes].sort());
+      expect(a.optionalEnvVars).toContain('GSC_SITE_URLS');
+      expect(a.envVarMeta.GSC_SITE_URLS.kind).toBe('setting');
+      expect(a.envVarMeta.GSC_SITE_URLS.secret).toBeUndefined();
+      expect(a.instructionFacts?.some((f) => f.includes('{{GSC_SITE_URLS}}'))).toBe(true);
+    });
+
+    it('lets the read tools take a single property as their default', () => {
+      for (const name of reads) {
+        const t = tool(name);
+        expect(`${name}:${(t.parameters.required ?? []).includes('site_url')}`).toBe(`${name}:false`);
+        expect(`${name}:${JSON.stringify(t.endpointMapping.envAllowlist)}`).toBe(`${name}:${JSON.stringify({ site_url: { variable: 'GSC_SITE_URLS' } })}`);
+      }
+      const env = { GSC_SITE_URLS: 'sc-domain:example.org' };
+      expect(applyEnvAllowlist(tool('gsc_list_sitemaps').endpointMapping, {}, env)).toEqual({ site_url: 'sc-domain:example.org' });
+    });
+
+    it('keeps site_url required on every write and never fills it, but still enforces the list', () => {
+      const env = { GSC_SITE_URLS: 'https://www.example.com/' };
+      for (const name of writes) {
+        const t = tool(name);
+        expect(t.parameters.required).toContain('site_url');
+        expect(`${name}:${JSON.stringify(t.endpointMapping.envAllowlist)}`).toBe(
+          `${name}:${JSON.stringify({ site_url: { variable: 'GSC_SITE_URLS', fill: false } })}`,
+        );
+        expect(() => applyEnvAllowlist(t.endpointMapping, { feedpath: 'x' }, env)).toThrow(/"site_url" is required/);
+        expect(() => applyEnvAllowlist(t.endpointMapping, { site_url: 'https://other.example/' }, env)).toThrow(/Allowed: https:\/\/www\.example\.com\//);
+        expect(applyEnvAllowlist(t.endpointMapping, { site_url: 'https://www.example.com/' }, env).site_url).toBe('https://www.example.com/');
+      }
+    });
+
+    it('compares properties exactly: the trailing slash and the domain prefix matter', () => {
+      const mapping = tool('gsc_get_site').endpointMapping;
+      const env = { GSC_SITE_URLS: 'https://www.example.com/' };
+      for (const near of ['https://www.example.com', 'https://example.com/', 'sc-domain:example.com']) {
+        expect(() => applyEnvAllowlist(mapping, { site_url: near }, env)).toThrow(/not allowed/);
+      }
+    });
   });
 
   it('probes the connection on an endpoint every account can read', () => {

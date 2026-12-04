@@ -1015,6 +1015,8 @@ test('envAllowlist must name an optional tool parameter and a declared, non-secr
   assert.match(check({ property: 'OTHER' })[0].message, /not a non-secret variable/);
   assert.match(check({ property: 'GOOD_KEY' })[0].message, /not a non-secret variable/);
   assert.match(check({ property: { normalize: 'digits' } })[0].message, /not a non-secret variable/);
+  assert.deepEqual(check({ property: { variable: 'GOOD_PROPERTIES', fill: false } }, ['property']), []);
+  assert.match(check({ property: { variable: 'GOOD_PROPERTIES', fill: 'no' } })[0].message, /fill must be true or false/);
 });
 
 test('an optional variable named in a tool envAllowlist counts as referenced', () => {
