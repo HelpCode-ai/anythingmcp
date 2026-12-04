@@ -51,7 +51,9 @@
         "properties": {
           "ip": {
             "type": "string",
-            "description": "IPv4 or IPv6 address, e.g. 8.8.8.8 or 2001:4860:4860::8888."
+            "description": "IPv4 or IPv6 address, e.g. 8.8.8.8 or 2001:4860:4860::8888.",
+            "pattern": "^[0-9A-Fa-f:.]{2,45}$",
+            "maxLength": 45
           }
         },
         "required": [

@@ -10,7 +10,12 @@ const a = adapter as unknown as {
     name: string;
     enabled?: boolean;
     parameters?: { properties?: Record<string, unknown>; required?: string[] };
-    endpointMapping: { method: string; path: string; queryParams?: Record<string, string> };
+    endpointMapping: {
+      method: string;
+      path: string;
+      queryParams?: Record<string, string>;
+      bodyMapping?: Record<string, unknown>;
+    };
   }>;
 };
 const tool = (name: string) => {
@@ -60,14 +65,44 @@ describe('sellercloud adapter: static spec conformance', () => {
     expect(a.connector.healthcheckPath).toBe('/api/Warehouses?model.pageSize=1');
   });
 
-  it('is read-only: every tool is a GET and prefixed sellercloud_', () => {
-    expect(a.tools.length).toBeGreaterThanOrEqual(25);
-    expect(a.tools.length).toBeLessThanOrEqual(30);
+  it('reads are GETs; the only writes are the listed everyday updates, none of them a delete, all installed switched off', () => {
+    expect(a.tools.length).toBeGreaterThanOrEqual(45);
+    expect(a.tools.length).toBeLessThanOrEqual(50);
+    const writes: Record<string, string> = {
+      sellercloud_update_product_prices: 'PUT /api/Catalog/Prices',
+      sellercloud_update_product_basic_info: 'PUT /api/Catalog/BasicInfo',
+      sellercloud_update_product_custom_columns: 'PUT /api/Products/CustomColumns',
+      sellercloud_adjust_inventory: 'PUT /api/Inventory/AdjustPhysicalInventory',
+      sellercloud_add_order_note: 'POST /api/Orders/{order_id}/Notes',
+      sellercloud_update_order_shipping_status: 'PUT /api/Orders/ShippingStatus',
+      sellercloud_update_order_status: 'PUT /api/Orders/StatusCode',
+      sellercloud_set_customer_service_status: 'PUT /api/Orders/CustomerServiceStatus',
+      sellercloud_update_purchase_order_items: 'PUT /api/PurchaseOrders/{po_id}/Items',
+      sellercloud_add_rma_note: 'POST /api/Rma/{rma_id}/Notes',
+    };
     for (const t of a.tools) {
-      expect(`${t.name}:${t.endpointMapping.method}`).toBe(`${t.name}:GET`);
       expect(t.name.startsWith('sellercloud_')).toBe(true);
-      expect(t.enabled).toBeUndefined();
+      expect(t.enabled).toBe(writes[t.name] ? false : undefined);
+      const route = `${t.endpointMapping.method} ${t.endpointMapping.path}`;
+      expect(`${t.name}:${route}`).toBe(`${t.name}:${writes[t.name] ?? `GET ${t.endpointMapping.path}`}`);
     }
+  });
+
+  it('cannot void or cancel orders through the status tool', () => {
+    const status = tool('sellercloud_update_order_status').parameters?.properties?.status as { enum: string[] };
+    expect(status.enum).toEqual(['1', '2', '3', '100', '200', '300']);
+    expect(tool('sellercloud_update_order_status').endpointMapping.bodyMapping).toEqual({ Orders: '$order_ids', Status: '$status' });
+  });
+
+  it('sends price and basic-info updates with the documented PascalCase fields', () => {
+    expect(tool('sellercloud_update_product_prices').endpointMapping.bodyMapping).toEqual({
+      ProductID: '$product_id',
+      SitePrice: '$site_price',
+      ChannelsPrices: '$channel_prices',
+    });
+    const basic = tool('sellercloud_update_product_basic_info').endpointMapping.bodyMapping ?? {};
+    expect(basic.ProductID).toBe('$product_id');
+    expect(Object.keys(basic)).toEqual(expect.arrayContaining(['ProductName', 'SitePrice', 'IsActive', 'UPC']));
   });
 
   it('filtered lists page with model.pageNumber and model.pageSize, capped at 50', () => {
@@ -93,6 +128,7 @@ describe('sellercloud adapter: static spec conformance', () => {
       const used = new Set<string>();
       for (const [, p] of m.path.matchAll(/\{(\w+)\}/g)) used.add(p);
       for (const v of Object.values(m.queryParams ?? {})) used.add(String(v).replace(/^\$/, ''));
+      for (const v of Object.values(m.bodyMapping ?? {})) used.add(String(v).replace(/^\$/, ''));
       const props = Object.keys(t.parameters?.properties ?? {});
       for (const p of props) expect(`${t.name}:${p}:${used.has(p)}`).toBe(`${t.name}:${p}:true`);
       for (const p of used) expect(`${t.name}:${p}:${props.includes(p)}`).toBe(`${t.name}:${p}:true`);
@@ -119,18 +155,19 @@ live('sellercloud adapter: live (public Swagger spec of the docs example server)
     swagger = (await res.json()) as Swagger;
   }, 60_000);
 
-  it('every tool maps to a GET in the spec, with query names the spec declares', () => {
+  it('every tool maps to its method in the spec, with query names the spec declares', () => {
     for (const t of a.tools) {
       const specPath = t.endpointMapping.path.replace(/\{\w+\}/g, '{id}');
       const entry =
         swagger.paths[specPath] ??
         Object.entries(swagger.paths).find(([p]) => p.replace(/\{\w+\}/g, '{id}') === specPath)?.[1];
-      expect(`${t.name}:${Boolean(entry?.get)}`).toBe(`${t.name}:true`);
-      const declared = new Set((entry?.get?.parameters ?? []).filter((p) => p.in === 'query').map((p) => p.name));
+      const op = entry?.[t.endpointMapping.method.toLowerCase()];
+      expect(`${t.name}:${Boolean(op)}`).toBe(`${t.name}:true`);
+      const declared = new Set((op?.parameters ?? []).filter((p) => p.in === 'query').map((p) => p.name));
       for (const q of Object.keys(t.endpointMapping.queryParams ?? {})) {
         expect(`${t.name}:${q}:${declared.has(q)}`).toBe(`${t.name}:${q}:true`);
       }
-      for (const p of (entry?.get?.parameters ?? []).filter((x) => x.in === 'query' && x.required)) {
+      for (const p of (op?.parameters ?? []).filter((x) => x.in === 'query' && x.required)) {
         expect(`${t.name}:${p.name}:${p.name in (t.endpointMapping.queryParams ?? {})}`).toBe(`${t.name}:${p.name}:true`);
       }
     }

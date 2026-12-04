@@ -150,6 +150,17 @@ describe('appstle-subscriptions adapter: static spec conformance', () => {
     ['update_shipping_address', { contract_id: C, city: 'Austin' }, 'PUT', '/subscription-contracts-update-shipping-address'],
     ['update_order_note', { contract_id: C, order_note: 'Leave at door' }, 'PUT', `/subscription-contracts-update-order-note/${C}`],
     ['send_payment_method_update_email', { contract_id: C }, 'PUT', '/subscription-contracts-update-payment-method'],
+    ['list_activity_logs', { entity_id: C }, 'GET', '/activity-logs'],
+    ['list_customer_contract_ids', { customer_id: 77 }, 'GET', '/subscription-customers/valid/77'],
+    ['list_one_time_products', { contract_id: C }, 'GET', '/subscription-contract-one-offs-by-contractId'],
+    ['list_next_order_one_time_products', { contract_id: C }, 'GET', '/upcoming-subscription-contract-one-offs-by-contractId'],
+    ['get_selling_plan_frequencies', { selling_plan_ids: '111,222' }, 'GET', '/subscription-contract-details/billing-interval'],
+    ['list_customer_payment_methods', { customer_id: 77 }, 'GET', '/subscription-contract-details/shopify/customer/77/payment-methods'],
+    ['list_quick_checkout_links', {}, 'GET', '/quick-checkout/links'],
+    ['update_upcoming_order_note', { billing_attempt_id: 9, order_note: 'Gift wrap' }, 'PUT', '/subscription-billing-attempts-update-order-note/9'],
+    ['update_frequency_by_selling_plan', { contract_id: C, selling_plan_id: 333 }, 'PUT', '/subscription-contracts-update-frequency-by-selling-plan'],
+    ['email_portal_link', { email: 'ann@example.com' }, 'GET', '/subscription-contracts-email-magic-link'],
+    ['remove_one_time_product', { contract_id: C, billing_attempt_id: 9, variant_id: 42 }, 'DELETE', '/subscription-contract-one-offs-by-contractId-and-billing-attempt-id'],
   ];
 
   it('covers every tool in the table', () => {
@@ -179,6 +190,15 @@ describe('appstle-subscriptions adapter: static spec conformance', () => {
     mockedAxios.mockClear();
     await execute(`${P}cancel_contract`, { contract_id: C, cancellation_feedback: 'Too expensive' });
     expect(sent().params).toEqual({ cancellationFeedback: 'Too expensive' });
+    mockedAxios.mockClear();
+    await execute(`${P}list_activity_logs`, { entity_id: C, event_type: 'CONTRACT_CANCELLED', from_date: '2026-11-01T00:00:00Z' });
+    expect(sent().params).toEqual({ 'entityId.equals': C, 'eventType.equals': 'CONTRACT_CANCELLED', 'createAt.greaterThanOrEqual': '2026-11-01T00:00:00Z', page: 0, size: 20, sort: 'createAt,desc' });
+    mockedAxios.mockClear();
+    await execute(`${P}update_frequency_by_selling_plan`, { contract_id: C, selling_plan_id: 333 });
+    expect(sent().params).toEqual({ contractId: C, sellingPlanId: 333 });
+    mockedAxios.mockClear();
+    await execute(`${P}remove_one_time_product`, { contract_id: C, billing_attempt_id: 9, variant_id: 42 });
+    expect(sent().params).toEqual({ contractId: C, billingAttemptId: 9, variantId: 42 });
   });
 
   it('sends the address fields in the body and the contract id in the query', async () => {
@@ -208,10 +228,19 @@ describe('appstle-subscriptions adapter: static spec conformance', () => {
     }
   });
 
-  it('marks reads read-only, cancel destructive, and installs cancel and bill-now switched off', () => {
-    for (const t of a.tools) expect(`${t.name}:${annotationsOf(t).readOnlyHint === true}`).toBe(`${t.name}:${t.endpointMapping.method === 'GET'}`);
+  it('marks reads read-only, cancel destructive, and installs cancel, bill-now and one-off removal switched off', () => {
+    // The magic-link e-mail is a GET that sends an e-mail, so it is not read-only.
+    const sendsMail = `${P}email_portal_link`;
+    for (const t of a.tools) {
+      const readOnly = t.endpointMapping.method === 'GET' && t.name !== sendsMail;
+      expect(`${t.name}:${annotationsOf(t).readOnlyHint === true}`).toBe(`${t.name}:${readOnly}`);
+    }
     expect(annotationsOf(tool(`${P}cancel_contract`)).destructiveHint).toBe(true);
-    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name).sort()).toEqual([`${P}bill_order_now`, `${P}cancel_contract`]);
+    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name).sort()).toEqual([
+      `${P}bill_order_now`,
+      `${P}cancel_contract`,
+      `${P}remove_one_time_product`,
+    ]);
   });
 
   it('probes with a read tool, names every tool in the instructions, and shares no name with another adapter', () => {

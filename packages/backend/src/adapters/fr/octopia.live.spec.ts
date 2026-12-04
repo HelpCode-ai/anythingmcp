@@ -131,19 +131,22 @@ const WRITES = [
   'octopia_add_offer_requests',
   'octopia_cancel_order',
   'octopia_create_offer_delete_package',
+  'octopia_create_discussion',
   'octopia_create_offer_package',
+  'octopia_mark_message_read',
   'octopia_reply_discussion',
   'octopia_set_discussion_open',
   'octopia_set_order_approval',
   'octopia_ship_order',
   'octopia_submit_offer_package',
+  'octopia_submit_products',
 ];
 
 describe('octopia adapter: static spec conformance', () => {
   beforeEach(() => mockedAxios.mockReset());
 
-  it('is unlisted until it has been run against a real seller account', () => {
-    expect(a.unlisted).toBe(true);
+  it('is listed in the store under fr with the Cdiscount name and icon', () => {
+    expect(a.unlisted).toBeFalsy();
     expect(a.name).toBe('Cdiscount (Octopia)');
     expect(a.aliases).toContain('cdiscount');
     expect(a.region).toBe('fr');
@@ -225,7 +228,7 @@ describe('octopia adapter: static spec conformance', () => {
 
   it('marks reads read-only, asks for confirmation on every write and installs only the delete package switched off', () => {
     for (const t of a.tools) expect(`${t.name}:${annotationsOf(t).readOnlyHint === true}`).toBe(`${t.name}:${t.endpointMapping.method === 'GET'}`);
-    expect(a.tools.filter((t) => t.endpointMapping.method !== 'GET').map((t) => t.name).sort()).toEqual(WRITES);
+    expect(a.tools.filter((t) => t.endpointMapping.method !== 'GET').map((t) => t.name).sort()).toEqual([...WRITES].sort());
     for (const name of WRITES) expect(tool(name).description).toMatch(/get a yes from the user first/);
     expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name)).toEqual(['octopia_create_offer_delete_package']);
   });
@@ -278,6 +281,25 @@ describe('octopia adapter: static spec conformance', () => {
     ['octopia_list_returns', {}, 'GET', '/returns'],
     ['octopia_list_payments', {}, 'GET', '/payments'],
     ['octopia_list_operations', { orderReference: '1601302358PGI56' }, 'GET', '/operations'],
+    ['octopia_count_orders', { status: 'WaitingAcceptance' }, 'GET', '/orders/count'],
+    ['octopia_count_operations', { orderReference: '1601302358PGI56' }, 'GET', '/operations/count'],
+    ['octopia_get_invoice_details', { invoiceId: 1400178408 }, 'GET', '/invoices/1400178408/details'],
+    ['octopia_count_products', {}, 'GET', '/products/count'],
+    ['octopia_list_product_reports', { packageId: '3fa85f64-5717-4562-b3fc-2c963f66afa6' }, 'GET', '/products-integration-reports'],
+    ['octopia_list_categories', {}, 'GET', '/categories'],
+    ['octopia_get_category', { categoryReference: '010H0R' }, 'GET', '/categories/010H0R'],
+    ['octopia_get_category_properties', { categoryReference: '010H0R' }, 'GET', '/categories/010H0R/properties'],
+    ['octopia_list_brands', {}, 'GET', '/brands'],
+    ['octopia_get_seller_addresses', {}, 'GET', '/sellers/addresses'],
+    ['octopia_count_discussions', { isOpen: true }, 'GET', '/discussions/count'],
+    ['octopia_list_discussion_typologies', {}, 'GET', '/typologies'],
+    ['octopia_list_attachments', { discussionId: 'd1' }, 'GET', '/attachments'],
+    ['octopia_get_return', { returnId: 'abbf3123-f914-42d9-ab98-886e731672a5' }, 'GET', '/returns/abbf3123-f914-42d9-ab98-886e731672a5'],
+    ['octopia_list_parcel_trackings', { parcelTrackingNumber: '6A123' }, 'GET', '/parcel-trackings'],
+    ['octopia_list_reports', { countryCode: 'FR' }, 'GET', '/reports'],
+    ['octopia_submit_products', { products: [{ gtin: 3700000000001, title: 'Lampe' }] }, 'POST', '/products-integration'],
+    ['octopia_create_discussion', { orderId: 'SCID1', salesChannel: 'CDISFR', subtypologyCode: 'X', subject: 'Delivery', body: 'Your parcel leaves tomorrow.', receiver: 'Customer' }, 'POST', '/discussions'],
+    ['octopia_mark_message_read', { messageId: 'm1', hasRead: true }, 'PATCH', '/messages/m1'],
   ];
 
   it('lists every tool in the URL table', () => {
@@ -385,6 +407,31 @@ describe('octopia adapter: static spec conformance', () => {
     await call('octopia_list_returns', { status: ['Created', 'Pending'], types: ['Customer'] });
     expect(sent().params).toEqual({ status: ['Created', 'Pending'], types: ['Customer'], limit: 20 });
     expect(sent().paramsSerializer(sent().params)).toBe('status=Created&status=Pending&types=Customer&limit=20');
+  });
+
+  it('submits products in the language header, defaulting to fr-FR for Cdiscount', async () => {
+    mockedAxios.mockResolvedValue({ data: { packageId: 'p1' } });
+    await call('octopia_submit_products', { products: [{ gtin: 3700000000001, title: 'Lampe' }] });
+    expect(header(sent(), 'Accept-Language')).toBe('fr-FR');
+    expect(sent().data).toEqual({ products: [{ gtin: 3700000000001, title: 'Lampe' }] });
+  });
+
+  it('opens a discussion with the message and its receiver nested, as documented', async () => {
+    mockedAxios.mockResolvedValue({ data: {} });
+    await call('octopia_create_discussion', { orderId: 'SCID1', salesChannel: 'CDISFR', subtypologyCode: 'X', subject: 'Delivery', body: 'Your parcel leaves tomorrow.', receiver: 'Customer' });
+    expect(sent().data).toEqual({
+      orderId: 'SCID1',
+      salesChannel: 'CDISFR',
+      subtypologyCode: 'X',
+      subject: 'Delivery',
+      message: { body: 'Your parcel leaves tomorrow.', receiver: 'Customer' },
+    });
+  });
+
+  it('marks a message read with the replace operation on hasRead', async () => {
+    mockedAxios.mockResolvedValue({ data: {} });
+    await call('octopia_mark_message_read', { messageId: 'm1', hasRead: true });
+    expect(sent().data).toEqual([{ opt: 'replace', path: '/hasRead', value: 'true' }]);
   });
 
   it('documents setup, the order workflow, the three-step offer change and the token endpoint', () => {

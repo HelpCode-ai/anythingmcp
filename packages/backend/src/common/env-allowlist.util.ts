@@ -3,6 +3,9 @@
  * tool's `endpointMapping.envAllowlist` asks:
  * `{ "property_id": "GA4_PROPERTY_IDS" }`, or with a normalisation,
  * `{ "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } }`.
+ * `"fill": false` keeps a single allowed value from becoming the default, for
+ * a write that must always name its target (a Search Console sitemap submit
+ * never goes to a site just because it is the only one configured).
  *
  * WHY. One Google login often reaches many GA4 properties (an agency with
  * many clients). A sentence in the instructions ("always use property X") is
@@ -34,6 +37,8 @@ const NORMALIZERS: Record<AllowlistNormalize, (value: string) => string> = {
 interface AllowlistRule {
   variable: string;
   normalize?: AllowlistNormalize;
+  /** false: a left-out value is never filled from a single allowed value. */
+  fill?: false;
 }
 
 /** Raised before any request is sent; `code` reaches the client with the message. */
@@ -52,13 +57,16 @@ export class EnvAllowlistError extends Error {
 export function readAllowlistRule(raw: unknown): AllowlistRule | undefined {
   if (typeof raw === 'string') return raw.trim() ? { variable: raw } : undefined;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const { variable, normalize } = raw as { variable?: unknown; normalize?: unknown };
+  const { variable, normalize, fill } = raw as { variable?: unknown; normalize?: unknown; fill?: unknown };
   if (typeof variable !== 'string' || !variable.trim()) return undefined;
-  if (normalize === undefined) return { variable };
-  if (typeof normalize === 'string' && Object.prototype.hasOwnProperty.call(NORMALIZERS, normalize)) {
-    return { variable, normalize: normalize as AllowlistNormalize };
+  if (fill !== undefined && fill !== true && fill !== false) return undefined;
+  const rule: AllowlistRule = { variable };
+  if (normalize !== undefined) {
+    if (typeof normalize !== 'string' || !Object.prototype.hasOwnProperty.call(NORMALIZERS, normalize)) return undefined;
+    rule.normalize = normalize as AllowlistNormalize;
   }
-  return undefined;
+  if (fill === false) rule.fill = false;
+  return rule;
 }
 
 function normalise(value: string, how: AllowlistNormalize | undefined): string {
@@ -99,14 +107,14 @@ export function applyEnvAllowlist(
     const given = result[param];
 
     if (isLeftOut(given)) {
-      if (allowed.length === 1) {
+      if (allowed.length === 1 && rule.fill !== false) {
         result[param] = allowed[0];
         continue;
       }
       throw new EnvAllowlistError(
         'MISSING_ARGUMENT',
         param,
-        allowed.length === 0
+        allowed.length === 0 || rule.fill === false
           ? `"${param}" is required: pass it in the call (or set one default in the connector setting ${rule.variable}). No request was sent.`
           : `"${param}" is required: this connector is limited to ${allowed.join(', ')} (connector setting ${rule.variable}). Pass one of them. No request was sent.`,
       );

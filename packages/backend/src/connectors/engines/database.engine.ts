@@ -93,9 +93,9 @@ export class DatabaseEngine {
     if (isRawSql) {
       const sql = String(params[rawParamMatch![1]] || '');
       if (readOnly) {
-        this.validateQuery(sql);
+        this.validateQuery(sql, this.detectDriver(config.baseUrl));
       }
-      this.assertNoDeniedTables(sql, deniedTables);
+      this.assertNoDeniedTables(sql, deniedTables, this.detectDriver(config.baseUrl));
       return this.dispatch(config, sql, [], readOnly);
     }
 
@@ -108,9 +108,9 @@ export class DatabaseEngine {
       driver,
     );
     if (readOnly) {
-      this.validateQuery(sql);
+      this.validateQuery(sql, driver);
     }
-    this.assertNoDeniedTables(sql, deniedTables);
+    this.assertNoDeniedTables(sql, deniedTables, driver);
     return this.dispatch(config, sql, values, readOnly);
   }
 
@@ -1173,9 +1173,9 @@ export class DatabaseEngine {
   }
 
   /**
-   * Remove string literals and comments so the read-only lexical checks below
-   * can't be fooled (e.g. `WHERE note = 'a;b'`) nor trip over harmless keyword
-   * substrings inside literals (e.g. `WHERE action = 'DELETE'`).
+   * Remove string literals and comments for the denied-tables check below, so
+   * it does not trip over names inside literals. The read-only checks use the
+   * engine-aware `maskSqlForReadOnlyCheck` instead.
    *
    * Done as a single linear character scan rather than regex: a regex for
    * unterminated block comments backtracks in polynomial time on hostile input
@@ -1247,23 +1247,72 @@ export class DatabaseEngine {
    * This is defence in depth against an agent wandering into HR or security
    * tables. The database user's grants remain the boundary.
    */
-  private assertNoDeniedTables(sql: string, denied: RegExp[]): void {
+  /**
+   * Refuse a statement that names a table on the connector's denied-tables
+   * list. The names are read twice: from the generic literal/comment strip
+   * (keeps SAP names such as `"/BIC/AZ"` whole) and from the masking the
+   * target database's own lexer implies (`maskSqlForReadOnlyCheck`, every
+   * backslash reading), so a name that the database reads as code is seen
+   * even where the generic strip took it for a comment or a string (a MySQL
+   * `/*! … *\/` block, a backslash-escaped quote).
+   */
+  private assertNoDeniedTables(sql: string, denied: RegExp[], driver: SqlDriver): void {
     if (denied.length === 0) return;
-    const stripped = this.stripLiteralsAndComments(sql);
-    const tokens = stripped.match(/"(?:[^"]|"")+"|[A-Za-z_/][A-Za-z0-9_/$#]*/g) || [];
-    for (const raw of tokens) {
-      const name = raw.startsWith('"') ? raw.slice(1, -1).replace(/""/g, '"') : raw;
-      if (denied.some((re) => re.test(name))) {
-        throw new Error(
-          `Access to table ${name.toUpperCase()} is blocked by this connector's denied-tables list. ` +
-            'Ask an administrator if you need it.',
-        );
+    const sources = [this.stripLiteralsAndComments(sql)];
+    const readings = driver === 'postgres' || driver === 'mysql' ? [false, true] : [false];
+    for (const backslashEscapes of readings) {
+      sources.push(maskSqlForReadOnlyCheck(sql, driver, backslashEscapes).names);
+    }
+    for (const source of sources) {
+      const tokens = source.match(/"(?:[^"]|"")+"|[A-Za-z_/][A-Za-z0-9_/$#]*/g) || [];
+      for (const raw of tokens) {
+        const name = raw.startsWith('"') ? raw.slice(1, -1).replace(/""/g, '"') : raw;
+        if (denied.some((re) => re.test(name))) {
+          throw new Error(
+            `Access to table ${name.toUpperCase()} is blocked by this connector's denied-tables list. ` +
+              'Ask an administrator if you need it.',
+          );
+        }
       }
     }
   }
 
-  private validateQuery(sql: string): void {
-    const normalized = this.stripLiteralsAndComments(sql).trim().toUpperCase();
+  /**
+   * The lexical read-only guard. It runs before the read-only session (see
+   * `runPostgres`, `executeMssql`, …) and also covers what that session
+   * cannot: a SQL Server batch (statements need no semicolon there, so
+   * `SELECT 1 COMMIT DELETE FROM t` would end our transaction and write), and
+   * functions that act outside the transaction (PostgreSQL `dblink_exec` opens
+   * its own connection, `pg_read_file` / MySQL `LOAD_FILE()` read server
+   * files, SQL Server `OPENQUERY` reaches a linked server).
+   *
+   * The statement is masked the way the target database lexes it (see
+   * `maskSqlForReadOnlyCheck`). Where the lexing depends on a server setting
+   * (backslash escapes in PostgreSQL and MySQL strings) every reading is
+   * checked, so a quote trick that hides a keyword under one reading is still
+   * caught under the other.
+   */
+  private validateQuery(sql: string, driver: SqlDriver): void {
+    if (sql.length > this.MAX_QUERY_LENGTH) {
+      throw new Error(
+        `Query too long (${sql.length} chars; max ${this.MAX_QUERY_LENGTH}).`,
+      );
+    }
+    const readings =
+      driver === 'postgres' || driver === 'mysql' ? [false, true] : [false];
+    for (const backslashEscapes of readings) {
+      this.checkReadOnlyStatement(
+        maskSqlForReadOnlyCheck(sql, driver, backslashEscapes),
+        driver,
+      );
+    }
+  }
+
+  private checkReadOnlyStatement(
+    masked: { code: string; names: string },
+    driver: SqlDriver,
+  ): void {
+    const normalized = masked.code.trim().toUpperCase();
 
     // Read-only entry points: a plain SELECT, or a WITH (CTE) that ultimately
     // selects. Common Table Expressions are a legitimate read-only construct
@@ -1284,8 +1333,8 @@ export class DatabaseEngine {
 
     // Postgres allows data-modifying CTEs — `WITH x AS (INSERT … RETURNING …)
     // SELECT …`. Those write despite the leading WITH, so block any write
-    // keyword that opens a CTE body. Matching `(\s*<keyword>` keeps this from
-    // flagging ordinary identifiers (`created_at`) or read-only subqueries.
+    // keyword that opens a CTE body. Kept ahead of the general keyword check
+    // below for its more precise message.
     const dataModifyingCte =
       /\(\s*(INSERT|UPDATE|DELETE|MERGE|DROP|TRUNCATE|ALTER|CREATE|GRANT|REVOKE)\b/;
     const cteMatch = normalized.match(dataModifyingCte);
@@ -1300,13 +1349,13 @@ export class DatabaseEngine {
     // `FOR SHARE` (Postgres, MySQL, Oracle, SAP HANA) and MySQL's
     // `LOCK IN SHARE MODE` hold row locks that block the application writing
     // those rows — on an ERP that is the posting run, not a harmless read.
-    if (/\bINTO\b/.test(normalized)) {
+    if (sqlWord('INTO').test(normalized)) {
       throw new Error(
         'SELECT … INTO is blocked: it writes a table or file. Only read-only queries are allowed.',
       );
     }
     if (
-      /\bFOR\s+(NO\s+KEY\s+)?(UPDATE|SHARE|KEY\s+SHARE)\b|\bLOCK\s+IN\s+SHARE\s+MODE\b/.test(
+      sqlWord('FOR\\s+(?:NO\\s+KEY\\s+)?(?:UPDATE|SHARE|KEY\\s+SHARE)|LOCK\\s+IN\\s+SHARE\\s+MODE').test(
         normalized,
       )
     ) {
@@ -1314,8 +1363,331 @@ export class DatabaseEngine {
         'Locking reads (FOR UPDATE / FOR SHARE) are blocked: they hold row locks on the source system. Remove the locking clause.',
       );
     }
+
+    // A data-changing keyword anywhere in the code, not only at the start:
+    // `WITH c AS (SELECT 1) DELETE FROM t` begins with WITH, and SQL Server
+    // runs `SELECT 1 DROP TABLE t` as two statements. Literals, quoted
+    // identifiers and comments are masked, so `updated_at`, `"delete"` or
+    // `'DELETE'` still pass.
+    const keywords =
+      driver === 'mssql'
+        ? [...READ_ONLY_BLOCKED_KEYWORDS, ...MSSQL_BLOCKED_KEYWORDS]
+        : READ_ONLY_BLOCKED_KEYWORDS;
+    const keywordMatch = normalized.match(sqlWord(keywords.join('|')));
+    if (keywordMatch) {
+      throw new Error(
+        `Blocked SQL keyword: ${keywordMatch[0]}. Read-only connectors run a single SELECT; ` +
+          'statements that change data, run procedures or end the transaction are refused anywhere in the query.',
+      );
+    }
+
+    if (driver === 'postgres' && /(?<![A-Z0-9_$])U&""/.test(normalized)) {
+      throw new Error(
+        'Unicode-escaped identifiers (U&"…") are not accepted in read-only queries. Write the name plainly.',
+      );
+    }
+
+    // Functions that act outside the read-only transaction. Quoted names
+    // count too: `"dblink_exec"(…)` calls the same function.
+    const functions = READ_ONLY_BLOCKED_FUNCTIONS[driver];
+    if (functions) {
+      const fnMatch = masked.names.toUpperCase().match(sqlWord(functions.join('|')));
+      if (fnMatch) {
+        throw new Error(
+          `Blocked function in a read-only query: ${fnMatch[0]}. It can act outside the read-only ` +
+            'transaction (another connection, server files, session settings or SQL passed as text).',
+        );
+      }
+    }
   }
 
+}
+
+/**
+ * Keywords refused anywhere in a read-only statement (outside literals,
+ * quoted identifiers and comments). The write statements that can follow a
+ * leading WITH, plus DDL and privilege changes.
+ */
+const READ_ONLY_BLOCKED_KEYWORDS = [
+  'INSERT',
+  'UPDATE',
+  'DELETE',
+  'MERGE',
+  'UPSERT',
+  'TRUNCATE',
+  'DROP',
+  'ALTER',
+  'CREATE',
+  'GRANT',
+  'REVOKE',
+];
+
+/**
+ * SQL Server runs a whole batch, and its statements need no semicolon. These
+ * are T-SQL reserved words, so they cannot be unquoted column names: running
+ * a procedure, ending our always-rolled-back transaction (after which later
+ * statements commit on their own), and server actions no rollback undoes.
+ */
+const MSSQL_BLOCKED_KEYWORDS = [
+  'EXEC',
+  'EXECUTE',
+  'COMMIT',
+  'ROLLBACK',
+  'DENY',
+  'BULK',
+  'BACKUP',
+  'RESTORE',
+  'DBCC',
+  'KILL',
+  'SHUTDOWN',
+  'RECONFIGURE',
+  'CHECKPOINT',
+  'WRITETEXT',
+  'UPDATETEXT',
+];
+
+/**
+ * Functions refused in a read-only statement, per engine (regex fragments,
+ * upper case). They act outside the read-only transaction: a connection of
+ * their own (dblink), server files, session settings, other backends, or
+ * SQL passed as text, which the lexical guard cannot see into.
+ */
+const READ_ONLY_BLOCKED_FUNCTIONS: Partial<Record<SqlDriver, string[]>> = {
+  postgres: [
+    'DBLINK',
+    'DBLINK_EXEC',
+    'DBLINK_CONNECT',
+    'DBLINK_CONNECT_U',
+    'DBLINK_SEND_QUERY',
+    'DBLINK_OPEN',
+    'LO_IMPORT',
+    'LO_EXPORT',
+    'LO_UNLINK',
+    'LO_CREATE',
+    'LO_CREAT',
+    'LO_FROM_BYTEA',
+    'LO_PUT',
+    'SET_CONFIG',
+    'PG_READ_FILE',
+    'PG_READ_BINARY_FILE',
+    'PG_LS_\\w+',
+    'PG_STAT_FILE',
+    'PG_FILE_WRITE',
+    'PG_FILE_RENAME',
+    'PG_FILE_UNLINK',
+    'PG_FILE_SYNC',
+    'PG_LOGDIR_LS',
+    'PG_TERMINATE_BACKEND',
+    'PG_CANCEL_BACKEND',
+    'PG_RELOAD_CONF',
+    'PG_ROTATE_LOGFILE',
+    'QUERY_TO_XML\\w*',
+    // Read tables named in a string literal, out of sight of the
+    // denied-tables list.
+    'TABLE_TO_XML\\w*',
+    'SCHEMA_TO_XML\\w*',
+    'DATABASE_TO_XML\\w*',
+    'TS_STAT',
+    'TS_REWRITE',
+    'CROSSTAB\\d*',
+  ],
+  mysql: ['LOAD_FILE'],
+  mssql: ['OPENROWSET', 'OPENDATASOURCE', 'OPENQUERY'],
+};
+
+/**
+ * A whole SQL word (or one of `alternatives`) in upper-cased, masked SQL.
+ * Only a letter, underscore or `@` before it, or a letter, digit or
+ * underscore after it, makes it part of another name. A digit before it does
+ * not: SQL Server reads `SELECT 1DELETE FROM t` as `SELECT 1` and a DELETE.
+ */
+function sqlWord(alternatives: string): RegExp {
+  return new RegExp(`(?<![A-Z_@])(?:${alternatives})(?![A-Z0-9_])`);
+}
+
+function isSqlIdentifierChar(ch: string | undefined): boolean {
+  return ch !== undefined && /[A-Za-z0-9_$\u0080-￿]/.test(ch);
+}
+
+/**
+ * Mask a statement for the read-only checks the way `driver` lexes it.
+ *
+ * Returns two strings of code: in `code` every string literal is `''`, every
+ * quoted identifier `""` and every comment a space; `names` is the same but
+ * keeps a quoted identifier's text as a bare word, so `"dblink_exec"(…)` is
+ * still seen as that function.
+ *
+ * Where it is unsure, it keeps text as code: that can refuse a harmless
+ * query, never hide a statement. Per engine:
+ * - PostgreSQL: dollar-quoted strings (`$tag$…$tag$`), `E'…'` with backslash
+ *   escapes;
+ * - MySQL / MariaDB: backslash escapes, `#` comments, `--` only before a
+ *   space, `/*! … *\/` and `/*M! … *\/` read as code (MySQL runs them),
+ *   backtick identifiers;
+ * - SQL Server and SQLite: `[bracketed]` identifiers (and backticks on SQLite);
+ * - Oracle: `q'[…]'` quoting.
+ *
+ * `backslashEscapes` reads a backslash as an escape in every string: the
+ * MySQL default and PostgreSQL with `standard_conforming_strings = off`.
+ */
+export function maskSqlForReadOnlyCheck(
+  sql: string,
+  driver: SqlDriver,
+  backslashEscapes: boolean,
+): { code: string; names: string } {
+  let code = '';
+  let names = '';
+  // Oracle q-quote closers already searched for in vain: the search runs
+  // to the end of the statement, and a later q' of the same kind cannot
+  // find a closer that an earlier one did not (later start, same text), so
+  // a run of unclosed q' tags stays linear instead of searching each time.
+  const missingQuoteClosers = new Set<string>();
+  const emit = (c: string, n = c) => {
+    code += c;
+    names += n;
+  };
+  const n = sql.length;
+  let i = 0;
+  while (i < n) {
+    const c = sql[i];
+    const next = sql[i + 1];
+
+    // Line comments. MySQL needs whitespace after `--` (`1--1` is 1 - -1)
+    // and also takes `#`.
+    if (
+      (c === '-' &&
+        next === '-' &&
+        (driver !== 'mysql' || i + 2 >= n || sql.charCodeAt(i + 2) <= 32)) ||
+      (c === '#' && driver === 'mysql')
+    ) {
+      while (i < n && sql[i] !== '\n') i++;
+      emit(' ');
+      continue;
+    }
+
+    if (c === '/' && next === '*') {
+      // MySQL executes the body of `/*! … */` and MariaDB that of `/*M! … */`.
+      const executable =
+        driver === 'mysql' && (sql.startsWith('/*!', i) || sql.startsWith('/*M!', i));
+      if (executable) {
+        i += sql[i + 2] === '!' ? 3 : 4;
+        while (i < n && /[0-9]/.test(sql[i])) i++;
+        emit(' ');
+        continue;
+      }
+      // Not nested: on engines that nest comments this ends early, which
+      // only exposes more text to the checks.
+      i += 2;
+      while (i < n && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      i += 2;
+      emit(' ');
+      continue;
+    }
+
+    if (c === "'") {
+      const prev = sql[i - 1];
+      // Oracle q'<…>' quoting: the body may hold single quotes.
+      if (
+        driver === 'oracle' &&
+        (prev === 'q' || prev === 'Q') &&
+        (!isSqlIdentifierChar(sql[i - 2]) ||
+          ((sql[i - 2] === 'n' || sql[i - 2] === 'N') && !isSqlIdentifierChar(sql[i - 3]))) &&
+        next !== undefined
+      ) {
+        const close = ({ '[': ']', '{': '}', '(': ')', '<': '>' } as Record<string, string>)[next] ?? next;
+        const end = missingQuoteClosers.has(close) ? -1 : sql.indexOf(`${close}'`, i + 2);
+        if (end !== -1) {
+          i = end + 2;
+          emit("''");
+          continue;
+        }
+        missingQuoteClosers.add(close);
+      }
+      const escapes =
+        backslashEscapes ||
+        (driver === 'postgres' &&
+          (prev === 'E' || prev === 'e') &&
+          !isSqlIdentifierChar(sql[i - 2]));
+      i++;
+      while (i < n) {
+        if (escapes && sql[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (sql[i] === "'") {
+          if (sql[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      emit("''");
+      continue;
+    }
+
+    const identifierClose =
+      c === '"'
+        ? '"'
+        : c === '`' && (driver === 'mysql' || driver === 'sqlite')
+          ? '`'
+          : c === '[' && (driver === 'mssql' || driver === 'sqlite')
+            ? ']'
+            : undefined;
+    if (identifierClose) {
+      // MySQL reads "…" as a string with backslash escapes (or, with
+      // ANSI_QUOTES, as an identifier); masking it either way is the same.
+      const escapes = c === '"' && driver === 'mysql' && backslashEscapes;
+      let text = '';
+      i++;
+      while (i < n) {
+        if (escapes && sql[i] === '\\') {
+          text += sql[i + 1] ?? '';
+          i += 2;
+          continue;
+        }
+        if (sql[i] === identifierClose) {
+          if (sql[i + 1] === identifierClose) {
+            text += identifierClose;
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        text += sql[i];
+        i++;
+      }
+      emit('""', ` ${text.replace(/[^A-Za-z0-9_]/g, '_')} `);
+      continue;
+    }
+
+    // PostgreSQL dollar quoting. `$1` is a parameter and `a$b` an identifier.
+    if (c === '$' && driver === 'postgres' && !isSqlIdentifierChar(sql[i - 1])) {
+      const tag = /^\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/.exec(
+        sql.slice(i, i + 64),
+      );
+      if (tag) {
+        const end = sql.indexOf(tag[0], i + tag[0].length);
+        if (end === -1) {
+          // PostgreSQL refuses it too. Stopping here also keeps the scan
+          // linear: many unclosed tags would each search to the end.
+          throw new Error(
+            `Unterminated dollar-quoted string (${tag[0]} … ${tag[0]}). Close it or use single quotes.`,
+          );
+        }
+        i = end + tag[0].length;
+        emit("''");
+        continue;
+      }
+    }
+
+    emit(c);
+    i++;
+  }
+  return { code, names };
 }
 
 /**

@@ -1,0 +1,1292 @@
+{
+  "slug": "minicrm",
+  "name": "MiniCRM",
+  "aliases": [
+    "MiniCRM R3",
+    "minicrm.hu",
+    "minicrm.ro"
+  ],
+  "description": "Let your AI work with MiniCRM: find and update cards, their to-dos, e-mails and status history, companies, persons and addresses, read field schemas and templates, and list issued invoices and offers. System ID and REST API key.",
+  "instructions": "## MiniCRM\nThis connector works with the **MiniCRM REST API (R3)** (`https://r3.minicrm.hu/Api`) of one MiniCRM system, the Hungarian and Romanian CRM for small businesses: cards (MiniCRM's opportunity cards, tickets and other records, called projects in the API), their to-dos, e-mails, status history and connections, companies and persons with their addresses, the field schemas, templates, and the issued invoices, offers and orders of the item-based modules. Moving a card to the trash is included but switched off at install.\n\n**Setup (about 3 minutes)**\n1. Sign in to MiniCRM as an administrator. The **System ID** is the number right after the domain in the browser's address bar, e.g. `51546` in `https://r3.minicrm.hu/51546/`.\n2. Open **Settings**, then **System**, and generate a **REST API key** (only administrators can). MiniCRM shows the key only once; generating a new key invalidates the old one.\n3. Paste the System ID into `MINICRM_SYSTEM_ID` and the key into `MINICRM_API_KEY`. They are sent as HTTP Basic credentials. The REST API is part of the paid MiniCRM plans; after a downgrade to a plan without it every call is refused.\n\n**Where to start**: `minicrm_list_modules` lists the modules (Sales, Helpdesk, Invoice ...) with the ids the card tools take as category_id. `minicrm_get_card_fields` shows the fields and statuses of a module, `minicrm_find_cards` finds cards and `minicrm_get_card` reads one.\n\n**Cards**: `minicrm_list_modules`, `minicrm_get_card_fields`, `minicrm_find_cards`, `minicrm_get_card`, `minicrm_create_card`, `minicrm_edit_card`, `minicrm_get_card_status_history`, `minicrm_list_card_emails`, `minicrm_list_card_connections`, `minicrm_connect_cards`, `minicrm_list_templates`, `minicrm_get_template`.\n\n**To-dos**: `minicrm_list_card_todos`, `minicrm_get_todo_details`, `minicrm_add_todo`, `minicrm_edit_todo`. A to-do always belongs to a card; close it with status Closed. Closed to-dos cannot be reopened or changed through the API.\n\n**Companies and persons**: `minicrm_find_contacts`, `minicrm_get_contact_details`, `minicrm_get_contact_fields`, `minicrm_add_company`, `minicrm_add_person`, `minicrm_edit_contact`, `minicrm_list_addresses`, `minicrm_get_address`, `minicrm_add_address`, `minicrm_edit_address`. A new deal takes three steps: the company (`minicrm_add_company`), the person in it (`minicrm_add_person` with business_id) and the card for the person (`minicrm_create_card` with contact_id). Search first to avoid duplicates.\n\n**Documents** (only with the invoicing, offer or order modules): `minicrm_list_issued_invoices`, `minicrm_get_invoice`, `minicrm_list_issued_offers`, `minicrm_get_order`. Only issued documents are listed, and orders cannot be listed at all.\n\n**Switched off at install**: `minicrm_trash_card` (moves a card to the trash).\n\n**Field notes**\n- Field names are case-sensitive and differ between systems: custom fields have names such as `Enum1221` or `AutoSalesV3_Qualification`. Read them with the schema tools and pass them in `fields` (writes) or `field_filters` (searches).\n- Dropdowns, statuses and the responsible user take an existing value only, either its label as shown in MiniCRM or its id. Values cannot be created through the API; an unknown value is refused with HTTP 400 and a plain-text message.\n- Search answers are objects keyed by id with a few basic fields; read the full record with the get tools. 100 results per page, and `page` counts from 0.\n- Dates are `yyyy-mm-dd hh:mm:ss` in Hungarian time (Europe/Budapest).\n- MiniCRM allows 60 requests per minute on the R3 endpoints and answers 429 above that; the invoice endpoints have no limit.\n- Companies and addresses cannot be deleted through the API, and persons cannot move to another company.",
+  "region": "intl",
+  "category": "crm",
+  "icon": "minicrm",
+  "docsUrl": "https://www.minicrm.io/help/api/",
+  "prerequisites": "A MiniCRM system on a plan that includes the REST API, and an administrator who generates the REST API key under Settings, System. About 3 minutes.",
+  "requiredEnvVars": [
+    "MINICRM_SYSTEM_ID",
+    "MINICRM_API_KEY"
+  ],
+  "envVarMeta": {
+    "MINICRM_SYSTEM_ID": {
+      "label": "System ID",
+      "kind": "credential",
+      "help": "The number right after the domain in MiniCRM's address bar, e.g. 51546 in r3.minicrm.hu/51546/.",
+      "link": "https://r3.minicrm.hu/",
+      "example": "51546",
+      "pattern": "^[0-9]{3,8}$",
+      "patternMessage": "The System ID is a number such as 51546."
+    },
+    "MINICRM_API_KEY": {
+      "label": "REST API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "MiniCRM, Settings, System: generate a REST API key (administrators only). It is shown once; a new key replaces the old one.",
+      "link": "https://www.minicrm.io/help/api/",
+      "pattern": "^\\S{8,200}$",
+      "patternMessage": "Paste the key only, without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "MiniCRM refused the System ID and API key. Check the System ID in the address bar, generate a new REST API key under Settings, System, and make sure the plan includes the REST API.",
+    "400": "MiniCRM refused the request. Field names are case-sensitive and dropdowns only take existing values: check them with minicrm_get_card_fields or minicrm_get_contact_fields.",
+    "404": "MiniCRM found nothing at that address or id. Check the id, or the plan no longer includes the REST API.",
+    "rate_limited": "MiniCRM allows 60 requests per minute. Wait a minute and ask for fewer pages."
+  },
+  "probe": {
+    "tool": "minicrm_list_modules"
+  },
+  "connector": {
+    "name": "MiniCRM REST API (R3)",
+    "type": "REST",
+    "baseUrl": "https://r3.minicrm.hu/Api",
+    "authType": "BASIC_AUTH",
+    "authConfig": {
+      "username": "{{MINICRM_SYSTEM_ID}}",
+      "password": "{{MINICRM_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "minicrm_list_modules",
+      "description": "List the modules of the MiniCRM system (MiniCRM calls them products; the API calls them categories), such as Sales, Helpdesk, Invoice or Order: an object of module id to name. Every card belongs to one module, and the id is the category_id the card tools need. With detailed set to 1 each module also has Id, OrderId, Name, Type, SenderName, SenderEmail and Phone. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "detailed": {
+            "type": "integer",
+            "description": "1 returns the details of each module instead of only the names.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/Category",
+        "queryParams": {
+          "Detailed": "$detailed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_get_card_fields",
+      "description": "Read the fields of the cards of one module: an object of field name to type (Text(512), Int, DateTime, Boolean and so on) or, for dropdowns and statuses, an object of value id to label. Use it before creating or editing a card or filtering cards on a field, because field names are case-sensitive and dropdowns only take listed values. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "description": "Module id (from minicrm_list_modules).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "category_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/Schema/Project/{category_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_get_contact_fields",
+      "description": "Read the fields of company cards (Business) or person cards (Person): an object of field name to type or, for dropdowns, an object of value id to label, including the custom fields of this system. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_type": {
+            "type": "string",
+            "description": "Business for companies, Person for contact persons.",
+            "enum": [
+              "Business",
+              "Person"
+            ]
+          }
+        },
+        "required": [
+          "contact_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/Schema/{contact_type}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_find_cards",
+      "description": "Search the cards (opportunity cards, tickets, orders and so on: the API calls them projects) of the system. Answers Count (all matches) and Results, keyed by card id, with Id, Name, Url, ContactId, BusinessId, StatusId, UserId and Deleted only; read a card with minicrm_get_card for all its fields. Filters combine. 100 results per page, page counted from 0. Read-only. MiniCRM answers 400 to a search without any filter: pass at least one (for example category_id from minicrm_list_modules, or updated_since).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "description": "Only cards of this module (from minicrm_list_modules).",
+            "minimum": 1
+          },
+          "main_contact_id": {
+            "type": "integer",
+            "description": "Only cards of this company or person (its contact id). A company id also returns the cards of its persons.",
+            "minimum": 1
+          },
+          "status_id": {
+            "type": "integer",
+            "description": "Only cards in this status (status ids are in minicrm_get_card_fields under StatusId).",
+            "minimum": 1
+          },
+          "status_group": {
+            "type": "string",
+            "description": "Only cards whose status is in this group.",
+            "enum": [
+              "Lead",
+              "Open",
+              "Success",
+              "Failed"
+            ]
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "Only cards of this responsible user (user id).",
+            "minimum": 1
+          },
+          "updated_since": {
+            "type": "string",
+            "description": "Only items changed since this moment, `yyyy-mm-dd` or `yyyy-mm-dd hh:mm:ss` in Hungarian time (Europe/Budapest)."
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "Only cards changed at this moment or on this day, `yyyy-mm-dd` or `yyyy-mm-dd hh:mm:ss`, Hungarian time."
+          },
+          "deleted": {
+            "type": "integer",
+            "description": "1 lists the cards in the trash of the module instead of the active ones (needs category_id).",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "field_filters": {
+            "type": "object",
+            "description": "Filter on further fields, as field name and value, e.g. `{\"Enum1221\": \"Facebook\"}` or `{\"RevenueEur\": 20000}`. Field names are case-sensitive and come from minicrm_get_card_fields (cards) or minicrm_get_contact_fields (companies and persons)."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page to return, counted from 0. MiniCRM returns 100 results per page; Count in the answer is the total number of matches.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/Project",
+        "queryParams": {
+          "CategoryId": "$category_id",
+          "MainContactId": "$main_contact_id",
+          "StatusId": "$status_id",
+          "StatusGroup": "$status_group",
+          "UserId": "$user_id",
+          "UpdatedSince": "$updated_since",
+          "UpdatedAt": "$updated_at",
+          "Deleted": "$deleted",
+          "Page": "$page",
+          "__merge": "$field_filters"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_get_card",
+      "description": "Read one card with all its fields: Id, CategoryId, ContactId, BusinessId, UserId (the responsible user), Name, StatusId, StatusUpdatedAt, IsPrivate, Deleted, CreatedBy, CreatedAt, UpdatedBy, UpdatedAt, ProjectEmail (mail sent there is archived on the card), ProjectHash and every custom field of the module by its name (values as labels). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Card id (from minicrm_find_cards or the card's address in MiniCRM).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/Project/{card_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_create_card",
+      "description": "Create a card in a module, for a person or company that already exists (create it first with minicrm_add_person or minicrm_add_company). Which fields are required depends on the module and status: check the card form in MiniCRM. Answers the new card's Id. If user_id names no active user, MiniCRM still saves the card and picks a responsible user itself.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "description": "Module of the new card (from minicrm_list_modules).",
+            "minimum": 1
+          },
+          "contact_id": {
+            "type": "integer",
+            "description": "Main contact of the card: a person id, or a company id when the company has no persons.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the card."
+          },
+          "status_id": {
+            "type": "string",
+            "description": "Status: its id or its label exactly as shown in MiniCRM (from minicrm_get_card_fields)."
+          },
+          "user_id": {
+            "type": "string",
+            "description": "Responsible user: the user id or the user's name exactly as in MiniCRM."
+          },
+          "fields": {
+            "type": "object",
+            "description": "Further fields to set on the card, as field name and value, e.g. `{\"AutoSalesV3_Qualification\": \"VIP\"}`. Names are case-sensitive and come from the schema tools; a dropdown takes one of its listed values (the label or its id). A file field takes a public URL of the file (several URLs separated by commas)."
+          }
+        },
+        "required": [
+          "category_id",
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/Project",
+        "bodyMapping": {
+          "CategoryId": "$category_id",
+          "ContactId": "$contact_id",
+          "Name": "$name",
+          "StatusId": "$status_id",
+          "UserId": "$user_id",
+          "__merge": "$fields"
+        }
+      }
+    },
+    {
+      "name": "minicrm_edit_card",
+      "description": "Change fields of a card: status, responsible user, name, main contact or any custom field. Send only what changes. Moving a card to another person of another company needs both contact_id and business_id. A dropdown value that does not exist is refused with HTTP 400 and a plain-text message naming the field. Answers the card's Id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Card id.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "New name of the card."
+          },
+          "status_id": {
+            "type": "string",
+            "description": "New status: its id or its label exactly as shown in MiniCRM."
+          },
+          "user_id": {
+            "type": "string",
+            "description": "New responsible user: the user id or the user's name exactly as in MiniCRM."
+          },
+          "contact_id": {
+            "type": "integer",
+            "description": "New main contact (person id).",
+            "minimum": 1
+          },
+          "business_id": {
+            "type": "integer",
+            "description": "Company of the new main contact, when it is another company.",
+            "minimum": 1
+          },
+          "fields": {
+            "type": "object",
+            "description": "Further fields to set on the card, as field name and value, e.g. `{\"AutoSalesV3_Qualification\": \"VIP\"}`. Names are case-sensitive and come from the schema tools; a dropdown takes one of its listed values (the label or its id). A file field takes a public URL of the file (several URLs separated by commas)."
+          }
+        },
+        "required": [
+          "card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/Project/{card_id}",
+        "bodyMapping": {
+          "Name": "$name",
+          "StatusId": "$status_id",
+          "UserId": "$user_id",
+          "ContactId": "$contact_id",
+          "BusinessId": "$business_id",
+          "__merge": "$fields"
+        }
+      }
+    },
+    {
+      "name": "minicrm_trash_card",
+      "description": "Move a card to the trash of its module (Deleted set to 1). It can be restored in MiniCRM or with minicrm_edit_card and the field Deleted set to 0; permanent deletion is only possible in MiniCRM itself. Switched off at install.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Card id to move to the trash.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/Project/{card_id}",
+        "bodyMapping": {
+          "Deleted": 1
+        }
+      }
+    },
+    {
+      "name": "minicrm_get_card_status_history",
+      "description": "Read the status changes of a card, newest first: Count and Results with Id, UserId, ClosedAt (when the status changed), Status_Old_Id, Status_Old_Name, Status_New_Id and Status_New_Name. Not available for cards in the trash. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Card id.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/ProjectHistory/{card_id}",
+        "queryParams": {
+          "Type": "StatusHistory"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_list_card_emails",
+      "description": "List the e-mails sent from or archived on a card: Id, TemplateId, From, To, Subject, Body, Status, CreatedAt, OpenedAt, ClickedAt and UnsubscribedDate. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Card id.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/EmailList/{card_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_list_card_connections",
+      "description": "List the cards connected to a card (for example an order linked to its sales card): TotalCount, Page, ItemPerPage and Connections with ProjectId, ProjectName, Description, CategoryId, StatusId and MainContactId of each connected card. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Card whose connections to list.",
+            "minimum": 1
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page to return, counted from 0. MiniCRM returns 100 results per page; Count in the answer is the total number of matches.",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/ListProjectConnection",
+        "queryParams": {
+          "FromProjectId": "$card_id",
+          "Page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_connect_cards",
+      "description": "Connect two cards, so each shows the other under its connections. Answers the connected card: ProjectId, ProjectName, Description, CategoryId, StatusId and MainContactId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from_card_id": {
+            "type": "integer",
+            "description": "Card to connect from.",
+            "minimum": 1
+          },
+          "to_card_id": {
+            "type": "integer",
+            "description": "Card to connect to.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "from_card_id",
+          "to_card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/CreateProjectConnection",
+        "bodyMapping": {
+          "FromProjectId": "$from_card_id",
+          "ToProjectId": "$to_card_id"
+        }
+      }
+    },
+    {
+      "name": "minicrm_list_card_todos",
+      "description": "List the to-dos (tasks) of a card: Count and Results with Id, Status (Open or Closed), Comment, Deadline, UserId and Type. Read one with minicrm_get_todo_details for notes, members and attachments. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Card id.",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "description": "Open, Closed or All (default: what MiniCRM returns without a filter).",
+            "enum": [
+              "Open",
+              "Closed",
+              "All"
+            ]
+          }
+        },
+        "required": [
+          "card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/ToDoList/{card_id}",
+        "queryParams": {
+          "Status": "$status"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_get_todo_details",
+      "description": "Read one to-do: Id, ProjectId (its card), UserId (responsible), ContactId, AddressId, Type, Status, Mode (Task or Email), Deadline, Duration and Reminder (minutes), Comment, CreatedBy, CreatedAt, UpdatedAt, ClosedBy, ClosedAt, Attachments, Members and Notes (the comments written on it). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "todo_id": {
+            "type": "integer",
+            "description": "To-do id (from minicrm_list_card_todos).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "todo_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/ToDo/{todo_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_add_todo",
+      "description": "Create a to-do (task) on a card for a user. Recurring to-dos cannot be created through the API. Answers the new to-do's Id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "integer",
+            "description": "Card the to-do belongs to. Cannot be changed later.",
+            "minimum": 1
+          },
+          "comment": {
+            "type": "string",
+            "description": "Text of the to-do."
+          },
+          "user_id": {
+            "type": "string",
+            "description": "Responsible user: the user id or the user's name exactly as in MiniCRM."
+          },
+          "deadline": {
+            "type": "string",
+            "description": "Due date, `yyyy-mm-dd hh:mm:ss` in Hungarian time."
+          },
+          "type": {
+            "type": "string",
+            "description": "To-do type as named in the module, e.g. Call (optional)."
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Planned duration in minutes.",
+            "minimum": 0
+          },
+          "reminder": {
+            "type": "integer",
+            "description": "Calendar reminder this many minutes before the deadline (needs a connected Google or Outlook calendar).",
+            "minimum": 0
+          },
+          "address_id": {
+            "type": "integer",
+            "description": "Address of the to-do (from minicrm_list_addresses).",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "description": "Open (default) or Closed, to log a task that is already done.",
+            "enum": [
+              "Open",
+              "Closed"
+            ],
+            "default": "Open"
+          },
+          "attachments": {
+            "type": "string",
+            "description": "Public URL of a file to attach; several URLs separated by commas without spaces."
+          }
+        },
+        "required": [
+          "card_id",
+          "comment"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/ToDo/",
+        "bodyMapping": {
+          "ProjectId": "$card_id",
+          "Comment": "$comment",
+          "UserId": "$user_id",
+          "Deadline": "$deadline",
+          "Type": "$type",
+          "Duration": "$duration",
+          "Reminder": "$reminder",
+          "AddressId": "$address_id",
+          "Status": "$status",
+          "Attachments": "$attachments"
+        }
+      }
+    },
+    {
+      "name": "minicrm_edit_todo",
+      "description": "Change an open to-do: text, deadline, responsible user, duration, reminder or attachments, or close it with status Closed. Closed to-dos cannot be changed or reopened through the API. Send only what changes. Answers the to-do's Id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "todo_id": {
+            "type": "integer",
+            "description": "To-do id.",
+            "minimum": 1
+          },
+          "comment": {
+            "type": "string",
+            "description": "New text."
+          },
+          "user_id": {
+            "type": "string",
+            "description": "New responsible user: id or name exactly as in MiniCRM."
+          },
+          "deadline": {
+            "type": "string",
+            "description": "New due date, `yyyy-mm-dd hh:mm:ss` in Hungarian time."
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Planned duration in minutes.",
+            "minimum": 0
+          },
+          "reminder": {
+            "type": "integer",
+            "description": "Reminder in minutes before the deadline.",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "description": "Closed closes the to-do.",
+            "enum": [
+              "Open",
+              "Closed"
+            ]
+          },
+          "attachments": {
+            "type": "string",
+            "description": "Public URL of a file to attach; several separated by commas without spaces."
+          }
+        },
+        "required": [
+          "todo_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/ToDo/{todo_id}",
+        "bodyMapping": {
+          "Comment": "$comment",
+          "UserId": "$user_id",
+          "Deadline": "$deadline",
+          "Duration": "$duration",
+          "Reminder": "$reminder",
+          "Status": "$status",
+          "Attachments": "$attachments"
+        }
+      }
+    },
+    {
+      "name": "minicrm_find_contacts",
+      "description": "Search companies and persons. Answers Count and Results, keyed by id, with Id, Name, Type (Business for a company, Person for a person), Email, Phone and, for persons, BusinessId (their company). name matches part of the name; query matches a whole word in any text field, ignoring case and accents. Filters combine; 100 results per page, page counted from 0. Read-only. MiniCRM answers 400 to a search without any filter: pass at least one (for example category_id from minicrm_list_modules, or updated_since).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Part of the company or person name."
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail address."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number as stored, e.g. +36301234567."
+          },
+          "query": {
+            "type": "string",
+            "description": "A whole word searched in every text field of the card."
+          },
+          "main_contact_id": {
+            "type": "integer",
+            "description": "A company id: returns the company and all its persons.",
+            "minimum": 1
+          },
+          "updated_since": {
+            "type": "string",
+            "description": "Only items changed since this moment, `yyyy-mm-dd` or `yyyy-mm-dd hh:mm:ss` in Hungarian time (Europe/Budapest)."
+          },
+          "field_filters": {
+            "type": "object",
+            "description": "Filter on further fields, as field name and value, e.g. `{\"Enum1221\": \"Facebook\"}` or `{\"RevenueEur\": 20000}`. Field names are case-sensitive and come from minicrm_get_card_fields (cards) or minicrm_get_contact_fields (companies and persons)."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page to return, counted from 0. MiniCRM returns 100 results per page; Count in the answer is the total number of matches.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/Contact",
+        "queryParams": {
+          "Name": "$name",
+          "Email": "$email",
+          "Phone": "$phone",
+          "Query": "$query",
+          "MainContactId": "$main_contact_id",
+          "UpdatedSince": "$updated_since",
+          "Page": "$page",
+          "__merge": "$field_filters"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_get_contact_details",
+      "description": "Read one company or person with all its fields. A company has Name, Email, Phone, Description, VatNumber, EUVatNumber, RegistrationNumber, BankAccount, Industry, Region, Employees, YearlyRevenue and Tags; a person has FirstName, LastName, Email, Phone, Position, BusinessId and Tags; both carry CreatedAt, UpdatedAt, Deleted and the custom fields of this system. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Company or person id (from minicrm_find_contacts or a card's ContactId and BusinessId).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/Contact/{contact_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_add_company",
+      "description": "Create a company card (Type Business). Search with minicrm_find_contacts first to avoid duplicates. Answers the new company's Id, which minicrm_add_person takes as business_id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Company name."
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail address."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number."
+          },
+          "vat_number": {
+            "type": "string",
+            "description": "Tax number."
+          },
+          "description": {
+            "type": "string",
+            "description": "Free text description."
+          },
+          "fields": {
+            "type": "object",
+            "description": "Further fields to set on the company, as field name and value, e.g. `{\"AutoSalesV3_Qualification\": \"VIP\"}`. Names are case-sensitive and come from the schema tools; a dropdown takes one of its listed values (the label or its id). A file field takes a public URL of the file (several URLs separated by commas)."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/Contact",
+        "bodyMapping": {
+          "Type": "Business",
+          "Name": "$name",
+          "Email": "$email",
+          "Phone": "$phone",
+          "VatNumber": "$vat_number",
+          "Description": "$description",
+          "__merge": "$fields"
+        }
+      }
+    },
+    {
+      "name": "minicrm_add_person",
+      "description": "Create a person card (Type Person), optionally inside a company. At least the first name is required. Answers the new person's Id, which minicrm_create_card takes as contact_id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail address."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number."
+          },
+          "business_id": {
+            "type": "integer",
+            "description": "Company the person works for (company id). Cannot be changed through the API later.",
+            "minimum": 1
+          },
+          "position": {
+            "type": "string",
+            "description": "Job title."
+          },
+          "fields": {
+            "type": "object",
+            "description": "Further fields to set on the person, as field name and value, e.g. `{\"AutoSalesV3_Qualification\": \"VIP\"}`. Names are case-sensitive and come from the schema tools; a dropdown takes one of its listed values (the label or its id). A file field takes a public URL of the file (several URLs separated by commas)."
+          }
+        },
+        "required": [
+          "first_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/Contact",
+        "bodyMapping": {
+          "Type": "Person",
+          "FirstName": "$first_name",
+          "LastName": "$last_name",
+          "Email": "$email",
+          "Phone": "$phone",
+          "BusinessId": "$business_id",
+          "Position": "$position",
+          "__merge": "$fields"
+        }
+      }
+    },
+    {
+      "name": "minicrm_edit_contact",
+      "description": "Change fields of a company or person. Send only what changes; field names are case-sensitive (Name for companies, FirstName and LastName for persons). A person cannot be moved to another company through the API. Answers the Id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Company or person id.",
+            "minimum": 1
+          },
+          "fields": {
+            "type": "object",
+            "description": "Fields to change, as name and value, e.g. `{\"Email\": \"office@example.com\", \"Phone\": \"+36301234567\"}`. Names come from minicrm_get_contact_fields."
+          }
+        },
+        "required": [
+          "contact_id",
+          "fields"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/Contact/{contact_id}",
+        "bodyMapping": {
+          "__merge": "$fields"
+        }
+      }
+    },
+    {
+      "name": "minicrm_list_addresses",
+      "description": "List the postal addresses of a company or person: Count and Results of address id to a one-line text, or, with structured set to 1, Id and Address of each. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Company or person id.",
+            "minimum": 1
+          },
+          "structured": {
+            "type": "integer",
+            "description": "1 returns each address as an object.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/AddressList/{contact_id}",
+        "queryParams": {
+          "Structured": "$structured"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_get_address",
+      "description": "Read one postal address: Id, ContactId, Type, Name, CountryId, PostalCode, City, County, Address, Default (1 for the default address), CreatedAt and UpdatedAt. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "address_id": {
+            "type": "integer",
+            "description": "Address id (from minicrm_list_addresses).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "address_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/Address/{address_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_add_address",
+      "description": "Add a postal address to a company or person. Addresses cannot be deleted through the API. Answers the new address's Id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Company or person the address belongs to.",
+            "minimum": 1
+          },
+          "type": {
+            "type": "string",
+            "description": "Address type as named in MiniCRM, e.g. Headquarter or Billing."
+          },
+          "name": {
+            "type": "string",
+            "description": "Label of the address."
+          },
+          "country": {
+            "type": "string",
+            "description": "Country name, e.g. Hungary."
+          },
+          "county": {
+            "type": "string",
+            "description": "County."
+          },
+          "city": {
+            "type": "string",
+            "description": "City."
+          },
+          "postal_code": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "address": {
+            "type": "string",
+            "description": "Street and number."
+          },
+          "default": {
+            "type": "integer",
+            "description": "1 makes it the default address.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "contact_id",
+          "address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/Address",
+        "bodyMapping": {
+          "ContactId": "$contact_id",
+          "Type": "$type",
+          "Name": "$name",
+          "CountryId": "$country",
+          "County": "$county",
+          "City": "$city",
+          "PostalCode": "$postal_code",
+          "Address": "$address",
+          "Default": "$default"
+        }
+      }
+    },
+    {
+      "name": "minicrm_edit_address",
+      "description": "Change a postal address. Send only what changes. Answers the address's Id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "address_id": {
+            "type": "integer",
+            "description": "Address id.",
+            "minimum": 1
+          },
+          "type": {
+            "type": "string",
+            "description": "Address type."
+          },
+          "name": {
+            "type": "string",
+            "description": "Label."
+          },
+          "country": {
+            "type": "string",
+            "description": "Country name."
+          },
+          "county": {
+            "type": "string",
+            "description": "County."
+          },
+          "city": {
+            "type": "string",
+            "description": "City."
+          },
+          "postal_code": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "address": {
+            "type": "string",
+            "description": "Street and number."
+          },
+          "default": {
+            "type": "integer",
+            "description": "1 makes it the default address.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "address_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/R3/Address/{address_id}",
+        "bodyMapping": {
+          "Type": "$type",
+          "Name": "$name",
+          "CountryId": "$country",
+          "County": "$county",
+          "City": "$city",
+          "PostalCode": "$postal_code",
+          "Address": "$address",
+          "Default": "$default"
+        }
+      }
+    },
+    {
+      "name": "minicrm_list_templates",
+      "description": "List the templates of a module (e-mail, SMS, to-do and file templates): Count and Results with Id, Type, Name and Url. Templates cannot be created through the API. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "description": "Module id (from minicrm_list_modules).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "category_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/TemplateList/{category_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_get_template",
+      "description": "Read one template: Id, CategoryId, Type, Name, Subject, Content (HTML for e-mails) and FolderId. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "integer",
+            "description": "Template id (from minicrm_list_templates).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "template_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/R3/Template/{template_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_list_issued_invoices",
+      "description": "List issued invoices, most recently changed first (drafts are not listed): Count and Results with Id, ProjectId (its card), StornedId, Number, Type, Issued, Performance, Prompt (due date), Paid, CurrencyCode, AmountNet, AmountVat, Amount, Status, StatusGroup and DocumentUrl (PDF link). Needs the MiniCRM invoicing module. 100 per page, page counted from 0. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status_group": {
+            "type": "string",
+            "description": "Only invoices whose card is in this status group.",
+            "enum": [
+              "Lead",
+              "Open",
+              "Success",
+              "Failed"
+            ]
+          },
+          "updated_since": {
+            "type": "string",
+            "description": "Only invoices changed after this moment, `yyyy-mm-dd hh:mm`."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page to return, counted from 0. MiniCRM returns 100 results per page; Count in the answer is the total number of matches.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Invoice/List",
+        "queryParams": {
+          "StatusGroup": "$status_group",
+          "UpdatedSince": "$updated_since",
+          "Page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_get_invoice",
+      "description": "Read one invoice of the MiniCRM invoicing module: Id, Number, Type, Media (PKI electronic or Paper), Customer (name, address, tax numbers), dates, PaymentMethod, CurrencyCode, the amounts and Items with name, quantity, unit, net price and VAT. The invoice id is the document id, not the card id. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice document id (Id from minicrm_list_issued_invoices).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Invoice/{invoice_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_list_issued_offers",
+      "description": "List issued offers (quotes) of the MiniCRM offer module, most recently changed first: Count and Results with Id, ProjectId, Number, Issued, CurrencyCode, AmountNet, AmountVat, Amount, Status, StatusGroup and DocumentUrl. 100 per page, page counted from 0. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status_group": {
+            "type": "string",
+            "description": "Only offers whose card is in this status group.",
+            "enum": [
+              "Lead",
+              "Open",
+              "Success",
+              "Failed"
+            ]
+          },
+          "updated_since": {
+            "type": "string",
+            "description": "Only offers changed after this moment, `yyyy-mm-dd hh:mm`."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page to return, counted from 0. MiniCRM returns 100 results per page; Count in the answer is the total number of matches.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Offer/List",
+        "queryParams": {
+          "StatusGroup": "$status_group",
+          "UpdatedSince": "$updated_since",
+          "Page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "minicrm_get_order",
+      "description": "Read one order of the MiniCRM order module: Id, ProjectId (its card), CustomerId, Number, Customer (name, address, tax numbers), PaymentMethod, Performance, CurrencyCode, AmountNet, AmountVat, Amount and Items with SKU, name, quantity, unit, net price and VAT. Orders cannot be listed through the API: take the id from the order card. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Order id.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Order/{order_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}
