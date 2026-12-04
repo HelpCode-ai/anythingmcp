@@ -846,6 +846,41 @@ describe('SoapEngine', () => {
       expect(calledUrl).toContain('internal.local:8080');
       expect(calledUrl).not.toContain('external.public');
     });
+
+    it('calls https when the base URL is https and the WSDL names http on the same host', async () => {
+      mockedAxios.post.mockResolvedValue({
+        status: 200,
+        data: '<Envelope><Body><Resp/></Body></Envelope>',
+      });
+
+      await engine.execute(
+        { baseUrl: 'https://shop.example.com/Servis/UyeServis.svc', authType: 'NONE' },
+        {
+          ...baseMapping,
+          endpoint: 'http://shop.example.com/Servis/UyeServis.svc',
+        },
+        { userId: '1' },
+      );
+
+      expect(mockedAxios.post.mock.calls[0][0]).toBe(
+        'https://shop.example.com/Servis/UyeServis.svc',
+      );
+    });
+
+    it('keeps an https WSDL endpoint when the base URL is http on the same host', async () => {
+      mockedAxios.post.mockResolvedValue({
+        status: 200,
+        data: '<Envelope><Body><Resp/></Body></Envelope>',
+      });
+
+      await engine.execute(
+        { baseUrl: 'http://shop.example.com/service', authType: 'NONE' },
+        { ...baseMapping, endpoint: 'https://shop.example.com/service' },
+        { userId: '1' },
+      );
+
+      expect(mockedAxios.post.mock.calls[0][0]).toBe('https://shop.example.com/service');
+    });
   });
 
   describe('HTTP error handling', () => {
