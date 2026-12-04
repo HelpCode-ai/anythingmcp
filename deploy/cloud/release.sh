@@ -155,7 +155,10 @@ RELEASE_LOG_DIR="${RELEASE_LOG_DIR:-$APP_DIR/logs}"
 RELEASE_LOG_KEEP_DAYS="${RELEASE_LOG_KEEP_DAYS:-14}"
 RELEASE_LOG_TIMEOUT="${RELEASE_LOG_TIMEOUT:-300}"
 BACKEND_PORT="${BACKEND_PORT:-4000}"
-WAIT_TIMEOUT="${WAIT_TIMEOUT:-300}"
+# Longer than the backend's healthcheck start_period (420 s in
+# docker-compose.cloud.yml) plus its retries, so a slow registry load is not
+# cut off here before Docker decides.
+WAIT_TIMEOUT="${WAIT_TIMEOUT:-480}"
 PROBE_TRIES="${PROBE_TRIES:-12}"
 # After the switch real traffic is on the new colour, so a failing check
 # must turn Caddy back quickly rather than retry for a minute: the preview

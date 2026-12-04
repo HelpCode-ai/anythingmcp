@@ -308,10 +308,13 @@ x-backend: &backend
     interval: 10s
     timeout: 5s
     retries: 5
-    # Cold start loads the full connector/tool catalog (~18.5k tools, ~90s).
-    # start_period must comfortably exceed that: during it, failing probes keep
-    # the container in "starting" (not "unhealthy"), so `docker compose --wait`
-    # in deploy-cloud.yml keeps waiting and the first healthy probe (~90s) turns
+    # Cold start loads the full connector/tool catalog into the registry:
+    # 499k tools took 142 s on 2026-11-30, 528k took 117-180 s on 12-04 at
+    # night and more than 190 s by day next to the serving colour (a release
+    # was rolled back for it). It grows with the installed connectors, so
+    # start_period keeps a wide margin over that: during it, failing probes keep
+    # the container in "starting" (not "unhealthy"), so release.sh keeps
+    # waiting and the first healthy probe turns
     # the deploy green. Too short (was 30s) → the container flipped to unhealthy
     # mid-boot and --wait aborted, failing a deploy that was actually coming up
     # fine (false negative). A genuinely dead app never becomes healthy, so once
@@ -322,7 +325,7 @@ x-backend: &backend
     # abort. Docker does not restart an unhealthy container by itself; the
     # backend's own guard exits, and this status is what a deploy and an
     # outside probe see in the meantime.
-    start_period: 180s
+    start_period: 420s
   restart: unless-stopped
   # The backend logs every tool call. At 5 x 50 MB the files covered only
   # about 19 hours, too little to compare one day with the next. 20 x 100 MB
