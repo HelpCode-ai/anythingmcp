@@ -1,0 +1,1811 @@
+{
+  "slug": "lightspeed-r-series",
+  "name": "Lightspeed Retail (R-Series)",
+  "description": "Lightspeed Retail R-Series point of sale (formerly Lightspeed Retail / MerchantOS, API V3): items and stock per shop, customers, sales with lines and payments, quotes, service work orders, purchase orders, employees and time clock, daily accounting reports. Not X-Series (Vend) or eCom. OAuth 2 sign-in with your own API client.",
+  "instructions": "## Lightspeed Retail (R-Series)\nThis connector works with the **Lightspeed Retail R-Series API** (V3) at `https://api.lightspeedapp.com/API/V3`, the point of sale formerly called Lightspeed Retail or MerchantOS, used by bike shops, sporting goods and specialty retail: items and stock per shop, customers, sales with lines and payments, quotes, service work orders, purchase orders, employees and time clock, and the accounting reports. It is not for Lightspeed Retail X-Series (formerly Vend) or Lightspeed eCom (C-Series): those have their own connectors.\n\n**Setup (about 10 minutes)**\n1. Register an API client at `https://cloud.lightspeedapp.com/oauth/register.php` (any R-Series merchant or developer can; most clients are approved at once, some within 48 hours). Name it without the word Lightspeed. As **Redirect URI** enter `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself.\n2. Copy the **client ID** and **client secret** right away (the secret is shown once) into `LIGHTSPEED_R_CLIENT_ID` and `LIGHTSPEED_R_CLIENT_SECRET`.\n3. In Retail POS open the **Help** menu: the **Support ID** (formerly Account ID) is your account number. Enter it in `LIGHTSPEED_R_ACCOUNT_ID`.\n4. Save the connector, click **Authorize with Provider** and sign in as an R-Series employee with the rights the AI should have. The connector asks for the scopes `employee:all` (read and write as that employee) and `employee:reports`; the employee's own rights still apply.\n\nAccess tokens last about an hour and are renewed with the refresh token; a refresh token unused for 30 days expires and every refresh replaces it, so a connector left unused for a month needs **Authorize with Provider** again. If the authorizing employee is locked, the connection stops working.\n\n**Where to start**: `lightspeed_r_series_get_account` checks the connection and shows the account ID. Then `lightspeed_r_series_list_shops`, `lightspeed_r_series_list_items`, `lightspeed_r_series_list_sales` or `lightspeed_r_series_list_workorders`.\n\n**Items and stock**: `lightspeed_r_series_list_items`, `lightspeed_r_series_get_item`, `lightspeed_r_series_create_item`, `lightspeed_r_series_update_item`, `lightspeed_r_series_list_categories`, `lightspeed_r_series_list_vendors`, `lightspeed_r_series_list_inventory_logs`. Stock per shop is in the ItemShops relation (load_relations `[\"ItemShops\"]`): qoh is on hand, sellable never goes below 0, the ItemShop with shopID 0 is the total of all shops. `lightspeed_r_series_archive_item` is installed switched off: archiving zeroes the item's stock.\n\n**Customers**: `lightspeed_r_series_list_customers`, `lightspeed_r_series_get_customer`, `lightspeed_r_series_create_customer`, `lightspeed_r_series_update_customer`, `lightspeed_r_series_get_credit_account` (store credit and gift cards).\n\n**Sales**: `lightspeed_r_series_list_sales`, `lightspeed_r_series_get_sale`, `lightspeed_r_series_list_sale_lines`, `lightspeed_r_series_list_sale_payments`, `lightspeed_r_series_list_payment_types`, `lightspeed_r_series_list_quotes`, `lightspeed_r_series_get_quote`. A sale counts when completed is true and voided is false; filter finished sales on completeTime. No tool creates, refunds or voids a sale or takes a payment.\n\n**Service**: `lightspeed_r_series_list_workorders`, `lightspeed_r_series_get_workorder`, `lightspeed_r_series_update_workorder` (change status, assignee, ETA, notes) and `lightspeed_r_series_list_workorder_statuses` for the status ids.\n\n**Purchasing and staff**: `lightspeed_r_series_list_purchase_orders`, `lightspeed_r_series_get_purchase_order`, `lightspeed_r_series_list_employees`, `lightspeed_r_series_list_employee_hours`, `lightspeed_r_series_list_registers`.\n\n**Reports**: `lightspeed_r_series_report_tax_class_sales_by_day` (sales per day and tax class, with cost), `lightspeed_r_series_report_payments_by_day` and `lightspeed_r_series_report_taxes_by_day`. Dates are YYYY-MM-DD; numbers come back as strings.\n\n**Filters**: list tools take Lightspeed's filter syntax in their filter fields: a plain value means equals; otherwise operator, comma, value: `>,2026-11-01T00:00:00-00:00`, `<=,100`, `><,2026-11-01,2026-11-30` (between), `~,%helmet%` (like), `!=,0`, `IN,[12,15,18]`. Times are stored in UTC: add an offset such as `-05:00` for local time. load_relations takes a JSON array such as `[\"ItemShops\",\"Category\"]`.\n\n**Paging**: at most 100 records per page. The answer's `@attributes.next` is a full URL; pass its `after` value to the same tool to get the next page. An empty next means the last page. A single record comes back as an object, several as a list.\n\n**Rate limits**: Lightspeed uses a leaky bucket per account and client (90 units, draining 1 per second, more with extra registers). A read costs 1, writes and each loaded relation cost more. A 429 answer says to wait: slow down instead of retrying at once.",
+  "aliases": [
+    "Lightspeed R-Series",
+    "Lightspeed Retail POS R-Series",
+    "MerchantOS",
+    "Lightspeed Onsite"
+  ],
+  "region": "intl",
+  "category": "e-commerce",
+  "icon": "lightspeed-r-series",
+  "docsUrl": "https://developers.lightspeedhq.com/retail/introduction/introduction/",
+  "requiredEnvVars": [
+    "LIGHTSPEED_R_CLIENT_ID",
+    "LIGHTSPEED_R_CLIENT_SECRET",
+    "LIGHTSPEED_R_ACCOUNT_ID"
+  ],
+  "envVarMeta": {
+    "LIGHTSPEED_R_CLIENT_ID": {
+      "label": "Client ID",
+      "kind": "credential",
+      "help": "Shown once when you register an API client at cloud.lightspeedapp.com/oauth/register.php.",
+      "link": "https://developers.lightspeedhq.com/retail/authentication/clients/",
+      "pattern": "^[A-Za-z0-9._-]{8,200}$",
+      "patternMessage": "Paste the client ID alone, without spaces."
+    },
+    "LIGHTSPEED_R_CLIENT_SECRET": {
+      "label": "Client secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "Shown once next to the client ID. If it was lost, update the client at cloud.lightspeedapp.com/oauth/update.php or register a new one.",
+      "link": "https://developers.lightspeedhq.com/retail/authentication/clients/",
+      "pattern": "^\\S{8,200}$",
+      "patternMessage": "Paste the client secret alone, without spaces."
+    },
+    "LIGHTSPEED_R_ACCOUNT_ID": {
+      "label": "Account ID",
+      "kind": "setting",
+      "help": "Retail POS, Help menu: the Support ID (formerly Account ID), a number. lightspeed_r_series_get_account also returns it once the connector is authorized.",
+      "link": "https://developers.lightspeedhq.com/retail/introduction/introduction/",
+      "example": "123456",
+      "pattern": "^[0-9]{1,12}$",
+      "patternMessage": "Enter the account number only, digits without spaces."
+    }
+  },
+  "verifyHints": {
+    "400": "Lightspeed refused the request: the message names the field or filter it could not parse. At sign-in, invalid_client means the client ID or secret is wrong, and a redirect error means the Redirect URI of the API client does not match exactly.",
+    "401": "Lightspeed refused the token. Click Authorize with Provider and sign in again: refresh tokens expire after 30 days without use, and a token stops working when its employee is locked.",
+    "403": "The token works, but the employee or the granted scopes do not allow this call (reports need employee:reports), or LIGHTSPEED_R_ACCOUNT_ID is not an account this employee can open. Check the account number with lightspeed_r_series_get_account.",
+    "404": "Lightspeed found no record with that id in this account. Check LIGHTSPEED_R_ACCOUNT_ID and the id.",
+    "rate_limited": "The Lightspeed request bucket is full (90 units, draining 1 per second). Wait a few seconds, as the Retry-After header says, and send fewer requests or fewer relations."
+  },
+  "probe": {
+    "tool": "lightspeed_r_series_list_shops",
+    "params": {
+      "limit": 1
+    }
+  },
+  "prerequisites": "A Lightspeed Retail R-Series account with an employee login, an API client registered at cloud.lightspeedapp.com/oauth/register.php with the redirect URI `https://cloud.anythingmcp.com/api/mcp-oauth/callback` (or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself), and the account number (Support ID in the Help menu).",
+  "connector": {
+    "name": "Lightspeed Retail R-Series API V3",
+    "type": "REST",
+    "baseUrl": "https://api.lightspeedapp.com/API/V3",
+    "authType": "OAUTH2",
+    "authConfig": {
+      "clientId": "{{LIGHTSPEED_R_CLIENT_ID}}",
+      "clientSecret": "{{LIGHTSPEED_R_CLIENT_SECRET}}",
+      "authorizationUrl": "https://cloud.lightspeedapp.com/auth/oauth/authorize",
+      "tokenUrl": "https://cloud.lightspeedapp.com/auth/oauth/token",
+      "scopes": "employee:all employee:reports"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "lightspeed_r_series_get_account",
+      "description": "Read the R-Series account(s) the signed-in user can reach: accountID and name. The accountID is the number the other tools use (LIGHTSPEED_R_ACCOUNT_ID). Cheap call to check the connection. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account.json"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_shops",
+      "description": "List the shops (store locations) of the account: shopID, name, timezone, tax category, price level, contact and address, archived. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"Contact\",\"Registers\"]`. Each relation adds request cost."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Shop.json",
+        "queryParams": {
+          "archived": "$archived",
+          "load_relations": "$load_relations",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_registers",
+      "description": "List the registers (points of sale) with registerID, name, shopID and whether they are open. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only registers of this shopID."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Register.json",
+        "queryParams": {
+          "shopID": "$shop_id",
+          "archived": "$archived",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_employees",
+      "description": "List employees: employeeID, firstName, lastName, employeeRoleID, limitToShopID, archived, timeStamp. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "description": "Filter on firstName. Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Filter on lastName, same operator syntax."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"Contact\",\"EmployeeRole\"]`. Each relation adds request cost."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Employee.json",
+        "queryParams": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "archived": "$archived",
+          "load_relations": "$load_relations",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_employee_hours",
+      "description": "List time clock entries: employeeHoursID, employeeID, shopID, checkIn and checkOut (UTC). Filter by employee or check-in range to total hours worked. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only entries of this employeeID."
+          },
+          "shop_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only entries at this shopID."
+          },
+          "check_in": {
+            "type": "string",
+            "description": "Filter on checkIn. Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: employeeHoursID."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/EmployeeHours.json",
+        "queryParams": {
+          "employeeID": "$employee_id",
+          "shopID": "$shop_id",
+          "checkIn": "$check_in",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_items",
+      "description": "List or search items (products): itemID, systemSku, customSku, manufacturerSku, upc, ean, description, itemType, defaultCost, categoryID, manufacturerID, defaultVendorID, Prices (ItemPrice per price level), timeStamp. Add `[\"ItemShops\"]` to load_relations for stock per shop (qoh, sellable, reorderPoint; shopID 0 is the total). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Filter on the item description. Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "item_code": {
+            "type": "string",
+            "description": "Exact itemID, UPC or EAN (equals only)."
+          },
+          "custom_sku": {
+            "type": "string",
+            "description": "Filter on customSku, same operator syntax as description."
+          },
+          "system_sku": {
+            "type": "string",
+            "description": "Exact systemSku (the barcode number printed by R-Series)."
+          },
+          "manufacturer_sku": {
+            "type": "string",
+            "description": "Filter on manufacturerSku."
+          },
+          "category_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only items of this categoryID."
+          },
+          "vendor_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only items with this defaultVendorID."
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Filter on timeStamp (last modified, UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"ItemShops\",\"Category\",\"ItemAttributes\"]`. Each relation adds request cost."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: itemID, timeStamp, description."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Item.json",
+        "queryParams": {
+          "description": "$description",
+          "itemCode": "$item_code",
+          "customSku": "$custom_sku",
+          "systemSku": "$system_sku",
+          "manufacturerSku": "$manufacturer_sku",
+          "categoryID": "$category_id",
+          "defaultVendorID": "$vendor_id",
+          "timeStamp": "$timestamp",
+          "archived": "$archived",
+          "load_relations": "$load_relations",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_get_item",
+      "description": "Read one item by itemID with all fields; add load_relations such as `[\"ItemShops\",\"Category\",\"ItemVendorNums\",\"Images\"]` for stock per shop, category, vendor SKUs and images. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "itemID (from lightspeed_r_series_list_items)."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"ItemShops\",\"Category\"]`. Each relation adds request cost."
+          }
+        },
+        "required": [
+          "item_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Item/{item_id}.json",
+        "queryParams": {
+          "load_relations": "$load_relations"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_create_item",
+      "description": "Create an item (product). Returns the new Item with itemID and systemSku. Stock is not set here: it comes from purchase orders or inventory counts.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Item description, shown on receipts and labels."
+          },
+          "custom_sku": {
+            "type": "string",
+            "description": "Your own SKU."
+          },
+          "manufacturer_sku": {
+            "type": "string",
+            "description": "Manufacturer part number."
+          },
+          "upc": {
+            "type": "string",
+            "pattern": "^[0-9]{11,14}$",
+            "description": "UPC, 11 to 14 digits."
+          },
+          "ean": {
+            "type": "string",
+            "pattern": "^[0-9]{11,14}$",
+            "description": "EAN, 11 to 14 digits."
+          },
+          "default_cost": {
+            "type": "number",
+            "description": "Default reorder cost."
+          },
+          "category_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "categoryID (lightspeed_r_series_list_categories)."
+          },
+          "vendor_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "defaultVendorID (lightspeed_r_series_list_vendors)."
+          },
+          "tax": {
+            "type": "boolean",
+            "description": "Whether tax is charged on the item."
+          },
+          "discountable": {
+            "type": "boolean",
+            "description": "Whether discounts may apply."
+          },
+          "prices": {
+            "type": "object",
+            "description": "Prices per price level, e.g. `{\"ItemPrice\":[{\"amount\":\"19.99\",\"useType\":\"Default\"},{\"amount\":\"24.99\",\"useType\":\"MSRP\"}]}` (useType is the price level name)."
+          },
+          "item_type": {
+            "type": "string",
+            "enum": [
+              "default",
+              "non_inventory",
+              "box",
+              "assembly"
+            ],
+            "default": "default",
+            "description": "default (stock tracked), non_inventory (no stock), box or assembly."
+          }
+        },
+        "required": [
+          "description"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Item.json",
+        "bodyMapping": {
+          "description": "$description",
+          "customSku": "$custom_sku",
+          "manufacturerSku": "$manufacturer_sku",
+          "upc": "$upc",
+          "ean": "$ean",
+          "defaultCost": "$default_cost",
+          "categoryID": "$category_id",
+          "defaultVendorID": "$vendor_id",
+          "tax": "$tax",
+          "discountable": "$discountable",
+          "Prices": "$prices",
+          "itemType": "$item_type"
+        }
+      }
+    },
+    {
+      "name": "lightspeed_r_series_update_item",
+      "description": "Update fields of an item: description, SKUs, cost, category, vendor, tax flag or prices. Only the fields you pass change. Archive with lightspeed_r_series_archive_item, not here.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "itemID to update."
+          },
+          "description": {
+            "type": "string",
+            "description": "Item description, shown on receipts and labels."
+          },
+          "custom_sku": {
+            "type": "string",
+            "description": "Your own SKU."
+          },
+          "manufacturer_sku": {
+            "type": "string",
+            "description": "Manufacturer part number."
+          },
+          "upc": {
+            "type": "string",
+            "pattern": "^[0-9]{11,14}$",
+            "description": "UPC, 11 to 14 digits."
+          },
+          "ean": {
+            "type": "string",
+            "pattern": "^[0-9]{11,14}$",
+            "description": "EAN, 11 to 14 digits."
+          },
+          "default_cost": {
+            "type": "number",
+            "description": "Default reorder cost."
+          },
+          "category_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "categoryID (lightspeed_r_series_list_categories)."
+          },
+          "vendor_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "defaultVendorID (lightspeed_r_series_list_vendors)."
+          },
+          "tax": {
+            "type": "boolean",
+            "description": "Whether tax is charged on the item."
+          },
+          "discountable": {
+            "type": "boolean",
+            "description": "Whether discounts may apply."
+          },
+          "prices": {
+            "type": "object",
+            "description": "Prices per price level, e.g. `{\"ItemPrice\":[{\"amount\":\"19.99\",\"useType\":\"Default\"},{\"amount\":\"24.99\",\"useType\":\"MSRP\"}]}` (useType is the price level name)."
+          }
+        },
+        "required": [
+          "item_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Item/{item_id}.json",
+        "bodyMapping": {
+          "description": "$description",
+          "customSku": "$custom_sku",
+          "manufacturerSku": "$manufacturer_sku",
+          "upc": "$upc",
+          "ean": "$ean",
+          "defaultCost": "$default_cost",
+          "categoryID": "$category_id",
+          "defaultVendorID": "$vendor_id",
+          "tax": "$tax",
+          "discountable": "$discountable",
+          "Prices": "$prices"
+        }
+      }
+    },
+    {
+      "name": "lightspeed_r_series_archive_item",
+      "description": "Archive an item (Lightspeed never deletes items). Archiving an item with stock sets its inventory to zero, and that cannot be undone. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "itemID to archive."
+          }
+        },
+        "required": [
+          "item_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Item/{item_id}.json"
+      },
+      "enabled": false
+    },
+    {
+      "name": "lightspeed_r_series_list_categories",
+      "description": "List item categories (a tree): categoryID, name, fullPathName, parentID, nodeDepth. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Filter on name. Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "parent_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only direct children of this categoryID (0 for top level)."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: categoryID, timeStamp, leftNode, rightNode."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Category.json",
+        "queryParams": {
+          "name": "$name",
+          "parentID": "$parent_id",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_vendors",
+      "description": "List vendors (suppliers): vendorID, name, accountNumber, priceLevel, archived; add `[\"Contact\"]` for address and phone. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Filter on name. Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"Contact\"]`. Each relation adds request cost."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: vendorID, timeStamp, name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Vendor.json",
+        "queryParams": {
+          "name": "$name",
+          "archived": "$archived",
+          "load_relations": "$load_relations",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_customers",
+      "description": "List or search customers: customerID, firstName, lastName, company, customerTypeID, creditAccountID, discountID, createTime, timeStamp; add `[\"Contact\"]` for emails, phones and addresses. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "description": "Filter on firstName. Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Filter on lastName, same operator syntax."
+          },
+          "company": {
+            "type": "string",
+            "description": "Filter on company, same operator syntax."
+          },
+          "customer_type_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only customers of this customerTypeID."
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Filter on timeStamp (last modified, UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"Contact\",\"CreditAccount\"]`. Each relation adds request cost."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: customerID, timeStamp, firstName, lastName."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Customer.json",
+        "queryParams": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "company": "$company",
+          "customerTypeID": "$customer_type_id",
+          "timeStamp": "$timestamp",
+          "archived": "$archived",
+          "load_relations": "$load_relations",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_get_customer",
+      "description": "Read one customer by customerID; load_relations `[\"Contact\",\"CreditAccount\",\"Note\"]` adds emails, phones, addresses, store credit balance and notes. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "customerID."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"Contact\",\"CreditAccount\"]`. Each relation adds request cost."
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Customer/{customer_id}.json",
+        "queryParams": {
+          "load_relations": "$load_relations"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_create_customer",
+      "description": "Create a customer with name, company, title, VAT number, type and contact details (emails, phones, address). Returns the Customer with customerID.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "company": {
+            "type": "string",
+            "description": "Company name."
+          },
+          "title": {
+            "type": "string",
+            "description": "Job title."
+          },
+          "vat_number": {
+            "type": "string",
+            "description": "VAT number."
+          },
+          "customer_type_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "customerTypeID."
+          },
+          "contact": {
+            "type": "object",
+            "description": "Contact details in Lightspeed's shape, e.g. `{\"Emails\":{\"ContactEmail\":[{\"address\":\"ana@example.com\",\"useType\":\"Primary\"}]},\"Phones\":{\"ContactPhone\":[{\"number\":\"5551234567\",\"useType\":\"Mobile\"}]},\"Addresses\":{\"ContactAddress\":[{\"address1\":\"1 Main St\",\"city\":\"Austin\",\"state\":\"TX\",\"zip\":\"78701\",\"country\":\"United States\"}]}}`. Phone useType: Home, Work, Mobile, Pager or Fax."
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Customer.json",
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "company": "$company",
+          "title": "$title",
+          "vatNumber": "$vat_number",
+          "customerTypeID": "$customer_type_id",
+          "Contact": "$contact"
+        }
+      }
+    },
+    {
+      "name": "lightspeed_r_series_update_customer",
+      "description": "Update a customer. Only the fields you pass change. A contact list you pass (Emails, Phones or Addresses) replaces that whole list: read the customer with load_relations `[\"Contact\"]` first and send the complete list.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "customerID to update."
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "company": {
+            "type": "string",
+            "description": "Company name."
+          },
+          "title": {
+            "type": "string",
+            "description": "Job title."
+          },
+          "vat_number": {
+            "type": "string",
+            "description": "VAT number."
+          },
+          "customer_type_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "customerTypeID."
+          },
+          "contact": {
+            "type": "object",
+            "description": "Contact details in Lightspeed's shape, e.g. `{\"Emails\":{\"ContactEmail\":[{\"address\":\"ana@example.com\",\"useType\":\"Primary\"}]},\"Phones\":{\"ContactPhone\":[{\"number\":\"5551234567\",\"useType\":\"Mobile\"}]},\"Addresses\":{\"ContactAddress\":[{\"address1\":\"1 Main St\",\"city\":\"Austin\",\"state\":\"TX\",\"zip\":\"78701\",\"country\":\"United States\"}]}}`. Phone useType: Home, Work, Mobile, Pager or Fax."
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Customer/{customer_id}.json",
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "company": "$company",
+          "title": "$title",
+          "vatNumber": "$vat_number",
+          "customerTypeID": "$customer_type_id",
+          "Contact": "$contact"
+        }
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_sales",
+      "description": "List sales: saleID, completed, voided, archived, completeTime, createTime, total, calcSubtotal, calcTax1, calcDiscount, balance, customerID, employeeID, registerID, shopID, referenceNumber. Add `[\"SaleLines\",\"SalePayments\",\"Customer\"]` to load_relations for lines and payments. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "complete_time": {
+            "type": "string",
+            "description": "Filter on completeTime (UTC), the usual date filter for sales. Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Filter on timeStamp (last modified, UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "completed": {
+            "type": "boolean",
+            "description": "true: only completed sales; false: only open sales, layaways and quotes in progress."
+          },
+          "shop_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only sales of this shopID."
+          },
+          "customer_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only sales of this customerID."
+          },
+          "employee_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only sales by this employeeID."
+          },
+          "register_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only sales at this registerID."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"SaleLines\",\"SalePayments\"]`. Each relation adds request cost."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: saleID, timeStamp, completeTime, updatetime."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Sale.json",
+        "queryParams": {
+          "completeTime": "$complete_time",
+          "timeStamp": "$timestamp",
+          "completed": "$completed",
+          "shopID": "$shop_id",
+          "customerID": "$customer_id",
+          "employeeID": "$employee_id",
+          "registerID": "$register_id",
+          "archived": "$archived",
+          "load_relations": "$load_relations",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_get_sale",
+      "description": "Read one sale by saleID with totals; load_relations `[\"SaleLines\",\"SaleLines.Item\",\"SalePayments\",\"SalePayments.PaymentType\",\"Customer\"]` adds lines with items, payments and the customer. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sale_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "saleID."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"SaleLines\",\"SalePayments\"]`. Each relation adds request cost."
+          }
+        },
+        "required": [
+          "sale_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Sale/{sale_id}.json",
+        "queryParams": {
+          "load_relations": "$load_relations"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_sale_lines",
+      "description": "List sale lines across sales: saleLineID, saleID, itemID, unitQuantity (negative for refunds), unitPrice, discountAmount, calcSubtotal, calcTotal, calcTax1, avgCost, fifoCost, employeeID, createTime. Useful for item sales reports. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sale_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only lines of this saleID."
+          },
+          "item_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only lines of this itemID."
+          },
+          "create_time": {
+            "type": "string",
+            "description": "Filter on createTime (UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Filter on timeStamp (last modified, UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"Item\"]`. Each relation adds request cost."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: saleLineID, timeStamp, saleID."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/SaleLine.json",
+        "queryParams": {
+          "saleID": "$sale_id",
+          "itemID": "$item_id",
+          "createTime": "$create_time",
+          "timeStamp": "$timestamp",
+          "load_relations": "$load_relations",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_sale_payments",
+      "description": "List payments taken on sales: salePaymentID, saleID, amount (negative for refunds), tipAmount, paymentTypeID, registerID, employeeID, createTime, archived. Read-only; nothing is charged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sale_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only payments of this saleID."
+          },
+          "payment_type_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only payments of this paymentTypeID."
+          },
+          "create_time": {
+            "type": "string",
+            "description": "Filter on createTime (UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Filter on timeStamp (last modified, UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"PaymentType\"]`. Each relation adds request cost."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: salePaymentID, timeStamp, saleID."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/SalePayment.json",
+        "queryParams": {
+          "saleID": "$sale_id",
+          "paymentTypeID": "$payment_type_id",
+          "createTime": "$create_time",
+          "timeStamp": "$timestamp",
+          "load_relations": "$load_relations",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_payment_types",
+      "description": "List payment types (Cash, Credit Card, Gift Card, Credit Account and your own): paymentTypeID, name, code, requireCustomer, refundAsPaymentTypeID, archived. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/PaymentType.json",
+        "queryParams": {
+          "archived": "$archived",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_quotes",
+      "description": "List quotes (saved uncompleted sales for a customer): quoteID, issueDate, notes, employeeID, saleID, archived. Read the quote's lines with lightspeed_r_series_get_sale on its saleID. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "issue_date": {
+            "type": "string",
+            "description": "Filter on issueDate. Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "employee_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only quotes of this employeeID."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: quoteID."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Quote.json",
+        "queryParams": {
+          "issueDate": "$issue_date",
+          "employeeID": "$employee_id",
+          "archived": "$archived",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_get_quote",
+      "description": "Read one quote by quoteID: issueDate, notes, employeeID and the saleID that holds its lines. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "quoteID."
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Quote/{quote_id}.json"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_workorders",
+      "description": "List service work orders: workorderID, customerID, employeeID, shopID, workorderStatusID, timeIn, etaOut, note, internalNote, warranty, hookIn, hookOut, saleID, timeStamp. Add `[\"WorkorderStatus\",\"Customer\",\"WorkorderItems\",\"WorkorderLines\"]` for status name, customer, parts and labour. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "workorder_status_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only work orders in this workorderStatusID (lightspeed_r_series_list_workorder_statuses)."
+          },
+          "customer_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only work orders of this customerID."
+          },
+          "employee_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only work orders assigned to this employeeID."
+          },
+          "shop_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only work orders of this shopID."
+          },
+          "time_in": {
+            "type": "string",
+            "description": "Filter on timeIn (when the item was received). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "eta_out": {
+            "type": "string",
+            "description": "Filter on etaOut (expected finish), same operator syntax."
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Filter on timeStamp (last modified, UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"WorkorderStatus\",\"Customer\"]`. Each relation adds request cost."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: workorderID, timeStamp."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Workorder.json",
+        "queryParams": {
+          "workorderStatusID": "$workorder_status_id",
+          "customerID": "$customer_id",
+          "employeeID": "$employee_id",
+          "shopID": "$shop_id",
+          "timeIn": "$time_in",
+          "etaOut": "$eta_out",
+          "timeStamp": "$timestamp",
+          "archived": "$archived",
+          "load_relations": "$load_relations",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_get_workorder",
+      "description": "Read one work order by workorderID; load_relations `[\"WorkorderStatus\",\"Customer\",\"Serialized\",\"WorkorderItems\",\"WorkorderLines\"]` adds status, customer, the serialized item being serviced, parts and labour lines. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "workorder_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "workorderID."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"WorkorderStatus\",\"WorkorderItems\",\"WorkorderLines\"]`. Each relation adds request cost."
+          }
+        },
+        "required": [
+          "workorder_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Workorder/{workorder_id}.json",
+        "queryParams": {
+          "load_relations": "$load_relations"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_update_workorder",
+      "description": "Update a work order: move it to another status, reassign the employee, change the expected finish time, notes or storage hooks. Only the fields you pass change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "workorder_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "workorderID to update."
+          },
+          "workorder_status_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "New workorderStatusID (lightspeed_r_series_list_workorder_statuses)."
+          },
+          "employee_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "employeeID in charge."
+          },
+          "eta_out": {
+            "type": "string",
+            "description": "Expected finish, ISO 8601 with offset, e.g. 2026-12-05T17:00:00-05:00."
+          },
+          "note": {
+            "type": "string",
+            "description": "Notes visible to the customer."
+          },
+          "internal_note": {
+            "type": "string",
+            "description": "Internal notes."
+          },
+          "hook_in": {
+            "type": "string",
+            "description": "Storage location while waiting for work."
+          },
+          "hook_out": {
+            "type": "string",
+            "description": "Storage location when ready for pickup."
+          }
+        },
+        "required": [
+          "workorder_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Workorder/{workorder_id}.json",
+        "bodyMapping": {
+          "workorderStatusID": "$workorder_status_id",
+          "employeeID": "$employee_id",
+          "etaOut": "$eta_out",
+          "note": "$note",
+          "internalNote": "$internal_note",
+          "hookIn": "$hook_in",
+          "hookOut": "$hook_out"
+        }
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_workorder_statuses",
+      "description": "List work order statuses (system and custom): workorderStatusID, name, sortOrder, htmlColor, systemValue. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/WorkorderStatus.json",
+        "queryParams": {
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_purchase_orders",
+      "description": "List purchase orders to vendors: orderID, vendorID, shopID, orderedDate, arrivalDate, receivedDate, refNum, complete, shipCost, otherCost, totalQuantity, timeStamp. Add `[\"Vendor\",\"OrderLines\"]` for vendor and lines. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "vendor_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only orders to this vendorID."
+          },
+          "shop_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only orders of this shopID."
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "true: only completed (checked in) orders; false: only open ones."
+          },
+          "ordered_date": {
+            "type": "string",
+            "description": "Filter on orderedDate. Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Filter on timeStamp (last modified, UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "false",
+              "true",
+              "only"
+            ],
+            "description": "false (default): only active records; true: active and archived; only: only archived."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"Vendor\",\"OrderLines\"]`. Each relation adds request cost."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: orderID, timeStamp."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Order.json",
+        "queryParams": {
+          "vendorID": "$vendor_id",
+          "shopID": "$shop_id",
+          "complete": "$complete",
+          "orderedDate": "$ordered_date",
+          "timeStamp": "$timestamp",
+          "archived": "$archived",
+          "load_relations": "$load_relations",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_get_purchase_order",
+      "description": "Read one purchase order by orderID; load_relations `[\"Vendor\",\"OrderLines\",\"Note\"]` adds the vendor and the lines (itemID, quantity, numReceived, price). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "orderID."
+          },
+          "load_relations": {
+            "type": "string",
+            "description": "Related records to include, as a JSON array of relation names, e.g. `[\"Vendor\",\"OrderLines\"]`. Each relation adds request cost."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Order/{order_id}.json",
+        "queryParams": {
+          "load_relations": "$load_relations"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_get_credit_account",
+      "description": "Read one credit account (customer store credit or gift card) by creditAccountID: name, code (masked unless the token has the gift card scope), balance (negative is a deposit the customer can spend), creditLimit, customerID, giftCard flag. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "credit_account_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "creditAccountID (on the customer, or from a payment)."
+          }
+        },
+        "required": [
+          "credit_account_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/CreditAccount/{credit_account_id}.json"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_list_inventory_logs",
+      "description": "List inventory changes: inventoryLogID, itemID, shopID, qohChange (positive or negative), costChange, reason, automated, causedNegative, createTime, and the saleID, orderID, transferID or inventoryCountID that caused it. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only changes of this itemID."
+          },
+          "shop_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,12}$",
+            "description": "Only changes in this shopID."
+          },
+          "create_time": {
+            "type": "string",
+            "description": "Filter on createTime (UTC). Lightspeed filter value: a plain value means equals; prefix an operator and a comma for others, e.g. `>,2026-11-01T00:00:00-00:00`, `><,2026-11-01,2026-11-30`, `~,%shirt%` (like, % is the wildcard) or `IN,[1,2,3]`."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, prefix with - for descending. Allowed: inventoryLogID, itemID."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, 1 to 100 (default 50)."
+          },
+          "after": {
+            "type": "string",
+            "description": "Cursor for the next page: the value of the `after` parameter inside `@attributes.next` of the previous answer. Leave out for the first page; an empty `next` means there are no more pages."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/InventoryLog.json",
+        "queryParams": {
+          "itemID": "$item_id",
+          "shopID": "$shop_id",
+          "createTime": "$create_time",
+          "sort": "$sort",
+          "limit": "$limit",
+          "after": "$after"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_report_tax_class_sales_by_day",
+      "description": "Accounting report: sales per day, shop and tax class in a date range. Each SalesDay row has date, shopID, taxClassID, taxClassName, subtotal, fifoCost and avgCost (numbers come as strings). Needs the reports scope. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "First day, YYYY-MM-DD."
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Reports/Accounting/TaxClassSalesByDay.json",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_report_payments_by_day",
+      "description": "Accounting report: payments received per day, shop and payment type in a date range: date, shopID, paymentTypeID, paymentTypeName, amount, layaway. Needs the reports scope. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "First day, YYYY-MM-DD."
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Reports/Accounting/PaymentsByDay.json",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "lightspeed_r_series_report_taxes_by_day",
+      "description": "Accounting report: sales tax collected per day, shop and tax category in a date range: date, shopID, taxCategoryID, taxCategoryName, tax. Needs the reports scope. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "First day, YYYY-MM-DD."
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Account/{{LIGHTSPEED_R_ACCOUNT_ID}}/Reports/Accounting/TaxesByDay.json",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

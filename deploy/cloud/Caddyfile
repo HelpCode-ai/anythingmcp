@@ -146,6 +146,24 @@
 		?Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 	}
 
+	# ── Mercado Libre notifications ────────────────────────────────────────
+	# Mercado Libre apps whose notifications URL is our OAuth redirect URI
+	# POST every order, item and question event to /api/mcp-oauth/callback.
+	# The backend only answers them 200 and drops them, but they come in
+	# bursts: 2026-12-02 11:44-11:54 UTC about 5,850 a minute, and the
+	# backend queue behind them made Caddy answer 502 to ~5,500 requests,
+	# normal /mcp and dashboard calls included. Caddy now gives the same
+	# 200 itself. Only POSTs from Mercado Libre's HTTP client match: the
+	# real OAuth callback is a browser GET (or a browser form POST).
+	@mercado_libre_notification {
+		method POST
+		path /api/mcp-oauth/callback
+		header User-Agent *go-loco/restful*
+	}
+	handle @mercado_libre_notification {
+		respond 200
+	}
+
 	# ── Backend ────────────────────────────────────────────────────────────
 	# This list must match the `rewrites()` in packages/frontend/next.config.ts.
 	#

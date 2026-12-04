@@ -11,8 +11,7 @@
   "category": "e-commerce",
   "icon": "cdiscount",
   "docsUrl": "https://developer.octopia-io.net/",
-  "unlisted": true,
-  "instructions": "## Cdiscount (Octopia) Seller API\nThis connector uses the **Octopia Seller API v2** (`https://api.octopia-io.net/seller/v2`), the REST API behind the Cdiscount marketplace and the other sales channels of the Octopia network. It covers orders (acceptance, shipment, cancellation), offers (price, stock, delivery modes), the seller's products, customer discussions, Octopia Fulfilment returns and payouts.\n\n**Setup (about 10 minutes)**\n1. Open the **API Credentials** page of the Octopia developer portal: https://developer.octopia-io.net/user-guides/api-credentials/\n2. Choose **I'm developing myself or with a development partner**, then **I need a new clientId**. Note the **clientId** and the **clientSecret** (keep the secret safe).\n3. On the same page, choose **Link my SellerAccount and my clientId** and sign in with your seller account. Without this step the token works but every call is refused. The page confirms your **SellerId**.\n4. Paste them into `OCTOPIA_CLIENT_ID`, `OCTOPIA_CLIENT_SECRET` and `OCTOPIA_SELLER_ID`, install, and run `octopia_get_seller`.\n\nThe old Cdiscount marketplace logins (the login and password of the SOAP API or of older plugins) do not work here: the REST API only accepts a clientId and clientSecret.\n\n**Authentication**: AnythingMCP exchanges the client id and secret for a token with the OAuth 2.0 client-credentials grant at `https://auth.octopia-io.net/auth/realms/maas/protocol/openid-connect/token` (credentials in the form body, as Octopia documents), caches the token for its 2 hours and sends it as `Authorization: Bearer`. Every call also carries the `SellerId` header. Octopia allows 500 token requests an hour.\n\n**Sales channels**: Cdiscount is `CDISFR`. Offers, offer packages and some filters are per sales channel; the offer tools default to CDISFR.\n\n**Order workflow**: a new order waits in `WaitingAcceptance`. `octopia_set_order_approval` accepts or refuses it; an accepted order moves to `InPreparation`, where the seller ships it. `octopia_ship_order` confirms the shipment with one entry per parcel (tracking number, carrier from `octopia_list_carriers`, the `orderLineId`s it contains); the lines become `Shipped`, later `Delivered`. Only lines with supply mode `Seller` are shipped this way; `Fulfillment` orders are shipped by Octopia. To cancel and refund, read the allowed codes with `octopia_list_cancellation_reasons` and call `octopia_cancel_order`; follow it with `octopia_list_cancellation_requests`. For the daily to-do list use `octopia_list_orders` with `status=WaitingAcceptance` or `status=InPreparation` and a date range.\n\n**Changing prices and stock** takes three calls, because Octopia applies offer changes in packages:\n1. `octopia_create_offer_package` with `packageType=Update` (or `Upsert` to create or fully replace offers). The package id comes back in `_headers.content-location` as `offer-packages/<packageId>`.\n2. `octopia_add_offer_requests` with up to 100 offers per call, e.g. `{\"sellerExternalReference\": \"SKU1\", \"price\": {\"price\": 49.99}, \"quantity\": 20}`. In an Update package only the fields you send change, but a list (taxes, delivery modes) replaces the whole existing list, and changing `deliveryModes` needs `preparationTime`.\n3. `octopia_submit_offer_package`. Then poll `octopia_get_offer_package` until it is `Integrated` or `Rejected` and check each SKU with `octopia_get_offer_package_results`.\nRead the offers first with `octopia_list_offers` (filter `sellerExternalReferences`). Stock is shared by every sales channel where the same product and condition is offered. Deleting offers uses a Delete package (`octopia_create_offer_delete_package`), which is installed switched off.\n\n**Writes: confirm first.** `octopia_set_order_approval`, `octopia_ship_order`, `octopia_cancel_order`, `octopia_create_offer_package`, `octopia_add_offer_requests`, `octopia_submit_offer_package`, `octopia_reply_discussion` and `octopia_set_discussion_open` act on the live marketplace. Before each call, show the user what will change (order and lines, tracking numbers, SKUs with old and new price or stock, the message text) and wait for a yes. Refusing or cancelling an order cannot be undone.\n\n**Discussions**: `octopia_list_discussions` with `processStatus=ToTreat` lists what waits for an answer (a search covers at most 6 months). `octopia_get_discussion` reads the thread, `octopia_reply_discussion` answers the customer (`Customer`) or the channel's customer service (`GrcOperator`), `octopia_set_discussion_open` closes it.\n\n**Returns**: `octopia_list_returns` covers returns handled by Octopia Fulfilment. Returns of orders you ship yourself are handled through discussions and cancellations.\n\n**Pagination**: orders, discussions, payments and operations use `pageIndex` and `pageSize`. Offers, offer packages, products and returns use a cursor: when the response has `_pagination`, take the `Cursor` (or `cursor`) value from `_pagination.nextUrl` and pass it as `cursor`; no `_pagination` means the last page.\n\n**Errors**: 401 means the token was refused (wrong client id or secret); 403 usually means the clientId is not linked to the seller account, or that a quota is reached; 409 means the order or package is not in a state that allows the change.",
+  "instructions": "## Cdiscount (Octopia) Seller API\nThis connector uses the **Octopia Seller API v2** (`https://api.octopia-io.net/seller/v2`), the REST API behind the Cdiscount marketplace and the other sales channels of the Octopia network. It covers orders (acceptance, shipment, cancellation), offers (price, stock, delivery modes), the seller's products, customer discussions, Octopia Fulfilment returns and payouts.\n\n**Setup (about 10 minutes)**\n1. Open the **API Credentials** page of the Octopia developer portal: https://developer.octopia-io.net/user-guides/api-credentials/\n2. Choose **I'm developing myself or with a development partner**, then **I need a new clientId**. Note the **clientId** and the **clientSecret** (keep the secret safe).\n3. On the same page, choose **Link my SellerAccount and my clientId** and sign in with your seller account. Without this step the token works but every call is refused. The page confirms your **SellerId**.\n4. Paste them into `OCTOPIA_CLIENT_ID`, `OCTOPIA_CLIENT_SECRET` and `OCTOPIA_SELLER_ID`, install, and run `octopia_get_seller`.\n\nThe old Cdiscount marketplace logins (the login and password of the SOAP API or of older plugins) do not work here: the REST API only accepts a clientId and clientSecret.\n\n**Authentication**: AnythingMCP exchanges the client id and secret for a token with the OAuth 2.0 client-credentials grant at `https://auth.octopia-io.net/auth/realms/maas/protocol/openid-connect/token` (credentials in the form body, as Octopia documents), caches the token for its 2 hours and sends it as `Authorization: Bearer`. Every call also carries the `SellerId` header. Octopia allows 500 token requests an hour.\n\n**Sales channels**: Cdiscount is `CDISFR`. Offers, offer packages and some filters are per sales channel; the offer tools default to CDISFR.\n\n**Order workflow**: a new order waits in `WaitingAcceptance`. `octopia_set_order_approval` accepts or refuses it; an accepted order moves to `InPreparation`, where the seller ships it. `octopia_ship_order` confirms the shipment with one entry per parcel (tracking number, carrier from `octopia_list_carriers`, the `orderLineId`s it contains); the lines become `Shipped`, later `Delivered`. Only lines with supply mode `Seller` are shipped this way; `Fulfillment` orders are shipped by Octopia. To cancel and refund, read the allowed codes with `octopia_list_cancellation_reasons` and call `octopia_cancel_order`; follow it with `octopia_list_cancellation_requests`. For the daily to-do list use `octopia_list_orders` with `status=WaitingAcceptance` or `status=InPreparation` and a date range.\n\n**Changing prices and stock** takes three calls, because Octopia applies offer changes in packages:\n1. `octopia_create_offer_package` with `packageType=Update` (or `Upsert` to create or fully replace offers). The package id comes back in `_headers.content-location` as `offer-packages/<packageId>`.\n2. `octopia_add_offer_requests` with up to 100 offers per call, e.g. `{\"sellerExternalReference\": \"SKU1\", \"price\": {\"price\": 49.99}, \"quantity\": 20}`. In an Update package only the fields you send change, but a list (taxes, delivery modes) replaces the whole existing list, and changing `deliveryModes` needs `preparationTime`.\n3. `octopia_submit_offer_package`. Then poll `octopia_get_offer_package` until it is `Integrated` or `Rejected` and check each SKU with `octopia_get_offer_package_results`.\nRead the offers first with `octopia_list_offers` (filter `sellerExternalReferences`). Stock is shared by every sales channel where the same product and condition is offered. Deleting offers uses a Delete package (`octopia_create_offer_delete_package`), which is installed switched off.\n\n**Writes: confirm first.** `octopia_set_order_approval`, `octopia_ship_order`, `octopia_cancel_order`, `octopia_create_offer_package`, `octopia_add_offer_requests`, `octopia_submit_offer_package`, `octopia_reply_discussion` and `octopia_set_discussion_open` act on the live marketplace. Before each call, show the user what will change (order and lines, tracking numbers, SKUs with old and new price or stock, the message text) and wait for a yes. Refusing or cancelling an order cannot be undone.\n\n**Discussions**: `octopia_list_discussions` with `processStatus=ToTreat` lists what waits for an answer (a search covers at most 6 months). `octopia_get_discussion` reads the thread, `octopia_reply_discussion` answers the customer (`Customer`) or the channel's customer service (`GrcOperator`), `octopia_set_discussion_open` closes it.\n\n**Returns**: `octopia_list_returns` covers returns handled by Octopia Fulfilment. Returns of orders you ship yourself are handled through discussions and cancellations.\n\n**Pagination**: orders, discussions, payments and operations use `pageIndex` and `pageSize`. Offers, offer packages, products and returns use a cursor: when the response has `_pagination`, take the `Cursor` (or `cursor`) value from `_pagination.nextUrl` and pass it as `cursor`; no `_pagination` means the last page.\n\n**Errors**: 401 means the token was refused (wrong client id or secret); 403 usually means the clientId is not linked to the seller account, or that a quota is reached; 409 means the order or package is not in a state that allows the change.\n\n**More tools**\n- Counts before paging: `octopia_count_orders`, `octopia_count_operations`, `octopia_count_products`, `octopia_count_discussions`.\n- Money: `octopia_get_invoice_details` lists the lines of one invoice to reconcile a payout; `octopia_list_reports` the yearly DAC7 sales summaries.\n- Catalog: `octopia_list_categories`, `octopia_get_category`, `octopia_get_category_properties` and `octopia_list_brands` describe what a product needs; `octopia_submit_products` creates or enriches products in one asynchronous package (only fr-FR products reach Cdiscount), and `octopia_list_product_reports` with the returned packageId tells which were integrated or refused and why.\n- Delivery and returns: `octopia_list_parcel_trackings` gives the carrier events of each parcel; `octopia_get_return` one return in full.\n- Discussions: `octopia_list_discussion_typologies` gives the reason codes, `octopia_create_discussion` opens a discussion on an order (when the sales channel allows it), `octopia_mark_message_read` sets the read flag, and `octopia_list_attachments` returns the files of a discussion or message.\n- Account: `octopia_get_seller_addresses`, besides `octopia_get_seller_indicators`.\n- The everyday reads remain `octopia_get_order`, `octopia_list_offer_packages`, `octopia_list_products`, `octopia_list_payments` and `octopia_list_operations`.",
   "prerequisites": "A Cdiscount (Octopia) seller account, and REST API credentials (clientId and clientSecret) created on the Octopia developer portal and linked to that seller account. About 10 minutes.",
   "requiredEnvVars": [
     "OCTOPIA_CLIENT_ID",
@@ -1379,6 +1378,863 @@
           "pageIndex": "$pageIndex",
           "pageSize": "$pageSize"
         }
+      }
+    },
+    {
+      "name": "octopia_count_orders",
+      "description": "Count the orders that match the filters, without listing them: e.g. how many orders wait for acceptance or are in preparation. Answers with the count.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Only orders in this status.",
+            "enum": [
+              "Processing",
+              "WaitingAcceptance",
+              "Accepted",
+              "Refused",
+              "InPreparation",
+              "Shipped",
+              "Delivered",
+              "Cancelled",
+              "Rejected"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "description": "The order reference shown to the customer."
+          },
+          "salesChannelId": {
+            "type": "string",
+            "description": "Sales channel, e.g. CDISFR; several separated by commas."
+          },
+          "supplyMode": {
+            "type": "string",
+            "description": "Seller for orders the seller ships, Fulfillment for orders Octopia ships.",
+            "enum": [
+              "Seller",
+              "Fulfillment"
+            ]
+          },
+          "shippingCountry": {
+            "type": "string",
+            "description": "Shipping country code, e.g. FR."
+          },
+          "businessOrder": {
+            "type": "boolean",
+            "description": "true for business (B2B) orders only."
+          },
+          "createdAtMin": {
+            "type": "string",
+            "description": "Created at or after, ISO 8601."
+          },
+          "createdAtMax": {
+            "type": "string",
+            "description": "Created at or before, ISO 8601."
+          },
+          "updatedAtMin": {
+            "type": "string",
+            "description": "Updated at or after, ISO 8601."
+          },
+          "updatedAtMax": {
+            "type": "string",
+            "description": "Updated at or before, ISO 8601."
+          },
+          "shippedAtMin": {
+            "type": "string",
+            "description": "Shipped at or after, ISO 8601."
+          },
+          "shippedAtMax": {
+            "type": "string",
+            "description": "Shipped at or before, ISO 8601."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/orders/count",
+        "queryParams": {
+          "status": "$status",
+          "reference": "$reference",
+          "salesChannelId": "$salesChannelId",
+          "supplyMode": "$supplyMode",
+          "shippingCountry": "$shippingCountry",
+          "businessOrder": "$businessOrder",
+          "createdAtMin": "$createdAtMin",
+          "createdAtMax": "$createdAtMax",
+          "updatedAtMin": "$updatedAtMin",
+          "updatedAtMax": "$updatedAtMax",
+          "shippedAtMin": "$shippedAtMin",
+          "shippedAtMax": "$shippedAtMax"
+        }
+      }
+    },
+    {
+      "name": "octopia_count_operations",
+      "description": "Count the financial operations behind payouts that match the filters, e.g. before paging through octopia_list_operations. Needs an order reference, an invoice id, or a full date range (paidAtMin and paidAtMax, or changedAtMin and changedAtMax).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderReference": {
+            "type": "string",
+            "description": "The order reference shown to the customer."
+          },
+          "invoiceId": {
+            "type": "integer",
+            "description": "Octopia invoice id."
+          },
+          "paidAtMin": {
+            "type": "string",
+            "description": "Paid at or after this date, ISO 8601. Needs paidAtMax."
+          },
+          "paidAtMax": {
+            "type": "string",
+            "description": "Paid at or before this date, ISO 8601. Needs paidAtMin."
+          },
+          "changedAtMin": {
+            "type": "string",
+            "description": "Changed at or after this date, ISO 8601. Needs changedAtMax."
+          },
+          "changedAtMax": {
+            "type": "string",
+            "description": "Changed at or before this date, ISO 8601. Needs changedAtMin."
+          },
+          "eventTypes": {
+            "type": "string",
+            "description": "Operation types separated by commas, e.g. Sale,Commission,Refund."
+          },
+          "states": {
+            "type": "string",
+            "description": "Payment states separated by commas: NotPayable, Estimated, Paid, Blocked, InProcess."
+          },
+          "salesChannelId": {
+            "type": "string",
+            "description": "Only this sales channel, e.g. CDISFR."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/operations/count",
+        "queryParams": {
+          "orderReference": "$orderReference",
+          "invoiceId": "$invoiceId",
+          "paidAtMin": "$paidAtMin",
+          "paidAtMax": "$paidAtMax",
+          "changedAtMin": "$changedAtMin",
+          "changedAtMax": "$changedAtMax",
+          "eventTypes": "$eventTypes",
+          "states": "$states",
+          "salesChannelId": "$salesChannelId"
+        }
+      }
+    },
+    {
+      "name": "octopia_get_invoice_details",
+      "description": "List the lines of one Octopia invoice (sales, refunds, shipping, commissions) to reconcile a payout. Invoice ids come from octopia_list_payments or octopia_list_operations. 20 lines per page by default.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoiceId": {
+            "type": "integer",
+            "description": "Octopia invoice id."
+          },
+          "pageIndex": {
+            "type": "integer",
+            "description": "Page number, 1 to 100.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Lines per page, 1 to 100 (default 20).",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "invoiceId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/invoices/{invoiceId}/details",
+        "encodePathParams": true,
+        "queryParams": {
+          "pageIndex": "$pageIndex",
+          "pageSize": "$pageSize"
+        }
+      }
+    },
+    {
+      "name": "octopia_count_products",
+      "description": "Count the seller's products in the Octopia catalog (created ones and enriched ones), optionally in one category.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryReference": {
+            "type": "string",
+            "description": "Only products of this category."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the answer: fr-FR (default), en-US or es-ES."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/count",
+        "headers": {
+          "Accept-Language": "$language"
+        },
+        "queryParams": {
+          "categoryReference": "$categoryReference"
+        }
+      }
+    },
+    {
+      "name": "octopia_list_product_reports",
+      "description": "Check the result of product submissions: per product the package id, GTIN, status (Refused, Validated, Integrated, ...) and the errors or warnings per field. Use the packageId returned by octopia_submit_products.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "packageId": {
+            "type": "string",
+            "description": "Only products of this submission package."
+          },
+          "gtin": {
+            "type": "integer",
+            "description": "Only this GTIN, as a number."
+          },
+          "fields": {
+            "type": "string",
+            "description": "Only these fields, separated by commas."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort ascending by these fields, separated by commas."
+          },
+          "desc": {
+            "type": "string",
+            "description": "Sort descending by these fields, separated by commas."
+          },
+          "pageIndex": {
+            "type": "integer",
+            "description": "Page number, starting at 1 (default 1).",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Products per page, up to 100 (default 25).",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the answer: fr-FR (default), en-US or es-ES."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products-integration-reports",
+        "headers": {
+          "Accept-Language": "$language"
+        },
+        "queryParams": {
+          "packageId": "$packageId",
+          "gtin": "$gtin",
+          "fields": "$fields",
+          "sort": "$sort",
+          "desc": "$desc",
+          "pageIndex": "$pageIndex",
+          "pageSize": "$pageSize"
+        }
+      }
+    },
+    {
+      "name": "octopia_list_categories",
+      "description": "List the Octopia catalog categories, 25 per page by default. Only the reference comes back unless fields asks for more (label, level, isActive, isBrandMandatory, parentReference, ...).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "string",
+            "description": "Fields to return, separated by commas, e.g. label,level,isActive,parentReference."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort by these fields, separated by commas, e.g. reference."
+          },
+          "desc": {
+            "type": "string",
+            "description": "Fields of sort to order descending."
+          },
+          "pageIndex": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Categories per page (default 25).",
+            "minimum": 1
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the answer: fr-FR (default), en-US or es-ES."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/categories",
+        "headers": {
+          "Accept-Language": "$language"
+        },
+        "queryParams": {
+          "fields": "$fields",
+          "sort": "$sort",
+          "desc": "$desc",
+          "pageIndex": "$pageIndex",
+          "pageSize": "$pageSize"
+        }
+      }
+    },
+    {
+      "name": "octopia_get_category",
+      "description": "Read one catalog category: label, level, parent, whether it is active and whether a brand is mandatory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryReference": {
+            "type": "string",
+            "description": "Category reference: 2 characters for level one, 4 for level two, 6 for level three, 8 for a leaf category, e.g. 010H0R."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the answer: fr-FR (default), en-US or es-ES."
+          }
+        },
+        "required": [
+          "categoryReference"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/categories/{categoryReference}",
+        "encodePathParams": true,
+        "headers": {
+          "Accept-Language": "$language"
+        }
+      }
+    },
+    {
+      "name": "octopia_get_category_properties",
+      "description": "List the product properties of a category with their reference, label, type, whether they are mandatory, recommended or optional, and the allowed values. Needed to build the attributes of octopia_submit_products.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryReference": {
+            "type": "string",
+            "description": "Category reference: 2 characters for level one, 4 for level two, 6 for level three, 8 for a leaf category, e.g. 010H0R."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the answer: fr-FR (default), en-US or es-ES."
+          }
+        },
+        "required": [
+          "categoryReference"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/categories/{categoryReference}/properties",
+        "encodePathParams": true,
+        "headers": {
+          "Accept-Language": "$language"
+        }
+      }
+    },
+    {
+      "name": "octopia_list_brands",
+      "description": "List the brands known to the Octopia catalog, 25 per page by default. Only the reference comes back unless fields is name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "string",
+            "description": "name to also return the brand name."
+          },
+          "pageIndex": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Brands per page (default 25).",
+            "minimum": 1
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/brands",
+        "queryParams": {
+          "fields": "$fields",
+          "pageIndex": "$pageIndex",
+          "pageSize": "$pageSize"
+        }
+      }
+    },
+    {
+      "name": "octopia_get_seller_addresses",
+      "description": "List the addresses of the seller account (registered office, returns and pick-up addresses).",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sellers/addresses"
+      }
+    },
+    {
+      "name": "octopia_count_discussions",
+      "description": "Count customer discussions that match the filters, e.g. open ones still to treat.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "salesChannel": {
+            "type": "string",
+            "description": "Sales channel, e.g. CDISFR; several separated by commas."
+          },
+          "processStatus": {
+            "type": "string",
+            "description": "ToTreat or Treated.",
+            "enum": [
+              "ToTreat",
+              "Treated"
+            ]
+          },
+          "isOpen": {
+            "type": "boolean",
+            "description": "true for open discussions only, false for closed ones."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/discussions/count",
+        "queryParams": {
+          "salesChannel": "$salesChannel",
+          "processStatus": "$processStatus",
+          "isOpen": "$isOpen"
+        }
+      }
+    },
+    {
+      "name": "octopia_list_discussion_typologies",
+      "description": "List the discussion sub-typologies (reasons) a seller may use to open a discussion on an order or offer, per sales channel and order status. The subtypologyCode is what octopia_create_discussion needs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "salesChannel": {
+            "type": "string",
+            "description": "Sales channel, e.g. CDISFR.",
+            "default": "CDISFR"
+          },
+          "typologyCode": {
+            "type": "string",
+            "description": "order or offer (default order).",
+            "enum": [
+              "order",
+              "offer"
+            ],
+            "default": "order"
+          },
+          "orderStatus": {
+            "type": "string",
+            "description": "Order statuses separated by commas, e.g. Shipped,Delivered."
+          },
+          "userType": {
+            "type": "string",
+            "description": "Who may open it, e.g. Seller.",
+            "default": "Seller"
+          }
+        },
+        "required": [
+          "salesChannel"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/typologies",
+        "queryParams": {
+          "salesChannel": "$salesChannel",
+          "typologyCode": "$typologyCode",
+          "orderStatus": "$orderStatus",
+          "userType": "$userType"
+        }
+      }
+    },
+    {
+      "name": "octopia_list_attachments",
+      "description": "List the attachments of a discussion or message (file name, format and the file in base64). Give a discussionId, a messageId or an attachmentId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "salesChannelId": {
+            "type": "string",
+            "description": "Sales channel of the discussion, e.g. CDISFR.",
+            "default": "CDISFR"
+          },
+          "discussionId": {
+            "type": "string",
+            "description": "The discussion id."
+          },
+          "messageId": {
+            "type": "string",
+            "description": "The message id."
+          },
+          "attachmentId": {
+            "type": "string",
+            "description": "The attachment id."
+          }
+        },
+        "required": [
+          "salesChannelId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/attachments",
+        "queryParams": {
+          "salesChannelId": "$salesChannelId",
+          "discussionId": "$discussionId",
+          "messageId": "$messageId",
+          "attachmentId": "$attachmentId"
+        }
+      }
+    },
+    {
+      "name": "octopia_get_return",
+      "description": "Read one return in full: order, status, type, reason, the returned items and their condition, and the dates. Return ids (UUID) come from octopia_list_returns.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "returnId": {
+            "type": "string",
+            "description": "The return id, a UUID."
+          }
+        },
+        "required": [
+          "returnId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/returns/{returnId}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "octopia_list_parcel_trackings",
+      "description": "Track parcels: current delivery status (InTransit, AvailableForPickup, Delivered, ReturnToSender, ...) and the full event history from the carrier, by order reference, tracking number or status. Pages by cursor (link header).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderReference": {
+            "type": "string",
+            "description": "Order reference the parcels belong to."
+          },
+          "parcelTrackingNumber": {
+            "type": "string",
+            "description": "Carrier tracking number."
+          },
+          "parcelTrackingStatus": {
+            "type": "string",
+            "description": "Only parcels in this status.",
+            "enum": [
+              "NotFound",
+              "Rejected",
+              "CarrierInfoReceived",
+              "InTransit",
+              "PostponedDelivery",
+              "AvailableForPickup",
+              "Delivered",
+              "ReturnToSender"
+            ]
+          },
+          "createdAtMin": {
+            "type": "string",
+            "description": "Created at or after, ISO 8601."
+          },
+          "createdAtMax": {
+            "type": "string",
+            "description": "Created at or before, ISO 8601."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Parcels per page (default 100).",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "description": "The cursor from the previous page's link header."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/parcel-trackings",
+        "queryParams": {
+          "orderReference": "$orderReference",
+          "parcelTrackingNumber": "$parcelTrackingNumber",
+          "parcelTrackingStatus": "$parcelTrackingStatus",
+          "createdAtMin": "$createdAtMin",
+          "createdAtMax": "$createdAtMax",
+          "limit": "$limit",
+          "cursor": "$cursor"
+        },
+        "exposeHeaders": [
+          "link"
+        ]
+      }
+    },
+    {
+      "name": "octopia_list_reports",
+      "description": "List the DAC7 sales summary reports (PDF) Octopia issues per country and year, with their ids. Pages by cursor (link header), up to 20 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "countryCode": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2 country, e.g. FR."
+          },
+          "salesChannelId": {
+            "type": "string",
+            "description": "Sales channel, e.g. CDISFR."
+          },
+          "validityYear": {
+            "type": "integer",
+            "description": "Year the report covers."
+          },
+          "reportId": {
+            "type": "string",
+            "description": "Only this report."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Reports per page, 1 to 20 (default 20).",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "cursor": {
+            "type": "string",
+            "description": "The cursor from the previous page's link header."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/reports",
+        "queryParams": {
+          "countryCode": "$countryCode",
+          "salesChannelId": "$salesChannelId",
+          "validityYear": "$validityYear",
+          "reportId": "$reportId",
+          "limit": "$limit",
+          "cursor": "$cursor"
+        },
+        "exposeHeaders": [
+          "link"
+        ]
+      }
+    },
+    {
+      "name": "octopia_submit_products",
+      "description": "Create or enrich products in the Octopia catalog (title, description, brand, category, pictures, attributes) in one asynchronous package. Answers with a packageId; check the outcome with octopia_list_product_reports. Only fr-FR products appear on Cdiscount. Changes the live catalog: show the user the products and get a yes from the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "Language of the product data: fr-FR (needed for Cdiscount), en-US or es-ES.",
+            "enum": [
+              "fr-FR",
+              "en-US",
+              "es-ES"
+            ],
+            "default": "fr-FR"
+          },
+          "products": {
+            "type": "array",
+            "description": "Products, up to 10,000. A standard product needs gtin; variants share a variantGroupReference.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "gtin": {
+                  "type": "integer",
+                  "description": "GTIN/EAN of the product, as a number."
+                },
+                "sellerProductReference": {
+                  "type": "string",
+                  "description": "The seller's own product reference."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Product title."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Plain description."
+                },
+                "richMarketingDescription": {
+                  "type": "string",
+                  "description": "Marketing description; HTML allowed."
+                },
+                "brand": {
+                  "type": "string",
+                  "description": "Brand name."
+                },
+                "categoryCode": {
+                  "type": "string",
+                  "description": "Leaf category reference from octopia_list_categories."
+                },
+                "variantGroupReference": {
+                  "type": "string",
+                  "description": "Parent reference shared by the variants of one family."
+                },
+                "sellerPictureUrls": {
+                  "type": "array",
+                  "description": "Pictures, each an object with index (1 is the main picture) and url.",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "attributes": {
+                  "type": "array",
+                  "description": "Attributes, each an object with propertyReference (from octopia_get_category_properties) and values (a list of text values).",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "products"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products-integration",
+        "headers": {
+          "Accept-Language": "$language"
+        },
+        "bodyMapping": {
+          "products": "$products"
+        }
+      }
+    },
+    {
+      "name": "octopia_create_discussion",
+      "description": "Open a new discussion on an order with the customer or the sales channel's customer service, if the sales channel lets sellers start discussions. One discussion per order and sub-typology. The message is delivered at once: show the user the subject, text and recipient and get a yes from the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "description": "The order id."
+          },
+          "salesChannel": {
+            "type": "string",
+            "description": "Sales channel of the order, e.g. CDISFR."
+          },
+          "subtypologyCode": {
+            "type": "string",
+            "description": "Reason code from octopia_list_discussion_typologies."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Subject of the discussion."
+          },
+          "body": {
+            "type": "string",
+            "description": "The message, 12 to 1500 characters.",
+            "minLength": 12,
+            "maxLength": 1500
+          },
+          "receiver": {
+            "type": "string",
+            "description": "Customer for the buyer, GrcOperator for the sales channel's customer service.",
+            "enum": [
+              "Customer",
+              "GrcOperator"
+            ]
+          },
+          "productId": {
+            "type": "string",
+            "description": "Optional product the discussion is about."
+          }
+        },
+        "required": [
+          "orderId",
+          "salesChannel",
+          "subtypologyCode",
+          "subject",
+          "body",
+          "receiver"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/discussions",
+        "bodyMapping": {
+          "orderId": "$orderId",
+          "salesChannel": "$salesChannel",
+          "subtypologyCode": "$subtypologyCode",
+          "subject": "$subject",
+          "productId": "$productId",
+          "message": {
+            "body": "$body",
+            "receiver": "$receiver"
+          }
+        }
+      }
+    },
+    {
+      "name": "octopia_mark_message_read",
+      "description": "Mark a message of a discussion as read or unread for the seller; this also updates the discussion's read flag. Acts on the live marketplace: get a yes from the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "description": "The message id, from octopia_get_discussion."
+          },
+          "hasRead": {
+            "type": "boolean",
+            "description": "true marks the message read, false unread."
+          }
+        },
+        "required": [
+          "messageId",
+          "hasRead"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/messages/{messageId}",
+        "encodePathParams": true,
+        "bodyTemplate": "[{\"opt\": \"replace\", \"path\": \"/hasRead\", \"value\": \"${hasRead}\"}]"
       }
     }
   ]

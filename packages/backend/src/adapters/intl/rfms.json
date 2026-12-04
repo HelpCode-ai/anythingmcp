@@ -1,0 +1,315 @@
+{
+  "slug": "rfms",
+  "name": "rFMS (Volvo Trucks)",
+  "aliases": [
+    "rFMS 2.1",
+    "Remote FMS",
+    "Volvo Connect rFMS",
+    "FMS standard"
+  ],
+  "description": "Read your Volvo Trucks fleet through the rFMS 2.1 standard: vehicle list, live and historical GNSS positions, odometer, engine hours, fuel and AdBlue levels, driver states and tell tales.",
+  "instructions": "## rFMS (truck fleet data)\nThis connector reads truck data through **rFMS**, the remote Fleet Management System standard of the European truck manufacturers (ACEA), version 2.1: the vehicle list, GNSS positions and vehicle status reports (odometer, engine hours, fuel used, fuel and AdBlue level, driver working states, tell tales, service distance). It only reads; nothing is sent to the vehicles.\n\n**Manufacturer covered**: **Volvo Trucks** (`https://api.volvotrucks.com/rfms`), which answers rFMS 2.1 with HTTP Basic credentials. Scania, MAN (RIO), DAF, Daimler Truck and IVECO use OAuth2 or their own sign-in for rFMS and are not covered by this connector.\n\n**Setup**\n1. Get rFMS API credentials for your fleet from the manufacturer: an API username and password tied to your customer account, ordered through the manufacturer's fleet portal (Volvo Connect) or your dealer. A third party building a service for a fleet uses credentials the fleet owner grants.\n2. Paste the username into `RFMS_USERNAME` and the password into `RFMS_PASSWORD`, then install. They are sent as HTTP Basic authentication and stored encrypted.\n\n**Where to start**: `rfms_list_vehicles` lists the trucks (VIN, brand, your own vehicle name). `rfms_get_latest_positions` shows where they are now and `rfms_get_latest_statuses` their latest odometer, fuel level and warnings. For a period use `rfms_get_position_history` or `rfms_get_status_history` with `start_time`.\n\n**Field notes**\n- Answers use the rFMS field names in PascalCase: `VIN`, `GNSSPosition`, `HRTotalVehicleDistance`, `MoreDataAvailable`, `RequestServerDateTime`.\n- Units: distances in metres, fuel in millilitres, weights in kg, speeds in km/h, levels in percent, engine hours in hours. Times are UTC.\n- Paging: the latest tools page with `last_vin` (the VIN of the last vehicle of the previous answer); the history tools page with `start_time` set to the previous answer's `RequestServerDateTime`, never with `last_vin`. A request asks either for the latest data or for a period, never both: the API refuses the mix with HTTP 400.\n- Positions refresh at least every 15 minutes, and history is kept for at least two weeks; longer depends on the manufacturer.\n- Rate limits are set per manufacturer and per resource, and the vehicle list is often allowed only a few times per hour. On HTTP 429 wait before the next call; cache the vehicle list instead of reading it before every question.\n- `trigger_filter` and `content_filter` take comma separated values without spaces. Leaving out ACCUMULATED and UPTIME keeps status answers much smaller.\n\n**Cloud and self-hosted**: both call the manufacturer's public API with the same credentials; nothing runs on your side.",
+  "region": "intl",
+  "category": "logistics",
+  "icon": "rfms",
+  "docsUrl": "https://www.fms-standard.com/Truck/down_load/Technical_Specification_rFMS_V2.1.1.pdf",
+  "prerequisites": "rFMS API credentials (username and password) for a Volvo Trucks fleet, issued by Volvo for your customer account through its fleet portal or your dealer. Vehicles need an active connectivity subscription.",
+  "requiredEnvVars": [
+    "RFMS_USERNAME",
+    "RFMS_PASSWORD"
+  ],
+  "envVarMeta": {
+    "RFMS_USERNAME": {
+      "label": "rFMS API username",
+      "kind": "credential",
+      "secret": false,
+      "help": "The API username the manufacturer issued for rFMS access to your fleet.",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste the username without spaces."
+    },
+    "RFMS_PASSWORD": {
+      "label": "rFMS API password",
+      "kind": "credential",
+      "secret": true,
+      "help": "The password that belongs to the rFMS API username."
+    }
+  },
+  "probe": {
+    "tool": "rfms_list_vehicles",
+    "params": {}
+  },
+  "verifyHints": {
+    "400": "The rFMS API refused the request: credentials missing, or a request that mixes the latest data with a period. Check the username and password.",
+    "401": {
+      "hint": "The manufacturer refused the username or password. Check both, and that Volvo Trucks issued them for rFMS access.",
+      "field": "RFMS_PASSWORD"
+    },
+    "403": "These credentials may not read this resource. Ask the manufacturer to enable rFMS access (vehicles, positions and statuses) for the account.",
+    "404": "The manufacturer knows no vehicle or resource at this address. Check the VIN.",
+    "406": "The manufacturer does not offer rFMS 2.1 on this address.",
+    "rate_limited": "The manufacturer limits how often each rFMS resource may be read (the vehicle list only a few times per hour). Wait and try again later.",
+    "unreachable": "The manufacturer's rFMS API did not answer. Try again in a few minutes."
+  },
+  "connector": {
+    "name": "rFMS",
+    "type": "REST",
+    "baseUrl": "https://api.volvotrucks.com/rfms",
+    "authType": "BASIC_AUTH",
+    "authConfig": {
+      "username": "{{RFMS_USERNAME}}",
+      "password": "{{RFMS_PASSWORD}}"
+    }
+  },
+  "tools": [
+    {
+      "name": "rfms_list_vehicles",
+      "description": "List the vehicles these credentials may read, always in the same order: VIN, Brand, CustomerVehicleName (the fleet's own name), Type (TRUCK or BUS), Model, ProductionDate, EmissionLevel, PossibleFuelType, TachographType, GearboxType and TotalFuelTankVolume (ml). MoreDataAvailable true means another block follows: call again with last_vin. Manufacturers allow this call only a few times per hour.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "last_vin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{17}$",
+            "description": "Paging: when the previous answer had MoreDataAvailable true, the VIN of the last vehicle in it. The next block starts after that vehicle."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vehicles",
+        "queryParams": {
+          "lastVin": "$last_vin"
+        },
+        "headers": {
+          "Accept": "application/vnd.fmsstandard.com.Vehicles.v2.1+json"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rfms_get_latest_positions",
+      "description": "Get the latest known GNSS position of every vehicle, or of one VIN: per vehicle VIN, TriggerType, CreatedDateTime, ReceivedDateTime, GNSSPosition (Latitude, Longitude, Heading 0 to 359, Altitude, Speed in km/h, PositionDateTime) and WheelBasedSpeed and TachographSpeed in km/h. Positions refresh at least every 15 minutes. MoreDataAvailable true: call again with last_vin.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "vin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{17}$",
+            "description": "Only this vehicle: its 17-character VIN (ISO 3779), as rfms_list_vehicles returns it. Leave it out for every vehicle the account can see."
+          },
+          "trigger_filter": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]+(,[A-Z0-9_]+)*$",
+            "description": "Only reports created by these triggers, comma separated without spaces. Standard triggers: TIMER, TELL_TALE, DRIVER_LOGIN, DRIVER_LOGOUT, IGNITION_ON, IGNITION_OFF, ENGINE_ON, ENGINE_OFF, PTO_ENABLED, PTO_DISABLED, DISTANCE_TRAVELLED, DRIVER_1_WORKING_STATE_CHANGED, DRIVER_2_WORKING_STATE_CHANGED. The manufacturer may add its own."
+          },
+          "last_vin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{17}$",
+            "description": "Paging: when the previous answer had MoreDataAvailable true, the VIN of the last vehicle in it. The next block starts after that vehicle."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vehiclepositions",
+        "queryParams": {
+          "latestOnly": "true",
+          "vin": "$vin",
+          "triggerFilter": "$trigger_filter",
+          "lastVin": "$last_vin"
+        },
+        "headers": {
+          "Accept": "application/vnd.fmsstandard.com.Vehiclepositions.v2.1+json"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rfms_get_position_history",
+      "description": "Get every position report in a period, for all vehicles or one VIN: the same fields as rfms_get_latest_positions, oldest first. Manufacturers keep at least two weeks of history. MoreDataAvailable true means the answer was cut: call again with start_time set to the answer's RequestServerDateTime.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_time": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$",
+            "description": "Start of the period, inclusive. ISO 8601 UTC time such as 2026-12-01T06:00:00Z; milliseconds are ignored. For the next page use the RequestServerDateTime of the previous answer."
+          },
+          "stop_time": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$",
+            "description": "End of the period, exclusive. ISO 8601 UTC time such as 2026-12-01T06:00:00Z; milliseconds are ignored. Defaults to now."
+          },
+          "date_type": {
+            "type": "string",
+            "enum": [
+              "received",
+              "created"
+            ],
+            "default": "received",
+            "description": "Compare the period with the time the report reached the manufacturer's backend (received, default) or the time the vehicle created it (created)."
+          },
+          "vin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{17}$",
+            "description": "Only this vehicle: its 17-character VIN (ISO 3779), as rfms_list_vehicles returns it. Leave it out for every vehicle the account can see."
+          },
+          "trigger_filter": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]+(,[A-Z0-9_]+)*$",
+            "description": "Only reports created by these triggers, comma separated without spaces. Standard triggers: TIMER, TELL_TALE, DRIVER_LOGIN, DRIVER_LOGOUT, IGNITION_ON, IGNITION_OFF, ENGINE_ON, ENGINE_OFF, PTO_ENABLED, PTO_DISABLED, DISTANCE_TRAVELLED, DRIVER_1_WORKING_STATE_CHANGED, DRIVER_2_WORKING_STATE_CHANGED. The manufacturer may add its own."
+          }
+        },
+        "required": [
+          "start_time"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vehiclepositions",
+        "queryParams": {
+          "starttime": "$start_time",
+          "stoptime": "$stop_time",
+          "datetype": "$date_type",
+          "vin": "$vin",
+          "triggerFilter": "$trigger_filter"
+        },
+        "headers": {
+          "Accept": "application/vnd.fmsstandard.com.Vehiclepositions.v2.1+json"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rfms_get_latest_statuses",
+      "description": "Get the latest status report of every vehicle, or of one VIN: VIN, TriggerType, CreatedDateTime, ReceivedDateTime, HRTotalVehicleDistance (odometer in m), TotalEngineHours, EngineTotalFuelUsed (ml), GrossCombinationVehicleWeight (kg), Driver1Id, and the blocks SnapshotData (position, speeds, FuelLevel1 and CatalystFuelLevel in %, driver working states, ambient temperature), AccumulatedData and UptimeData (tell tales, ServiceDistance in m, coolant temperature). MoreDataAvailable true: call again with last_vin.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "vin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{17}$",
+            "description": "Only this vehicle: its 17-character VIN (ISO 3779), as rfms_list_vehicles returns it. Leave it out for every vehicle the account can see."
+          },
+          "content_filter": {
+            "type": "string",
+            "pattern": "^(SNAPSHOT|ACCUMULATED|UPTIME)(,(SNAPSHOT|ACCUMULATED|UPTIME))*$",
+            "description": "Only these data blocks, comma separated: SNAPSHOT (position, speeds, fuel and AdBlue level, driver states), ACCUMULATED (driving statistics since production) and UPTIME (tell tales, service distance, coolant temperature, brake air pressure). Leave it out for all blocks; ACCUMULATED and UPTIME make answers large."
+          },
+          "trigger_filter": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]+(,[A-Z0-9_]+)*$",
+            "description": "Only reports created by these triggers, comma separated without spaces. Standard triggers: TIMER, TELL_TALE, DRIVER_LOGIN, DRIVER_LOGOUT, IGNITION_ON, IGNITION_OFF, ENGINE_ON, ENGINE_OFF, PTO_ENABLED, PTO_DISABLED, DISTANCE_TRAVELLED, DRIVER_1_WORKING_STATE_CHANGED, DRIVER_2_WORKING_STATE_CHANGED. The manufacturer may add its own."
+          },
+          "last_vin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{17}$",
+            "description": "Paging: when the previous answer had MoreDataAvailable true, the VIN of the last vehicle in it. The next block starts after that vehicle."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vehiclestatuses",
+        "queryParams": {
+          "latestOnly": "true",
+          "vin": "$vin",
+          "contentFilter": "$content_filter",
+          "triggerFilter": "$trigger_filter",
+          "lastVin": "$last_vin"
+        },
+        "headers": {
+          "Accept": "application/vnd.fmsstandard.com.Vehiclestatuses.v2.1+json"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rfms_get_status_history",
+      "description": "Get every status report in a period, for all vehicles or one VIN: the same fields as rfms_get_latest_statuses, oldest first, for example ignition, driver login and tell tale events. Use content_filter to keep answers small. MoreDataAvailable true means the answer was cut: call again with start_time set to the answer's RequestServerDateTime.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_time": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$",
+            "description": "Start of the period, inclusive. ISO 8601 UTC time such as 2026-12-01T06:00:00Z; milliseconds are ignored. For the next page use the RequestServerDateTime of the previous answer."
+          },
+          "stop_time": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:?\\d{2})$",
+            "description": "End of the period, exclusive. ISO 8601 UTC time such as 2026-12-01T06:00:00Z; milliseconds are ignored. Defaults to now."
+          },
+          "date_type": {
+            "type": "string",
+            "enum": [
+              "received",
+              "created"
+            ],
+            "default": "received",
+            "description": "Compare the period with the time the report reached the manufacturer's backend (received, default) or the time the vehicle created it (created)."
+          },
+          "vin": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{17}$",
+            "description": "Only this vehicle: its 17-character VIN (ISO 3779), as rfms_list_vehicles returns it. Leave it out for every vehicle the account can see."
+          },
+          "content_filter": {
+            "type": "string",
+            "pattern": "^(SNAPSHOT|ACCUMULATED|UPTIME)(,(SNAPSHOT|ACCUMULATED|UPTIME))*$",
+            "description": "Only these data blocks, comma separated: SNAPSHOT (position, speeds, fuel and AdBlue level, driver states), ACCUMULATED (driving statistics since production) and UPTIME (tell tales, service distance, coolant temperature, brake air pressure). Leave it out for all blocks; ACCUMULATED and UPTIME make answers large."
+          },
+          "trigger_filter": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]+(,[A-Z0-9_]+)*$",
+            "description": "Only reports created by these triggers, comma separated without spaces. Standard triggers: TIMER, TELL_TALE, DRIVER_LOGIN, DRIVER_LOGOUT, IGNITION_ON, IGNITION_OFF, ENGINE_ON, ENGINE_OFF, PTO_ENABLED, PTO_DISABLED, DISTANCE_TRAVELLED, DRIVER_1_WORKING_STATE_CHANGED, DRIVER_2_WORKING_STATE_CHANGED. The manufacturer may add its own."
+          }
+        },
+        "required": [
+          "start_time"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vehiclestatuses",
+        "queryParams": {
+          "starttime": "$start_time",
+          "stoptime": "$stop_time",
+          "datetype": "$date_type",
+          "vin": "$vin",
+          "contentFilter": "$content_filter",
+          "triggerFilter": "$trigger_filter"
+        },
+        "headers": {
+          "Accept": "application/vnd.fmsstandard.com.Vehiclestatuses.v2.1+json"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

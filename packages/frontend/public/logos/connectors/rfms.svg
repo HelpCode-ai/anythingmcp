@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="rFMS connector">
+  <rect width="128" height="128" rx="24" fill="#1F4E79"/>
+  <path d="M26 98V50h12v8c3-6 8-9 15-9h3v13h-4c-9 0-14 4-14 13v23Z" fill="#fff"/>
+  <path d="M64 98V30h40v12H77v16h24v12H77v28Z" fill="#fff"/>
+</svg>
