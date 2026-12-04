@@ -3,7 +3,7 @@
   "name": "Google Search Console",
   "aliases": ["GSC"],
   "description": "Google Search Console for AI agents: search performance (queries, pages, countries, devices, clicks, impressions, CTR, position), URL inspection, sitemaps and properties, plus a built-in SEO playbook. 11 tools, OAuth2.",
-  "instructions": "This connector wraps the **Google Search Console API** (`searchconsole.googleapis.com`): Search Analytics (clicks, impressions, CTR, average position), the URL Inspection API (index status, canonical, crawl, rich results), sitemaps and property management. 11 tools.\n\n**Start with `gsc_seo_playbook`.** It costs no API call and returns ready-made recipes (period comparison, striking-distance keywords, cannibalisation, traffic-drop diagnosis, indexing audit…) with the exact request bodies to send.\n\n**Setup (one-time, about 10 minutes)**\n1. Open https://console.cloud.google.com, pick or create a project, then **APIs & Services → Library** → enable **Google Search Console API**.\n2. **APIs & Services → OAuth consent screen**: choose **Internal** if you are on Google Workspace (simplest), otherwise **External**. For External, set the publishing status to **In production**: while an app is in *Testing*, Google revokes its refresh tokens after 7 days and the connector stops working every week. For your own use, the \"unverified app\" warning can be clicked through.\n3. **APIs & Services → Credentials → Create credentials → OAuth client ID** → application type **Web application** → add the authorized redirect URI `<your AnythingMCP URL>/api/mcp-oauth/callback` (on AnythingMCP Cloud: `https://cloud.anythingmcp.com/api/mcp-oauth/callback`).\n4. Paste the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and install the connector.\n5. On the connector page, click **Authorize with Provider** and sign in with a Google account that has access to your Search Console properties. The refresh token is stored encrypted and access tokens are renewed automatically.\n\n**Scope**: the connector asks for `https://www.googleapis.com/auth/webmasters` (read and write), because it can also submit sitemaps and add properties. For a read-only setup, change the scope to `https://www.googleapis.com/auth/webmasters.readonly` in the connector's OAuth settings, re-authorize, and disable `gsc_submit_sitemap`, `gsc_delete_sitemap`, `gsc_add_site` and `gsc_remove_site`.\n\n**Properties (`site_url`)**\n- Always call `gsc_list_sites` first and reuse the `siteUrl` exactly as returned. `https://example.com/`, `https://www.example.com/` and `sc-domain:example.com` are three different properties.\n- A **domain property** (`sc-domain:`) covers every protocol and subdomain. To look at one subdomain or folder, keep the domain property and filter on `page`.\n- `permissionLevel` `siteUnverifiedUser` means no data access: every data call on that property returns 403.\n\n**Search Analytics (`gsc_query_search_analytics`)**\n- `startDate` and `endDate` are required, `YYYY-MM-DD`, in **Pacific Time**. There are no relative dates: work them out from today's date. History goes back 16 months.\n- Fresh data: `dataState: \"all\"` includes the last 2-3 days, which are still incomplete (what the Search Console UI shows). `\"final\"` returns only finalised days. `\"hourly_all\"` together with the `hour` dimension gives hourly data for about the last 10 days.\n- Dimensions: `query`, `page`, `country`, `device`, `searchAppearance`, `date`, `hour`. With no dimensions you get one totals row.\n- Rows come back **sorted by clicks, descending** (by date when `date` is a dimension). The API cannot sort by impressions, CTR or position: raise `rowLimit` (max 25,000 per call, page with `startRow`) and sort the result yourself.\n- `ctr` is a fraction (0.034 = 3.4%). `position` is the average rank, 1 = top.\n- Filters: `dimensionFilterGroups: [{\"groupType\": \"and\", \"filters\": [{\"dimension\": \"page\", \"operator\": \"contains\", \"expression\": \"/blog/\"}]}]`. Operators: `equals`, `notEquals`, `contains`, `notContains`, `includingRegex`, `excludingRegex` (RE2 syntax). Countries are ISO 3166-1 alpha-3 in lower case (`ita`, `deu`, `usa`); devices are `DESKTOP`, `MOBILE`, `TABLET`.\n- Anonymised queries are left out of rows grouped by `query`, so their sum is lower than the property total. For site totals, query without dimensions.\n- `type`: `web` (default), `image`, `video`, `news`, `discover`, `googleNews`. Discover and Google News have no `query` dimension and no position.\n\n**URL Inspection (`gsc_inspect_url`)**: one URL per call, and the URL must belong to the property. Quota: 2,000 inspections per day and 600 per minute per property. It returns Google's indexed view (verdict, coverage state, last crawl, Google-selected vs declared canonical, robots.txt, fetch state, rich results) plus `inspectionResultLink` to the report in the Search Console UI. It does not trigger a recrawl: the API has no \"request indexing\" call.\n\n**Sitemaps**: `gsc_list_sitemaps` shows each sitemap's last submission and download, pending state, errors, warnings and submitted URL counts. The `indexed` counts in `contents` are no longer populated by Google; use URL Inspection or the page-indexing report for index coverage.\n\n**Errors**: 403 means the Google account has no access to that property (or a read-only scope for a write call); 404 on a property usually means `site_url` is not spelled exactly like in `gsc_list_sites`; 429 means the per-minute quota, so wait and retry.",
+  "instructions": "This connector wraps the **Google Search Console API** (`searchconsole.googleapis.com`): Search Analytics (clicks, impressions, CTR, average position), the URL Inspection API (index status, canonical, crawl, rich results), sitemaps and property management. 11 tools.\n\n**Start with `gsc_seo_playbook`.** It costs no API call and returns ready-made recipes (period comparison, striking-distance keywords, cannibalisation, traffic-drop diagnosis, indexing audit…) with the exact request bodies to send.\n\n**Setup (one-time, about 10 minutes)**\n1. Open https://console.cloud.google.com, pick or create a project, then **APIs & Services → Library** → enable **Google Search Console API**.\n2. **APIs & Services → OAuth consent screen**: choose **Internal** if you are on Google Workspace (simplest), otherwise **External**. For External, set the publishing status to **In production**: while an app is in *Testing*, Google revokes its refresh tokens after 7 days and the connector stops working every week. For your own use, the \"unverified app\" warning can be clicked through.\n3. **APIs & Services → Credentials → Create credentials → OAuth client ID** → application type **Web application** → add the authorized redirect URI `<your AnythingMCP URL>/api/mcp-oauth/callback` (on AnythingMCP Cloud: `https://cloud.anythingmcp.com/api/mcp-oauth/callback`).\n4. Paste the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and install the connector.\n5. On the connector page, click **Authorize with Provider** and sign in with a Google account that has access to your Search Console properties. The refresh token is stored encrypted and access tokens are renewed automatically.\n\n**Scope**: the connector asks for `https://www.googleapis.com/auth/webmasters` (read and write), because it can also submit sitemaps and add properties. For a read-only setup, change the scope to `https://www.googleapis.com/auth/webmasters.readonly` in the connector's OAuth settings, re-authorize, and disable `gsc_submit_sitemap`, `gsc_delete_sitemap`, `gsc_add_site` and `gsc_remove_site`.\n\n**Properties (`site_url`)**\n- Always call `gsc_list_sites` first and reuse the `siteUrl` exactly as returned. `https://example.com/`, `https://www.example.com/` and `sc-domain:example.com` are three different properties.\n- **Limit to some properties (optional)**: set `GSC_SITE_URLS` to one or more properties, comma-separated, exactly as `gsc_list_sites` returns them, for example one client's at an agency. With one property, the read tools use it when `site_url` is left out; `gsc_submit_sitemap`, `gsc_delete_sitemap`, `gsc_add_site` and `gsc_remove_site` always need `site_url`, so a change never goes to a property just because it is the default. A call to any other property is refused before it reaches Google. `gsc_list_sites` still lists every property; use only the ones this connector is limited to.\n- A **domain property** (`sc-domain:`) covers every protocol and subdomain. To look at one subdomain or folder, keep the domain property and filter on `page`.\n- `permissionLevel` `siteUnverifiedUser` means no data access: every data call on that property returns 403.\n\n**Search Analytics (`gsc_query_search_analytics`)**\n- `startDate` and `endDate` are required, `YYYY-MM-DD`, in **Pacific Time**. There are no relative dates: work them out from today's date. History goes back 16 months.\n- Fresh data: `dataState: \"all\"` includes the last 2-3 days, which are still incomplete (what the Search Console UI shows). `\"final\"` returns only finalised days. `\"hourly_all\"` together with the `hour` dimension gives hourly data for about the last 10 days.\n- Dimensions: `query`, `page`, `country`, `device`, `searchAppearance`, `date`, `hour`. With no dimensions you get one totals row.\n- Rows come back **sorted by clicks, descending** (by date when `date` is a dimension). The API cannot sort by impressions, CTR or position: raise `rowLimit` (max 25,000 per call, page with `startRow`) and sort the result yourself.\n- `ctr` is a fraction (0.034 = 3.4%). `position` is the average rank, 1 = top.\n- Filters: `dimensionFilterGroups: [{\"groupType\": \"and\", \"filters\": [{\"dimension\": \"page\", \"operator\": \"contains\", \"expression\": \"/blog/\"}]}]`. Operators: `equals`, `notEquals`, `contains`, `notContains`, `includingRegex`, `excludingRegex` (RE2 syntax). Countries are ISO 3166-1 alpha-3 in lower case (`ita`, `deu`, `usa`); devices are `DESKTOP`, `MOBILE`, `TABLET`.\n- Anonymised queries are left out of rows grouped by `query`, so their sum is lower than the property total. For site totals, query without dimensions.\n- `type`: `web` (default), `image`, `video`, `news`, `discover`, `googleNews`. Discover and Google News have no `query` dimension and no position.\n\n**URL Inspection (`gsc_inspect_url`)**: one URL per call, and the URL must belong to the property. Quota: 2,000 inspections per day and 600 per minute per property. It returns Google's indexed view (verdict, coverage state, last crawl, Google-selected vs declared canonical, robots.txt, fetch state, rich results) plus `inspectionResultLink` to the report in the Search Console UI. It does not trigger a recrawl: the API has no \"request indexing\" call.\n\n**Sitemaps**: `gsc_list_sitemaps` shows each sitemap's last submission and download, pending state, errors, warnings and submitted URL counts. The `indexed` counts in `contents` are no longer populated by Google; use URL Inspection or the page-indexing report for index coverage.\n\n**Errors**: 403 means the Google account has no access to that property (or a read-only scope for a write call); 404 on a property usually means `site_url` is not spelled exactly like in `gsc_list_sites`; 429 means the per-minute quota, so wait and retry.",
   "region": "intl",
   "category": "analytics",
   "icon": "google-search-console",
@@ -11,6 +11,9 @@
   "requiredEnvVars": [
     "GOOGLE_CLIENT_ID",
     "GOOGLE_CLIENT_SECRET"
+  ],
+  "optionalEnvVars": [
+    "GSC_SITE_URLS"
   ],
   "appRegistrationUrl": "https://console.cloud.google.com/auth/clients",
   "envVarMeta": {
@@ -25,8 +28,19 @@
       "label": "OAuth client secret",
       "help": "The client secret of the same OAuth client.",
       "link": "https://console.cloud.google.com/apis/credentials"
+    },
+    "GSC_SITE_URLS": {
+      "label": "Allowed Search Console properties",
+      "kind": "setting",
+      "help": "Optional. Limit this connector to some Search Console properties, for example one client's: each exactly as Search Console shows it, separated by commas (https://www.example.com/ with the trailing slash, or sc-domain:example.com). With one property the read tools use it when none is named; changes such as submitting a sitemap must still name it. Calls to any other property are refused before they reach Google. Leave empty to reach every property the authorized Google account can see.",
+      "example": "https://www.example.com/,sc-domain:example.org",
+      "pattern": "^\\s*(https?://[^,\\s]+/|sc-domain:[^,\\s]+)\\s*(,\\s*(https?://[^,\\s]+/|sc-domain:[^,\\s]+)\\s*)*$",
+      "patternMessage": "Properties exactly as Search Console shows them (https://www.example.com/ with trailing slash, or sc-domain:example.com), separated by commas."
     }
   },
+  "instructionFacts": [
+    "This connector is limited to the Search Console properties {{GSC_SITE_URLS}}: use only these. With a single property, the read tools use it when site_url is left out; sitemap changes and adding or removing a property must always name site_url. Calls to any other property are refused before they reach Google."
+  ],
   "connector": {
     "name": "Google Search Console",
     "type": "REST",
@@ -75,16 +89,14 @@
         "properties": {
           "site_url": {
             "type": "string",
-            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded."
+            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded. Leave it out when the connector is limited to one property (GSC_SITE_URLS); a property outside that setting is refused."
           }
-        },
-        "required": [
-          "site_url"
-        ]
+        }
       },
       "endpointMapping": {
         "method": "GET",
         "path": "/webmasters/v3/sites/{site_url}",
+        "envAllowlist": { "site_url": { "variable": "GSC_SITE_URLS" } },
         "encodePathParams": true
       }
     },
@@ -96,7 +108,7 @@
         "properties": {
           "site_url": {
             "type": "string",
-            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded."
+            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded. Leave it out when the connector is limited to one property (GSC_SITE_URLS); a property outside that setting is refused."
           },
           "startDate": {
             "type": "string",
@@ -169,7 +181,6 @@
           }
         },
         "required": [
-          "site_url",
           "startDate",
           "endDate"
         ]
@@ -177,6 +188,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/webmasters/v3/sites/{site_url}/searchAnalytics/query",
+        "envAllowlist": { "site_url": { "variable": "GSC_SITE_URLS" } },
         "encodePathParams": true,
         "bodyMapping": {
           "startDate": "$startDate",
@@ -202,7 +214,7 @@
         "properties": {
           "site_url": {
             "type": "string",
-            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded."
+            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded. Leave it out when the connector is limited to one property (GSC_SITE_URLS); a property outside that setting is refused."
           },
           "inspectionUrl": {
             "type": "string",
@@ -214,13 +226,13 @@
           }
         },
         "required": [
-          "site_url",
           "inspectionUrl"
         ]
       },
       "endpointMapping": {
         "method": "POST",
         "path": "/v1/urlInspection/index:inspect",
+        "envAllowlist": { "site_url": { "variable": "GSC_SITE_URLS" } },
         "bodyMapping": {
           "inspectionUrl": "$inspectionUrl",
           "siteUrl": "$site_url",
@@ -239,20 +251,18 @@
         "properties": {
           "site_url": {
             "type": "string",
-            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded."
+            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded. Leave it out when the connector is limited to one property (GSC_SITE_URLS); a property outside that setting is refused."
           },
           "sitemapIndex": {
             "type": "string",
             "description": "Full URL of a sitemap index; returns only the sitemaps it contains."
           }
-        },
-        "required": [
-          "site_url"
-        ]
+        }
       },
       "endpointMapping": {
         "method": "GET",
         "path": "/webmasters/v3/sites/{site_url}/sitemaps",
+        "envAllowlist": { "site_url": { "variable": "GSC_SITE_URLS" } },
         "encodePathParams": true,
         "queryParams": {
           "sitemapIndex": "$sitemapIndex"
@@ -267,7 +277,7 @@
         "properties": {
           "site_url": {
             "type": "string",
-            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded."
+            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded. Leave it out when the connector is limited to one property (GSC_SITE_URLS); a property outside that setting is refused."
           },
           "feedpath": {
             "type": "string",
@@ -275,13 +285,13 @@
           }
         },
         "required": [
-          "site_url",
           "feedpath"
         ]
       },
       "endpointMapping": {
         "method": "GET",
         "path": "/webmasters/v3/sites/{site_url}/sitemaps/{feedpath}",
+        "envAllowlist": { "site_url": { "variable": "GSC_SITE_URLS" } },
         "encodePathParams": true
       }
     },
@@ -293,7 +303,7 @@
         "properties": {
           "site_url": {
             "type": "string",
-            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded."
+            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded. Always required here, even when the connector is limited to one property (GSC_SITE_URLS), and it must be one of that setting's properties."
           },
           "feedpath": {
             "type": "string",
@@ -308,6 +318,7 @@
       "endpointMapping": {
         "method": "PUT",
         "path": "/webmasters/v3/sites/{site_url}/sitemaps/{feedpath}",
+        "envAllowlist": { "site_url": { "variable": "GSC_SITE_URLS", "fill": false } },
         "encodePathParams": true
       }
     },
@@ -319,7 +330,7 @@
         "properties": {
           "site_url": {
             "type": "string",
-            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded."
+            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded. Always required here, even when the connector is limited to one property (GSC_SITE_URLS), and it must be one of that setting's properties."
           },
           "feedpath": {
             "type": "string",
@@ -334,6 +345,7 @@
       "endpointMapping": {
         "method": "DELETE",
         "path": "/webmasters/v3/sites/{site_url}/sitemaps/{feedpath}",
+        "envAllowlist": { "site_url": { "variable": "GSC_SITE_URLS", "fill": false } },
         "encodePathParams": true
       }
     },
@@ -345,7 +357,7 @@
         "properties": {
           "site_url": {
             "type": "string",
-            "description": "Property to add: 'https://www.example.com/' (URL prefix, trailing slash) or 'sc-domain:example.com' (domain property)."
+            "description": "Property to add: 'https://www.example.com/' (URL prefix, trailing slash) or 'sc-domain:example.com' (domain property). Always required here, even when the connector is limited to one property (GSC_SITE_URLS), and it must be one of that setting's properties."
           }
         },
         "required": [
@@ -355,6 +367,7 @@
       "endpointMapping": {
         "method": "PUT",
         "path": "/webmasters/v3/sites/{site_url}",
+        "envAllowlist": { "site_url": { "variable": "GSC_SITE_URLS", "fill": false } },
         "encodePathParams": true
       }
     },
@@ -366,7 +379,7 @@
         "properties": {
           "site_url": {
             "type": "string",
-            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded."
+            "description": "The property exactly as gsc_list_sites returns it: a URL-prefix property with protocol and trailing slash ('https://www.example.com/') or a domain property ('sc-domain:example.com'). Pass it raw, not URL-encoded. Always required here, even when the connector is limited to one property (GSC_SITE_URLS), and it must be one of that setting's properties."
           }
         },
         "required": [
@@ -376,6 +389,7 @@
       "endpointMapping": {
         "method": "DELETE",
         "path": "/webmasters/v3/sites/{site_url}",
+        "envAllowlist": { "site_url": { "variable": "GSC_SITE_URLS", "fill": false } },
         "encodePathParams": true
       }
     }

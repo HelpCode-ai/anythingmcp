@@ -72,6 +72,16 @@ describe('applyEnvAllowlist', () => {
     expect(e.message).toMatch(/"property_id" is required/);
   });
 
+  it('never fills a write target from a single allowed value when fill is false', () => {
+    const m = { envAllowlist: { site_url: { variable: 'GSC_SITE_URLS', fill: false } } };
+    const env = { GSC_SITE_URLS: 'sc-domain:example.org' };
+    const e = refusal(() => applyEnvAllowlist(m, {}, env));
+    expect(e.code).toBe('MISSING_ARGUMENT');
+    expect(e.message).toMatch(/"site_url" is required/);
+    expect(applyEnvAllowlist(m, { site_url: 'sc-domain:example.org' }, env).site_url).toBe('sc-domain:example.org');
+    expect(refusal(() => applyEnvAllowlist(m, { site_url: 'sc-domain:other.org' }, env)).code).toBe('ARGUMENT_NOT_ALLOWED');
+  });
+
   it('compares exactly (after trimming) without a normalisation', () => {
     const m = { envAllowlist: { site_url: 'GSC_SITE_URLS' } };
     const env = { GSC_SITE_URLS: 'https://www.example.com/, sc-domain:example.org' };
@@ -103,7 +113,9 @@ describe('readAllowlistRule and allowedValues', () => {
   it('accepts a variable name or { variable, normalize }', () => {
     expect(readAllowlistRule('GA4_PROPERTY_IDS')).toEqual({ variable: 'GA4_PROPERTY_IDS' });
     expect(readAllowlistRule({ variable: 'X', normalize: 'digits' })).toEqual({ variable: 'X', normalize: 'digits' });
-    for (const bad of ['', '  ', 7, null, [], { variable: '' }, { variable: 'X', normalize: 'lowercase' }]) {
+    expect(readAllowlistRule({ variable: 'X', fill: false })).toEqual({ variable: 'X', fill: false });
+    expect(readAllowlistRule({ variable: 'X', fill: true })).toEqual({ variable: 'X' });
+    for (const bad of ['', '  ', 7, null, [], { variable: '' }, { variable: 'X', normalize: 'lowercase' }, { variable: 'X', fill: 'no' }]) {
       expect(readAllowlistRule(bad)).toBeUndefined();
     }
   });
