@@ -77,3 +77,23 @@ export function sampleRateFor(ctx: SamplingInput, rates: SamplerRates): number {
   if (/^\/mcp(\/|$)/.test(path)) return rates.mcp;
   return rates.base;
 }
+
+/**
+ * The sampling rates from the environment, or null when nothing is traced.
+ *
+ * Null matters: Sentry installs its tracing instrumentation (OpenTelemetry for
+ * http, express, Prisma, pg...) whenever a `tracesSampler` is passed, even one
+ * that always returns 0. That instrumentation runs on every request and every
+ * query whether or not the span is kept: on Cloud on 2026-12-05 it was about a
+ * fifth of the backend's CPU time while 0.5 % of requests were sampled. With
+ * both rates 0 instrument.ts passes no sampler, so only error reporting runs.
+ */
+export function tracingRatesFromEnv(env: NodeJS.ProcessEnv = process.env): SamplerRates | null {
+  const sample = (raw: string | undefined, fallback: number) => {
+    const n = raw === undefined || raw === '' ? NaN : Number(raw);
+    return Number.isFinite(n) && n >= 0 && n <= 1 ? n : fallback;
+  };
+  const base = sample(env.SENTRY_TRACES_SAMPLE_RATE, 0);
+  const mcp = sample(env.SENTRY_MCP_TRACES_SAMPLE_RATE, base / 5);
+  return base > 0 || mcp > 0 ? { base, mcp } : null;
+}

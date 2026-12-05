@@ -13,7 +13,7 @@
 import * as Sentry from '@sentry/nestjs';
 import { APP_VERSION } from './common/app-version';
 import { IGNORED_ERRORS, isMcpTransportError, scrubBreadcrumb, scrubEvent, scrubSpan } from './common/sentry-scrub';
-import { sampleRateFor } from './common/sentry-sampler';
+import { sampleRateFor, tracingRatesFromEnv } from './common/sentry-sampler';
 
 const dsn = process.env.SENTRY_DSN;
 
@@ -22,6 +22,7 @@ if (dsn) {
     const n = raw === undefined ? NaN : Number(raw);
     return Number.isFinite(n) && n >= 0 && n <= 1 ? n : fallback;
   };
+  const tracing = tracingRatesFromEnv(process.env);
 
   Sentry.init({
     dsn,
@@ -35,11 +36,11 @@ if (dsn) {
     // SENTRY_TRACES_SAMPLE_RATE applies to HTTP requests; MCP calls take
     // SENTRY_MCP_TRACES_SAMPLE_RATE (default: a fifth of it); background work
     // and health probes are not traced. See ./common/sentry-sampler.ts.
-    tracesSampler: (() => {
-      const base = sample(process.env.SENTRY_TRACES_SAMPLE_RATE, 0.0);
-      const rates = { base, mcp: sample(process.env.SENTRY_MCP_TRACES_SAMPLE_RATE, base / 5) };
-      return (ctx: Parameters<typeof sampleRateFor>[0]) => sampleRateFor(ctx, rates);
-    })(),
+    // With both rates 0 no sampler is passed at all: Sentry then does not
+    // install its tracing instrumentation (tracingRatesFromEnv explains why).
+    ...(tracing
+      ? { tracesSampler: (ctx: Parameters<typeof sampleRateFor>[0]) => sampleRateFor(ctx, tracing) }
+      : {}),
     // SDK v11 renamed profilesSampleRate. Like before, it has no effect
     // until nodeProfilingIntegration is added to the integrations below.
     profileSessionSampleRate: sample(process.env.SENTRY_PROFILES_SAMPLE_RATE, 0.0),
