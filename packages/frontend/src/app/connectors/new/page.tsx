@@ -16,6 +16,7 @@ import { HeadersEditor, headerRowsToObject, type HeaderRow } from '@/components/
 import { isTrialLimitMessage, TrialLimitNotice } from '@/lib/trial-limit';
 import { cn } from '@/lib/utils';
 import { missingLoginCredential, tokenPathFromInput } from '@/lib/login-token-form';
+import { sessionStore } from '@/lib/storage';
 import {
   EMPTY_EMAIL_FORM,
   EmailSettingsFields,
@@ -294,7 +295,7 @@ export default function NewConnectorPage() {
       const created = await connectors.create(data, token);
       // Shown on the connector's page: this form navigates away right after.
       if (created.secretsNotice) {
-        window.sessionStorage.setItem(`amcp:secretsNotice:${created.id}`, created.secretsNotice);
+        sessionStore.set(`amcp:secretsNotice:${created.id}`, created.secretsNotice);
       }
 
       if (specUrl && (selectedType === 'REST' || selectedType === 'SOAP' || selectedType === 'GRAPHQL')) {
