@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   CLIENT_NAME_MAX,
   displayClientName,
+  fetchPendingAuthorization,
   parsePendingAuthorization,
   pendingAuthorizationPath,
   signUpClientName,
@@ -154,6 +155,25 @@ test.describe('pending-authorization helpers', () => {
     expect(displayClientName('B'.repeat(CLIENT_NAME_MAX))).toBe('B'.repeat(CLIENT_NAME_MAX));
     // Cut by character, not in the middle of one.
     expect(Array.from(displayClientName('😀'.repeat(60))!)).toHaveLength(CLIENT_NAME_MAX);
+  });
+
+  test('a question that takes too long is aborted with a named reason and gives null', async () => {
+    const realFetch = globalThis.fetch;
+    let reason: unknown;
+    globalThis.fetch = ((_input: unknown, init?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reason = init.signal!.reason;
+          reject(init.signal!.reason);
+        });
+      })) as typeof fetch;
+    try {
+      expect(await fetchPendingAuthorization(10)).toBeNull();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(reason).toBeInstanceOf(DOMException);
+    expect((reason as DOMException).name).toBe('TimeoutError');
   });
 
   test('the sign-up names only the assistants it knows', () => {
