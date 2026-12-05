@@ -202,6 +202,9 @@ x-backend: &backend
     # unset = dry-run (log only), on = enforce, off = neither. It was never
     # passed to the container, so it could not be switched from the .env.
     - PLAN_CAPS_ENFORCE=${PLAN_CAPS_ENFORCE:-}
+    # Per-workspace tool-call limits (workspace-call-limits.ts). Empty = dry-run
+    # on Cloud; set to `on` in .env to refuse calls over the plan's limits.
+    - MCP_WORKSPACE_LIMITS=${MCP_WORKSPACE_LIMITS:-}
     # The connection grant on a server's own URL (docs/deployment.md):
     # unset = enforce, report = log only, off = no check.
     - MCP_GRANT_SERVER_SCOPE=${MCP_GRANT_SERVER_SCOPE:-}
