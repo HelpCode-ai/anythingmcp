@@ -166,6 +166,15 @@ export interface LoginTokenAuthConfig {
   tokenJsonPath?: string | string[];
   expiryJsonPath?: string;
   audJsonPath?: string;
+  /**
+   * The second login value (`aud` / `audJsonPath`) is half of a credential
+   * pair, not a public audience: SkuVault's UserToken. With `true` it is
+   * encrypted with ENCRYPTION_KEY, like the token, before it is cached in the
+   * database (`connectorAuthCache.metadata.audEnc`) and decrypted when the
+   * row is read; it is never logged. Default false: `aud` stays a plain
+   * value in the cache row. A row written without the flag still reads.
+   */
+  audSecret?: boolean;
   expiryFormat?: 'iso8601' | 'unix' | 'ttl_seconds';
   tokenTTLSeconds?: number;
 
@@ -214,6 +223,8 @@ export interface LoginTokenAuthConfig {
 export interface LoginTokenBundle {
   token: string;
   aud?: string;
+  // True when `aud` must not be stored in plain text (authConfig.audSecret).
+  audSecret?: boolean;
   expiresAt: number; // epoch ms
   // When the login that issued the token happened (epoch ms). Together with
   // expiresAt it gives the token's lifetime, which bounds the early-refresh
@@ -557,19 +568,11 @@ export class LoginTokenService {
       const paths = tokenJsonPaths(authConfig.tokenJsonPath);
       token = readTokenAt(response.data, paths);
       if (!token) {
-        // Far and away the commonest reason the token is missing is that the
-        // login itself was refused — wrong password, 2FA, a locked account.
-        // The endpoint answers 200 and puts the reason in the body, so saying
-        // "token not found at data.signIn.jwtToken.token" describes our own
-        // JSON path and hides the vendor's explanation. Sorare accounted for
-        // thirteen failures reported that way.
-        const refusal =
-          extractLoginRefusal(response.data) ??
-          (authConfig.loginResponseFormat === 'xml' ? extractXmlLoginRefusal(response.data) : null);
+        // No token means the login is rejected. missingTokenMessage only
+        // chooses the sentence. A field in the body cannot skip the throw
+        // or decide which lookup runs.
         throw new Error(
-          refusal
-            ? `LOGIN_TOKEN: the service refused the login — ${refusal}`
-            : tokenNotFoundMessage(paths, response.data),
+          missingTokenMessage(response.data, paths, authConfig.loginResponseFormat === 'xml'),
         );
       }
     }
@@ -587,7 +590,9 @@ export class LoginTokenService {
       aud: aud || undefined,
       expiresAt,
       obtainedAt,
-      metadata: aud ? { aud } : undefined,
+      // A secret aud is written by persist() in encrypted form only.
+      audSecret: authConfig.audSecret === true ? true : undefined,
+      metadata: aud && authConfig.audSecret !== true ? { aud } : undefined,
     };
 
     const key = this.cacheKey(authConfig, connectorId);
@@ -710,14 +715,22 @@ export class LoginTokenService {
         where: { connectorId },
       });
       if (!row) return null;
+      // `audEnc` is the encrypted second value of an authConfig.audSecret
+      // login; a plain `aud` is an older row, or an adapter without the flag.
+      const { audEnc, ...rest } = (row.metadata as Record<string, unknown> | null) ?? {};
+      const aud =
+        typeof audEnc === 'string'
+          ? decrypt(audEnc, this.encryptionKey)
+          : (rest as { aud?: string }).aud;
       return {
         token: decrypt(row.token, this.encryptionKey),
         expiresAt: row.expiresAt.getTime(),
         // persist() writes the row right after the login, so updatedAt is
         // when the token was issued.
         obtainedAt: row.updatedAt?.getTime(),
-        aud: (row.metadata as { aud?: string } | null)?.aud,
-        metadata: (row.metadata as Record<string, unknown> | null) || undefined,
+        aud,
+        audSecret: typeof audEnc === 'string' ? true : undefined,
+        metadata: Object.keys(rest).length > 0 ? rest : undefined,
       };
     } catch (err: any) {
       this.logger.warn(
@@ -733,7 +746,15 @@ export class LoginTokenService {
   ): Promise<void> {
     try {
       const encrypted = encrypt(bundle.token, this.encryptionKey);
-      const metadata = bundle.metadata || (bundle.aud ? { aud: bundle.aud } : null);
+      // A secret aud never goes to the database in plain text, neither as
+      // `aud` nor inside bundle.metadata.
+      const { aud: _plainAud, ...otherMetadata } = bundle.metadata ?? {};
+      const metadata = bundle.audSecret
+        ? {
+            ...otherMetadata,
+            ...(bundle.aud ? { audEnc: encrypt(bundle.aud, this.encryptionKey) } : {}),
+          }
+        : bundle.metadata || (bundle.aud ? { aud: bundle.aud } : null);
       await this.prisma.connectorAuthCache.upsert({
         where: { connectorId },
         update: {
@@ -901,6 +922,47 @@ export function readTokenAt(body: unknown, paths: string[]): string | undefined 
     if (typeof value === 'string' && value.trim() !== '') return value;
   }
   return undefined;
+}
+
+/**
+ * The error text when a login answer contained no token.
+ *
+ * Far and away the commonest reason is that the login was refused (wrong
+ * password, 2FA, a locked account) and the endpoint still answered 200.
+ * Naming only our JSON path hides the vendor's explanation. Sorare
+ * accounted for thirteen failures reported that way. SkuVault instead
+ * answers 200 with the token field set to null.
+ *
+ * The lookups always run. Their results are read afterwards, in order, and
+ * never decide whether the login is rejected.
+ */
+function missingTokenMessage(body: unknown, paths: string[], xml: boolean): string {
+  const fromJson = extractLoginRefusal(body);
+  const fromXml = extractXmlLoginRefusal(body);
+  const fromNull = nullTokenRefusal(body, paths);
+  const refusal = firstNonEmpty(fromJson, xml ? fromXml : null, fromNull);
+  if (refusal) return `LOGIN_TOKEN: the service refused the login — ${refusal}`;
+  return tokenNotFoundMessage(paths, body);
+}
+
+function firstNonEmpty(...parts: Array<string | null>): string | null {
+  for (const part of parts) {
+    if (part) return part;
+  }
+  return null;
+}
+
+/**
+ * SkuVault's getTokens, and APIs like it, answer HTTP 200 with the token
+ * field set to null when the login is refused. That is a refusal, not a
+ * path we guessed wrong.
+ */
+function nullTokenRefusal(body: unknown, paths: string[]): string | null {
+  for (const path of paths) {
+    if (isWholeBodyPath(path)) continue;
+    if (jsonPath(body, path) === null) return `the token at "${path}" was null`;
+  }
+  return null;
 }
 
 /** Why no token was found, naming the paths (the whole body in words). */
