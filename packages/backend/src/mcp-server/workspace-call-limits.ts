@@ -98,6 +98,7 @@ const PLAN_TTL_MS = 60_000;
 const MAX_WORKSPACES = 20_000;
 const REPEAT_WINDOW_MS = 10_000;
 const MAX_REPEAT_KEYS = 50_000;
+const MAX_REPEAT_ARGS_CHARS = 20_000;
 const NOOP = () => {};
 
 @Injectable()
@@ -170,10 +171,13 @@ export class WorkspaceCallLimiter {
     if (this.mode === 'off' || !organizationId) return;
     try {
       this.rollRepeatHour(now);
-      const hash = createHash('sha1').update(JSON.stringify(params ?? null)).digest('base64url');
+      this.repeatCalls += 1;
+      const args = JSON.stringify(params ?? null);
+      // Large arguments (file contents) are never repeated reads worth caching.
+      if (args.length > MAX_REPEAT_ARGS_CHARS) return;
+      const hash = createHash('sha1').update(args).digest('base64url');
       const key = `${organizationId}\u0000${toolName}\u0000${hash}`;
       const last = this.lastSeen.get(key);
-      this.repeatCalls += 1;
       if (last !== undefined && now - last <= REPEAT_WINDOW_MS) {
         this.repeatHits += 1;
         this.repeatByTool.set(toolName, (this.repeatByTool.get(toolName) ?? 0) + 1);

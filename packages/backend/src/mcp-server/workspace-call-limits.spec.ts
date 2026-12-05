@@ -157,9 +157,12 @@ describe('WorkspaceCallLimiter', () => {
     limiter.noteRepeat('org2', 'deribit_ticker', { instrument: 'BTC' }, T0 + 7_000);
     limiter.noteRepeat('org1', 'deribit_ticker', { instrument: 'BTC' }, T0 + 30_000);
     expect(log).not.toHaveBeenCalled();
+    // Large arguments count as calls but are not compared.
+    limiter.noteRepeat('org1', 'upload', { file: 'x'.repeat(30_000) }, T0 + 40_000);
+    limiter.noteRepeat('org1', 'upload', { file: 'x'.repeat(30_000) }, T0 + 41_000);
     limiter.noteRepeat('org1', 'x', {}, T0 + 3_600_000);
     expect(log).toHaveBeenCalledWith(
-      '[workspace limits] repeats in the last hour: 1 of 5 tool calls repeated the same tool and arguments within 10 s (top: deribit_ticker=1)',
+      '[workspace limits] repeats in the last hour: 1 of 7 tool calls repeated the same tool and arguments within 10 s (top: deribit_ticker=1)',
     );
   });
 });
