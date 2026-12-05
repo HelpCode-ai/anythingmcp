@@ -5,6 +5,7 @@ import { OAuth2TokenService } from '../../connectors/engines/oauth2-token.servic
 import { LoginTokenService } from '../../connectors/engines/login-token.service';
 import { DynamicMcpTools } from '../../mcp-server/dynamic-mcp-tools';
 import { deriveToolAnnotations } from '../../mcp-server/tool-annotations';
+import { applyEnvAllowlist } from '../../common/env-allowlist.util';
 
 /**
  * Two layers of verification for the Google Ads adapter:
@@ -50,6 +51,7 @@ type Tool = {
     bodyMapping?: Record<string, string>;
     headers?: Record<string, string>;
     staticResponse?: string;
+    envAllowlist?: Record<string, unknown>;
   };
   annotations?: Record<string, unknown>;
 };
@@ -58,6 +60,8 @@ const a = adapter as unknown as {
   instructions: string;
   requiredEnvVars: string[];
   optionalEnvVars: string[];
+  envVarMeta: Record<string, { kind?: string; secret?: boolean; pattern?: string }>;
+  instructionFacts?: string[];
   connector: {
     baseUrl: string;
     authType: string;
@@ -114,7 +118,7 @@ describe('google-ads adapter — static spec conformance', () => {
     const auth = a.connector.authConfig;
     expect(a.connector.authType).toBe('OAUTH2');
     expect(a.requiredEnvVars).toEqual(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET']);
-    expect(a.optionalEnvVars).toEqual(['GOOGLE_ADS_LOGIN_CUSTOMER_ID']);
+    expect(a.optionalEnvVars).toEqual(['GOOGLE_ADS_LOGIN_CUSTOMER_ID', 'GOOGLE_ADS_CUSTOMER_IDS']);
     const url = new URL(auth.authorizationUrl);
     expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
     expect(url.searchParams.get('access_type')).toBe('offline');
@@ -165,11 +169,37 @@ describe('google-ads adapter — static spec conformance', () => {
     }
   });
 
-  it('takes customer_id as ten digits on every account-scoped tool', () => {
-    for (const t of gaqlTools) {
-      expect(t.parameters.required).toContain('customer_id');
+  it('takes customer_id as ten digits on every account-scoped tool, limited by GOOGLE_ADS_CUSTOMER_IDS', () => {
+    const accountScoped = a.tools.filter((t) => t.endpointMapping.path.includes('{customer_id}'));
+    expect(accountScoped.length).toBe(14);
+    for (const t of accountScoped) {
       expect(t.parameters.properties!.customer_id.pattern).toBe('^[0-9]{10}$');
+      // Optional: a single allowed account fills it (#1963).
+      expect(`${t.name}:${(t.parameters.required ?? []).includes('customer_id')}`).toBe(`${t.name}:false`);
+      expect(`${t.name}:${JSON.stringify(t.endpointMapping.envAllowlist)}`).toBe(
+        `${t.name}:${JSON.stringify({ customer_id: { variable: 'GOOGLE_ADS_CUSTOMER_IDS', normalize: 'digits' } })}`,
+      );
     }
+  });
+
+  it('limits accounts with GOOGLE_ADS_CUSTOMER_IDS before a request is sent', () => {
+    const meta = a.envVarMeta.GOOGLE_ADS_CUSTOMER_IDS;
+    expect(meta.kind).toBe('setting');
+    expect(meta.secret).toBeUndefined();
+    const pattern = new RegExp(meta.pattern!);
+    for (const ok of ['1234567890', '123-456-7890, 9876543210']) expect(pattern.test(ok)).toBe(true);
+    for (const bad of ['12345', '1234567890;9876543210']) expect(pattern.test(bad)).toBe(false);
+    expect(a.instructionFacts?.some((f) => f.includes('{{GOOGLE_ADS_CUSTOMER_IDS}}'))).toBe(true);
+    expect(a.instructions).toMatch(/GOOGLE_ADS_CUSTOMER_IDS/);
+
+    const mapping = tool('gads_list_campaigns').endpointMapping;
+    // Dashes in the setting or the call are normalised away; whole ids only.
+    expect(applyEnvAllowlist(mapping, {}, { GOOGLE_ADS_CUSTOMER_IDS: '123-456-7890' })).toEqual({ customer_id: '1234567890' });
+    expect(applyEnvAllowlist(mapping, { customer_id: '987-654-3210' }, { GOOGLE_ADS_CUSTOMER_IDS: '1234567890,9876543210' }))
+      .toEqual({ customer_id: '9876543210' });
+    expect(() => applyEnvAllowlist(mapping, { customer_id: '1111111111' }, { GOOGLE_ADS_CUSTOMER_IDS: '1234567890' }))
+      .toThrow(/Allowed: 1234567890/);
+    expect(applyEnvAllowlist(mapping, { customer_id: '1111111111' }, {})).toEqual({ customer_id: '1111111111' });
   });
 
   it('sends login-customer-id only when the manager id is configured', async () => {

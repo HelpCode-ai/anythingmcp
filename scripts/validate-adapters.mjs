@@ -733,7 +733,8 @@ function envDefaultErrors(adapter, tool, base) {
  * variable lists (comma-separated): `{ "property_id": "GA4_PROPERTY_IDS" }`, or
  * `{ "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" } }`.
  * A single value is also the default, so the parameter must be one the tool
- * has and does not require; the variable must be one the adapter declares and
+ * has and does not require, unless the rule sets `"fill": false` (a write that
+ * must always name its target keeps the parameter required); the variable must be one the adapter declares and
  * never a secret, since the allowed values are named in errors and logs
  * (packages/backend/src/common/env-allowlist.util.ts).
  */
@@ -754,7 +755,10 @@ function envAllowlistErrors(adapter, tool, base) {
     const objectForm = entry && typeof entry === 'object' && !Array.isArray(entry);
     const variable = typeof entry === 'string' ? entry : objectForm ? entry.variable : undefined;
     if (!(param in params)) errors.push(error(rule, `${at}.${param}`, `tool "${tool.name}" has no parameter "${param}"`, 'Name a parameter the tool declares.', 'tools'));
-    else if (required.includes(param)) errors.push(error(rule, `${at}.${param}`, `parameter "${param}" of tool "${tool.name}" is required, so a single allowed value can never be its default`, 'Remove it from "required"; the engine asks for it when the list holds no single value.', 'tools'));
+    else if (required.includes(param) && !(objectForm && entry.fill === false)) errors.push(error(rule, `${at}.${param}`, `parameter "${param}" of tool "${tool.name}" is required, so a single allowed value can never be its default`, 'Remove it from "required" (the engine asks for it when the list holds no single value), or set "fill": false to keep it required.', 'tools'));
+    if (objectForm && entry.fill !== undefined && typeof entry.fill !== 'boolean') {
+      errors.push(error(rule, `${at}.${param}.fill`, `fill must be true or false, not ${JSON.stringify(entry.fill)}`, 'Use "fill": false to keep a write from taking the single allowed value as its default.', 'tools'));
+    }
     if (objectForm && entry.normalize !== undefined && !ENV_ALLOWLIST_NORMALIZE.has(entry.normalize)) {
       errors.push(error(rule, `${at}.${param}.normalize`, `unknown normalize "${entry.normalize}"`, `Use one of: ${[...ENV_ALLOWLIST_NORMALIZE].join(', ')}, or leave it out to compare exactly.`, 'tools'));
     }

@@ -1,0 +1,88 @@
+{
+  "slug": "ip2location-io",
+  "name": "IP2Location.io",
+  "aliases": [
+    "ip2location",
+    "ip2location.io"
+  ],
+  "description": "IP geolocation and ASN lookups from IP2Location.io: country, region, city, coordinates, zip code, time zone and ASN, with ISP from Starter and VPN and Tor flags on Plus and Security. Free plan of 50,000 queries a month, or 1,000 a day without a key; attribution required on the free and keyless tiers. Read-only.",
+  "region": "intl",
+  "category": "enrichment",
+  "icon": "ip2location-io",
+  "docsUrl": "https://www.ip2location.io/ip2location-documentation",
+  "instructions": "## IP2Location.io\nThis connector looks up IPv4 and IPv6 addresses on **IP2Location.io** (`https://api.ip2location.io/`). Everything is read-only. A key is optional.\n\n**Setup**\n1. For the free plan (50,000 queries a month), sign up at https://www.ip2location.io/sign-up and paste the key into `IP2LOCATION_IO_API_KEY`. It is sent as the `key` query parameter.\n2. You can also leave the key empty and use the keyless allowance of 1,000 queries a day.\n3. Run `ip2location_io_get_my_ip` to check the connection.\n\nAttribution is required on the free and keyless tiers. See https://www.ip2location.io/pricing for plan limits.\n\n**Workflow**\n- Where is this IP, which network announces it? `ip2location_io_lookup_ip` with an IPv4 or IPv6 address.\n- The server's own IP: `ip2location_io_get_my_ip` reports the IP of the AnythingMCP server, not the user's.\n\n**Reading the answers**: the free plan returns `country_code`, `country_name`, `region_name`, `city_name`, `latitude`, `longitude`, `zip_code`, `time_zone`, `asn` and `as`. ISP data starts at the Starter plan. VPN and Tor fields are on the Plus and Security plans. A field that is not in the answer is one the plan does not include; it never means the lookup failed.\n\n**Errors**: 400 with an `error` object means the IP is invalid or the request was rejected. A refused or unknown key also comes back as an error in the JSON body. 429 means the daily or monthly limit was reached.\n",
+  "prerequisites": "None required. A free API key from https://www.ip2location.io/sign-up raises the limit to 50,000 queries a month. Keyless use is limited to 1,000 queries a day. Attribution is required on the free and keyless tiers.",
+  "requiredEnvVars": [],
+  "optionalEnvVars": [
+    "IP2LOCATION_IO_API_KEY"
+  ],
+  "envVarMeta": {
+    "IP2LOCATION_IO_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "ip2location.io, sign-up. It is sent as the key query parameter. Leave empty to use the keyless daily allowance.",
+      "link": "https://www.ip2location.io/sign-up",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste only the key, without spaces."
+    }
+  },
+  "verifyHints": {
+    "400": "IP2Location.io rejected the request. Check the IP address, or IP2LOCATION_IO_API_KEY if you set one.",
+    "401": "IP2Location.io refused the API key. Check IP2LOCATION_IO_API_KEY, or leave it empty to use the keyless daily allowance.",
+    "429": "The IP2Location.io daily or monthly limit was reached. Retry later, or use a key on the free plan."
+  },
+  "probe": {
+    "tool": "ip2location_io_get_my_ip"
+  },
+  "connector": {
+    "name": "IP2Location.io API",
+    "type": "REST",
+    "baseUrl": "https://api.ip2location.io",
+    "authType": "NONE",
+    "headers": {
+      "Accept": "application/json"
+    }
+  },
+  "tools": [
+    {
+      "name": "ip2location_io_lookup_ip",
+      "description": "Look up an IPv4 or IPv6 address: country, region, city, coordinates, zip code, time zone and ASN on the free plan. ISP data starts at Starter. VPN and Tor fields are on Plus and Security. Works without a key, subject to the keyless daily allowance.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ip": {
+            "type": "string",
+            "description": "IPv4 or IPv6 address, e.g. 8.8.8.8 or 2001:4860:4860::8888."
+          }
+        },
+        "required": [
+          "ip"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/",
+        "queryParams": {
+          "ip": "$ip",
+          "key": "${IP2LOCATION_IO_API_KEY}"
+        }
+      }
+    },
+    {
+      "name": "ip2location_io_get_my_ip",
+      "description": "The same lookup for the IP address the request comes from (the AnythingMCP server's public IP, not the user's). Works without a key. Use it to check the connection.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/",
+        "queryParams": {
+          "key": "${IP2LOCATION_IO_API_KEY}"
+        }
+      }
+    }
+  ]
+}

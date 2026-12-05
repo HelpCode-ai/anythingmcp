@@ -415,6 +415,7 @@ import * as intruder from './intl/intruder.json';
 import * as invoiceNinja from './intl/invoice-ninja.json';
 import * as invoice123 from './intl/invoice123.json';
 import * as invoiced from './intl/invoiced.json';
+import * as ip2locationIo from './intl/ip2location-io.json';
 import * as ipinfo from './intl/ipinfo.json';
 import * as iterable from './intl/iterable.json';
 import * as jev from './intl/jev.json';
@@ -805,6 +806,7 @@ import * as vinted from './intl/vinted.json';
 import * as virustotal from './intl/virustotal.json';
 import * as vk from './intl/vk.json';
 import * as vkTeams from './intl/vk-teams.json';
+import * as vpndetection from './intl/vpndetection.json';
 import * as vtex from './intl/vtex.json';
 import * as waha from './intl/waha.json';
 import * as walmartMarketplace from './intl/walmart-marketplace.json';
@@ -1710,6 +1712,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   invoiceNinja as unknown as AdapterDefinition,
   invoice123 as unknown as AdapterDefinition,
   invoiced as unknown as AdapterDefinition,
+  ip2locationIo as unknown as AdapterDefinition,
   ipinfo as unknown as AdapterDefinition,
   iterable as unknown as AdapterDefinition,
   jev as unknown as AdapterDefinition,
@@ -2100,6 +2103,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   virustotal as unknown as AdapterDefinition,
   vk as unknown as AdapterDefinition,
   vkTeams as unknown as AdapterDefinition,
+  vpndetection as unknown as AdapterDefinition,
   vtex as unknown as AdapterDefinition,
   waha as unknown as AdapterDefinition,
   walmartMarketplace as unknown as AdapterDefinition,
