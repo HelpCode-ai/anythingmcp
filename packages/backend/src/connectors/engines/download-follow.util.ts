@@ -114,15 +114,27 @@ export function decodeText(buf: Buffer, contentType: string | undefined): string
 }
 
 /**
- * Split delimited text into records. Tabs: Amazon flat files, no quoting.
- * Commas: RFC 4180 quoting ("" inside quotes, line breaks in quoted fields).
+ * A tab-separated field wrapped in double quotes loses them, and "" inside
+ * becomes ". Some Amazon reports (FBA inventory ledger) quote every field.
+ */
+function unquoteTabField(field: string): string {
+  if (field.length >= 2 && field.startsWith('"') && field.endsWith('"')) {
+    return field.slice(1, -1).replace(/""/g, '"');
+  }
+  return field;
+}
+
+/**
+ * Split delimited text into records. Tabs: Amazon flat files, one record per
+ * line; a field may be wrapped in double quotes. Commas: RFC 4180 quoting
+ * ("" inside quotes, line breaks in quoted fields).
  */
 export function parseDelimited(text: string, delimiter: '\t' | ','): string[][] {
   const out: string[][] = [];
   if (delimiter === '\t') {
     for (const line of text.split(/\r?\n/)) {
       if (line.length === 0) continue;
-      out.push(line.split('\t'));
+      out.push(line.split('\t').map(unquoteTabField));
     }
     return out;
   }

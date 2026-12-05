@@ -78,6 +78,26 @@ describe('followDownload', () => {
     ).rejects.toThrow(/Columns not in this file: nope/);
   });
 
+  it('filters a tab-separated report that quotes every field', async () => {
+    // The FBA inventory ledger wraps each field in double quotes.
+    const quoted =
+      '"Date"\t"FNSKU"\t"Title"\t"Quantity"\n' +
+      '"12/01/2026"\t"X001"\t"Mug ""XL"""\t"4"\n' +
+      '"12/01/2026"\t"X002"\t"Cup"\t"2"\n';
+    const out = await followDownload(
+      { url: LINK },
+      config,
+      { filterColumn: 'FNSKU', filterValue: 'X001' },
+      fakeFetch(Buffer.from(quoted)) as any,
+    );
+    expect(out).toMatchObject({
+      format: 'tsv',
+      columns: ['Date', 'FNSKU', 'Title', 'Quantity'],
+      matchedRows: 1,
+      rows: [{ Date: '12/01/2026', FNSKU: 'X001', Title: 'Mug "XL"', Quantity: '4' }],
+    });
+  });
+
   it('caps the page size', async () => {
     const out = await followDownload({ url: LINK }, config, { limit: 100000 }, fakeFetch(Buffer.from(TSV)) as any);
     expect(out.returned).toBe(3);
@@ -124,6 +144,11 @@ describe('download helpers', () => {
       ['a', 'b'],
       ['x, y', 'say "hi"'],
     ]);
+  });
+
+  it('strips the quotes around tab-separated fields only when a field is wrapped', () => {
+    expect(parseDelimited('"a"\tb\t"say ""hi"""\t"\t""\n', '\t')).toEqual([['a', 'b', 'say "hi"', '"', '']]);
+    expect(parseDelimited('12" pipe\tx\n', '\t')).toEqual([['12" pipe', 'x']]);
   });
 
   it('validates the stored block', () => {
