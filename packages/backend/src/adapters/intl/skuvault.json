@@ -58,6 +58,7 @@
       "password": "{{SKUVAULT_PASSWORD}}",
       "tokenJsonPath": "TenantToken",
       "audJsonPath": "UserToken",
+      "audSecret": true,
       "tokenTTLSeconds": 2592000,
       "proactiveRefreshSeconds": 86400,
       "refreshOn401": true,

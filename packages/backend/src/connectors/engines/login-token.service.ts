@@ -166,6 +166,15 @@ export interface LoginTokenAuthConfig {
   tokenJsonPath?: string | string[];
   expiryJsonPath?: string;
   audJsonPath?: string;
+  /**
+   * The second login value (`aud` / `audJsonPath`) is half of a credential
+   * pair, not a public audience: SkuVault's UserToken. With `true` it is
+   * encrypted with ENCRYPTION_KEY, like the token, before it is cached in the
+   * database (`connectorAuthCache.metadata.audEnc`) and decrypted when the
+   * row is read; it is never logged. Default false: `aud` stays a plain
+   * value in the cache row. A row written without the flag still reads.
+   */
+  audSecret?: boolean;
   expiryFormat?: 'iso8601' | 'unix' | 'ttl_seconds';
   tokenTTLSeconds?: number;
 
@@ -214,6 +223,8 @@ export interface LoginTokenAuthConfig {
 export interface LoginTokenBundle {
   token: string;
   aud?: string;
+  // True when `aud` must not be stored in plain text (authConfig.audSecret).
+  audSecret?: boolean;
   expiresAt: number; // epoch ms
   // When the login that issued the token happened (epoch ms). Together with
   // expiresAt it gives the token's lifetime, which bounds the early-refresh
@@ -579,7 +590,9 @@ export class LoginTokenService {
       aud: aud || undefined,
       expiresAt,
       obtainedAt,
-      metadata: aud ? { aud } : undefined,
+      // A secret aud is written by persist() in encrypted form only.
+      audSecret: authConfig.audSecret === true ? true : undefined,
+      metadata: aud && authConfig.audSecret !== true ? { aud } : undefined,
     };
 
     const key = this.cacheKey(authConfig, connectorId);
@@ -702,14 +715,22 @@ export class LoginTokenService {
         where: { connectorId },
       });
       if (!row) return null;
+      // `audEnc` is the encrypted second value of an authConfig.audSecret
+      // login; a plain `aud` is an older row, or an adapter without the flag.
+      const { audEnc, ...rest } = (row.metadata as Record<string, unknown> | null) ?? {};
+      const aud =
+        typeof audEnc === 'string'
+          ? decrypt(audEnc, this.encryptionKey)
+          : (rest as { aud?: string }).aud;
       return {
         token: decrypt(row.token, this.encryptionKey),
         expiresAt: row.expiresAt.getTime(),
         // persist() writes the row right after the login, so updatedAt is
         // when the token was issued.
         obtainedAt: row.updatedAt?.getTime(),
-        aud: (row.metadata as { aud?: string } | null)?.aud,
-        metadata: (row.metadata as Record<string, unknown> | null) || undefined,
+        aud,
+        audSecret: typeof audEnc === 'string' ? true : undefined,
+        metadata: Object.keys(rest).length > 0 ? rest : undefined,
       };
     } catch (err: any) {
       this.logger.warn(
@@ -725,7 +746,15 @@ export class LoginTokenService {
   ): Promise<void> {
     try {
       const encrypted = encrypt(bundle.token, this.encryptionKey);
-      const metadata = bundle.metadata || (bundle.aud ? { aud: bundle.aud } : null);
+      // A secret aud never goes to the database in plain text, neither as
+      // `aud` nor inside bundle.metadata.
+      const { aud: _plainAud, ...otherMetadata } = bundle.metadata ?? {};
+      const metadata = bundle.audSecret
+        ? {
+            ...otherMetadata,
+            ...(bundle.aud ? { audEnc: encrypt(bundle.aud, this.encryptionKey) } : {}),
+          }
+        : bundle.metadata || (bundle.aud ? { aud: bundle.aud } : null);
       await this.prisma.connectorAuthCache.upsert({
         where: { connectorId },
         update: {

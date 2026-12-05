@@ -314,6 +314,15 @@ test('LOGIN_TOKEN for XML APIs: login formats, the token in the body and the re-
   assert.deepEqual(audErrors({ tokenPlacement: 'body', audJsonPath: 'UserToken' }), []);
   assert.match(audText({ tokenPlacement: 'body' }), /needs authConfig.audJsonPath or authConfig.aud/);
   assert.match(audText({ tokenPlacement: 'header', headerName: 'X-Token' }), /loginAud/);
+
+  // audSecret keeps the second login value encrypted in the cache row.
+  assert.deepEqual(audErrors({ tokenPlacement: 'body', audJsonPath: 'UserToken', audSecret: true }), []);
+  assert.deepEqual(audErrors({ tokenPlacement: 'body', aud: 'static', audSecret: true }), []);
+  assert.match(audText({ tokenPlacement: 'body', audJsonPath: 'UserToken', audSecret: 'yes' }), /audSecret must be true or false/);
+  assert.match(
+    audText({ tokenPlacement: 'header', headerName: 'X-Token', audSecret: true }),
+    /audSecret: true protects the second login value/,
+  );
 });
 
 test('optional and repeated blocks in an XML bodyTemplate are named, closed and only in XML bodies', () => {

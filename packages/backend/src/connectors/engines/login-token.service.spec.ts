@@ -22,7 +22,7 @@ import {
 import { generateKeyPairSync, verify } from 'crypto';
 import { injectLoginTokenHeaders } from './rest.engine';
 import signavio from '../../adapters/intl/sap-signavio.json';
-import { encrypt } from '../../common/crypto/encryption.util';
+import { encrypt, decrypt } from '../../common/crypto/encryption.util';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -189,6 +189,104 @@ describe('LoginTokenService', () => {
     expect(bundle.token).toBe('persisted-token');
     expect(bundle.aud).toBe('test-client');
     expect(mockedAxios as unknown as jest.Mock).not.toHaveBeenCalled();
+  });
+
+  describe('audSecret: the second login value is a credential', () => {
+    const USER_TOKEN = 'user-token-SECRET-123';
+    const secretAuth: LoginTokenAuthConfig = {
+      loginUrl: 'https://app.skuvault.example/api/gettokens',
+      username: 'warehouse@example.com',
+      password: 'plain-password',
+      loginBody: { Email: '${username}', Password: '${password}' },
+      tokenJsonPath: 'TenantToken',
+      audJsonPath: 'UserToken',
+      tokenTTLSeconds: 30 * 24 * 60 * 60,
+      tokenPlacement: 'body',
+      audSecret: true,
+    };
+    const answerLogin = () =>
+      (mockedAxios as unknown as jest.Mock).mockResolvedValue({
+        data: { TenantToken: 'tenant-token-1', UserToken: USER_TOKEN },
+      });
+    const storedRow = () => mockPrisma.connectorAuthCache.upsert.mock.calls[0][0];
+
+    it('stores the aud encrypted: no plain UserToken in the cached row', async () => {
+      answerLogin();
+      const bundle = await service.getToken(secretAuth, 'conn-secret-1');
+      expect(bundle.aud).toBe(USER_TOKEN);
+
+      const { create, update } = storedRow();
+      for (const row of [create, update]) {
+        expect(JSON.stringify(row)).not.toContain(USER_TOKEN);
+        expect(row.metadata.aud).toBeUndefined();
+        expect(typeof row.metadata.audEnc).toBe('string');
+        expect(decrypt(row.metadata.audEnc, encryptionKey)).toBe(USER_TOKEN);
+      }
+    });
+
+    it('gives the right aud back from a cached row (round trip)', async () => {
+      answerLogin();
+      await service.getToken(secretAuth, 'conn-secret-2');
+      const { create } = storedRow();
+      mockPrisma.connectorAuthCache.findUnique.mockResolvedValue({
+        token: create.token,
+        metadata: create.metadata,
+        expiresAt: create.expiresAt,
+      });
+      (mockedAxios as unknown as jest.Mock).mockClear();
+
+      // A new service has a cold memory cache, so the row is what answers.
+      const cold = new LoginTokenService(mockPrisma, mockConfig);
+      const bundle = await cold.getToken(secretAuth, 'conn-secret-2');
+      expect(bundle.token).toBe('tenant-token-1');
+      expect(bundle.aud).toBe(USER_TOKEN);
+      expect(bundle.metadata).toBeUndefined();
+      expect(mockedAxios as unknown as jest.Mock).not.toHaveBeenCalled();
+    });
+
+    it('does not rewrite the aud in plain text when a cached secret bundle is stored again', async () => {
+      answerLogin();
+      await service.getToken(secretAuth, 'conn-secret-3');
+      mockPrisma.connectorAuthCache.upsert.mockClear();
+      await service.forceRelogin(secretAuth, 'conn-secret-3');
+      const { create } = storedRow();
+      expect(JSON.stringify(create)).not.toContain(USER_TOKEN);
+    });
+
+    it('still reads an older row that holds a plain aud', async () => {
+      mockPrisma.connectorAuthCache.findUnique.mockResolvedValue({
+        token: encrypt('tenant-token-old', encryptionKey),
+        metadata: { aud: USER_TOKEN },
+        expiresAt: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
+      });
+      const bundle = await service.getToken(secretAuth, 'conn-secret-4');
+      expect(bundle.token).toBe('tenant-token-old');
+      expect(bundle.aud).toBe(USER_TOKEN);
+    });
+
+    it('keeps the plain aud row for an adapter without the flag', async () => {
+      answerLogin();
+      await service.getToken({ ...secretAuth, audSecret: undefined }, 'conn-secret-5');
+      const { create } = storedRow();
+      expect(create.metadata).toEqual({ aud: USER_TOKEN });
+    });
+
+    it('keeps the aud out of the logs, including a failed persist', async () => {
+      const logged: string[] = [];
+      for (const level of ['log', 'debug', 'warn', 'error', 'verbose'] as const) {
+        jest
+          .spyOn(Logger.prototype, level)
+          .mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
+      }
+      answerLogin();
+      mockPrisma.connectorAuthCache.upsert.mockRejectedValue(new Error('database is down'));
+      const bundle = await service.getToken(secretAuth, 'conn-secret-6');
+      expect(bundle.aud).toBe(USER_TOKEN);
+      expect(logged.some((line) => /failed to persist token/.test(line))).toBe(true);
+      expect(logged.join('\n')).not.toContain(USER_TOKEN);
+      expect(logged.join('\n')).not.toContain('tenant-token-1');
+      jest.restoreAllMocks();
+    });
   });
 
   it('forceRelogin bypasses cache and re-issues token', async () => {

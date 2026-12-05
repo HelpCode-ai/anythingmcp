@@ -190,6 +190,12 @@ export function loginTokenXmlProblems(adapter) {
   }
   if (cfg.loginResponseFormat !== undefined && cfg.loginResponseFormat !== 'xml') problems.push('loginResponseFormat must be "xml"');
   if (cfg.tokenPlacement !== undefined && !['header', 'body'].includes(cfg.tokenPlacement)) problems.push('tokenPlacement must be "header" or "body"');
+  if (cfg.audSecret !== undefined) {
+    if (typeof cfg.audSecret !== 'boolean') problems.push('audSecret must be true or false');
+    else if (cfg.audSecret && !(typeof cfg.audJsonPath === 'string' && cfg.audJsonPath.trim()) && !(typeof cfg.aud === 'string' && cfg.aud.trim())) {
+      problems.push('audSecret: true protects the second login value, so authConfig.audJsonPath or authConfig.aud must name it');
+    }
+  }
   if (cfg.tokenPlacement === 'body') {
     if (connector.type !== 'REST') problems.push('tokenPlacement: "body" is only supported by REST connectors');
     if (!usesLoginToken) problems.push(`tokenPlacement: "body" sends no token header, so at least one tool's bodyTemplate must contain ${LOGIN_TOKEN_PLACEHOLDER} (or its bodyMapping $loginToken)`);
