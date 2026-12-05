@@ -127,3 +127,33 @@ describe('KgCronService.trimOldPayloads', () => {
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
 });
+
+
+describe('KgCronService per-workspace retention overrides', () => {
+  const OLD = { ...process.env };
+  afterEach(() => { process.env = { ...OLD }; jest.clearAllMocks(); });
+
+  function build(rows: Array<{ organizationId: string; value: string }>, execResults: number[] = []) {
+    const prisma: any = { orgSettings: { findMany: jest.fn().mockResolvedValue(rows) }, toolInvocation: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) }, $executeRaw: jest.fn() };
+    for (const r of execResults) prisma.$executeRaw.mockResolvedValueOnce(r);
+    const svc = new KgCronService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any);
+    return { svc, prisma };
+  }
+
+  it('trims payloads for overridden workspace and runs global fallback', async () => {
+    process.env.INVOCATION_PAYLOAD_RETENTION_DAYS = '14';
+    process.env.INVOCATION_TRIM_BATCH = '100';
+    process.env.INVOCATION_TRIM_MAX_BATCHES = '2';
+    const { svc, prisma } = build([{ organizationId: 'org-custom', value: '3' }], [15, 25]);
+    await expect(svc.trimOldPayloads()).resolves.toBe(40);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it('prunes rows per overridden workspace and excludes overridden orgs in retention()', async () => {
+    process.env.INVOCATION_RETENTION_DAYS = '90';
+    const { svc, prisma } = build([{ organizationId: 'org-short', value: '30' }]);
+    prisma.toolInvocation.deleteMany.mockResolvedValueOnce({ count: 4 }).mockResolvedValueOnce({ count: 6 });
+    await expect((svc as any).retention()).resolves.toBe(10);
+    expect(prisma.toolInvocation.deleteMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: expect.objectContaining({ organizationId: { notIn: ['org-short'] } }) }));
+  });
+});
