@@ -62,7 +62,12 @@ export function pendingAuthorizationPath(step: PendingAuthorizationStep): '/auth
 /** Asks the backend; null when nothing is waiting or the question failed. */
 export async function fetchPendingAuthorization(timeoutMs = 5000): Promise<PendingAuthorization | null> {
   const controller = typeof AbortController === 'undefined' ? null : new AbortController();
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  // Abort with a named reason: a bare abort() rejects with "signal is aborted
+  // without reason", which Sentry's fetch instrumentation reported as an
+  // unhandled error (CLOUD-FRONTEND-Y / -10) although this function catches it.
+  const timer = controller
+    ? setTimeout(() => controller.abort(new DOMException('GET /auth/pending timed out', 'TimeoutError')), timeoutMs)
+    : null;
   try {
     const response = await fetch('/auth/pending', {
       headers: { Accept: 'application/json' },
