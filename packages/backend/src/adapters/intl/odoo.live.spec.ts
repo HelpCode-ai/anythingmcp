@@ -77,6 +77,11 @@ describe('odoo adapter — static spec conformance', () => {
     expect(call?.parameters.properties.ids.description).toContain('message_post');
   });
 
+  it("waits up to 90 s for call_method, like the JSON-RPC adapter (a slow action or report)", () => {
+    const call = a.tools.find((t) => t.name === 'odoo_call_method');
+    expect(call?.endpointMapping.timeoutMs).toBe(90000);
+  });
+
   it("ships both a generic search_read and the common wrappers", () => {
     expect(toolNames).toEqual(expect.arrayContaining(['odoo_search_read', 'odoo_list_partners', 'odoo_list_sale_orders', 'odoo_list_invoices']));
   });

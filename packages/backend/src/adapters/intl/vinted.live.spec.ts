@@ -55,6 +55,13 @@ describe("vinted adapter — static spec conformance", () => {
     expect(a.tools.length).toBeGreaterThan(0);
   });
 
+  it("is unlisted and explains why it was taken out of the store", () => {
+    const u = a as unknown as { unlisted?: boolean; instructions: string };
+    expect(u.unlisted).toBe(true);
+    expect(u.instructions).toMatch(/taken out of the store/);
+    expect(u.instructions).toMatch(/no official public API/);
+  });
+
   it("all tools have a name starting with the adapter slug prefix", () => {
     const prefix = a.slug.replace(/-/g, "_");
     a.tools.forEach((t) => expect(t.name.startsWith(prefix + "_")).toBe(true));

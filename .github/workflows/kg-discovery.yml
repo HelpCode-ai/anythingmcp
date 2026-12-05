@@ -14,22 +14,18 @@ on:
   schedule:
     - cron: '0 */2 * * *'
   workflow_dispatch:
-    inputs:
-      target_url:
-        description: "Override the kg-discovery URL (used for staging / dry-run)"
-        required: false
-        default: "https://cloud.anythingmcp.com/api/cron/kg-discovery"
 
 jobs:
   trigger:
     name: Trigger knowledge-graph discovery
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Call cron endpoint
         env:
           CRON_SECRET: ${{ secrets.ONBOARDING_CRON_SECRET }}
-          TARGET_URL: ${{ inputs.target_url || 'https://cloud.anythingmcp.com/api/cron/kg-discovery' }}
+          TARGET_URL: https://cloud.anythingmcp.com/api/cron/kg-discovery
         run: |
           set -euo pipefail
           if [ -z "${CRON_SECRET:-}" ]; then

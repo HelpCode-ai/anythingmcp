@@ -66,17 +66,43 @@ describe('JwtStrategy', () => {
       });
     });
 
-    it('still accepts tokens issued before the tokenUse marker existed', async () => {
-      // Tokens minted before this change have no `tokenUse` and stay valid for
-      // their remaining 24h lifetime. The rejection is driven by the presence
-      // of MCP-side claims, not by the absence of the marker.
+    it('rejects a token without the dashboard marker', async () => {
+      // Every dashboard token has carried `tokenUse` since 2026-08 and they
+      // live 24 hours, so a token without it is some other kind of JWT signed
+      // with the same secret.
+      await expect(
+        strategy.validate({
+          sub: 'user-cuid-1',
+          email: 'alice@example.com',
+          role: 'EDITOR',
+          organizationId: 'org-1',
+        } as any),
+      ).rejects.toThrow('Token is not valid for this API');
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('rejects a token signed out on its own, by its jti', async () => {
+      prisma.user.findUnique.mockResolvedValue({ ...dbUser, revokedDashboardTokens: [{ jti: 'j-1' }] });
+      await expect(
+        strategy.validate({ sub: 'user-cuid-1', email: 'alice@example.com', tokenUse: 'dashboard', jti: 'j-1' } as any),
+      ).rejects.toThrow('Session has been revoked');
+      expect(prisma.user.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            revokedDashboardTokens: { where: { jti: 'j-1' }, select: { jti: true }, take: 1 },
+          }),
+        }),
+      );
+    });
+
+    it('accepts a token with a jti that was not signed out', async () => {
+      prisma.user.findUnique.mockResolvedValue({ ...dbUser, revokedDashboardTokens: [] });
       const result = await strategy.validate({
         sub: 'user-cuid-1',
         email: 'alice@example.com',
-        role: 'EDITOR',
-        organizationId: 'org-1',
+        tokenUse: 'dashboard',
+        jti: 'j-2',
       } as any);
-
       expect(result.sub).toBe('user-cuid-1');
     });
   });
@@ -172,6 +198,7 @@ describe('JwtStrategy', () => {
           email: 'g@example.com',
           role: 'EDITOR',
           organizationId: null,
+          tokenUse: 'dashboard',
         } as any),
       ).rejects.toThrow('User no longer exists');
     });

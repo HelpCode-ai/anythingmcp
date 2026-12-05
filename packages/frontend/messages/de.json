@@ -650,10 +650,10 @@
       "claudeWebStep1": "1. Klicken Sie auf die Schaltfläche unten: Claude öffnet den Dialog <strong>Add custom connector</strong>.",
       "claudeWebStep2": "2. Geben Sie einen Namen ein (z. B. AnythingMCP), fügen Sie die MCP-Endpunkt-URL von unten ein, klicken Sie auf <strong>Continue</strong>, behalten Sie die erkannten Einstellungen bei und klicken Sie erneut auf <strong>Continue</strong>.",
       "claudeWebStep3": "3. Wählen Sie <strong>Sign in now</strong>, klicken Sie auf <strong>Add</strong>, melden Sie sich dann bei AnythingMCP an und erlauben Sie den Zugriff.",
-      "claudeWebFallback": "Kein Dialog? Öffnen Sie in Claude <strong>Plugins</strong> (oder <strong>Customize</strong>) → <strong>Connectors</strong>, klicken Sie auf <strong>+ Add</strong> und dann auf <strong>Add custom connector</strong>.",
+      "claudeWebFallback": "Nur die Plugins-Seite geöffnet? Klicken Sie auf <strong>Add</strong> und dann auf <strong>Add custom connector</strong>. Claude zeigt noch <strong>Customize</strong>? Öffnen Sie <strong>Customize</strong> → <strong>Connectors</strong> → <strong>+ Add</strong>. In Team- und Enterprise-Tarifen fügt ein Owner den Connector unter <strong>Organization settings → Connectors</strong> hinzu; Mitglieder klicken dann auf <strong>Connect</strong>.",
       "claudeDesktopRecommended": "<strong>Empfohlen:</strong> Fügen Sie diesen Server über die integrierten Connector-Einstellungen von Claude Desktop hinzu. Dort läuft die OAuth-Anmeldung für Sie, ohne Dateien zu bearbeiten. Eine Remote-URL in <code>claude_desktop_config.json</code> funktioniert <em>nicht</em>: Diese Datei startet nur lokale Befehle, daher überspringt Claude sie als „not a valid MCP server configuration“.",
-      "claudeDesktopStep1": "1. Öffnen Sie in Claude Desktop (oder mit der Schaltfläche unten) <strong>Plugins</strong> (in manchen Tarifen noch <strong>Customize</strong>) → <strong>Connectors</strong>.",
-      "claudeDesktopStep2": "2. Klicken Sie auf <strong>+ Add</strong> und dann auf <strong>Add custom connector</strong>.",
+      "claudeDesktopStep1": "1. Öffnen Sie in Claude Desktop (oder mit der Schaltfläche unten) <strong>Plugins</strong>. Tarife, die noch <strong>Customize</strong> zeigen: Öffnen Sie <strong>Customize</strong> → <strong>Connectors</strong>.",
+      "claudeDesktopStep2": "2. Klicken Sie auf <strong>Add</strong> (auf der Customize-Seite <strong>+ Add</strong>) und dann auf <strong>Add custom connector</strong>.",
       "claudeDesktopStep3": "3. Geben Sie einen Namen ein, fügen Sie die MCP-Endpunkt-URL von unten ein, klicken Sie zweimal auf <strong>Continue</strong> (die erkannten Einstellungen beibehalten), wählen Sie <strong>Sign in now</strong> und klicken Sie auf <strong>Add</strong>.",
       "bridgeSummary": "Lieber die Konfigurationsdatei? Nutzen Sie die mcp-remote-Brücke",
       "bridgeBody": "Benötigt Node.js. Das Paket <code>mcp-remote</code> stellt den Remote-Server als lokalen Befehl bereit. Fügen Sie es in <code>claude_desktop_config.json</code> ein und starten Sie Claude Desktop neu.",
@@ -1186,7 +1186,7 @@
       "step2": "Geben Sie einen Namen ein (z. B. AnythingMCP), fügen Sie die URL unten ein und klicken Sie auf <b>Continue</b>; behalten Sie die erkannten Einstellungen bei und klicken Sie erneut auf <b>Continue</b>.",
       "step3": "Wählen Sie <b>Sign in now</b>, klicken Sie auf <b>Add</b>, melden Sie sich dann an und genehmigen Sie den Zugriff.",
       "add": "Zu Claude hinzufügen",
-      "noDialog": "Kein Dialog? Öffnen Sie in Claude <b>Plugins</b> (oder <b>Customize</b>) → <b>Connectors</b>, klicken Sie auf <b>+ Add</b> und dann auf <b>Add custom connector</b>.",
+      "noDialog": "Nur die Plugins-Seite geöffnet? Klicken Sie auf <b>Add</b> und dann auf <b>Add custom connector</b> (auf der älteren Customize-Seite: <b>Customize</b> → <b>Connectors</b> → <b>+ Add</b>). In Team- und Enterprise-Tarifen fügt ein Owner ihn unter <b>Organization settings → Connectors</b> hinzu.",
       "directory": "Oder fügen Sie AnythingMCP aus dem <link>Claude Directory</link> hinzu und wählen Sie diesen Server bei der Anmeldung."
     },
     "chatgpt": {
@@ -1737,6 +1737,39 @@
       "cancel": "Abbrechen",
       "saving": "Wird gespeichert…",
       "switch": "Umstellen"
+    },
+    "variables": {
+      "perUserBody": "Jeder Benutzer gibt seine eigenen Zugangsdaten ein (API-Schlüssel, Token oder Login). Aufrufe laufen mit dem Konto des jeweiligen Benutzers, daher zeigt und protokolliert der Dienst, was dieses Konto sehen und tun darf.",
+      "sharedBody": "Ein Satz Zugangsdaten gilt für alle Benutzer dieses Workspaces: Alle arbeiten als dieses eine Konto.",
+      "switchToUser": "Jeden Benutzer eigene Zugangsdaten eingeben lassen (Enterprise)",
+      "dialogTitle": "Jeden Benutzer eigene Zugangsdaten eingeben lassen",
+      "dialogBody": "Wählen Sie die Variablen, die jeder Benutzer selbst ausfüllt, meist den API-Schlüssel oder das Token. Einstellungen wie Adresse oder Mandant bleiben gemeinsam. Der Verbindungstest muss mit den aktuellen Werten bestehen und mit falschen scheitern, denn er prüft die Eingabe jedes Benutzers.",
+      "dialogWhich": "Von jedem Benutzer eingegeben",
+      "dialogFallback": "Für Benutzer ohne eigene Eingabe die Werte des Connectors verwenden",
+      "dialogFallbackHint": "Standardmäßig aus. Wenn aus, werden die eigenen Werte des Connectors für diese Variablen entfernt, und ein Benutzer ohne eigene erhält einen Link zur Eingabe.",
+      "savedStatus": "Ihre Zugangsdaten sind gespeichert",
+      "savedSince": "Ihre Zugangsdaten sind seit {date} gespeichert",
+      "notSaved": "Noch nicht verbunden",
+      "fallbackOn": "Gemeinsamer Fallback an",
+      "fallbackOnHint": "Benutzer ohne eigene Zugangsdaten verwenden die gemeinsamen Werte des Connectors.",
+      "fallbackTurnOn": "Gemeinsamen Fallback erlauben",
+      "fallbackTurnOff": "Gemeinsamen Fallback ausschalten",
+      "disabled": "Die Eingabe eigener Zugangsdaten ist auf diesem Server ausgeschaltet.",
+      "keepPlaceholder": "Neue Werte eingeben, um die gespeicherten zu ersetzen",
+      "save": "Speichern und verbinden",
+      "replace": "Meine Zugangsdaten ersetzen",
+      "checking": "Wird geprüft…",
+      "remove": "Meine Zugangsdaten entfernen",
+      "saved": "Gespeichert. Ihre Aufrufe verwenden jetzt Ihr eigenes Konto.",
+      "saveError": "Ihre Zugangsdaten konnten nicht gespeichert werden.",
+      "storageNote": "Ihre Eingabe wird zuerst beim Dienst geprüft und nur gespeichert, wenn sie funktioniert. Sie wird verschlüsselt gespeichert, nur für Ihre eigenen Aufrufe verwendet und nie wieder angezeigt, auch Administratoren nicht."
+    },
+    "users": {
+      "title": "{count, plural, =0 {Noch niemand verbunden} one {# Benutzer verbunden} other {# Benutzer verbunden}}",
+      "none": "Noch kein Benutzer hat sein eigenes Konto verbunden.",
+      "since": "seit {date}",
+      "incomplete": "muss neue Werte eingeben",
+      "note": "Nur wer sich wann verbunden hat. Niemand kann die Zugangsdaten eines Benutzers wieder auslesen."
     }
   },
   "webhook": {
@@ -2097,7 +2130,8 @@
       "profileUpdateFailed": "Profil konnte nicht aktualisiert werden",
       "passwordsDoNotMatch": "Die Passwörter stimmen nicht überein",
       "passwordChangeFailed": "Passwort konnte nicht geändert werden",
-      "passwordChanged": "Passwort geändert"
+      "passwordChanged": "Passwort geändert",
+      "signOutAllFailed": "Abmelden auf allen Geräten fehlgeschlagen"
     },
     "confirmUnlink": "„{name}“ trennen? Danach benötigen Sie Ihr Passwort, um sich anzumelden.",
     "confirmSocialUnlink": "{name} trennen? Sie können sich dann nicht mehr damit anmelden.",
@@ -2137,6 +2171,14 @@
       "confirm": "Neues Passwort bestätigen",
       "confirmPlaceholder": "Neues Passwort wiederholen",
       "submit": "Passwort ändern"
+    },
+    "sessions": {
+      "title": "Sitzungen",
+      "body": "Von AnythingMCP auf allen Browsern und Geräten abmelden, auch auf diesem. Mit deinem Konto verbundene KI-Apps (Claude, ChatGPT und andere) werden ebenfalls getrennt und verlangen eine neue Anmeldung. API-Schlüssel funktionieren weiter; widerrufe sie unter API-Schlüssel.",
+      "button": "Auf allen Geräten abmelden",
+      "confirm": "Jetzt überall abmelden?",
+      "confirmButton": "Ja, überall abmelden",
+      "cancel": "Abbrechen"
     },
     "linked": {
       "title": "Verbundene Konten",

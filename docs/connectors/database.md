@@ -29,6 +29,8 @@ The Database connector lets AI clients query databases directly through MCP. It 
 
 On AnythingMCP Cloud, SQLite is not available, and parameters that point at files on the server are ignored with a warning in the log: `sslcert`, `sslkey`, `sslrootcert` and `options` for PostgreSQL, `tlsCAFile`, `tlsCRLFile` and `tlsCertificateKeyFile` for MongoDB. `sslmode` and every other parameter work as usual. Self-hosted instances accept them all.
 
+On AnythingMCP Cloud the connection string must also name the database host in the address itself, and the driver must connect to that host: `host` and `hostaddr` for PostgreSQL and `socketPath` for MySQL are refused, as are Unix sockets and a missing host. For `mongodb+srv://`, every server listed in the DNS SRV record must be a public address. MongoDB `authMechanism=MONGODB-AWS` and `MONGODB-OIDC` are refused, as they take credentials from the server's environment; use a username and password. Self-hosted instances accept all of these.
+
 ---
 
 ## Creating a Database Connector
@@ -223,7 +225,7 @@ MongoDB connectors generate tools that support native MongoDB operations:
 
 A read-only query tool (the default) is checked in two layers before and while it runs:
 
-1. **The statement text.** Only one `SELECT` (or `WITH … SELECT`) is accepted; writes, stacked statements, `SELECT … INTO` and row locks (`FOR UPDATE`) are refused.
+1. **The statement text.** Only one `SELECT` (or `WITH … SELECT`) is accepted; stacked statements, `SELECT … INTO` and row locks (`FOR UPDATE`) are refused, and so is a data-changing keyword (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `DROP`, `ALTER`, `CREATE`, `TRUNCATE`, `GRANT`, …) anywhere in the statement, not only at its start: `WITH c AS (SELECT 1) DELETE FROM t` is refused. String literals, quoted identifiers and comments are ignored, read the way the engine reads them, so `updated_at`, `"delete"` or `'DELETE'` still pass. On SQL Server, where a batch needs no semicolons, `EXEC`, `COMMIT`, `ROLLBACK`, `KILL`, `DBCC`, `BULK`, `BACKUP` and similar statements are refused as well.
 2. **The database session.** The text check cannot see what a function called by the `SELECT` does, so the statement also runs in a session where the database refuses or undoes writes:
 
 | Engine | How the session is made read-only |
@@ -236,7 +238,15 @@ A read-only query tool (the default) is checked in two layers before and while i
 | Microsoft SQL Server | no read-only mode exists: the statement runs in a transaction that is always rolled back. Actions that leave the database (linked servers, mail, files) are not undone |
 | MongoDB | the engine only runs `find` queries |
 
-A read-only session also does not cover what leaves it: a function that opens its own connection (for example PostgreSQL `dblink`), a linked server (SQL Server `OPENQUERY` / `OPENROWSET`), or reading files on the database server (PostgreSQL `pg_read_file`, MySQL `LOAD_FILE()`). Whether those work depends only on the database user's privileges.
+A read-only session does not cover what leaves it, so the text check also refuses these functions:
+
+| Engine | Refused functions |
+|---|---|
+| PostgreSQL | `dblink`, `dblink_exec`, `dblink_connect`, `dblink_connect_u`, `dblink_send_query`, `dblink_open` (own connection); `lo_import`, `lo_export`, `lo_unlink`, `lo_create`, `lo_creat`, `lo_from_bytea`, `lo_put`, `pg_read_file`, `pg_read_binary_file`, `pg_ls_*`, `pg_stat_file`, `pg_file_write` and the other adminpack file functions (server files); `set_config` (session settings); `pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`, `pg_rotate_logfile`; `query_to_xml*`, `ts_stat`, `ts_rewrite`, `crosstab*` (they run SQL passed as text, which the check cannot see into) |
+| MySQL / MariaDB | `LOAD_FILE()` |
+| Microsoft SQL Server | `OPENROWSET`, `OPENDATASOURCE`, `OPENQUERY` |
+
+The list cannot be complete: a function of your own database, or another extension, can still run SQL or reach outside the session. Whether that works depends only on the database user's privileges.
 
 The exceptions above are why a database user with SELECT-only permissions, and no rights on such functions, is still the recommendation for every engine.
 

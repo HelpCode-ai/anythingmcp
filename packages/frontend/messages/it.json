@@ -650,10 +650,10 @@
       "claudeWebStep1": "1. Fai clic sul pulsante qui sotto: Claude apre la finestra <strong>Add custom connector</strong>.",
       "claudeWebStep2": "2. Inserisci un nome (es. AnythingMCP) e incolla l'URL dell'endpoint MCP qui sotto, fai clic su <strong>Continue</strong>, lascia le impostazioni rilevate e fai di nuovo clic su <strong>Continue</strong>.",
       "claudeWebStep3": "3. Scegli <strong>Sign in now</strong>, fai clic su <strong>Add</strong>, poi accedi ad AnythingMCP e approva l'accesso.",
-      "claudeWebFallback": "La finestra non compare? In Claude apri <strong>Plugins</strong> (o <strong>Customize</strong>) → <strong>Connectors</strong>, fai clic su <strong>+ Add</strong>, poi su <strong>Add custom connector</strong>.",
+      "claudeWebFallback": "Si è aperta solo la pagina Plugins? Fai clic su <strong>Add</strong>, poi su <strong>Add custom connector</strong>. Claude mostra ancora <strong>Customize</strong>? Apri <strong>Customize</strong> → <strong>Connectors</strong> → <strong>+ Add</strong>. Sui piani Team ed Enterprise il connettore lo aggiunge un owner in <strong>Organization settings → Connectors</strong>; i membri poi fanno clic su <strong>Connect</strong>.",
       "claudeDesktopRecommended": "<strong>Consigliato:</strong> aggiungi questo server dalle impostazioni dei connettori integrate in Claude Desktop, che gestiscono l'accesso OAuth per te, senza modificare file. Inserire un URL remoto in <code>claude_desktop_config.json</code> <em>non</em> funziona: quel file avvia solo comandi locali, quindi Claude lo ignora come «not a valid MCP server configuration».",
-      "claudeDesktopStep1": "1. In Claude Desktop (o con il pulsante qui sotto) apri <strong>Plugins</strong> (su alcuni piani ancora <strong>Customize</strong>) → <strong>Connectors</strong>.",
-      "claudeDesktopStep2": "2. Fai clic su <strong>+ Add</strong>, poi su <strong>Add custom connector</strong>.",
+      "claudeDesktopStep1": "1. In Claude Desktop (o con il pulsante qui sotto) apri <strong>Plugins</strong>. Sui piani che mostrano ancora <strong>Customize</strong>: apri <strong>Customize</strong> → <strong>Connectors</strong>.",
+      "claudeDesktopStep2": "2. Fai clic su <strong>Add</strong> (<strong>+ Add</strong> nella pagina Customize), poi su <strong>Add custom connector</strong>.",
       "claudeDesktopStep3": "3. Inserisci un nome e incolla l'URL dell'endpoint MCP qui sotto, fai clic due volte su <strong>Continue</strong> (lascia le impostazioni rilevate), scegli <strong>Sign in now</strong> e fai clic su <strong>Add</strong>.",
       "bridgeSummary": "Preferisci il file di configurazione? Usa il bridge mcp-remote",
       "bridgeBody": "Richiede Node.js. Il pacchetto <code>mcp-remote</code> presenta il server remoto come comando locale. Aggiungilo a <code>claude_desktop_config.json</code> e riavvia Claude Desktop.",
@@ -1186,7 +1186,7 @@
       "step2": "Inserisci un nome (es. AnythingMCP), incolla l'URL qui sotto e fai clic su <b>Continue</b>; lascia le impostazioni rilevate e fai di nuovo clic su <b>Continue</b>.",
       "step3": "Scegli <b>Sign in now</b>, fai clic su <b>Add</b>, poi accedi e approva l'accesso.",
       "add": "Aggiungi a Claude",
-      "noDialog": "La finestra non compare? In Claude apri <b>Plugins</b> (o <b>Customize</b>) → <b>Connectors</b>, fai clic su <b>+ Add</b>, poi su <b>Add custom connector</b>.",
+      "noDialog": "Si è aperta solo la pagina Plugins? Fai clic su <b>Add</b>, poi su <b>Add custom connector</b> (nella vecchia pagina Customize: <b>Customize</b> → <b>Connectors</b> → <b>+ Add</b>). Sui piani Team ed Enterprise lo aggiunge un owner in <b>Organization settings → Connectors</b>.",
       "directory": "Oppure aggiungi AnythingMCP dalla <link>Claude Directory</link> e scegli questo server quando accedi."
     },
     "chatgpt": {
@@ -1737,6 +1737,39 @@
       "cancel": "Annulla",
       "saving": "Salvataggio…",
       "switch": "Cambia"
+    },
+    "variables": {
+      "perUserBody": "Ogni utente inserisce i propri dati di accesso (una chiave API, un token o un login). Le chiamate usano l'account di chi le fa, quindi il servizio mostra e registra ciò che quell'account può vedere e fare.",
+      "sharedBody": "Un unico set di dati di accesso vale per tutti gli utenti di questo workspace: tutti lavorano come quell'unico account.",
+      "switchToUser": "Fai inserire a ogni utente i propri dati di accesso (Enterprise)",
+      "dialogTitle": "Fai inserire a ogni utente i propri dati di accesso",
+      "dialogBody": "Scegli le variabili che ogni utente compila da sé, di solito la chiave API o il token. Impostazioni come indirizzo o tenant restano condivise. Il test di connessione deve passare con i valori attuali e fallire con valori sbagliati, perché controlla ciò che inserisce ogni utente.",
+      "dialogWhich": "Inserite da ogni utente",
+      "dialogFallback": "Usa i valori del connettore per gli utenti che non hanno inserito i propri",
+      "dialogFallbackHint": "Disattivato di default. Se disattivato, i valori del connettore per queste variabili vengono rimossi e un utente senza i propri riceve un link per inserirli.",
+      "savedStatus": "I tuoi dati di accesso sono salvati",
+      "savedSince": "I tuoi dati di accesso sono salvati dal {date}",
+      "notSaved": "Non ancora collegato",
+      "fallbackOn": "Fallback condiviso attivo",
+      "fallbackOnHint": "Gli utenti che non hanno inserito i propri dati di accesso usano i valori condivisi del connettore.",
+      "fallbackTurnOn": "Consenti fallback condiviso",
+      "fallbackTurnOff": "Disattiva fallback condiviso",
+      "disabled": "L'inserimento dei propri dati di accesso è disattivato su questo server.",
+      "keepPlaceholder": "Inserisci nuovi valori per sostituire quelli salvati",
+      "save": "Salva e collega",
+      "replace": "Sostituisci i miei dati di accesso",
+      "checking": "Verifica in corso…",
+      "remove": "Rimuovi i miei dati di accesso",
+      "saved": "Salvato. Le tue chiamate ora usano il tuo account.",
+      "saveError": "Impossibile salvare i tuoi dati di accesso.",
+      "storageNote": "Ciò che inserisci viene prima provato con il servizio e salvato solo se funziona. È conservato cifrato, usato solo per le tue chiamate e mai più mostrato, nemmeno agli amministratori."
+    },
+    "users": {
+      "title": "{count, plural, =0 {Ancora nessuno collegato} one {# utente collegato} other {# utenti collegati}}",
+      "none": "Nessun utente ha ancora collegato il proprio account.",
+      "since": "dal {date}",
+      "incomplete": "deve inserire nuovi valori",
+      "note": "Solo chi si è collegato e quando. Nessuno può rileggere i dati di accesso di un utente."
     }
   },
   "webhook": {
@@ -2097,7 +2130,8 @@
       "profileUpdateFailed": "Aggiornamento del profilo non riuscito",
       "passwordsDoNotMatch": "Le password non corrispondono",
       "passwordChangeFailed": "Modifica della password non riuscita",
-      "passwordChanged": "Password modificata"
+      "passwordChanged": "Password modificata",
+      "signOutAllFailed": "Impossibile uscire da tutti i dispositivi"
     },
     "confirmUnlink": "Scollegare \"{name}\"? Dopo ti servirà la password per accedere.",
     "confirmSocialUnlink": "Scollegare {name}? Non potrai più usarlo per accedere.",
@@ -2137,6 +2171,14 @@
       "confirm": "Conferma la nuova password",
       "confirmPlaceholder": "Ripeti la nuova password",
       "submit": "Cambia password"
+    },
+    "sessions": {
+      "title": "Sessioni",
+      "body": "Esci da AnythingMCP su tutti i browser e dispositivi, compreso questo. Anche le app di IA collegate con il tuo account (Claude, ChatGPT e altre) vengono scollegate e ti chiederanno di accedere di nuovo. Le chiavi API continuano a funzionare; revocale in Chiavi API.",
+      "button": "Esci da tutti i dispositivi",
+      "confirm": "Uscire ovunque adesso?",
+      "confirmButton": "Sì, esci ovunque",
+      "cancel": "Annulla"
     },
     "linked": {
       "title": "Account collegati",

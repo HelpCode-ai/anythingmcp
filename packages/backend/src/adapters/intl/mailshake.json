@@ -96,25 +96,25 @@
     },
     {
       "name": "mailshake_add_recipients_to_campaign",
-      "description": "Add recipients to a campaign. recipients is array of {emailAddress, fullName?, firstName?, lastName?, phone?, companyName?, ...customFields}.",
+      "description": "Add recipients to a campaign. addresses is an array of {emailAddress, fullName?, firstName?, lastName?, phone?, companyName?, ...customFields}.",
       "parameters": {
         "type": "object",
         "properties": {
           "campaignID": { "type": "integer", "description": "Campaign ID." },
-          "recipients": {
+          "addresses": {
             "type": "array",
             "description": "[{emailAddress, fullName?, firstName?, lastName?, phone?, companyName?, ...any custom variables defined in the campaign}]."
           },
           "addDuplicates": { "type": "boolean", "description": "If true, add even if email already in campaign." }
         },
-        "required": ["campaignID", "recipients"]
+        "required": ["campaignID", "addresses"]
       },
       "endpointMapping": {
         "method": "POST",
         "path": "/recipients/add",
         "bodyMapping": {
           "campaignID": "$campaignID",
-          "recipients": "$recipients",
+          "addresses": "$addresses",
           "addDuplicates": "$addDuplicates"
         }
       }

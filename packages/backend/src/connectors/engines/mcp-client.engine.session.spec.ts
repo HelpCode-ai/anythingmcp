@@ -32,8 +32,12 @@ describe('McpClientEngine remote session lifecycle (real HTTP transport)', () =>
   const config = () => ({ baseUrl, authType: 'NONE' });
 
   // execute/listTools now finish before the background DELETE reaches HTTP.
+  // Generous on purpose: an OAuth retry runs two sessions plus a token
+  // refresh, which took over 2 s on busy CI runners. Both limits stay below the
+  // engine's 5 s SESSION_TERMINATION_TIMEOUT_MS, so a call that waited for a
+  // hanging DELETE still fails here.
   async function waitForDeletes(count = 1): Promise<void> {
-    const deadline = Date.now() + 2_000;
+    const deadline = Date.now() + 4_000;
     while (requests.filter((r) => r.method === 'DELETE').length < count) {
       if (Date.now() >= deadline) throw new Error(`Expected ${count} background DELETE request(s)`);
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -46,7 +50,7 @@ describe('McpClientEngine remote session lifecycle (real HTTP transport)', () =>
       return await Promise.race([
         operation,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Operation waited for session cleanup')), 2_000);
+          timer = setTimeout(() => reject(new Error('Operation waited for session cleanup')), 4_000);
         }),
       ]);
     } finally {

@@ -9,6 +9,21 @@ describe('renderStaticResponse', () => {
     expect(() => renderStaticResponse({}, {})).toThrow(/fixed text response/);
   });
 
+  it('answers with an absolute URL in path (stored GraphQL schema_url tools)', () => {
+    expect(
+      renderStaticResponse({ path: ' https://api.example.com/graphql/schema ' }, {}),
+    ).toBe('https://api.example.com/graphql/schema');
+  });
+
+  it('still throws when path is not an absolute http(s) URL', () => {
+    expect(() => renderStaticResponse({ path: '/v1/items' }, {})).toThrow(
+      /fixed text response/,
+    );
+    expect(() => renderStaticResponse({ path: 'file:///etc/passwd' }, {})).toThrow(
+      /fixed text response/,
+    );
+  });
+
   const guide = {
     staticResponse: 'SAP guide.',
     staticResponses: { basics: 'MANDT is the client.', Finance: 'Use ACDOCA.', empty: '  ' },

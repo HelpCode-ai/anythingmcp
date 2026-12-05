@@ -22,6 +22,25 @@
 # place by every release that changes it (in place: the bind mount follows the
 # inode, so a rename would leave Caddy reading the old file).
 
+# ── Runtime log (stderr, docker logs) ──────────────────────────────────────
+# Caddy's own warnings and proxy errors (logger http.log.error.*, and
+# http.handlers.reverse_proxy) carry the full request, headers included, and
+# only Authorization/Cookie are redacted by default: X-Api-Key and other
+# credential headers went to docker logs in clear. Same rule as the access log
+# below: no request headers, no query string.
+{
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri regexp "\?.*$" "?redacted"
+			}
+		}
+	}
+}
+
 (backend) {
 	@blue vars amcp_colour blue
 	@green vars amcp_colour green
@@ -125,6 +144,24 @@
 		?Referrer-Policy "strict-origin-when-cross-origin"
 		?X-Frame-Options "SAMEORIGIN"
 		?Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+	}
+
+	# ── Mercado Libre notifications ────────────────────────────────────────
+	# Mercado Libre apps whose notifications URL is our OAuth redirect URI
+	# POST every order, item and question event to /api/mcp-oauth/callback.
+	# The backend only answers them 200 and drops them, but they come in
+	# bursts: 2026-12-02 11:44-11:54 UTC about 5,850 a minute, and the
+	# backend queue behind them made Caddy answer 502 to ~5,500 requests,
+	# normal /mcp and dashboard calls included. Caddy now gives the same
+	# 200 itself. Only POSTs from Mercado Libre's HTTP client match: the
+	# real OAuth callback is a browser GET (or a browser form POST).
+	@mercado_libre_notification {
+		method POST
+		path /api/mcp-oauth/callback
+		header User-Agent *go-loco/restful*
+	}
+	handle @mercado_libre_notification {
+		respond 200
 	}
 
 	# ── Backend ────────────────────────────────────────────────────────────

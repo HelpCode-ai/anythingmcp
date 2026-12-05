@@ -1,3 +1,4 @@
+import { renderStaticResponse } from './static-response.util';
 import {
   buildGraphqlBuiltinTools,
   slugifyForPrefix,
@@ -64,6 +65,15 @@ describe('buildGraphqlBuiltinTools', () => {
       (t) => t.name === 'demo_graphql_schema_url',
     )!;
     expect((tool.endpointMapping as { method: string }).method).toBe('static');
+  });
+
+  it('schema_url tool answers with the URL through the static response path', () => {
+    const tool = buildGraphqlBuiltinTools(baseOpts).find(
+      (t) => t.name === 'demo_graphql_schema_url',
+    )!;
+    const em = tool.endpointMapping as { path: string; staticResponse: string };
+    expect(em.staticResponse).toBe(em.path);
+    expect(renderStaticResponse(em, {})).toBe(em.path);
   });
 
   it('schema tool uses method=schema and accepts type/search/full params', () => {

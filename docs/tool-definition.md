@@ -187,6 +187,32 @@ is sent as a plain argument. A value the caller gives always wins, and a
 variable that is not set leaves the call as it was. The default is applied
 before the schema's own `default`s, on a tool call and on "Run test" alike.
 
+`endpointMapping.envAllowlist` limits a parameter to the values a connector
+variable lists, comma-separated, for an id that should stay within a set the
+workspace chose (the GA4 properties of one client):
+
+```json
+"endpointMapping": {
+  "method": "GET",
+  "path": "/v1beta/properties/{property_id}",
+  "envAllowlist": {
+    "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" }
+  }
+}
+```
+
+The value is a variable name, or `{ "variable", "normalize" }`. An empty or
+unset variable changes nothing. With one value, it is the default when the
+call leaves the parameter out; with several, the call must pass one of them.
+A value outside the list, or a left-out one the list cannot fill, is refused
+with an error that names the allowed values, before any request is sent, on a
+tool call and on "Run test" alike. Values are compared whole after trimming;
+`"normalize": "digits"` keeps only the digits on both sides (so
+`properties/385356434` and `385-356-434` match `385356434`), and the
+normalised value is what is sent. As with `envDefaults`, the parameter must be
+one the tool declares and does not list in `required`, and the variable a
+non-secret one the adapter declares.
+
 See [connector configuration](#connector)
 and [authentication](#authentication) for the nested connector fields.
 
@@ -1159,6 +1185,28 @@ The engine then reads the file from AnythingMCP's own storage, only for a tool o
 that uploaded it. Nothing to declare in the tool: every `__file` parameter gets this, and the
 MCP endpoint adds a sentence about it to the parameter's description. See
 [File uploads from AI clients](connectors/file-uploads.md).
+
+### The file as the whole body (`bodyEncoding: "binary"`)
+
+Some APIs take the file's bytes as the request body itself, with the file's media type as
+`Content-Type` and everything else in the query string (weclapp's `POST /document/upload`). Set
+`"bodyEncoding": "binary"` and a `bodyMapping` with exactly one `__file` marker and nothing else:
+
+```json
+{
+  "method": "POST",
+  "path": "/document/upload",
+  "queryParams": { "entityName": "$entityName", "entityId": "$entityId", "name": "$name" },
+  "bodyEncoding": "binary",
+  "bodyMapping": { "file": { "__file": "$file" } }
+}
+```
+
+The file is resolved like a multipart part: a URL fetched server-side, or an `amcp-file:<id>`
+reference. The request's `Content-Type` is the file's media type (`application/pdf` for a PDF),
+replacing a connector-wide one, unless the tool's own `headers` set `Content-Type`. The file is
+required: a call without it is refused before anything is sent. A mapping with a second field is a
+configuration error.
 
 ### JSON-encoded fields (`__json`)
 

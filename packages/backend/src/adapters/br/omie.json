@@ -1,0 +1,2262 @@
+{
+  "slug": "omie",
+  "name": "Omie",
+  "description": "Omie, the Brazilian cloud ERP: customers and suppliers, products and stock, receivables and payables, account statements and financial summary, sales orders, NF-e, service orders, services and CRM opportunities. App Key and App Secret.",
+  "instructions": "## Omie\nThis connector works with the **Omie API** (`https://app.omie.com.br/api/v1`), the Brazilian cloud ERP: customers and suppliers, products and stock, receivables and payables, current accounts and statements, sales orders, NF-e, service orders, services and CRM opportunities.\n\n**Setup (about 5 minutes)**\n1. In Omie, an administrator opens the app menu, **Meus Aplicativos**, then the company app and its **Resumo**, and copies the **App Key** and **App Secret** (Chave de Integracao). Developers find them under Aplicativos on developer.omie.com.br. The company needs the Omie API add-on.\n2. Paste them into `OMIE_APP_KEY` and `OMIE_APP_SECRET` and install. The connector puts both into the body of every call, as Omie requires; they are never shown to the model.\n\n**How Omie answers**: every tool is one Omie method (POST with `call` and `param`). Errors come as `faultstring` in Portuguese. A list with no match answers an error like \"Nao existem registros para a pagina\": that means an empty result, not a broken connector. Dates are `DD/MM/YYYY`. Pages use `pagina` and `registros_por_pagina` (at most 100).\n\n**Limits**: about 240 calls per minute per method and key, 4 at the same time. Asking for the same record again within 60 seconds is refused as redundant, and repeated wrong calls block the key for 30 minutes (HTTP 425). Trial accounts have lower limits.\n\n**Where to start**: `omie_list_companies` checks the keys.\n\n**Clients and suppliers**: `omie_list_clients`, `omie_get_client`, `omie_create_client`, `omie_update_client`. Omie keeps customers and suppliers in one register; codigo_cliente_omie is its id.\n\n**Products and stock**: `omie_list_products`, `omie_get_product`, `omie_list_stock_positions`, `omie_get_product_stock`.\n\n**Finance**: `omie_list_receivables`, `omie_get_receivable`, `omie_create_receivable`, `omie_list_payables`, `omie_get_payable`, `omie_create_payable`, `omie_search_titles`, `omie_get_bank_statement`, `omie_get_finance_summary`. The create tools only book titles: no tool settles a title, issues a boleto, pays or transfers money.\n\n**Setup data**: `omie_list_categories`, `omie_list_bank_accounts`, `omie_list_departments`, `omie_list_sellers`.\n\n**Sales and invoices (read-only)**: `omie_list_sales_orders`, `omie_get_sales_order`, `omie_get_sales_order_status`, `omie_get_sales_summary`, `omie_list_invoices`, `omie_get_invoice`.\n\n**Services and CRM (read-only)**: `omie_list_service_orders`, `omie_get_service_order`, `omie_list_services`, `omie_list_opportunities`.",
+  "aliases": [
+    "Omie ERP",
+    "Omie API",
+    "Omiexperience"
+  ],
+  "region": "br",
+  "category": "erp",
+  "icon": "omie",
+  "docsUrl": "https://developer.omie.com.br/service-list/",
+  "requiredEnvVars": [
+    "OMIE_APP_KEY",
+    "OMIE_APP_SECRET"
+  ],
+  "envVarMeta": {
+    "OMIE_APP_KEY": {
+      "label": "App Key",
+      "kind": "credential",
+      "help": "Omie, Meus Aplicativos, the company app, Resumo: App Key (a number). Only administrators see it.",
+      "link": "https://developer.omie.com.br/my-apps/",
+      "pattern": "^[0-9]{6,20}$",
+      "patternMessage": "The App Key is a number: paste the digits only."
+    },
+    "OMIE_APP_SECRET": {
+      "label": "App Secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "Omie, Meus Aplicativos, the company app, Resumo: App Secret, next to the App Key.",
+      "link": "https://developer.omie.com.br/my-apps/",
+      "pattern": "^[A-Za-z0-9]{16,64}$",
+      "patternMessage": "Paste the App Secret alone: letters and digits, no spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "Omie refused the App Key or App Secret (a chave de acesso nao esta preenchida ou nao e valida). Copy both again from Meus Aplicativos, Resumo.",
+    "403": "Omie refused the keys or the company has no access to the API: check the App Key and App Secret, and that the Omie API add-on is active (HTTP 406 or 204 means it is missing or inactive).",
+    "404": "Omie found no record: the code may belong to another company app, or the list has no records on that page.",
+    "rate_limited": "Omie limited the calls (240 per minute per method, 4 at once, or the same record within 60 seconds). After repeated errors Omie blocks the key for 30 minutes (HTTP 425). Wait and retry."
+  },
+  "probe": {
+    "tool": "omie_list_companies",
+    "params": {
+      "registros_por_pagina": 1
+    }
+  },
+  "prerequisites": "An Omie account with the API add-on and an administrator who can copy the App Key and App Secret from Meus Aplicativos.",
+  "connector": {
+    "name": "Omie API",
+    "type": "REST",
+    "baseUrl": "https://app.omie.com.br/api/v1",
+    "authType": "NONE",
+    "authConfig": {},
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "AnythingMCP"
+    },
+    "config": {
+      "errorWhen": [
+        {
+          "path": "faultstring",
+          "messageMatches": "chave de acesso|app_key|app_secret|Aplicativo",
+          "status": 401
+        },
+        {
+          "path": "faultstring",
+          "messageMatches": "redundante|bloquead|Consumo",
+          "status": 429
+        },
+        {
+          "path": "faultstring",
+          "messageMatches": "N.o existem registros",
+          "status": 404
+        },
+        {
+          "path": "faultstring",
+          "status": 400
+        }
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "omie_list_companies",
+      "description": "List the companies (empresas) of the Omie account: codigo_empresa, razao_social, nome_fantasia, CNPJ, address, regime and contacts. Cheap call to check the keys. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/empresas/",
+        "bodyMapping": {
+          "call": "ListarEmpresas",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_clients",
+      "description": "Search customers and suppliers (Omie keeps both in clientes): codigo_cliente_omie, codigo_cliente_integracao, razao_social, nome_fantasia, cnpj_cpf, email, phones, address, tags, inativo. Filter with filtro and by change dates. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filtro": {
+            "type": "object",
+            "description": "Field filter (clientesFiltro), any of: cnpj_cpf, razao_social, nome_fantasia, email, cidade, estado (UF), cep, contato, pessoa_fisica (S or N), inativo (S or N), codigo_cliente_integracao.",
+            "properties": {
+              "cnpj_cpf": {
+                "type": "string"
+              },
+              "razao_social": {
+                "type": "string"
+              },
+              "nome_fantasia": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "cidade": {
+                "type": "string"
+              },
+              "estado": {
+                "type": "string"
+              },
+              "cep": {
+                "type": "string"
+              },
+              "contato": {
+                "type": "string"
+              },
+              "pessoa_fisica": {
+                "type": "string"
+              },
+              "inativo": {
+                "type": "string"
+              },
+              "codigo_cliente_integracao": {
+                "type": "string"
+              }
+            }
+          },
+          "filtrar_por_data_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed from, DD/MM/YYYY."
+          },
+          "filtrar_por_data_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed until, DD/MM/YYYY."
+          },
+          "exibir_obs": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Include the notes. S (yes) or N (no)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/clientes/",
+        "bodyMapping": {
+          "call": "ListarClientes",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "clientesFiltro": "$filtro",
+              "filtrar_por_data_de": "$filtrar_por_data_de",
+              "filtrar_por_data_ate": "$filtrar_por_data_ate",
+              "exibir_obs": "$exibir_obs"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_client",
+      "description": "Read one customer or supplier by codigo_cliente_omie or by your codigo_cliente_integracao: full registration with address, registrations (IE, IM), bank data, tags, credit limit and notes. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_cliente_omie": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie client code."
+          },
+          "codigo_cliente_integracao": {
+            "type": "string",
+            "description": "Your integration code (instead of codigo_cliente_omie)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/clientes/",
+        "bodyMapping": {
+          "call": "ConsultarCliente",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_cliente_omie": "$codigo_cliente_omie",
+              "codigo_cliente_integracao": "$codigo_cliente_integracao"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_create_client",
+      "description": "Register a customer or supplier in Omie. codigo_cliente_integracao is your own unique code for it (Omie requires one). Returns codigo_cliente_omie.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_cliente_integracao": {
+            "type": "string",
+            "description": "Your unique code for this client, e.g. the id in your system."
+          },
+          "razao_social": {
+            "type": "string",
+            "description": "Legal name (or full name of a person)."
+          },
+          "nome_fantasia": {
+            "type": "string",
+            "description": "Trade name."
+          },
+          "cnpj_cpf": {
+            "type": "string",
+            "description": "CNPJ or CPF, digits or formatted."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email."
+          },
+          "telefone1_ddd": {
+            "type": "string",
+            "description": "Area code of phone 1, e.g. 11."
+          },
+          "telefone1_numero": {
+            "type": "string",
+            "description": "Phone 1 number."
+          },
+          "contato": {
+            "type": "string",
+            "description": "Contact person."
+          },
+          "endereco": {
+            "type": "string",
+            "description": "Street."
+          },
+          "endereco_numero": {
+            "type": "string",
+            "description": "Street number."
+          },
+          "complemento": {
+            "type": "string",
+            "description": "Address complement."
+          },
+          "bairro": {
+            "type": "string",
+            "description": "District (bairro)."
+          },
+          "cidade": {
+            "type": "string",
+            "description": "City."
+          },
+          "estado": {
+            "type": "string",
+            "description": "State (UF), e.g. SP."
+          },
+          "cep": {
+            "type": "string",
+            "description": "Postal code (CEP)."
+          },
+          "inscricao_estadual": {
+            "type": "string",
+            "description": "State registration (IE)."
+          },
+          "pessoa_fisica": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Individual (pessoa fisica)? S (yes) or N (no)."
+          },
+          "observacao": {
+            "type": "string",
+            "description": "Notes."
+          }
+        },
+        "required": [
+          "codigo_cliente_integracao",
+          "razao_social"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/clientes/",
+        "bodyMapping": {
+          "call": "IncluirCliente",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_cliente_integracao": "$codigo_cliente_integracao",
+              "razao_social": "$razao_social",
+              "nome_fantasia": "$nome_fantasia",
+              "cnpj_cpf": "$cnpj_cpf",
+              "email": "$email",
+              "telefone1_ddd": "$telefone1_ddd",
+              "telefone1_numero": "$telefone1_numero",
+              "contato": "$contato",
+              "endereco": "$endereco",
+              "endereco_numero": "$endereco_numero",
+              "complemento": "$complemento",
+              "bairro": "$bairro",
+              "cidade": "$cidade",
+              "estado": "$estado",
+              "cep": "$cep",
+              "inscricao_estadual": "$inscricao_estadual",
+              "pessoa_fisica": "$pessoa_fisica",
+              "observacao": "$observacao"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "omie_update_client",
+      "description": "Change a customer or supplier: identify it by codigo_cliente_omie or codigo_cliente_integracao; only the fields you pass change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_cliente_omie": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie client code."
+          },
+          "codigo_cliente_integracao": {
+            "type": "string",
+            "description": "Your integration code (instead of codigo_cliente_omie)."
+          },
+          "razao_social": {
+            "type": "string",
+            "description": "Legal name (or full name of a person)."
+          },
+          "nome_fantasia": {
+            "type": "string",
+            "description": "Trade name."
+          },
+          "cnpj_cpf": {
+            "type": "string",
+            "description": "CNPJ or CPF, digits or formatted."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email."
+          },
+          "telefone1_ddd": {
+            "type": "string",
+            "description": "Area code of phone 1, e.g. 11."
+          },
+          "telefone1_numero": {
+            "type": "string",
+            "description": "Phone 1 number."
+          },
+          "contato": {
+            "type": "string",
+            "description": "Contact person."
+          },
+          "endereco": {
+            "type": "string",
+            "description": "Street."
+          },
+          "endereco_numero": {
+            "type": "string",
+            "description": "Street number."
+          },
+          "complemento": {
+            "type": "string",
+            "description": "Address complement."
+          },
+          "bairro": {
+            "type": "string",
+            "description": "District (bairro)."
+          },
+          "cidade": {
+            "type": "string",
+            "description": "City."
+          },
+          "estado": {
+            "type": "string",
+            "description": "State (UF), e.g. SP."
+          },
+          "cep": {
+            "type": "string",
+            "description": "Postal code (CEP)."
+          },
+          "inscricao_estadual": {
+            "type": "string",
+            "description": "State registration (IE)."
+          },
+          "pessoa_fisica": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Individual (pessoa fisica)? S (yes) or N (no)."
+          },
+          "observacao": {
+            "type": "string",
+            "description": "Notes."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/clientes/",
+        "bodyMapping": {
+          "call": "AlterarCliente",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_cliente_omie": "$codigo_cliente_omie",
+              "codigo_cliente_integracao": "$codigo_cliente_integracao",
+              "razao_social": "$razao_social",
+              "nome_fantasia": "$nome_fantasia",
+              "cnpj_cpf": "$cnpj_cpf",
+              "email": "$email",
+              "telefone1_ddd": "$telefone1_ddd",
+              "telefone1_numero": "$telefone1_numero",
+              "contato": "$contato",
+              "endereco": "$endereco",
+              "endereco_numero": "$endereco_numero",
+              "complemento": "$complemento",
+              "bairro": "$bairro",
+              "cidade": "$cidade",
+              "estado": "$estado",
+              "cep": "$cep",
+              "inscricao_estadual": "$inscricao_estadual",
+              "pessoa_fisica": "$pessoa_fisica",
+              "observacao": "$observacao"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "omie_list_categories",
+      "description": "List the financial categories (plano de categorias) with codigo (e.g. 1.01.01), descricao, conta_receita or conta_despesa and totalizadora flags. Used by receivables and payables. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filtrar_por_tipo": {
+            "type": "string",
+            "enum": [
+              "R",
+              "D"
+            ],
+            "description": "R income (receita) or D expense (despesa)."
+          },
+          "descricao": {
+            "type": "string",
+            "description": "Part of the description."
+          },
+          "filtrar_apenas_ativo": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Only active categories? S (yes) or N (no)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/categorias/",
+        "bodyMapping": {
+          "call": "ListarCategorias",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "filtrar_por_tipo": "$filtrar_por_tipo",
+              "descricao": "$descricao",
+              "filtrar_apenas_ativo": "$filtrar_apenas_ativo"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_bank_accounts",
+      "description": "List the current accounts (contas correntes): nCodCC, descricao, tipo (bank, cash, card), banco, agencia, conta, saldo_inicial and inativo. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filtrar_por_descricao": {
+            "type": "string",
+            "description": "Part of the description."
+          },
+          "filtrar_apenas_ativo": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Only active accounts? S (yes) or N (no)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/contacorrente/",
+        "bodyMapping": {
+          "call": "ListarContasCorrentes",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "filtrar_por_descricao": "$filtrar_por_descricao",
+              "filtrar_apenas_ativo": "$filtrar_apenas_ativo"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_departments",
+      "description": "List the departments (departamentos) with codigo, descricao, estrutura and inativo. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/departamentos/",
+        "bodyMapping": {
+          "call": "ListarDepartamentos",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_sellers",
+      "description": "List the sellers (vendedores) with codigo, nome, email, comissao and inativo. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filtrar_por_nome": {
+            "type": "string",
+            "description": "Part of the name."
+          },
+          "filtrar_por_email": {
+            "type": "string",
+            "description": "Email."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/vendedores/",
+        "bodyMapping": {
+          "call": "ListarVendedores",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "filtrar_por_nome": "$filtrar_por_nome",
+              "filtrar_por_email": "$filtrar_por_email"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_products",
+      "description": "Search products: codigo_produto, codigo, descricao, unidade, ncm, ean, valor_unitario, familia, tipoItem, marca, weights and inativo. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filtrar_apenas_descricao": {
+            "type": "string",
+            "description": "Part of the description; % works as wildcard."
+          },
+          "ean": {
+            "type": "string",
+            "description": "EAN barcode."
+          },
+          "ncm": {
+            "type": "string",
+            "description": "NCM code."
+          },
+          "inativo": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Inactive products? S (yes) or N (no)."
+          },
+          "filtrar_por_data_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed from, DD/MM/YYYY."
+          },
+          "filtrar_por_data_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed until, DD/MM/YYYY."
+          },
+          "exibir_tabelas_preco": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Include price tables? S (yes) or N (no)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/produtos/",
+        "bodyMapping": {
+          "call": "ListarProdutos",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "filtrar_apenas_descricao": "$filtrar_apenas_descricao",
+              "ean": "$ean",
+              "ncm": "$ncm",
+              "inativo": "$inativo",
+              "filtrar_por_data_de": "$filtrar_por_data_de",
+              "filtrar_por_data_ate": "$filtrar_por_data_ate",
+              "exibir_tabelas_preco": "$exibir_tabelas_preco",
+              "apenas_importado_api": "N"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_product",
+      "description": "Read one product by codigo_produto (Omie id) or codigo (your SKU): description, unit, NCM, EAN, price, family, fiscal recommendations, dimensions and variations. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_produto": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie product id."
+          },
+          "codigo": {
+            "type": "string",
+            "description": "Product code (SKU) instead of codigo_produto."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/geral/produtos/",
+        "bodyMapping": {
+          "call": "ConsultarProduto",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_produto": "$codigo_produto",
+              "codigo": "$codigo"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_stock_positions",
+      "description": "Stock position on a date: per product codigo, descricao, saldo (balance), reservado, fisico, cmc (average cost) and preco. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dDataPosicao": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Position date, DD/MM/YYYY."
+          },
+          "cExibeTodos": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Include products without stock? S (yes) or N (no)."
+          },
+          "codigo_local_estoque": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this stock location."
+          },
+          "nPagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "nRegPorPagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        },
+        "required": [
+          "dDataPosicao"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/estoque/consulta/",
+        "bodyMapping": {
+          "call": "ListarPosEstoque",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "nPagina": "$nPagina",
+              "nRegPorPagina": "$nRegPorPagina",
+              "dDataPosicao": "$dDataPosicao",
+              "cExibeTodos": "$cExibeTodos",
+              "codigo_local_estoque": "$codigo_local_estoque"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_product_stock",
+      "description": "Stock of one product on a day, per stock location: balance, reserved, physical, minimum and average cost. Identify it by nIdProduto, cCodigo (SKU) or cEAN. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dDia": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Day, DD/MM/YYYY."
+          },
+          "nIdProduto": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie product id."
+          },
+          "cCodigo": {
+            "type": "string",
+            "description": "Product code (SKU)."
+          },
+          "cEAN": {
+            "type": "string",
+            "description": "EAN barcode."
+          }
+        },
+        "required": [
+          "dDia"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/estoque/resumo/",
+        "bodyMapping": {
+          "call": "ObterEstoqueProduto",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "dDia": "$dDia",
+              "nIdProduto": "$nIdProduto",
+              "cCodigo": "$cCodigo",
+              "cEAN": "$cEAN"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_receivables",
+      "description": "List receivable titles (contas a receber): codigo_lancamento_omie, codigo_cliente_fornecedor, data_vencimento, valor_documento, status_titulo, codigo_categoria, id_conta_corrente, numero_documento, numero_parcela. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filtrar_por_emissao_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued from, DD/MM/YYYY."
+          },
+          "filtrar_por_emissao_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued until, DD/MM/YYYY."
+          },
+          "filtrar_por_registro_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Registered from, DD/MM/YYYY."
+          },
+          "filtrar_por_registro_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Registered until, DD/MM/YYYY."
+          },
+          "filtrar_por_data_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed from, DD/MM/YYYY."
+          },
+          "filtrar_por_data_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed until, DD/MM/YYYY."
+          },
+          "filtrar_apenas_titulos_em_aberto": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Only open titles? S (yes) or N (no)."
+          },
+          "filtrar_por_status": {
+            "type": "string",
+            "description": "Status: ABERTO, ATRASADO, VENCE HOJE, A VENCER, PAGO or RECEBIDO, CANCELADO."
+          },
+          "filtrar_cliente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this client or supplier (codigo_cliente_omie)."
+          },
+          "filtrar_por_cpf_cnpj": {
+            "type": "string",
+            "description": "CPF or CNPJ of the client or supplier."
+          },
+          "filtrar_conta_corrente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this current account (nCodCC)."
+          },
+          "exibir_obs": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Include notes? S (yes) or N (no)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/financas/contareceber/",
+        "bodyMapping": {
+          "call": "ListarContasReceber",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "filtrar_por_emissao_de": "$filtrar_por_emissao_de",
+              "filtrar_por_emissao_ate": "$filtrar_por_emissao_ate",
+              "filtrar_por_registro_de": "$filtrar_por_registro_de",
+              "filtrar_por_registro_ate": "$filtrar_por_registro_ate",
+              "filtrar_por_data_de": "$filtrar_por_data_de",
+              "filtrar_por_data_ate": "$filtrar_por_data_ate",
+              "filtrar_apenas_titulos_em_aberto": "$filtrar_apenas_titulos_em_aberto",
+              "filtrar_por_status": "$filtrar_por_status",
+              "filtrar_cliente": "$filtrar_cliente",
+              "filtrar_por_cpf_cnpj": "$filtrar_por_cpf_cnpj",
+              "filtrar_conta_corrente": "$filtrar_conta_corrente",
+              "exibir_obs": "$exibir_obs"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_receivable",
+      "description": "Read one receivable title by codigo_lancamento_omie or your codigo_lancamento_integracao, with categories, distribution, boleto data and receipts. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_lancamento_omie": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie title id."
+          },
+          "codigo_lancamento_integracao": {
+            "type": "string",
+            "description": "Your integration code instead."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/financas/contareceber/",
+        "bodyMapping": {
+          "call": "ConsultarContaReceber",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_lancamento_omie": "$codigo_lancamento_omie",
+              "codigo_lancamento_integracao": "$codigo_lancamento_integracao"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_create_receivable",
+      "description": "Record a receivable title (conta a receber) for a client. It only books the title: it is not settled, no boleto is issued and nothing is charged. Returns codigo_lancamento_omie.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_lancamento_integracao": {
+            "type": "string",
+            "description": "Your unique code for this title (Omie requires one)."
+          },
+          "codigo_cliente_fornecedor": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Client or supplier (codigo_cliente_omie)."
+          },
+          "data_vencimento": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Due date, DD/MM/YYYY."
+          },
+          "data_previsao": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Expected date (usually the due date), DD/MM/YYYY."
+          },
+          "valor_documento": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Amount in BRL."
+          },
+          "codigo_categoria": {
+            "type": "string",
+            "description": "Category code from omie_list_categories, e.g. 1.01.02."
+          },
+          "id_conta_corrente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current account (nCodCC) from omie_list_bank_accounts."
+          },
+          "numero_documento": {
+            "type": "string",
+            "description": "Document number."
+          },
+          "numero_parcela": {
+            "type": "string",
+            "description": "Installment, e.g. 001/003."
+          },
+          "data_emissao": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issue date, DD/MM/YYYY."
+          },
+          "observacao": {
+            "type": "string",
+            "description": "Notes."
+          }
+        },
+        "required": [
+          "codigo_lancamento_integracao",
+          "codigo_cliente_fornecedor",
+          "data_vencimento",
+          "valor_documento",
+          "codigo_categoria",
+          "id_conta_corrente"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/financas/contareceber/",
+        "bodyMapping": {
+          "call": "IncluirContaReceber",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_lancamento_integracao": "$codigo_lancamento_integracao",
+              "codigo_cliente_fornecedor": "$codigo_cliente_fornecedor",
+              "data_vencimento": "$data_vencimento",
+              "data_previsao": "$data_previsao",
+              "valor_documento": "$valor_documento",
+              "codigo_categoria": "$codigo_categoria",
+              "id_conta_corrente": "$id_conta_corrente",
+              "numero_documento": "$numero_documento",
+              "numero_parcela": "$numero_parcela",
+              "data_emissao": "$data_emissao",
+              "observacao": "$observacao"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "omie_list_payables",
+      "description": "List payable titles (contas a pagar): codigo_lancamento_omie, codigo_cliente_fornecedor, data_vencimento, valor_documento, status_titulo, codigo_categoria, id_conta_corrente, numero_documento. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filtrar_por_emissao_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued from, DD/MM/YYYY."
+          },
+          "filtrar_por_emissao_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued until, DD/MM/YYYY."
+          },
+          "filtrar_por_registro_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Registered from, DD/MM/YYYY."
+          },
+          "filtrar_por_registro_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Registered until, DD/MM/YYYY."
+          },
+          "filtrar_por_data_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed from, DD/MM/YYYY."
+          },
+          "filtrar_por_data_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed until, DD/MM/YYYY."
+          },
+          "filtrar_apenas_titulos_em_aberto": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Only open titles? S (yes) or N (no)."
+          },
+          "filtrar_por_status": {
+            "type": "string",
+            "description": "Status: ABERTO, ATRASADO, VENCE HOJE, A VENCER, PAGO or RECEBIDO, CANCELADO."
+          },
+          "filtrar_cliente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this client or supplier (codigo_cliente_omie)."
+          },
+          "filtrar_por_cpf_cnpj": {
+            "type": "string",
+            "description": "CPF or CNPJ of the client or supplier."
+          },
+          "filtrar_conta_corrente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this current account (nCodCC)."
+          },
+          "exibir_obs": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Include notes? S (yes) or N (no)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/financas/contapagar/",
+        "bodyMapping": {
+          "call": "ListarContasPagar",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "filtrar_por_emissao_de": "$filtrar_por_emissao_de",
+              "filtrar_por_emissao_ate": "$filtrar_por_emissao_ate",
+              "filtrar_por_registro_de": "$filtrar_por_registro_de",
+              "filtrar_por_registro_ate": "$filtrar_por_registro_ate",
+              "filtrar_por_data_de": "$filtrar_por_data_de",
+              "filtrar_por_data_ate": "$filtrar_por_data_ate",
+              "filtrar_apenas_titulos_em_aberto": "$filtrar_apenas_titulos_em_aberto",
+              "filtrar_por_status": "$filtrar_por_status",
+              "filtrar_cliente": "$filtrar_cliente",
+              "filtrar_por_cpf_cnpj": "$filtrar_por_cpf_cnpj",
+              "filtrar_conta_corrente": "$filtrar_conta_corrente",
+              "exibir_obs": "$exibir_obs"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_payable",
+      "description": "Read one payable title by codigo_lancamento_omie or your codigo_lancamento_integracao, with categories, distribution and payments. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_lancamento_omie": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie title id."
+          },
+          "codigo_lancamento_integracao": {
+            "type": "string",
+            "description": "Your integration code instead."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/financas/contapagar/",
+        "bodyMapping": {
+          "call": "ConsultarContaPagar",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_lancamento_omie": "$codigo_lancamento_omie",
+              "codigo_lancamento_integracao": "$codigo_lancamento_integracao"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_create_payable",
+      "description": "Record a payable title (conta a pagar, a bill) from a supplier. It only books the title: nothing is paid or settled. Returns codigo_lancamento_omie.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_lancamento_integracao": {
+            "type": "string",
+            "description": "Your unique code for this title (Omie requires one)."
+          },
+          "codigo_cliente_fornecedor": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Client or supplier (codigo_cliente_omie)."
+          },
+          "data_vencimento": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Due date, DD/MM/YYYY."
+          },
+          "data_previsao": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Expected date (usually the due date), DD/MM/YYYY."
+          },
+          "valor_documento": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Amount in BRL."
+          },
+          "codigo_categoria": {
+            "type": "string",
+            "description": "Category code from omie_list_categories, e.g. 1.01.02."
+          },
+          "id_conta_corrente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current account (nCodCC) from omie_list_bank_accounts."
+          },
+          "numero_documento": {
+            "type": "string",
+            "description": "Document number."
+          },
+          "numero_parcela": {
+            "type": "string",
+            "description": "Installment, e.g. 001/003."
+          },
+          "data_emissao": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issue date, DD/MM/YYYY."
+          },
+          "observacao": {
+            "type": "string",
+            "description": "Notes."
+          }
+        },
+        "required": [
+          "codigo_lancamento_integracao",
+          "codigo_cliente_fornecedor",
+          "data_vencimento",
+          "valor_documento",
+          "codigo_categoria",
+          "id_conta_corrente"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/financas/contapagar/",
+        "bodyMapping": {
+          "call": "IncluirContaPagar",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_lancamento_integracao": "$codigo_lancamento_integracao",
+              "codigo_cliente_fornecedor": "$codigo_cliente_fornecedor",
+              "data_vencimento": "$data_vencimento",
+              "data_previsao": "$data_previsao",
+              "valor_documento": "$valor_documento",
+              "codigo_categoria": "$codigo_categoria",
+              "id_conta_corrente": "$id_conta_corrente",
+              "numero_documento": "$numero_documento",
+              "numero_parcela": "$numero_parcela",
+              "data_emissao": "$data_emissao",
+              "observacao": "$observacao"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "omie_search_titles",
+      "description": "Search receivable and payable titles together with many filters (due, payment, issue, change dates, status, nature, client, category, account, invoice key): per title the cabecalho, resumo with paid and open values, and departments. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cNatureza": {
+            "type": "string",
+            "enum": [
+              "R",
+              "P"
+            ],
+            "description": "R receivables or P payables; leave out for both."
+          },
+          "cStatus": {
+            "type": "string",
+            "description": "Status, e.g. ABERTO, ATRASADO, LIQUIDADO, CANCELADO."
+          },
+          "dDtVencDe": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Due from, DD/MM/YYYY."
+          },
+          "dDtVencAte": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Due until, DD/MM/YYYY."
+          },
+          "dDtPagtoDe": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Paid from, DD/MM/YYYY."
+          },
+          "dDtPagtoAte": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Paid until, DD/MM/YYYY."
+          },
+          "dDtEmisDe": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued from, DD/MM/YYYY."
+          },
+          "dDtEmisAte": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued until, DD/MM/YYYY."
+          },
+          "dDtAltDe": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Changed from, DD/MM/YYYY."
+          },
+          "dDtAltAte": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Changed until, DD/MM/YYYY."
+          },
+          "nCodCliente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Client or supplier (codigo_cliente_omie)."
+          },
+          "cCPFCNPJCliente": {
+            "type": "string",
+            "description": "CPF or CNPJ of the client or supplier."
+          },
+          "cCodCateg": {
+            "type": "string",
+            "description": "Category code."
+          },
+          "nCodCC": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current account (nCodCC)."
+          },
+          "cNumDocFiscal": {
+            "type": "string",
+            "description": "Fiscal document number."
+          },
+          "nPagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "nRegPorPagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/financas/pesquisartitulos/",
+        "bodyMapping": {
+          "call": "PesquisarLancamentos",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "nPagina": "$nPagina",
+              "nRegPorPagina": "$nRegPorPagina",
+              "cNatureza": "$cNatureza",
+              "cStatus": "$cStatus",
+              "dDtVencDe": "$dDtVencDe",
+              "dDtVencAte": "$dDtVencAte",
+              "dDtPagtoDe": "$dDtPagtoDe",
+              "dDtPagtoAte": "$dDtPagtoAte",
+              "dDtEmisDe": "$dDtEmisDe",
+              "dDtEmisAte": "$dDtEmisAte",
+              "dDtAltDe": "$dDtAltDe",
+              "dDtAltAte": "$dDtAltAte",
+              "nCodCliente": "$nCodCliente",
+              "cCPFCNPJCliente": "$cCPFCNPJCliente",
+              "cCodCateg": "$cCodCateg",
+              "nCodCC": "$nCodCC",
+              "cNumDocFiscal": "$cNumDocFiscal"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_bank_statement",
+      "description": "Statement (extrato) of one current account for a period: opening balance, each movement with date, description, client, category, value and running balance, and the closing balance. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nCodCC": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current account (nCodCC) from omie_list_bank_accounts."
+          },
+          "dPeriodoInicial": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "From, DD/MM/YYYY."
+          },
+          "dPeriodoFinal": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Until, DD/MM/YYYY."
+          },
+          "cExibirApenasSaldo": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Only the balances, no movements? S (yes) or N (no)."
+          }
+        },
+        "required": [
+          "nCodCC",
+          "dPeriodoInicial",
+          "dPeriodoFinal"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/financas/extrato/",
+        "bodyMapping": {
+          "call": "ListarExtrato",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "nCodCC": "$nCodCC",
+              "dPeriodoInicial": "$dPeriodoInicial",
+              "dPeriodoFinal": "$dPeriodoFinal",
+              "cExibirApenasSaldo": "$cExibirApenasSaldo"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_finance_summary",
+      "description": "Financial summary for a day, as on the Omie dashboard: account balances, payables and receivables due and overdue (optionally per category) and the cash flow. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dDia": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Day, DD/MM/YYYY."
+          },
+          "lApenasResumo": {
+            "type": "boolean",
+            "description": "true: totals only."
+          },
+          "lExibirCategoria": {
+            "type": "boolean",
+            "description": "true: also per category."
+          }
+        },
+        "required": [
+          "dDia"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/financas/resumo/",
+        "bodyMapping": {
+          "call": "ObterResumoFinancas",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "dDia": "$dDia",
+              "lApenasResumo": "$lApenasResumo",
+              "lExibirCategoria": "$lExibirCategoria"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_sales_orders",
+      "description": "List sales orders (pedidos de venda de produtos): cabecalho (codigo_pedido, numero_pedido, codigo_cliente, etapa, data_previsao), det items, total_pedido, informacoes_adicionais. Filter by dates, client, seller, stage and number. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "data_emissao_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued from, DD/MM/YYYY."
+          },
+          "data_emissao_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued until, DD/MM/YYYY."
+          },
+          "data_faturamento_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Invoiced from, DD/MM/YYYY."
+          },
+          "data_faturamento_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Invoiced until, DD/MM/YYYY."
+          },
+          "filtrar_por_data_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed from, DD/MM/YYYY."
+          },
+          "filtrar_por_data_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed until, DD/MM/YYYY."
+          },
+          "filtrar_por_cliente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this client (codigo_cliente_omie)."
+          },
+          "filtrar_por_vendedor": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this seller."
+          },
+          "etapa": {
+            "type": "string",
+            "description": "Stage code: 10 proposal, 20, 50 to invoice, 60 invoiced, 70, 80 as configured in Omie."
+          },
+          "numero_pedido_de": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "From order number."
+          },
+          "numero_pedido_ate": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "To order number."
+          },
+          "apenas_resumo": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Header only, no items? S (yes) or N (no)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/produtos/pedido/",
+        "bodyMapping": {
+          "call": "ListarPedidos",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "data_emissao_de": "$data_emissao_de",
+              "data_emissao_ate": "$data_emissao_ate",
+              "data_faturamento_de": "$data_faturamento_de",
+              "data_faturamento_ate": "$data_faturamento_ate",
+              "filtrar_por_data_de": "$filtrar_por_data_de",
+              "filtrar_por_data_ate": "$filtrar_por_data_ate",
+              "filtrar_por_cliente": "$filtrar_por_cliente",
+              "filtrar_por_vendedor": "$filtrar_por_vendedor",
+              "etapa": "$etapa",
+              "numero_pedido_de": "$numero_pedido_de",
+              "numero_pedido_ate": "$numero_pedido_ate",
+              "apenas_resumo": "$apenas_resumo"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_sales_order",
+      "description": "Read one sales order by codigo_pedido or numero_pedido: header, items with product, quantity, price and taxes, freight, installments and notes. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_pedido": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie order id."
+          },
+          "numero_pedido": {
+            "type": "string",
+            "description": "Order number shown in Omie, instead of codigo_pedido."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/produtos/pedido/",
+        "bodyMapping": {
+          "call": "ConsultarPedido",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_pedido": "$codigo_pedido",
+              "numero_pedido": "$numero_pedido"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_sales_order_status",
+      "description": "Status of one sales order: stage (etapa), cancelada, faturada, total and the NF-e issued for it (number, key, date). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "codigo_pedido": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie order id."
+          }
+        },
+        "required": [
+          "codigo_pedido"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/produtos/pedido/",
+        "bodyMapping": {
+          "call": "StatusPedido",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "codigo_pedido": "$codigo_pedido"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_sales_summary",
+      "description": "Sales summary for a period, as on the Omie dashboard: invoiced NF-e, NFC-e and coupons, proposals and orders by stage, with counts and values. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dDataInicio": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "From, DD/MM/YYYY."
+          },
+          "dDataFim": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Until, DD/MM/YYYY."
+          },
+          "lApenasResumo": {
+            "type": "boolean",
+            "description": "true: totals only."
+          }
+        },
+        "required": [
+          "dDataInicio",
+          "dDataFim"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/produtos/vendas-resumo/",
+        "bodyMapping": {
+          "call": "ObterResumoProdutos",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "dDataInicio": "$dDataInicio",
+              "dDataFim": "$dDataFim",
+              "lApenasResumo": "$lApenasResumo"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_invoices",
+      "description": "List product invoices (NF-e) issued or received: ide (number, series, dates, type), destinatario, totals, the order and the installments. Filter by issue dates, number range, client or CPF/CNPJ. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dEmiInicial": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued from, DD/MM/YYYY."
+          },
+          "dEmiFinal": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Issued until, DD/MM/YYYY."
+          },
+          "tpNF": {
+            "type": "string",
+            "enum": [
+              "0",
+              "1"
+            ],
+            "description": "0 incoming (entrada) or 1 outgoing (saida)."
+          },
+          "nNFInicial": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "From invoice number."
+          },
+          "nNFFinal": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "To invoice number."
+          },
+          "nIdCliente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this client (codigo_cliente_omie)."
+          },
+          "cnpj_cpf": {
+            "type": "string",
+            "description": "CPF or CNPJ of the recipient."
+          },
+          "cApenasResumo": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Summary only? S (yes) or N (no)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/produtos/nfconsultar/",
+        "bodyMapping": {
+          "call": "ListarNF",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "dEmiInicial": "$dEmiInicial",
+              "dEmiFinal": "$dEmiFinal",
+              "tpNF": "$tpNF",
+              "nNFInicial": "$nNFInicial",
+              "nNFFinal": "$nNFFinal",
+              "nIdCliente": "$nIdCliente",
+              "cnpj_cpf": "$cnpj_cpf",
+              "cApenasResumo": "$cApenasResumo"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_invoice",
+      "description": "Read one NF-e by nCodNF (Omie id), cChaveNFe (44-digit key) or nNF number: header, issuer and recipient, items, totals, titles and the related order. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nCodNF": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie invoice id."
+          },
+          "cChaveNFe": {
+            "type": "string",
+            "pattern": "^[0-9]{44}$",
+            "description": "Access key, 44 digits."
+          },
+          "nNF": {
+            "type": "string",
+            "description": "Invoice number."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/produtos/nfconsultar/",
+        "bodyMapping": {
+          "call": "ConsultarNF",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "nCodNF": "$nCodNF",
+              "cChaveNFe": "$cChaveNFe",
+              "nNF": "$nNF"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_service_orders",
+      "description": "List service orders (ordens de servico): Cabecalho (nCodOS, cNumOS, nCodCli, cEtapa, dDtPrevisao, nValorTotal), services rendered and installments. Filter by dates, client, stage and status. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filtrar_por_data_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed from, DD/MM/YYYY."
+          },
+          "filtrar_por_data_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Included or changed until, DD/MM/YYYY."
+          },
+          "filtrar_por_cliente": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this client (codigo_cliente_omie)."
+          },
+          "filtrar_por_etapa": {
+            "type": "string",
+            "description": "Stage code as configured in Omie, e.g. 10, 20, 50."
+          },
+          "filtrar_por_status": {
+            "type": "string",
+            "description": "Status, e.g. F invoiced or C canceled, as Omie uses it."
+          },
+          "filtrar_por_data_faturamento_de": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Invoiced from, DD/MM/YYYY."
+          },
+          "filtrar_por_data_faturamento_ate": {
+            "type": "string",
+            "pattern": "^[0-9]{2}/[0-9]{2}/[0-9]{4}$",
+            "description": "Invoiced until, DD/MM/YYYY."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/servicos/os/",
+        "bodyMapping": {
+          "call": "ListarOS",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "filtrar_por_data_de": "$filtrar_por_data_de",
+              "filtrar_por_data_ate": "$filtrar_por_data_ate",
+              "filtrar_por_cliente": "$filtrar_por_cliente",
+              "filtrar_por_etapa": "$filtrar_por_etapa",
+              "filtrar_por_status": "$filtrar_por_status",
+              "filtrar_por_data_faturamento_de": "$filtrar_por_data_faturamento_de",
+              "filtrar_por_data_faturamento_ate": "$filtrar_por_data_faturamento_ate"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_get_service_order",
+      "description": "Read one service order by nCodOS or cNumOS: header, services, products used, installments, departments, notes and tasks. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nCodOS": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Omie service order id."
+          },
+          "cNumOS": {
+            "type": "string",
+            "description": "Service order number instead."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/servicos/os/",
+        "bodyMapping": {
+          "call": "ConsultarOS",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "nCodOS": "$nCodOS",
+              "cNumOS": "$cNumOS"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_services",
+      "description": "List the registered services (cadastro de servicos): code, description, unit price, municipal service code (LC 116) and taxes. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cDescricao": {
+            "type": "string",
+            "description": "Part of the description."
+          },
+          "cCodigo": {
+            "type": "string",
+            "description": "Service code."
+          },
+          "nPagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "nRegPorPagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/servicos/servico/",
+        "bodyMapping": {
+          "call": "ListarCadastroServico",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "nPagina": "$nPagina",
+              "nRegPorPagina": "$nRegPorPagina",
+              "cDescricao": "$cDescricao",
+              "cCodigo": "$cCodigo"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "omie_list_opportunities",
+      "description": "List CRM opportunities (oportunidades): description, account, seller, phase, status, expected month and year, values and forecast. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filtrar_por_descricao": {
+            "type": "string",
+            "description": "Part of the description."
+          },
+          "codigo_vendedor": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this seller."
+          },
+          "status": {
+            "type": "string",
+            "description": "Status code as used in Omie CRM."
+          },
+          "exibir_detalhes": {
+            "type": "string",
+            "enum": [
+              "S",
+              "N"
+            ],
+            "description": "Include details? S (yes) or N (no)."
+          },
+          "pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1."
+          },
+          "registros_por_pagina": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Records per page, at most 100 (default 50)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/crm/oportunidades/",
+        "bodyMapping": {
+          "call": "ListarOportunidades",
+          "app_key": "{{OMIE_APP_KEY}}",
+          "app_secret": "{{OMIE_APP_SECRET}}",
+          "param": [
+            {
+              "pagina": "$pagina",
+              "registros_por_pagina": "$registros_por_pagina",
+              "filtrar_por_descricao": "$filtrar_por_descricao",
+              "codigo_vendedor": "$codigo_vendedor",
+              "status": "$status",
+              "exibir_detalhes": "$exibir_detalhes"
+            }
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

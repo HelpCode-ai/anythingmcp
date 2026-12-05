@@ -650,10 +650,10 @@
       "claudeWebStep1": "1. Click the button below: Claude opens its <strong>Add custom connector</strong> dialog.",
       "claudeWebStep2": "2. Enter a name (e.g. AnythingMCP) and paste the MCP endpoint URL below, click <strong>Continue</strong>, keep the detected settings and click <strong>Continue</strong> again.",
       "claudeWebStep3": "3. Choose <strong>Sign in now</strong>, click <strong>Add</strong>, then sign in to AnythingMCP and approve access.",
-      "claudeWebFallback": "Dialog not showing? In Claude open <strong>Plugins</strong> (or <strong>Customize</strong>) → <strong>Connectors</strong>, click <strong>+ Add</strong>, then <strong>Add custom connector</strong>.",
+      "claudeWebFallback": "Only the Plugins page opened? Click <strong>Add</strong>, then <strong>Add custom connector</strong>. Claude still shows <strong>Customize</strong>? Open <strong>Customize</strong> → <strong>Connectors</strong> → <strong>+ Add</strong>. On Team and Enterprise plans an owner adds the connector under <strong>Organization settings → Connectors</strong>; members then click <strong>Connect</strong>.",
       "claudeDesktopRecommended": "<strong>Recommended:</strong> add this server from Claude Desktop's built-in connector settings — it runs the OAuth login for you, with no file editing. Editing <code>claude_desktop_config.json</code> with a remote URL does <em>not</em> work: that file only launches local commands, so Claude skips it as “not a valid MCP server configuration”.",
-      "claudeDesktopStep1": "1. In Claude Desktop (or with the button below), open <strong>Plugins</strong> (still called <strong>Customize</strong> on some plans) → <strong>Connectors</strong>.",
-      "claudeDesktopStep2": "2. Click <strong>+ Add</strong>, then <strong>Add custom connector</strong>.",
+      "claudeDesktopStep1": "1. In Claude Desktop (or with the button below), open <strong>Plugins</strong>. Plans that still show <strong>Customize</strong>: open <strong>Customize</strong> → <strong>Connectors</strong>.",
+      "claudeDesktopStep2": "2. Click <strong>Add</strong> (<strong>+ Add</strong> on the Customize page), then <strong>Add custom connector</strong>.",
       "claudeDesktopStep3": "3. Enter a name and paste the MCP endpoint URL below, click <strong>Continue</strong> twice (keep the detected settings), choose <strong>Sign in now</strong> and click <strong>Add</strong>.",
       "bridgeSummary": "Prefer the config file? Use the mcp-remote bridge",
       "bridgeBody": "Requires Node.js. The <code>mcp-remote</code> package wraps the remote server as a local command. Add to <code>claude_desktop_config.json</code> and restart Claude Desktop.",
@@ -1186,7 +1186,7 @@
       "step2": "Enter a name (e.g. AnythingMCP), paste the URL below and click <b>Continue</b>; keep the detected settings and click <b>Continue</b> again.",
       "step3": "Choose <b>Sign in now</b>, click <b>Add</b>, then sign in and approve access.",
       "add": "Add to Claude",
-      "noDialog": "Dialog not showing? In Claude open <b>Plugins</b> (or <b>Customize</b>) → <b>Connectors</b>, click <b>+ Add</b>, then <b>Add custom connector</b>.",
+      "noDialog": "Only the Plugins page opened? Click <b>Add</b>, then <b>Add custom connector</b> (on the older Customize page: <b>Customize</b> → <b>Connectors</b> → <b>+ Add</b>). On Team and Enterprise plans an owner adds it under <b>Organization settings → Connectors</b>.",
       "directory": "Or add AnythingMCP from the <link>Claude Directory</link> and pick this server when you sign in."
     },
     "chatgpt": {
@@ -1737,6 +1737,39 @@
       "cancel": "Cancel",
       "saving": "Saving…",
       "switch": "Switch"
+    },
+    "variables": {
+      "perUserBody": "Every user enters their own access data (an API key, a token or a login). Calls run with the caller's own account, so the service shows and records what that account may see and do.",
+      "sharedBody": "One set of access data serves every user of this workspace: everyone works as that one account.",
+      "switchToUser": "Let each user enter their own access data (Enterprise)",
+      "dialogTitle": "Let each user enter their own access data",
+      "dialogBody": "Pick the variables every user fills in for themselves, usually the API key or token. Settings such as the address or tenant stay shared. The connection test must pass with the current values and fail with wrong ones, because it checks each user's entry.",
+      "dialogWhich": "Entered by each user",
+      "dialogFallback": "Use the connector's own values for users who have not entered theirs",
+      "dialogFallbackHint": "Off by default. When off, the connector's own values of these variables are removed and a user without their own gets a link to enter them.",
+      "savedStatus": "Your access data is saved",
+      "savedSince": "Your access data is saved since {date}",
+      "notSaved": "Not connected yet",
+      "fallbackOn": "Shared fallback on",
+      "fallbackOnHint": "Users who have not entered their own access data use the connector's shared values.",
+      "fallbackTurnOn": "Allow shared fallback",
+      "fallbackTurnOff": "Turn off shared fallback",
+      "disabled": "Entering your own access data is switched off on this server.",
+      "keepPlaceholder": "Enter new values to replace the saved ones",
+      "save": "Save and connect",
+      "replace": "Replace my access data",
+      "checking": "Checking…",
+      "remove": "Remove my access data",
+      "saved": "Saved. Your calls now use your own account.",
+      "saveError": "Could not save your access data.",
+      "storageNote": "Your entry is tried with the service first and saved only when it works. It is stored encrypted, used only for your own calls, and never shown again, not even to administrators."
+    },
+    "users": {
+      "title": "{count, plural, =0 {Nobody connected yet} one {# user connected} other {# users connected}}",
+      "none": "No user has connected their own account yet.",
+      "since": "since {date}",
+      "incomplete": "needs to enter new values",
+      "note": "Only who connected and when. Nobody can read a user's access data back."
     }
   },
   "webhook": {
@@ -2097,7 +2130,8 @@
       "profileUpdateFailed": "Profile update failed",
       "passwordsDoNotMatch": "Passwords do not match",
       "passwordChangeFailed": "Password change failed",
-      "passwordChanged": "Password changed"
+      "passwordChanged": "Password changed",
+      "signOutAllFailed": "Could not sign out of all devices"
     },
     "confirmUnlink": "Disconnect \"{name}\"? You will need your password to sign in afterwards.",
     "confirmSocialUnlink": "Disconnect {name}? You will no longer be able to sign in with it.",
@@ -2137,6 +2171,14 @@
       "confirm": "Confirm New Password",
       "confirmPlaceholder": "Repeat new password",
       "submit": "Change Password"
+    },
+    "sessions": {
+      "title": "Sessions",
+      "body": "Sign out of AnythingMCP on every browser and device, this one included. AI apps you connected with your account (Claude, ChatGPT and others) are disconnected too and ask you to sign in again. API keys keep working; revoke them under API keys.",
+      "button": "Sign out of all devices",
+      "confirm": "Sign out everywhere now?",
+      "confirmButton": "Yes, sign out everywhere",
+      "cancel": "Cancel"
     },
     "linked": {
       "title": "Connected accounts",

@@ -89,8 +89,9 @@ const READ_POSTS: string[] = ["kie_ai_search_pricing"];
 describe('kie-ai adapter: static spec conformance', () => {
   beforeEach(() => mockedAxios.mockReset());
 
-  it('is listed under intl/data with its own icon', () => {
-    expect(a.unlisted).toBeFalsy();
+  it('is unlisted, still resolvable by slug, under intl/data with its own icon', () => {
+    expect(a.unlisted).toBe(true);
+    expect(a.instructions).toMatch(/taken out of the store/);
     expect(a.slug).toBe('kie-ai');
     expect(a.region).toBe('intl');
     expect(a.icon).toBe('kie-ai');
@@ -156,7 +157,7 @@ describe('kie-ai adapter: static spec conformance', () => {
     ].map((m) => m[0]);
     expect(mentioned.length).toBeGreaterThan(3);
     for (const name of mentioned) expect(names).toContain(name);
-    expect(a.instructions.startsWith('## Kie.ai\n')).toBe(true);
+    expect(a.instructions).toContain('\n\n## Kie.ai\n');
     expect(a.instructions).toContain('Out of scope');
     expect(JSON.stringify(adapter)).not.toMatch(/[–—]/);
   });

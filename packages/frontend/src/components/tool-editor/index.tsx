@@ -4,109 +4,48 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { AppSelect } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
+import { ResponseMappingPanel } from './response-mapping-panel';
 import {
   EMPTY_MAPPING_STATE,
-  ResponseMappingPanel,
   mappingStateInvalid,
-  parseTransformToState,
-  stateToTransform,
   type ResponseMappingState,
-} from './response-mapping-panel';
-import type { ResponseTransform } from '@/lib/api';
+} from './response-mapping-state';
+import {
+  DEFAULT_TARGET,
+  applyParamEdit,
+  buildToolPayload,
+  editorDataFromForm,
+  formStateFromParsed,
+  parseExistingTool,
+  safeParseBodyMapping,
+  type EditorFormState,
+  type ExistingTool,
+  type PreservedMapping,
+  type ToolEditorData,
+  type ToolParam,
+  type ToolPayload,
+} from './mapping';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                             */
 /* ------------------------------------------------------------------ */
 
-export interface ToolParam {
-  name: string;
-  /**
-   * 'file': a public URL the connector fetches server-side and attaches as
-   * a real multipart part — only valid when target is 'body' and the body
-   * encoding is 'form-data'. There is no JSON Schema "file" type, so this
-   * is exposed to the model as `{ type: 'string', format: 'uri' }`.
-   */
-  type: 'string' | 'number' | 'boolean' | 'integer' | 'array' | 'object' | 'file';
-  description: string;
-  required: boolean;
-  /** Where this param is injected into the API request */
-  target: 'path' | 'query' | 'body' | 'header' | 'graphql_var' | 'sql' | 'soap';
-  /** For headers: override the header name (defaults to param name) */
-  headerName?: string;
-  /** For query params: override the query key (defaults to param name, e.g. $skip vs skip) */
-  queryKey?: string;
-}
-
-export interface ToolEditorData {
-  name: string;
-  description: string;
-  method: string;
-  path: string;
-  params: ToolParam[];
-  /** Raw GraphQL query (when connector type is GRAPHQL) */
-  graphqlQuery?: string;
-  /** SOAP operation name override */
-  soapOperation?: string;
-  /** SQL template (when connector type is DATABASE) */
-  sqlTemplate?: string;
-  /** Extra static headers for this endpoint */
-  extraHeaders?: Record<string, string>;
-  /** Response cache TTL in seconds (0 = no caching) */
-  cacheTtl?: number;
-  /** Raw JSON body template with ${param} placeholders */
-  bodyTemplate?: string;
-  /** When true, use bodyTemplate instead of per-field bodyMapping */
-  useBodyTemplate?: boolean;
-  /** Raw bodyMapping JSON, for structures the field editor cannot express */
-  bodyMappingJson?: string;
-  /** When true, send bodyMappingJson verbatim as the bodyMapping */
-  useBodyMappingJson?: boolean;
-  /** Body encoding: 'json' (default), 'form-urlencoded', 'form-data', or 'xml' */
-  bodyEncoding?: string;
-  /** Static text response (returned directly without any API/DB call) */
-  staticResponse?: string;
-  /** Code tool: the async JS program body (method === 'code'). */
-  code?: string;
-  /** Code tool: JSON string of `uses` — connectors/tools the program may call. */
-  codeUsesJson?: string;
-  /** Code tool: whose permissions inner calls run with. */
-  runAs?: 'invoker' | 'definer';
-  /** Code tool: whether the program may call write tools. */
-  allowWrites?: boolean;
-  /** Optional shaping of the API response before it reaches the AI client */
-  responseMapping?: ResponseMappingState;
-  /**
-   * Everything else already stored under responseMapping (e.g. followUp).
-   * Round-tripped verbatim so saving from the GUI cannot silently drop keys
-   * this editor doesn't render.
-   */
-  responseMappingExtra?: Record<string, unknown>;
-}
+// The stored tool <-> editor state conversion lives in ./mapping (no React),
+// so it can be tested outside the browser.
+export type { ToolParam, ToolEditorData } from './mapping';
 
 interface ToolEditorProps {
   connectorType: string;
   /** Initial data for editing existing tools */
   initialData?: Partial<ToolEditorData>;
   /** Existing tool data from the backend (raw format) */
-  existingTool?: {
-    name: string;
-    description: string;
-    parameters: Record<string, unknown>;
-    endpointMapping: Record<string, unknown>;
-    responseMapping?: Record<string, unknown>;
-  };
+  existingTool?: ExistingTool;
   /** Environment variable keys — parameters matching these names are auto-filled at runtime */
   envVarKeys?: Set<string>;
   /** Enables the response-mapping preview (needs a saved tool to sample from) */
   connectorId?: string;
   toolId?: string;
-  onSave: (data: {
-    name: string;
-    description: string;
-    parameters: Record<string, unknown>;
-    endpointMapping: Record<string, unknown>;
-    responseMapping?: Record<string, unknown>;
-  }) => void;
+  onSave: (data: ToolPayload) => void;
   onCancel: () => void;
   saving?: boolean;
 }
@@ -157,17 +96,6 @@ const TARGET_OPTIONS: Record<string, { value: string; labelKey: string }[]> = {
 /** Per-field label inside a parameter row. Phones only: from md up the
  *  shared column header above the rows names every field once. */
 const PARAM_LABEL = 'block text-[10px] font-medium text-[var(--muted-foreground)] md:hidden';
-
-const DEFAULT_TARGET: Record<string, string> = {
-  REST: 'query',
-  GRAPHQL: 'graphql_var',
-  SOAP: 'soap',
-  DATABASE: 'sql',
-  WEBHOOK: 'body',
-  MCP: 'body',
-  ODATA: 'query',
-  EMAIL: 'body',
-};
 
 const METHODS_BY_TYPE: Record<string, string[]> = {
   REST: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'static'],
@@ -222,351 +150,6 @@ function nativeLabelKey(connectorType: string): string {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Helpers: parse existing backend tool → editor state               */
-/* ------------------------------------------------------------------ */
-
-function parseExistingTool(
-  tool: NonNullable<ToolEditorProps['existingTool']>,
-  connectorType: string,
-): ToolEditorData {
-  const em = tool.endpointMapping as any;
-  const schema = tool.parameters as any;
-
-  const params: ToolParam[] = [];
-  const properties = schema?.properties || {};
-  const required: string[] = schema?.required || [];
-
-  // Build a reverse map: which params go where
-  const queryMapped = new Set<string>();
-  const queryKeyMap: Record<string, string> = {}; // paramName → actual query key
-  const bodyMapped = new Set<string>();
-  const headerMapped = new Set<string>();
-  const pathMapped = new Set<string>();
-
-  // Detect path params from {param} in path
-  const pathMatches = (em.path || '').match(/\{(\w+)\}/g) || [];
-  for (const m of pathMatches) {
-    pathMapped.add(m.slice(1, -1));
-  }
-
-  // Parse queryParams
-  if (em.queryParams) {
-    for (const [key, value] of Object.entries(em.queryParams)) {
-      if (typeof value === 'string' && value.startsWith('$')) {
-        const paramName = value.substring(1);
-        queryMapped.add(paramName);
-        if (key !== paramName) {
-          queryKeyMap[paramName] = key;
-        }
-      }
-    }
-  }
-
-  // Parse bodyMapping. The field editor can only express a flat
-  // "param -> $param" mapping — plus the `{ __file: "$param" }` wrapper a
-  // 'file' param produces — so anything else (nested objects, arrays,
-  // literal values, {{variables}}) is kept as raw JSON instead, so saving
-  // from the GUI cannot silently discard it.
-  let detectedBodyMappingJson: string | undefined;
-  const fileMapped = new Set<string>();
-  if (em.bodyMapping) {
-    const entries = Object.entries(em.bodyMapping as Record<string, unknown>);
-    const isFileEntry = (value: unknown): value is { __file: string } =>
-      !!value &&
-      typeof value === 'object' &&
-      typeof (value as { __file?: unknown }).__file === 'string' &&
-      (value as { __file: string }).__file.startsWith('$');
-    const isSimple = entries.every(
-      ([, value]) =>
-        (typeof value === 'string' && value.startsWith('$')) ||
-        isFileEntry(value),
-    );
-    if (isSimple) {
-      for (const [, value] of entries) {
-        if (isFileEntry(value)) {
-          const paramName = value.__file.substring(1);
-          bodyMapped.add(paramName);
-          fileMapped.add(paramName);
-        } else {
-          bodyMapped.add((value as string).substring(1));
-        }
-      }
-    } else if (entries.length > 0) {
-      detectedBodyMappingJson = JSON.stringify(em.bodyMapping, null, 2);
-    }
-  }
-
-  // Detect bodyTemplate mode
-  const detectedBodyTemplate: string | undefined = em.bodyTemplate as string | undefined;
-  const detectedUseBodyTemplate = !!detectedBodyTemplate;
-  if (detectedBodyTemplate) {
-    const templateParamMatches = detectedBodyTemplate.match(/\$\{([^}]+)\}/g) || [];
-    for (const match of templateParamMatches) {
-      bodyMapped.add(match.slice(2, -1));
-    }
-  }
-
-  // Parse headers
-  if (em.headers) {
-    for (const [, value] of Object.entries(em.headers)) {
-      if (typeof value === 'string' && value.startsWith('$')) {
-        headerMapped.add(value.substring(1));
-      }
-    }
-  }
-
-  for (const [name, prop] of Object.entries(properties)) {
-    const p = prop as any;
-    let target: ToolParam['target'] = DEFAULT_TARGET[connectorType] as ToolParam['target'] || 'query';
-    let headerName: string | undefined;
-    let queryKey: string | undefined;
-
-    if (pathMapped.has(name)) {
-      target = 'path';
-    } else if (headerMapped.has(name)) {
-      target = 'header';
-      // Find header name
-      if (em.headers) {
-        for (const [hk, hv] of Object.entries(em.headers)) {
-          if (typeof hv === 'string' && hv === `$${name}`) {
-            headerName = hk;
-          }
-        }
-      }
-    } else if (queryMapped.has(name)) {
-      target = connectorType === 'GRAPHQL' ? 'graphql_var' : 'query';
-      queryKey = queryKeyMap[name];
-    } else if (bodyMapped.has(name)) {
-      target = connectorType === 'SOAP' ? 'soap' : 'body';
-    } else if (connectorType === 'DATABASE') {
-      target = 'sql';
-    }
-
-    params.push({
-      name,
-      type: fileMapped.has(name) ? 'file' : p.type || 'string',
-      description: p.description || '',
-      required: required.includes(name),
-      target,
-      headerName,
-      queryKey,
-    });
-  }
-
-  // Split responseMapping into the parts this editor renders (cacheTtl,
-  // transform) and everything else, which is round-tripped untouched.
-  const rm = (tool.responseMapping ?? {}) as Record<string, unknown>;
-  const { cacheTtl: _cacheTtl, transform, ...responseMappingExtra } = rm;
-
-  return {
-    name: tool.name,
-    description: tool.description,
-    method: em.method || 'GET',
-    path: em.path || '',
-    params,
-    graphqlQuery: connectorType === 'GRAPHQL' ? em.path : undefined,
-    soapOperation: connectorType === 'SOAP' ? em.method : undefined,
-    sqlTemplate: connectorType === 'DATABASE' && em.method !== 'static' && em.method !== 'code' ? em.path : undefined,
-    staticResponse: em.staticResponse || undefined,
-    code: em.method === 'code' ? ((em.code as string) || '') : undefined,
-    codeUsesJson:
-      em.method === 'code' ? JSON.stringify((em.uses as unknown) ?? [], null, 2) : undefined,
-    runAs: em.method === 'code' ? ((em.runAs as 'invoker' | 'definer') || 'invoker') : undefined,
-    allowWrites: em.method === 'code' ? em.allowWrites === true : undefined,
-    cacheTtl: (rm.cacheTtl as number) || 0,
-    responseMapping: parseTransformToState(transform as ResponseTransform | undefined),
-    responseMappingExtra,
-    bodyTemplate: detectedBodyTemplate,
-    useBodyTemplate: detectedUseBodyTemplate,
-    bodyMappingJson: detectedBodyMappingJson,
-    useBodyMappingJson: !!detectedBodyMappingJson,
-    bodyEncoding: (em.bodyEncoding as string) || 'json',
-  };
-}
-
-/* ------------------------------------------------------------------ */
-/*  Helpers: editor state → backend format                            */
-/* ------------------------------------------------------------------ */
-
-/**
- * Parse a JSON object, returning null instead of throwing. The live preview
- * re-renders on every keystroke, so a half-typed document must not crash it.
- */
-function safeParseJsonObject(raw?: string): Record<string, unknown> | null {
-  if (!raw || !raw.trim()) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function buildToolPayload(data: ToolEditorData, connectorType: string) {
-  // Build JSON Schema for parameters
-  const properties: Record<string, unknown> = {};
-  const required: string[] = [];
-
-  for (const p of data.params) {
-    // JSON Schema has no "file" type — a 'file' param is exposed to the
-    // model as a URL string it must link to, not inline content.
-    properties[p.name] =
-      p.type === 'file'
-        ? {
-            type: 'string',
-            format: 'uri',
-            description:
-              p.description ||
-              "A public URL to the file to upload (a link, not the file's raw content).",
-          }
-        : {
-            type: p.type,
-            ...(p.description ? { description: p.description } : {}),
-          };
-    if (p.required) {
-      required.push(p.name);
-    }
-  }
-
-  const parameters: Record<string, unknown> = {
-    type: 'object',
-    properties,
-    ...(required.length > 0 ? { required } : {}),
-  };
-
-  // Build endpointMapping based on connector type
-  const queryParams: Record<string, string> = {};
-  const bodyMapping: Record<string, unknown> = {};
-  const headers: Record<string, string> = {};
-
-  for (const p of data.params) {
-    switch (p.target) {
-      case 'query':
-      case 'graphql_var':
-        queryParams[p.queryKey || p.name] = `$${p.name}`;
-        break;
-      case 'body':
-      case 'soap':
-        if (!(data.useBodyTemplate && data.bodyTemplate)) {
-          bodyMapping[p.name] =
-            p.type === 'file' ? { __file: `$${p.name}` } : `$${p.name}`;
-        }
-        break;
-      case 'header':
-        headers[p.headerName || p.name] = `$${p.name}`;
-        break;
-      case 'path':
-        // Path params are handled via {param} in path string
-        break;
-      case 'sql':
-        // SQL params are interpolated via $param in the SQL template
-        break;
-    }
-  }
-
-  // Code tools carry their own endpointMapping shape and ignore the
-  // path/query/body plumbing above. Params still describe the tool's inputs,
-  // which the program reads as `args`.
-  if (data.method === 'code') {
-    let uses: unknown = [];
-    try {
-      uses = data.codeUsesJson ? JSON.parse(data.codeUsesJson) : [];
-    } catch {
-      uses = [];
-    }
-    return {
-      name: data.name,
-      description: data.description,
-      parameters,
-      endpointMapping: {
-        method: 'code',
-        code: data.code ?? '',
-        uses,
-        runAs: data.runAs ?? 'invoker',
-        allowWrites: data.allowWrites === true,
-      },
-    };
-  }
-
-  let method = data.method;
-  let path = data.path;
-
-  // Static mode works the same for all connector types
-  if (data.method === 'static') {
-    method = 'static';
-    path = '';
-  } else if (connectorType === 'GRAPHQL') {
-    method = data.method || 'query';
-    path = data.graphqlQuery || data.path;
-  } else if (connectorType === 'SOAP') {
-    method = data.soapOperation || data.method;
-  } else if (connectorType === 'DATABASE') {
-    method = 'query';
-    path = data.sqlTemplate || data.path;
-  }
-
-  const endpointMapping: Record<string, unknown> = { method, path };
-  if (Object.keys(queryParams).length > 0) endpointMapping.queryParams = queryParams;
-  const parsedBodyMappingJson = data.useBodyMappingJson
-    ? safeParseJsonObject(data.bodyMappingJson)
-    : null;
-  if (parsedBodyMappingJson) {
-    // Round-trip verbatim — this is the escape hatch for structures the field
-    // editor cannot represent.
-    endpointMapping.bodyMapping = parsedBodyMappingJson;
-    if (data.bodyEncoding && data.bodyEncoding !== 'json') {
-      endpointMapping.bodyEncoding = data.bodyEncoding;
-    }
-  } else if (data.useBodyTemplate && data.bodyTemplate) {
-    endpointMapping.bodyTemplate = data.bodyTemplate;
-    // An XML template keeps its encoding: it is what makes the engine send
-    // the template as markup with escaped values instead of parsing JSON.
-    if (data.bodyEncoding === 'xml') endpointMapping.bodyEncoding = 'xml';
-  } else if (Object.keys(bodyMapping).length > 0) {
-    endpointMapping.bodyMapping = bodyMapping;
-    if (data.bodyEncoding && data.bodyEncoding !== 'json') {
-      endpointMapping.bodyEncoding = data.bodyEncoding;
-    }
-  }
-  if (Object.keys(headers).length > 0) endpointMapping.headers = headers;
-  if (data.method === 'static' && data.staticResponse) {
-    endpointMapping.staticResponse = data.staticResponse;
-  }
-
-  const result: {
-    name: string;
-    description: string;
-    parameters: Record<string, unknown>;
-    endpointMapping: Record<string, unknown>;
-    responseMapping?: Record<string, unknown>;
-  } = {
-    name: data.name,
-    description: data.description,
-    parameters,
-    endpointMapping,
-  };
-
-  // Rebuild responseMapping from its parts. Anything this editor doesn't
-  // render (followUp, …) is carried over verbatim — reconstructing the object
-  // from cacheTtl alone used to wipe it on every save from the GUI.
-  const responseMapping: Record<string, unknown> = { ...(data.responseMappingExtra ?? {}) };
-  if (data.cacheTtl && data.cacheTtl > 0) {
-    responseMapping.cacheTtl = data.cacheTtl;
-  }
-  const transform = data.responseMapping ? stateToTransform(data.responseMapping) : null;
-  if (transform) {
-    responseMapping.transform = transform;
-  }
-  // Always sent, even when empty: omitting the key leaves whatever is stored in
-  // place, so switching the mapping back to "Off" would never take effect.
-  result.responseMapping = responseMapping;
-
-  return result;
-}
-
-/* ------------------------------------------------------------------ */
 /*  Component                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -607,35 +190,34 @@ export function ToolEditor({
   const [responseMapping, setResponseMapping] =
     useState<ResponseMappingState>(EMPTY_MAPPING_STATE);
   const [responseMappingExtra, setResponseMappingExtra] = useState<Record<string, unknown>>({});
+  // What the loaded tool has beyond what the form renders; written back on save.
+  const [preserved, setPreserved] = useState<PreservedMapping | undefined>(undefined);
 
   // Initialize from existing tool
   useEffect(() => {
     if (existingTool) {
-      const parsed = parseExistingTool(existingTool, type);
-      setName(parsed.name);
-      setDescription(parsed.description);
-      setMethod(parsed.method);
-      setPath(parsed.path);
-      setParams(parsed.params);
-      if (parsed.graphqlQuery) setGraphqlQuery(parsed.graphqlQuery);
-      if (parsed.sqlTemplate) setSqlTemplate(parsed.sqlTemplate);
-      if (parsed.cacheTtl) setCacheTtl(parsed.cacheTtl);
-      if (parsed.bodyTemplate) setBodyTemplate(parsed.bodyTemplate);
-      if (parsed.useBodyTemplate) setUseBodyTemplate(true);
-      if (parsed.useBodyMappingJson) {
-        setUseBodyMappingJson(true);
-        setBodyMappingJson(parsed.bodyMappingJson || '');
-      }
-      if (parsed.bodyEncoding) setBodyEncoding(parsed.bodyEncoding);
-      if (parsed.staticResponse) setStaticResponse(parsed.staticResponse);
-      if (parsed.method === 'code') {
-        setCode(parsed.code ?? '');
-        setCodeUsesJson(parsed.codeUsesJson ?? '[]');
-        setRunAs(parsed.runAs ?? 'invoker');
-        setAllowWrites(parsed.allowWrites === true);
-      }
-      setResponseMapping(parsed.responseMapping ?? EMPTY_MAPPING_STATE);
-      setResponseMappingExtra(parsed.responseMappingExtra ?? {});
+      const form = formStateFromParsed(parseExistingTool(existingTool, type));
+      setName(form.name);
+      setDescription(form.description);
+      setMethod(form.method);
+      setPath(form.path);
+      setParams(form.params);
+      setGraphqlQuery(form.graphqlQuery);
+      setSqlTemplate(form.sqlTemplate);
+      setCacheTtl(form.cacheTtl);
+      setBodyTemplate(form.bodyTemplate);
+      setUseBodyTemplate(form.useBodyTemplate);
+      setUseBodyMappingJson(form.useBodyMappingJson);
+      setBodyMappingJson(form.bodyMappingJson);
+      setBodyEncoding(form.bodyEncoding);
+      setStaticResponse(form.staticResponse);
+      setCode(form.code);
+      setCodeUsesJson(form.codeUsesJson);
+      setRunAs(form.runAs);
+      setAllowWrites(form.allowWrites);
+      setResponseMapping(form.responseMapping);
+      setResponseMappingExtra(form.responseMappingExtra);
+      setPreserved(form.preserved);
     }
   }, [existingTool, type]);
 
@@ -712,43 +294,49 @@ export function ToolEditor({
   };
 
   const updateParam = (index: number, updates: Partial<ToolParam>) => {
-    setParams(prev => prev.map((p, i) => (i === index ? { ...p, ...updates } : p)));
+    setParams(prev => prev.map((p, i) => (i === index ? applyParamEdit(p, updates) : p)));
   };
 
   const removeParam = (index: number) => {
     setParams(prev => prev.filter((_, i) => i !== index));
   };
 
-  const handleSave = () => {
-    const data: ToolEditorData = {
+  // The payload a save would send — also what the preview shows.
+  const currentPayload = (): ToolPayload => {
+    const form: EditorFormState = {
       name,
       description,
       method,
       path,
       params,
-      graphqlQuery: type === 'GRAPHQL' ? graphqlQuery : undefined,
-      sqlTemplate: type === 'DATABASE' && method !== 'static' && method !== 'code' ? sqlTemplate : undefined,
-      staticResponse: method === 'static' ? staticResponse : undefined,
-      code: method === 'code' ? code : undefined,
-      codeUsesJson: method === 'code' ? codeUsesJson : undefined,
-      runAs: method === 'code' ? runAs : undefined,
-      allowWrites: method === 'code' ? allowWrites : undefined,
+      graphqlQuery,
+      sqlTemplate,
       cacheTtl,
-      bodyTemplate: useBodyTemplate ? bodyTemplate : undefined,
+      bodyTemplate,
       useBodyTemplate,
-      bodyMappingJson: useBodyMappingJson ? bodyMappingJson : undefined,
+      bodyMappingJson,
       useBodyMappingJson,
-      bodyEncoding: !useBodyTemplate ? bodyEncoding : undefined,
+      bodyEncoding,
+      staticResponse,
+      code,
+      codeUsesJson,
+      runAs,
+      allowWrites,
       responseMapping,
       responseMappingExtra,
+      preserved,
     };
-    onSave(buildToolPayload(data, type));
+    return buildToolPayload(editorDataFromForm(form, type), type);
+  };
+
+  const handleSave = () => {
+    onSave(currentPayload());
   };
 
   const bodyMappingJsonInvalid =
     useBodyMappingJson &&
     !!bodyMappingJson.trim() &&
-    !safeParseJsonObject(bodyMappingJson);
+    !safeParseBodyMapping(bodyMappingJson);
   // A code tool needs a program and a well-formed, non-empty uses array.
   const codeUsesParsed = (() => {
     if (method !== 'code') return null;
@@ -1366,11 +954,7 @@ export function ToolEditor({
             {t('preview')}
           </summary>
           <pre className="mt-2 p-3 bg-[var(--muted)] rounded text-[10px] font-mono overflow-x-auto max-h-48 overflow-y-auto">
-            {JSON.stringify(
-              buildToolPayload({ name, description, method, path, params, graphqlQuery, sqlTemplate, staticResponse: method === 'static' ? staticResponse : undefined, code: method === 'code' ? code : undefined, codeUsesJson: method === 'code' ? codeUsesJson : undefined, runAs: method === 'code' ? runAs : undefined, allowWrites: method === 'code' ? allowWrites : undefined, cacheTtl, bodyTemplate: useBodyTemplate ? bodyTemplate : undefined, useBodyTemplate, bodyMappingJson: useBodyMappingJson ? bodyMappingJson : undefined, useBodyMappingJson, bodyEncoding: !useBodyTemplate ? bodyEncoding : undefined, responseMapping, responseMappingExtra }, type),
-              null,
-              2,
-            )}
+            {JSON.stringify(currentPayload(), null, 2)}
           </pre>
         </details>
       </div>

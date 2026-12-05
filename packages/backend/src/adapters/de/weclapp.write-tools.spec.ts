@@ -623,3 +623,119 @@ describe('weclapp adapter: purchasing, incoming goods and purchase invoices', ()
     expect(tool('weclapp_edit_custom_attribute_definition').enabled).toBe(false);
   });
 });
+
+/**
+ * Document upload and API v3 production orders. weclapp's `POST
+ * /document/upload` takes the file's bytes as the body (OpenAPI v2 and v3:
+ * no multipart or base64 alternative), so the tool uses bodyEncoding
+ * "binary". Production orders with component quantities go through API v3
+ * (`componentQuantity` is writable there, not in v2), on the same host.
+ */
+describe('weclapp adapter: document upload and API v3 production orders', () => {
+  const PDF = Buffer.from('%PDF-1.7');
+  const fileUploads = {
+    resolveForEngine: jest.fn().mockResolvedValue({ buffer: PDF, filename: 'AB.pdf', contentType: 'application/pdf' }),
+  };
+  const engine = new RestEngine(
+    { getAccessToken: jest.fn(), refreshToken: jest.fn() } as any,
+    { getToken: jest.fn(), forceRelogin: jest.fn() } as any,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    fileUploads as any,
+  );
+  const base = 'https://acme.weclapp.com/webapp/api/v2';
+  const v3 = 'https://acme.weclapp.com/webapp/api/v3';
+  const config = {
+    baseUrl: base,
+    authType: 'API_KEY' as const,
+    authConfig: { headerName: 'AuthenticationToken', apiKey: 'token' },
+    organizationId: 'org-1',
+  };
+  // The engine gets the mapping after {{VAR}} interpolation; do the same here.
+  const mapping = (name: string) =>
+    JSON.parse(JSON.stringify(tool(name).endpointMapping).split('{{WECLAPP_TENANT}}').join('acme'));
+  const run = (name: string, params: Record<string, unknown>) => engine.execute(config, mapping(name), params);
+  const sent = () => mockedAxios.mock.calls[0][0] as any;
+  const ref = 'amcp-file:0123456789abcdef01234567';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedAxios.mockResolvedValue({ data: { id: '1' } });
+  });
+
+  it('attaches a file to a record with the PDF as the raw body', async () => {
+    await run('weclapp_upload_document', {
+      entityName: 'purchaseOrder',
+      entityId: '98264',
+      name: 'AB-4711.pdf',
+      file: ref,
+    });
+    expect(fileUploads.resolveForEngine).toHaveBeenCalledWith(ref, 'org-1');
+    expect(sent().method).toBe('POST');
+    expect(sent().url).toBe(`${base}/document/upload`);
+    expect(sent().params).toEqual({ entityName: 'purchaseOrder', entityId: '98264', name: 'AB-4711.pdf' });
+    expect(Buffer.isBuffer(sent().data) && sent().data.equals(PDF)).toBe(true);
+    expect(sent().headers['Content-Type']).toBe('application/pdf');
+    const t = tool('weclapp_upload_document');
+    expect(t.parameters.required).toEqual(['entityName', 'entityId', 'name', 'file']);
+    expect(t.parameters.properties.dryRun).toBeUndefined();
+    expect(adapter.instructions).toContain('`weclapp_upload_document`, `weclapp_process_purchase_invoice_document`');
+  });
+
+  it('hands an invoice file to weclapp recognition as multipart, installed switched off', async () => {
+    await run('weclapp_process_purchase_invoice_document', { file: ref });
+    expect(sent().url).toBe(`${base}/purchaseInvoice/startInvoiceDocumentProcessing/multipartUpload`);
+    expect(sent().headers['content-type']).toMatch(/^multipart\/form-data; boundary=/);
+    expect(sent().data.getBuffer().toString()).toContain('name="filename"; filename="AB.pdf"');
+    expect(tool('weclapp_process_purchase_invoice_document').enabled).toBe(false);
+  });
+
+  it('creates a production order with component quantities through API v3', async () => {
+    const items = [
+      { articleId: '4489', positionNumber: 0, componentQuantity: '12' },
+      { articleId: '4494', positionNumber: 1, componentQuantity: '1' },
+    ];
+    await run('weclapp_create_production_order_v3', {
+      articleId: '13233',
+      targetQuantity: '2',
+      warehouseId: '20',
+      targetStartDate: 1792101600000,
+      targetEndDate: 1792101600000,
+      productionOrderItems: items,
+      dryRun: true,
+    });
+    expect(sent().method).toBe('POST');
+    expect(sent().url).toBe(`${v3}/productionOrder`);
+    expect(sent().params).toEqual({ dryRun: true });
+    expect(sent().data).toEqual({
+      articleId: '13233',
+      targetQuantity: '2',
+      warehouseId: '20',
+      targetStartDate: 1792101600000,
+      targetEndDate: 1792101600000,
+      status: 'ENTRY_IN_PROGRESS',
+      productionOrderItems: items,
+    });
+  });
+
+  it('reads and changes a production order through API v3 with a partial PUT', async () => {
+    await run('weclapp_get_production_order_v3', { productionOrderId: '777' });
+    expect(sent().url).toBe(`${v3}/productionOrder/id/777`);
+    mockedAxios.mockClear();
+    const fields = { productionOrderItems: [{ id: '901', componentQuantity: '14' }, { id: '902' }], status: 'STARTED' };
+    await run('weclapp_update_production_order_v3', { productionOrderId: '777', fields, version: '3' });
+    expect(sent().method).toBe('PUT');
+    expect(sent().url).toBe(`${v3}/productionOrder/id/777`);
+    expect(sent().params).toEqual({ ignoreMissingProperties: 'true' });
+    expect(sent().data).toEqual({ ...fields, version: '3' });
+  });
+
+  it('keeps every v3 call on the tenant host', () => {
+    for (const name of ['weclapp_create_production_order_v3', 'weclapp_get_production_order_v3', 'weclapp_update_production_order_v3']) {
+      expect(tool(name).endpointMapping.path.startsWith('https://{{WECLAPP_TENANT}}.weclapp.com/webapp/api/v3/')).toBe(true);
+    }
+  });
+});

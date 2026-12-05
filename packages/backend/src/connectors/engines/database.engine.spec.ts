@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Pool } from 'pg';
 import { MongoClient } from 'mongodb';
-import { DatabaseEngine } from './database.engine';
+import { DatabaseEngine, maskSqlForReadOnlyCheck } from './database.engine';
 import * as mongoAdapter from '../../adapters/intl/mongodb.json';
 
 // Mock pg — use factory functions to avoid hoisting issues
@@ -43,6 +43,20 @@ jest.mock('mssql', () => ({
     rollback: mockMssqlRollback,
   })),
   Request: jest.fn().mockImplementation(() => ({ query: mockMssqlQuery, input: jest.fn() })),
+}));
+
+// Mock mysql2 — a read-only call wraps the statement in a read-only transaction.
+const mockMysqlQuery = jest.fn();
+const mockMysqlExecute = jest.fn();
+jest.mock('mysql2/promise', () => ({
+  createConnection: jest.fn().mockImplementation(() =>
+    Promise.resolve({
+      query: (arg: unknown) =>
+        typeof arg === 'string' ? Promise.resolve([[]]) : mockMysqlQuery(arg),
+      execute: mockMysqlExecute,
+      end: jest.fn().mockResolvedValue(undefined),
+    }),
+  ),
 }));
 
 // Mock mongodb
@@ -495,6 +509,194 @@ describe('DatabaseEngine', () => {
         { readOnly: false },
       );
       expect(mockMssqlBegin).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * The lexical check also covers what the read-only session cannot: a write
+   * keyword after a leading WITH, SQL Server batches (statements need no
+   * semicolon there, and a COMMIT inside the batch would end the rolled-back
+   * transaction), and functions that act outside the transaction.
+   */
+  describe('read-only check: keywords anywhere, batches, out-of-transaction functions', () => {
+    const PG = 'postgres://host/db';
+    const MSSQL = 'mssql://sql.example.test:1433/sales';
+    const MYSQL = 'mysql://user:pw@host:3306/shop';
+    const ORACLE = 'oracle://user:pw@host:1521/ORCL';
+    const run = (baseUrl: string, sql: string) =>
+      engine.execute(
+        { baseUrl, authType: 'CONNECTION_STRING' },
+        { method: 'query', path: '${query}' },
+        { query: sql },
+      );
+
+    beforeEach(() => {
+      mockQuery.mockResolvedValue({ rows: [{ n: 1 }] });
+      mockMssqlQuery.mockResolvedValue({ recordset: [{ n: 1 }], rowsAffected: [1] });
+      mockMysqlQuery.mockResolvedValue([[{ n: 1 }]]);
+    });
+
+    it.each([
+      ['SQL Server', 'SELECT 1 DROP TABLE t', 'DROP', MSSQL],
+      ['SQL Server', 'SELECT 1 COMMIT DELETE FROM t', 'COMMIT', MSSQL],
+      ['SQL Server', 'SELECT 1 COMMIT', 'COMMIT', MSSQL],
+      ['SQL Server', 'SELECT 1 ROLLBACK', 'ROLLBACK', MSSQL],
+      ['SQL Server', "SELECT 1 EXEC xp_cmdshell 'dir'", 'EXEC', MSSQL],
+      ['SQL Server', "SELECT 1 EXECUTE('SELECT 1')", 'EXECUTE', MSSQL],
+      ['SQL Server', 'SELECT 1DELETE FROM t', 'DELETE', MSSQL],
+      ['SQL Server', 'SELECT "a"DELETE FROM t', 'DELETE', MSSQL],
+      ['SQL Server', 'SELECT [a]DELETE FROM t', 'DELETE', MSSQL],
+      ['SQL Server', 'SELECT 1 KILL 53', 'KILL', MSSQL],
+      ['PostgreSQL', 'SELECT 1 DROP TABLE t', 'DROP', PG],
+      ['PostgreSQL', 'WITH c AS (SELECT 1 AS a) DELETE FROM t', 'DELETE', PG],
+      ['PostgreSQL', 'WITH c AS (SELECT 1) UPDATE t SET a = 1', 'UPDATE', PG],
+      ['PostgreSQL', 'WITH c AS (SELECT * FROM t) UPDATE c SET a = 1', 'UPDATE', PG],
+      ['PostgreSQL', 'WITH c AS (SELECT 1) MERGE INTO t USING c ON true WHEN MATCHED THEN DELETE', 'INTO', PG],
+      ['SQL Server', 'WITH c AS (SELECT * FROM t) UPDATE c SET a = 1', 'UPDATE', MSSQL],
+      ['SQL Server', 'WITH c AS (SELECT 1 AS a) DELETE FROM t', 'DELETE', MSSQL],
+      ['MySQL', 'WITH c AS (SELECT 1 AS a) DELETE FROM t', 'DELETE', MYSQL],
+    ])('%s: refuses %s', async (_engine, sql, word, baseUrl) => {
+      await expect(run(baseUrl, sql)).rejects.toThrow(word);
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(mockMssqlQuery).not.toHaveBeenCalled();
+      expect(mockMysqlQuery).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['PostgreSQL', "SELECT dblink_exec('host=http://example.com', 'DELETE FROM t')", 'DBLINK_EXEC', PG],
+      ['PostgreSQL', "SELECT * FROM dblink('dbname=x', 'SELECT 1') AS r(a int)", 'DBLINK', PG],
+      ['PostgreSQL', "SELECT dblink_connect('c', 'dbname=x')", 'DBLINK_CONNECT', PG],
+      ['PostgreSQL', 'SELECT "dblink_exec"(\'dbname=x\', \'DELETE FROM t\')', 'DBLINK_EXEC', PG],
+      ['PostgreSQL', "SELECT public.dblink_exec ('dbname=x', 'DELETE FROM t')", 'DBLINK_EXEC', PG],
+      ['PostgreSQL', "SELECT lo_import('/etc/passwd')", 'LO_IMPORT', PG],
+      ['PostgreSQL', "SELECT lo_export(16384, '/tmp/x')", 'LO_EXPORT', PG],
+      ['PostgreSQL', "SELECT set_config('default_transaction_read_only', 'off', false)", 'SET_CONFIG', PG],
+      ['PostgreSQL', "SELECT pg_catalog.set_config('statement_timeout', '0', true)", 'SET_CONFIG', PG],
+      ['PostgreSQL', "SELECT pg_read_file('/etc/passwd')", 'PG_READ_FILE', PG],
+      ['PostgreSQL', "SELECT pg_ls_dir('.')", 'PG_LS_DIR', PG],
+      ['PostgreSQL', 'SELECT pg_terminate_backend(123)', 'PG_TERMINATE_BACKEND', PG],
+      ['PostgreSQL', "SELECT query_to_xml('SELECT 1', true, true, '')", 'QUERY_TO_XML', PG],
+      ['PostgreSQL', "SELECT * FROM crosstab('SELECT 1') AS c(a int)", 'CROSSTAB', PG],
+      ['MySQL', "SELECT LOAD_FILE('/etc/passwd')", 'LOAD_FILE', MYSQL],
+      ['SQL Server', "SELECT * FROM OPENQUERY(srv, 'UPDATE t SET a = 1')", 'OPENQUERY', MSSQL],
+      ['SQL Server', "SELECT * FROM OPENROWSET(BULK 'C:\\x.txt', SINGLE_CLOB) AS f", 'BULK', MSSQL],
+      ['SQL Server', "SELECT * FROM OPENDATASOURCE('SQLNCLI', 'x').db.dbo.t", 'OPENDATASOURCE', MSSQL],
+    ])('%s: refuses the function in %s', async (_engine, sql, word, baseUrl) => {
+      await expect(run(baseUrl, sql)).rejects.toThrow(word);
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(mockMssqlQuery).not.toHaveBeenCalled();
+      expect(mockMysqlQuery).not.toHaveBeenCalled();
+    });
+
+    // Quoting that the old check read differently from the database, so a
+    // keyword or function looked like part of a literal or comment.
+    it.each([
+      ['PostgreSQL E-string', "SELECT E'\\'' , dblink_exec($$x$$, $$DELETE FROM t$$) , ''", 'DBLINK_EXEC', PG],
+      ['PostgreSQL dollar quote', "SELECT $$'$$, set_config($a$x$a$, $a$y$a$, false), $$'$$", 'SET_CONFIG', PG],
+      ['PostgreSQL, standard_conforming_strings off', "SELECT '\\'' , pg_read_file($$/etc/passwd$$) , ''", 'PG_READ_FILE', PG],
+      ['PostgreSQL U& identifier', 'SELECT U&"\\0064blink_exec"(1)', 'Unicode-escaped', PG],
+      ['MySQL backslash escape', "SELECT '\\'' , LOAD_FILE(0x2f) , ''", 'LOAD_FILE', MYSQL],
+      ['MySQL --x is not a comment', "SELECT a--a INTO OUTFILE '/tmp/x' FROM t", 'INTO', MYSQL],
+      ['MySQL executable comment', "SELECT * FROM t /*!50000 INTO OUTFILE '/tmp/x' */", 'INTO', MYSQL],
+      ['MySQL executable comment, locking', 'SELECT * FROM t /*! FOR UPDATE */', 'Locking reads', MYSQL],
+      ['MySQL code after a # comment line', 'SELECT 1 # x\n, LOAD_FILE(0x2f)', 'LOAD_FILE', MYSQL],
+      ["Oracle q'' quoting", "SELECT q'[it's]' FROM dual FOR UPDATE", 'Locking reads', ORACLE],
+      ['semicolon after an E-string', "SELECT E'\\'' ; DELETE FROM t --'", 'single SQL statement', PG],
+      ['PostgreSQL unterminated dollar quote', 'SELECT $a$ x', 'Unterminated dollar-quoted', PG],
+    ])('%s: refuses %s', async (_name, sql, message, baseUrl) => {
+      await expect(run(baseUrl, sql)).rejects.toThrow(message);
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(mockMysqlQuery).not.toHaveBeenCalled();
+    });
+
+    it('stays fast on many unclosed dollar-quote tags', async () => {
+      let sql = 'SELECT ';
+      for (let k = 0; sql.length < 99_000; k++) sql += ` $t${k}$`;
+      const start = Date.now();
+      await expect(run(PG, sql)).rejects.toThrow('Unterminated dollar-quoted');
+      expect(Date.now() - start).toBeLessThan(1000);
+    });
+
+    it.each([
+      ['PostgreSQL', 'SELECT id, updated_at, deleted, is_deleted, created_by FROM orders WHERE deleted = false', PG],
+      ['PostgreSQL', "SELECT * FROM audit WHERE action IN ('delete', 'UPDATE', 'drop table') AND note = 'commit;'", PG],
+      ['PostgreSQL', 'SELECT "update", "delete", "drop" FROM t', PG],
+      ['PostgreSQL', "SELECT $$DELETE FROM t$$ AS txt, E'it\\'s' AS q, $1::text AS p", PG],
+      ['PostgreSQL', "SELECT current_setting('statement_timeout'), replace(name, 'a', 'b') FROM t", PG],
+      ['PostgreSQL', 'SELECT * FROM crosstab_results, dblink_log, lo_imports', PG],
+      ['PostgreSQL', 'WITH recent AS (SELECT * FROM orders WHERE updated_at > now()) SELECT count(*) FROM recent', PG],
+      ['PostgreSQL', 'SELECT id FROM t ORDER BY id OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY', PG],
+      ['PostgreSQL', 'SELECT id /* DELETE FROM t; */ FROM t -- UPDATE t SET a = 1\n', PG],
+      ['SQL Server', 'SELECT TOP 10 [Update], [Delete], DeletedAt, LastUpdated, ExecutedBy FROM dbo.Orders', MSSQL],
+      ['SQL Server', "SELECT * FROM log WHERE msg LIKE '%EXEC sp_who%' -- COMMIT\n", MSSQL],
+      ['SQL Server', 'SELECT @@ROWCOUNT AS n, sp_orders.id FROM sp_orders', MSSQL],
+      ['MySQL', 'SELECT `update`, `delete`, updated_at FROM orders WHERE note <> "DELETE"', MYSQL],
+      ['MySQL', "SELECT a -- DELETE FROM t\n FROM t # UPDATE t\n", MYSQL],
+      ['MySQL', "SELECT 'it\\'s', REPLACE(name, 'x', 'y') FROM t", MYSQL],
+    ])('%s: still accepts %s', async (_engine, sql, baseUrl) => {
+      await expect(run(baseUrl, sql)).resolves.toBeDefined();
+    });
+
+    it('stays fast on many unclosed Oracle q-quotes', () => {
+      // Each unclosed q' used to search the rest of the statement for its
+      // closer again: ~1.7 s for this input before, a few ms now.
+      const start = Date.now();
+      maskSqlForReadOnlyCheck(" q'".repeat(33_000), 'oracle', false);
+      expect(Date.now() - start).toBeLessThan(300);
+    });
+
+    it("still reads a closed q'[…]' after an unclosed one of another kind", async () => {
+      await expect(run(ORACLE, "SELECT q'x' AS a, q'[it's]' FROM dual FOR UPDATE")).rejects.toThrow('Locking reads');
+    });
+
+    it.each([
+      ['PostgreSQL', "SELECT table_to_xml('payroll', true, false, '')", 'TABLE_TO_XML', PG],
+      ['PostgreSQL', "SELECT schema_to_xml('public', true, false, '')", 'SCHEMA_TO_XML', PG],
+      ['PostgreSQL', "SELECT database_to_xml_and_xmlschema(true, false, '')", 'DATABASE_TO_XML_AND_XMLSCHEMA', PG],
+    ])('%s: refuses the function in %s', async (_engine, sql, word, baseUrl) => {
+      await expect(run(baseUrl, sql)).rejects.toThrow(word);
+      expect(mockQuery).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * The denied-tables list reads table names the way the target database
+   * lexes the statement, so a name it runs as code is seen even where a
+   * generic literal/comment strip would hide it.
+   */
+  describe('denied tables: dialect-aware reading', () => {
+    const PG = 'postgres://host/db';
+    const MYSQL = 'mysql://user:pw@host:3306/shop';
+    const MSSQL = 'mssql://sql.example.test:1433/sales';
+    const run = (baseUrl: string, sql: string, readOnly = true) =>
+      engine.execute(
+        { baseUrl, authType: 'CONNECTION_STRING' },
+        { method: 'query', path: '${query}' },
+        { query: sql },
+        { deniedTables: ['payroll', 'hr_*'], readOnly },
+      );
+
+    it.each([
+      ['MySQL executable comment', 'SELECT * FROM t /*! , payroll */', MYSQL],
+      ['MySQL backslash-escaped quote', "SELECT 'a\\'' , x FROM payroll -- '", MYSQL],
+      ['PostgreSQL E-string', "SELECT E'a\\'' , x FROM hr_salary -- '", PG],
+      ['SQL Server bracketed name', 'SELECT * FROM [payroll]', MSSQL],
+      ['MySQL backtick name', 'SELECT * FROM `hr_bonus`', MYSQL],
+    ])('%s: refuses %s', async (_name, sql, baseUrl) => {
+      await expect(run(baseUrl, sql)).rejects.toThrow(/denied-tables list/);
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(mockMysqlQuery).not.toHaveBeenCalled();
+      expect(mockMssqlQuery).not.toHaveBeenCalled();
+    });
+
+    it('applies on connectors that allow writes too', async () => {
+      await expect(run(MYSQL, 'SELECT 1 /*! , payroll */', false)).rejects.toThrow(/denied-tables list/);
+    });
+
+    it('still accepts names only inside literals and comments', async () => {
+      await expect(
+        run(PG, "SELECT 'payroll' AS note, payroll_month FROM orders -- payroll\n"),
+      ).resolves.toBeDefined();
     });
   });
 

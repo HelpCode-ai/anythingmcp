@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useAuth } from '@/lib/auth-context';
-import { users, server, sso, social, knowledgeGraph, mcpKeys, ApiError, type LinkableProvider, type MemberLearning, type SocialConnection, type McpApiKeyInfo, type McpApiKeyScope } from '@/lib/api';
+import { auth, users, server, sso, social, knowledgeGraph, mcpKeys, ApiError, type LinkableProvider, type MemberLearning, type SocialConnection, type McpApiKeyInfo, type McpApiKeyScope } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import { ProviderMark } from '@/components/provider-mark';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -270,7 +270,7 @@ export default function SettingsPage() {
         hasPassword ? { password: deletePassword, confirm: 'DELETE' } : { confirm: 'DELETE' },
         token,
       );
-      logout();
+      logout({ serverSessionEnded: true });
     } catch (err: any) {
       const subscribed = subscribedWorkspacesOf(err);
       if (err instanceof ApiError) {
@@ -323,6 +323,22 @@ export default function SettingsPage() {
     setBlockingOrgs(null);
     setSubscribedOrgs(null);
     setDeleting(false);
+  };
+
+  // Sign out of all devices: a second click confirms.
+  const [confirmSignOutAll, setConfirmSignOutAll] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
+  const handleSignOutAll = async () => {
+    if (!token) return;
+    setSigningOutAll(true);
+    try {
+      await auth.logoutAll(token);
+      logout({ serverSessionEnded: true });
+    } catch (err: any) {
+      toast.show({ tone: 'error', title: t('toast.signOutAllFailed'), description: err?.message });
+      setSigningOutAll(false);
+      setConfirmSignOutAll(false);
+    }
   };
 
   const handleChangePassword = async () => {
@@ -575,6 +591,27 @@ export default function SettingsPage() {
             {t('password.submit')}
           </Button>
         </div>
+      </Card>
+
+      {/* Sessions */}
+      <Card className="p-[22px]">
+        <h3 className="text-sm font-semibold text-[var(--text)] mb-2">{t('sessions.title')}</h3>
+        <p className="text-sm text-[var(--text-2)] mb-4 max-w-2xl">{t('sessions.body')}</p>
+        {confirmSignOutAll ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm text-[var(--text)]">{t('sessions.confirm')}</span>
+            <Button onClick={handleSignOutAll} disabled={signingOutAll}>
+              {t('sessions.confirmButton')}
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirmSignOutAll(false)} disabled={signingOutAll}>
+              {t('sessions.cancel')}
+            </Button>
+          </div>
+        ) : (
+          <Button variant="secondary" onClick={() => setConfirmSignOutAll(true)}>
+            {t('sessions.button')}
+          </Button>
+        )}
       </Card>
 
       {/* Connected accounts */}

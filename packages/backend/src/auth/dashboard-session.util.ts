@@ -1,12 +1,7 @@
 import type { Request } from 'express';
 import type { PrismaService } from '../common/prisma.service';
 import type { DeploymentService } from '../common/deployment.service';
-import {
-  type AuthService,
-  DASHBOARD_TOKEN_USE,
-  isForeignIssuedToken,
-  isTokenRevoked,
-} from './auth.service';
+import { type AuthService, isDashboardToken, isTokenRevoked } from './auth.service';
 
 /**
  * The dashboard session cookie. Set by the frontend on sign-in (see
@@ -50,11 +45,7 @@ export async function resolveDashboardSessionUser(
   } catch {
     return null;
   }
-  if (
-    !payload?.sub ||
-    payload.tokenUse !== DASHBOARD_TOKEN_USE ||
-    isForeignIssuedToken(payload as unknown as Record<string, unknown>)
-  ) {
+  if (!payload?.sub || !isDashboardToken(payload as unknown as Record<string, unknown>)) {
     return null;
   }
 
@@ -66,6 +57,9 @@ export async function resolveDashboardSessionUser(
       name: true,
       emailVerified: true,
       sessionsValidFrom: true,
+      revokedDashboardTokens: payload.jti
+        ? { where: { jti: payload.jti }, select: { jti: true }, take: 1 }
+        : false,
       memberships: {
         where: { deactivatedAt: null },
         select: { organizationId: true },
@@ -75,6 +69,7 @@ export async function resolveDashboardSessionUser(
   });
   if (!user) return null;
   if (isTokenRevoked(payload, user.sessionsValidFrom)) return null;
+  if ((user.revokedDashboardTokens?.length ?? 0) > 0) return null;
   if (user.memberships.length === 0) return null;
   if (deps.deployment.isCloud() && !user.emailVerified) return null;
 

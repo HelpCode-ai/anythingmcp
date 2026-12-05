@@ -1,7 +1,16 @@
 import * as adapter from './google-analytics-4.json';
+import { applyEnvAllowlist } from '../../common/env-allowlist.util';
 const a = adapter as unknown as {
+  optionalEnvVars: string[];
+  envVarMeta: Record<string, { kind?: string; secret?: boolean; pattern?: string }>;
+  instructionFacts?: string[];
+  instructions: string;
   connector: { baseUrl: string; authType: string; authConfig: { tokenUrl: string } };
-  tools: Array<{ name: string; endpointMapping: { path: string } }>;
+  tools: Array<{
+    name: string;
+    parameters?: { properties?: Record<string, unknown>; required?: string[] };
+    endpointMapping: { path: string; envAllowlist?: Record<string, unknown> };
+  }>;
 };
 describe('google-analytics-4 adapter — static spec conformance', () => {
   it('baseUrl points at the Admin host (Data endpoints use absolute URLs)', () =>
@@ -48,5 +57,43 @@ describe('google-analytics-4 adapter — static spec conformance', () => {
       'ga4_run_realtime_report',
       'ga4_run_report',
     ]);
+  });
+});
+
+// #1963: GA4_PROPERTY_IDS limits the connector to some properties, checked in
+// the engine before a request is sent (common/env-allowlist.util.ts).
+describe('google-analytics-4 adapter: property allowlist (GA4_PROPERTY_IDS)', () => {
+  const withProperty = a.tools.filter((t) => t.endpointMapping.path.includes('{property_id}'));
+  const rule = { variable: 'GA4_PROPERTY_IDS', normalize: 'digits' };
+
+  it('declares GA4_PROPERTY_IDS as an optional, non-secret setting', () => {
+    expect(a.optionalEnvVars).toContain('GA4_PROPERTY_IDS');
+    expect(a.envVarMeta.GA4_PROPERTY_IDS.kind).toBe('setting');
+    expect(a.envVarMeta.GA4_PROPERTY_IDS.secret).toBeUndefined();
+    const pattern = new RegExp(a.envVarMeta.GA4_PROPERTY_IDS.pattern!);
+    for (const ok of ['385356434', '385356434,412345678', ' 385356434 , 412345678 ']) expect(pattern.test(ok)).toBe(true);
+    for (const bad of ['G-ABCDEF1234', '385356434;412345678', 'properties/385356434']) expect(pattern.test(bad)).toBe(false);
+  });
+
+  it('limits every tool that takes property_id, which is no longer required', () => {
+    expect(withProperty).toHaveLength(7);
+    for (const t of withProperty) {
+      expect(`${t.name}:${JSON.stringify(t.endpointMapping.envAllowlist)}`).toBe(`${t.name}:${JSON.stringify({ property_id: rule })}`);
+      expect(`${t.name}:${(t.parameters?.required ?? []).includes('property_id')}`).toBe(`${t.name}:false`);
+    }
+  });
+
+  it('tells the model about the limit in the instructions and as a fact', () => {
+    expect(a.instructions).toMatch(/GA4_PROPERTY_IDS/);
+    expect(a.instructionFacts?.some((f) => f.includes('{{GA4_PROPERTY_IDS}}'))).toBe(true);
+  });
+
+  it('fills, normalises and refuses property ids as the engine would', () => {
+    const mapping = withProperty[0].endpointMapping;
+    expect(applyEnvAllowlist(mapping, {}, { GA4_PROPERTY_IDS: '385356434' })).toEqual({ property_id: '385356434' });
+    expect(applyEnvAllowlist(mapping, { property_id: 'properties/412345678' }, { GA4_PROPERTY_IDS: '385356434,412345678' }))
+      .toEqual({ property_id: '412345678' });
+    expect(() => applyEnvAllowlist(mapping, { property_id: '111111111' }, { GA4_PROPERTY_IDS: '385356434' })).toThrow(/Allowed: 385356434/);
+    expect(applyEnvAllowlist(mapping, { property_id: '111111111' }, {})).toEqual({ property_id: '111111111' });
   });
 });

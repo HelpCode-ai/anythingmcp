@@ -1,4 +1,4 @@
-import { CatalogResyncService, additiveQueryParams } from './catalog-resync.service';
+import { CatalogResyncService, additiveQueryParams, addedTimeoutOnly } from './catalog-resync.service';
 import { getAdapter } from '../adapters/catalog';
 import { hashInstructions } from '../adapters/catalog-fingerprint';
 
@@ -165,5 +165,101 @@ describe('CatalogResyncService with added optional query parameters (WooCommerce
     expect(toolUpdate.mock.calls.find((c) => c[0].where.id === listId)).toBeDefined();
     // Not fully in sync, so the version is not stamped.
     expect(connectorUpdate.mock.calls[0][0].data.config.adapterVersion).toBe('old');
+  });
+});
+
+/**
+ * A catalog fix that only lets a slow tool wait longer (`timeoutMs`, #1966)
+ * sends the same request as before, so it is safe too and reaches installed
+ * connectors at boot. An operator's own timeout stays theirs.
+ */
+describe('addedTimeoutOnly', () => {
+  const base = { method: 'POST', path: '/request', bodyMapping: { url: '$url' } };
+
+  it('accepts a timeout the catalog added and nothing else', () => {
+    expect(addedTimeoutOnly({ endpointMapping: { timeoutMs: 90000, ...base } }, { endpointMapping: base })).toBe(true);
+  });
+
+  it('refuses when the installed tool has its own timeout', () => {
+    expect(
+      addedTimeoutOnly({ endpointMapping: { ...base, timeoutMs: 90000 } }, { endpointMapping: { ...base, timeoutMs: 45000 } }),
+    ).toBe(false);
+  });
+
+  it('refuses when anything else differs too, or the timeout is not a positive integer', () => {
+    expect(
+      addedTimeoutOnly({ endpointMapping: { ...base, path: '/other', timeoutMs: 90000 } }, { endpointMapping: base }),
+    ).toBe(false);
+    expect(addedTimeoutOnly({ endpointMapping: { ...base, timeoutMs: '90000' } }, { endpointMapping: base })).toBe(false);
+    expect(addedTimeoutOnly({ endpointMapping: { ...base, timeoutMs: 0 } }, { endpointMapping: base })).toBe(false);
+    expect(addedTimeoutOnly({ endpointMapping: base }, { endpointMapping: base })).toBe(false);
+  });
+});
+
+describe('CatalogResyncService with an added timeout (Bright Data fetch_page)', () => {
+  const SLUG = 'bright-data';
+  const FETCH = 'bright_data_fetch_page';
+
+  function setup(mutate?: (tools: any[]) => void) {
+    const adapter = getAdapter(SLUG)!;
+    const tools = adapter.tools.map((t: any, i: number) => ({
+      id: `t${i}`,
+      name: t.name,
+      description: t.description,
+      parameters: JSON.parse(JSON.stringify(t.parameters)),
+      endpointMapping: JSON.parse(JSON.stringify(t.endpointMapping)),
+      responseMapping: t.responseMapping ?? null,
+      useProxy: t.useProxy === true,
+      isEnabled: true,
+      deprecatedAt: null,
+    }));
+    // Installed before #1966: no timeoutMs on the slow tools.
+    for (const t of tools) delete t.endpointMapping.timeoutMs;
+    if (mutate) mutate(tools);
+    const connector = {
+      id: 'c-bd',
+      name: adapter.connector.name,
+      baseUrl: adapter.connector.baseUrl,
+      instructions: adapter.instructions ?? null,
+      config: { adapterSlug: SLUG, adapterVersion: 'old', instructionsBaseline: hashInstructions(adapter.instructions) },
+      createdAt: new Date(),
+      tools,
+    };
+    const toolUpdate = jest.fn().mockResolvedValue({});
+    const connectorUpdate = jest.fn().mockResolvedValue({});
+    const tx = {
+      connector: { findUnique: jest.fn().mockResolvedValue(connector), update: connectorUpdate },
+      mcpTool: { update: toolUpdate, create: jest.fn() },
+    };
+    const prisma = {
+      connector: { findUnique: jest.fn().mockResolvedValue(connector) },
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    } as any;
+    return { service: new CatalogResyncService(prisma), toolUpdate, connectorUpdate, adapter, tools };
+  }
+
+  it('classifies the slow tools as safe and writes the catalog timeout in safe mode', async () => {
+    const { service, toolUpdate, adapter, tools } = setup();
+    const diff = await service.computeDiff('c-bd');
+    expect(diff!.updated).toEqual(expect.arrayContaining([{ name: FETCH, kind: 'safe' }]));
+    expect(diff!.updated.every((u) => u.kind === 'safe')).toBe(true);
+    expect(diff!.isSafeClass).toBe(true);
+    await service.resync('c-bd', 'safe');
+    const fetchId = tools.find((t: any) => t.name === FETCH)!.id;
+    const call = toolUpdate.mock.calls.find((c) => c[0].where.id === fetchId)![0];
+    const catalogFetch = (adapter.tools as any[]).find((t) => t.name === FETCH);
+    expect(call.data.endpointMapping).toEqual(catalogFetch.endpointMapping);
+    expect(call.data.endpointMapping.timeoutMs).toBe(90000);
+  });
+
+  it("keeps an operator's own timeout structural and untouched", async () => {
+    const { service, toolUpdate, tools } = setup((all) => {
+      all.find((t: any) => t.name === FETCH)!.endpointMapping.timeoutMs = 45000;
+    });
+    const diff = await service.computeDiff('c-bd');
+    expect(diff!.updated).toEqual(expect.arrayContaining([{ name: FETCH, kind: 'structural' }]));
+    await service.resync('c-bd', 'safe');
+    const fetchId = tools.find((t: any) => t.name === FETCH)!.id;
+    expect(toolUpdate.mock.calls.find((c) => c[0].where.id === fetchId)).toBeUndefined();
   });
 });

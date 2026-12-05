@@ -1,6 +1,6 @@
 # AnythingMCP
 
-> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 962 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
+> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 975 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
 
 ---
 
@@ -93,7 +93,7 @@ Tools register at runtime, without a restart. Per-connector `{{VAR}}` values are
 
 ## Connector catalog
 
-962 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
+975 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
 
 | Category | Examples |
 |---|---|
@@ -189,7 +189,7 @@ Everything runs on your infrastructure, so you decide what leaves it. OAuth2, ro
 
 The same MCP server works in every client that speaks MCP, so you build a connector once:
 
-- **Claude.** Add the server URL as a **custom connector** under **Plugins** (still called **Customize** on some plans) → **Connectors**; it then works in Claude.ai, Claude Desktop and Claude Code. OAuth 2.0 is supported out of the box. On AnythingMCP Cloud you can also add it in one click from the [Claude Directory](<https://claude.ai/directory/anythingmcp>). [Claude setup](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/integrations/claude.md>) · [custom connectors for Claude](<https://anythingmcp.com/claude-connectors>) · [every connector's Claude guide](<https://anythingmcp.com/guides/clients/claude>)
+- **Claude.** Add the server URL as a **custom connector** under **Plugins** → **Add** → **Add custom connector** (on plans that still show **Customize**: **Customize** → **Connectors** → **+ Add**); it then works in Claude.ai, Claude Desktop and Claude Code. OAuth 2.0 is supported out of the box. On AnythingMCP Cloud you can also add it in one click from the [Claude Directory](<https://claude.ai/directory/anythingmcp>). [Claude setup](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/integrations/claude.md>) · [custom connectors for Claude](<https://anythingmcp.com/claude-connectors>) · [every connector's Claude guide](<https://anythingmcp.com/guides/clients/claude>)
 - **ChatGPT.** On AnythingMCP Cloud, the [AnythingMCP plugin in the ChatGPT Plugin Directory](<https://chatgpt.com/plugins/plugin_asdk_app_6ade03541ce08191b35bbad1dc5b4121>) answers questions from your company databases, read-only. For every connector, add the server under *Plugins* in ChatGPT (*Add → Add custom MCP server*), or use it as the tool layer of an Apps SDK app. [ChatGPT setup](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/integrations/chatgpt.md>) · [ChatGPT apps and connectors](<https://anythingmcp.com/chatgpt-apps>) · [every connector's ChatGPT guide](<https://anythingmcp.com/guides/clients/chatgpt>)
 - **Meta Muse.** In Muse, open *Settings → Connectors → Add custom connector*, paste the server URL and sign in to AnythingMCP. [Muse setup](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/integrations/muse.md>) · [every connector's Muse guide](<https://anythingmcp.com/guides/clients/muse>)
 - **Copilot, Gemini, Cursor** and other MCP clients: [client setup guides](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/guides.md>), and a guide for every connector in [Copilot](<https://anythingmcp.com/guides/clients/copilot>), [Gemini](<https://anythingmcp.com/guides/clients/gemini>) and [Cursor](<https://anythingmcp.com/guides/clients/cursor>).
@@ -687,6 +687,9 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | `MCP_RATE_LIMIT_PER_MINUTE` | No | Rate limit per client (default: 60) |
 | `MCP_GRANT_SERVER_SCOPE` | No | Whether what a person allowed an AI client while connecting it also limits which MCP servers that client opens by their own URL (`/mcp/<serverId>`). `enforce` (default): a client connected to one server, or to the servers picked on the authorization page, gets a 401 on any other server of the workspace and runs the authorization again for that URL; allowing it adds the server to what the client may reach. `report`: nothing is refused, the backend logs one warning (`MCP grant scope (report only)…`) for each client, user and server it would refuse, at most once in ten minutes. `off`: no check. It applies to OAuth connections only: API keys, the static credentials and connections without a stored choice (made before September 2026, or through single sign-on before this version) are not affected. Same on Cloud and self-hosted; a change needs a restart of the backend. |
 | `TOOL_MAX_RESPONSE_BYTES` | No | Largest upstream response body, in bytes after decompression, that one tool call reads from a REST, JSON-RPC, OData, GraphQL or SOAP API (default: `10485760`, 10 MB, on Cloud and self-hosted). A bigger response fails the call with code `TOOL_RESPONSE_TOO_LARGE` and a message that asks the model to narrow the request. The same limit applies to the text sent to the MCP client, for every connector type (database and MCP connectors too): a result over it is sent as compact JSON, and if that is still too big the call fails with the same code |
+| `DISPOSABLE_EMAIL_CHECK` | No | `on` / `off`: refuse throwaway inboxes (yopmail, mailinator and the rest of the vendored [disposable-email-domains](<https://github.com/disposable-email-domains/disposable-email-domains>) list) when a new account is created: sign-up, a new account from an invitation and, on Cloud, social sign-in. Forwarding services that deliver to a real inbox (Apple Hide My Email, SimpleLogin, Firefox Relay, DuckDuckGo) are not on the list. Default: `on` on Cloud, `off` on self-hosted |
+| `PWNED_PASSWORD_CHECK` | No | `on` / `off`: refuse a new password (sign-up, a new account from an invitation, password change, password reset) that appears in the [Have I Been Pwned](<https://haveibeenpwned.com/Passwords>) Pwned Passwords list. Only the first 5 characters of the password's SHA-1 are sent to `api.pwnedpasswords.com` (k-anonymity, with padding); the password itself never leaves the server. Without an answer within 1.5 s, or on any error, the password is accepted and a warning is logged. Needs outbound HTTPS to `api.pwnedpasswords.com`. Default: `on` on Cloud, `off` on self-hosted |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | No | Turn on [Cloudflare Turnstile](<https://developers.cloudflare.com/turnstile/>) on the dashboard's password sign-in, sign-up and forgot-password forms. Off unless both are set. Create a widget in the Cloudflare dashboard (mode **Managed**, the dashboard's hostname in its hostname list) and copy its two keys; the site key reaches the forms through `/health/server-info`, so no frontend rebuild is needed. When on, `POST /api/auth/login`, `/api/auth/register` and `/api/auth/forgot-password` need a `turnstileToken` from the widget: scripts that sign in with a password stop working, use an API key instead. If Cloudflare cannot be reached or cannot give a verdict, the request goes through and a warning is logged. The MCP authorization pages (`/auth/*`, used when Claude, ChatGPT and other clients connect) and social and single sign-on are not affected. Same on Cloud and self-hosted |
 | `SMTP_HOST` | No | SMTP server for instance emails; used when no SMTP is configured in the admin Settings page |
 | `SMTP_PORT` | No | SMTP port (default: 587) |
 | `SMTP_SECURE` | No | `true` for implicit TLS (default: `false`; always on for port 465) |
@@ -1006,7 +1009,7 @@ On an MCP server's page, the **Share this server** card gives you "Add to Cursor
 
 ### How do I create a custom connector for Claude?
 
-Run AnythingMCP (self-hosted or [Cloud](<https://cloud.anythingmcp.com>)), import your API spec or pick a pre-built adapter, then add the gateway URL in Claude under **Plugins** (still called **Customize** on some plans) → **Connectors**. On AnythingMCP Cloud you can instead add AnythingMCP from the [Claude Directory](<https://claude.ai/directory/anythingmcp>) in one click. No code required — the [Claude guide](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/integrations/claude.md>) walks through it in ~5 minutes.
+Run AnythingMCP (self-hosted or [Cloud](<https://cloud.anythingmcp.com>)), import your API spec or pick a pre-built adapter, then add the gateway URL in Claude under **Plugins** → **Add** → **Add custom connector** (on plans that still show **Customize**: **Customize** → **Connectors** → **+ Add**). On AnythingMCP Cloud you can instead add AnythingMCP from the [Claude Directory](<https://claude.ai/directory/anythingmcp>) in one click. No code required — the [Claude guide](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/integrations/claude.md>) walks through it in ~5 minutes.
 
 ### Can I build a ChatGPT app from my existing API?
 
@@ -1088,6 +1091,8 @@ The Database connector lets AI clients query databases directly through MCP. It 
 | **SQLite** | `sqlite:///absolute/path/to/db.sqlite` |
 
 On AnythingMCP Cloud, SQLite is not available, and parameters that point at files on the server are ignored with a warning in the log: `sslcert`, `sslkey`, `sslrootcert` and `options` for PostgreSQL, `tlsCAFile`, `tlsCRLFile` and `tlsCertificateKeyFile` for MongoDB. `sslmode` and every other parameter work as usual. Self-hosted instances accept them all.
+
+On AnythingMCP Cloud the connection string must also name the database host in the address itself, and the driver must connect to that host: `host` and `hostaddr` for PostgreSQL and `socketPath` for MySQL are refused, as are Unix sockets and a missing host. For `mongodb+srv://`, every server listed in the DNS SRV record must be a public address. MongoDB `authMechanism=MONGODB-AWS` and `MONGODB-OIDC` are refused, as they take credentials from the server's environment; use a username and password. Self-hosted instances accept all of these.
 
 ---
 
@@ -1283,7 +1288,7 @@ MongoDB connectors generate tools that support native MongoDB operations:
 
 A read-only query tool (the default) is checked in two layers before and while it runs:
 
-1. **The statement text.** Only one `SELECT` (or `WITH … SELECT`) is accepted; writes, stacked statements, `SELECT … INTO` and row locks (`FOR UPDATE`) are refused.
+1. **The statement text.** Only one `SELECT` (or `WITH … SELECT`) is accepted; stacked statements, `SELECT … INTO` and row locks (`FOR UPDATE`) are refused, and so is a data-changing keyword (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `DROP`, `ALTER`, `CREATE`, `TRUNCATE`, `GRANT`, …) anywhere in the statement, not only at its start: `WITH c AS (SELECT 1) DELETE FROM t` is refused. String literals, quoted identifiers and comments are ignored, read the way the engine reads them, so `updated_at`, `"delete"` or `'DELETE'` still pass. On SQL Server, where a batch needs no semicolons, `EXEC`, `COMMIT`, `ROLLBACK`, `KILL`, `DBCC`, `BULK`, `BACKUP` and similar statements are refused as well.
 2. **The database session.** The text check cannot see what a function called by the `SELECT` does, so the statement also runs in a session where the database refuses or undoes writes:
 
 | Engine | How the session is made read-only |
@@ -1296,7 +1301,15 @@ A read-only query tool (the default) is checked in two layers before and while i
 | Microsoft SQL Server | no read-only mode exists: the statement runs in a transaction that is always rolled back. Actions that leave the database (linked servers, mail, files) are not undone |
 | MongoDB | the engine only runs `find` queries |
 
-A read-only session also does not cover what leaves it: a function that opens its own connection (for example PostgreSQL `dblink`), a linked server (SQL Server `OPENQUERY` / `OPENROWSET`), or reading files on the database server (PostgreSQL `pg_read_file`, MySQL `LOAD_FILE()`). Whether those work depends only on the database user's privileges.
+A read-only session does not cover what leaves it, so the text check also refuses these functions:
+
+| Engine | Refused functions |
+|---|---|
+| PostgreSQL | `dblink`, `dblink_exec`, `dblink_connect`, `dblink_connect_u`, `dblink_send_query`, `dblink_open` (own connection); `lo_import`, `lo_export`, `lo_unlink`, `lo_create`, `lo_creat`, `lo_from_bytea`, `lo_put`, `pg_read_file`, `pg_read_binary_file`, `pg_ls_*`, `pg_stat_file`, `pg_file_write` and the other adminpack file functions (server files); `set_config` (session settings); `pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`, `pg_rotate_logfile`; `query_to_xml*`, `ts_stat`, `ts_rewrite`, `crosstab*` (they run SQL passed as text, which the check cannot see into) |
+| MySQL / MariaDB | `LOAD_FILE()` |
+| Microsoft SQL Server | `OPENROWSET`, `OPENDATASOURCE`, `OPENQUERY` |
+
+The list cannot be complete: a function of your own database, or another extension, can still run SQL or reach outside the session. Whether that works depends only on the database user's privileges.
 
 The exceptions above are why a database user with SELECT-only permissions, and no rights on such functions, is still the recommendation for every engine.
 
@@ -3200,7 +3213,7 @@ and [permissions reference](<https://learn.microsoft.com/en-us/graph/permissions
 
 Source: https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/connectors/per-user-sign-in.md
 
-# Per-user sign-in for OAuth2 connectors
+# Per-user sign-in for connectors
 
 > Needs **AnythingMCP Enterprise**. Available on AnythingMCP Cloud and on
 > self-hosted instances with an Enterprise licence key. The 30-day trial does
@@ -3302,15 +3315,117 @@ first user's account and with each later sign-in. **Re-discover Tools** lists
 them with your own sign-in. The remote server still checks every call against the
 caller's own permissions.
 
+## Connectors without a provider sign-in: per-user values
+
+> Off by default on Cloud and self-hosted alike: the server needs
+> `USER_VARIABLE_CREDENTIALS=true`, and the workspace needs AnythingMCP
+> Enterprise, as for per-user OAuth sign-in. With the switch off, nothing
+> below is offered and connectors behave as before.
+
+A connector that signs in with an API key, a token or a user name and password
+has no provider sign-in to send each user through. There, per-user means every
+user enters **their own values of some of the connector's variables**, for
+example their own weclapp API token. Calls then run with that user's account,
+so the service applies that user's own rights and records changes under their
+name. Shared settings such as the address or the tenant stay on the connector.
+
+### Turning it on
+
+1. Open the connector. In the **Sign-in** card, the connector's owner or an
+   admin clicks **Let each user enter their own access data (Enterprise)**.
+2. Tick the variables every user fills in for themselves (the secret ones are
+   ticked by default, for example `WECLAPP_API_TOKEN`), leave the address or
+   tenant variables shared, and confirm.
+3. Leave **Use the connector's own values for users who have not entered
+   theirs** off, unless you want a shared fallback (below).
+
+The switch checks first that the connection test can tell right values from
+wrong ones: it must pass with the connector's current values and fail with
+made-up ones, because it is how every user's entry is checked later. A test
+that passes without the sign-in (a public health check, a WSDL anyone can read)
+is refused; set a **Test path** that needs the sign-in first. For weclapp,
+`/user/currentUser` works.
+
+### What each user does
+
+Each user opens the connector in the dashboard, or the connect page
+`<FRONTEND_URL>/auth/connect/<connector id>` (the link the model hands over
+when a call needs it), enters their own values and clicks **Save and connect**.
+The values are tried with the connection test and saved only when it passes.
+A user can replace or remove their own values at any time on either page.
+
+The connect page works as described above for OAuth2 connectors: it signs the
+user in first (identity provider, or the dashboard session in the same
+browser), names no connector before that, and accepts a form only with its
+own CSRF token. A member of a workspace with restricted member visibility can
+only connect to a connector they may see.
+
+### What each call does
+
+- **The caller's own values.** Every call resolves the per-user variables from
+  the caller's own values, under an engine key of their own (token caches and
+  refresh locks are never shared between users).
+- **Not connected yet.** The call fails before anything is sent. The message
+  names the connector and links to its connect page.
+- **No fallback by default.** The connector keeps no value of a per-user
+  variable, so a call never falls back to the administrator's or another
+  user's values.
+- **Shared fallback (optional).** An admin can allow it in the switch dialog,
+  or later with **Allow shared fallback** in the card. Callers without their
+  own values (and calls without a signed-in user) then use the connector's own
+  values of those variables, which are entered as usual in its variables.
+  Turning it off empties those values again.
+
+### Which connectors
+
+REST, GraphQL, SOAP, OData, e-mail and MCP connectors whose sign-in is an API
+key (header or query), a bearer token, basic auth, WS-Security or none (a key
+in the address or the body). Not yet: database connectors, login-token, HMAC
+and OAuth 1.0a sign-ins, client certificates, and bearer tokens that are
+renewed in the background. File Search and connectors that receive webhooks
+stay shared: they work without a caller.
+
+A per-user variable can sit in the sign-in, a header, the path of the address
+or a tool. It cannot be part of the server's address (scheme, host, port), of
+the connector's settings (mail hosts and ports, the MCP path) or the start of a
+tool's path, nor the name of a header or parameter or a field that says where a
+token is fetched: a call also carries what the connector shares, and no user
+may choose where that goes. A connector edited later into a sign-in that is
+not offered stops taking calls until it is switched back to shared. Values with
+a line break or a control character are refused.
+
+### What administrators see
+
+The card lists who has connected and since when, for the connector's owner and
+admins. Nobody can read a user's values back: they are stored encrypted with
+`ENCRYPTION_KEY`, per user, and never returned by any route.
+
+Every change is written to the security log (`security_events`):
+`USER_CONNECTOR_SIGN_IN_SET`, `USER_CONNECTOR_SIGN_IN_UPDATED` and
+`USER_CONNECTOR_SIGN_IN_REMOVED` (who, which connector, where: dashboard or
+connect page; for per-user values the variable names, never a value), and
+`USER_CONNECTOR_SIGN_INS_CLEARED` when the connector goes back to shared. The
+same events are written for per-user OAuth sign-ins.
+
+### Back to shared
+
+Switching back removes every user's values. The connector's own values of
+those variables are empty then (unless the shared fallback held them) and have
+to be entered again.
+
 ## API
 
 | Method and path | Who | What |
 |---|---|---|
 | `PATCH /api/connectors/:id/credential-scope` `{ "credentialScope": "USER" \| "SHARED" }` | owner or admin | Switch the mode (USER needs Enterprise) |
 | `POST /api/connectors/:id/oauth/authorize` | any member (per-user connectors) | Start your own sign-in |
-| `GET /api/connectors/:id/my-credential` | any member | Whether you are connected; no token is returned |
+| `PATCH /api/connectors/:id/credential-scope` `{ "credentialScope": "USER", "userVariables": ["NAME"], "sharedFallback": false }` | owner or admin | Per-user values for a connector without a provider sign-in; `sharedFallback` is off unless `true` |
+| `GET /api/connectors/:id/user-credentials` | owner or admin | Who has connected and since when; never a token or value |
+| `GET /api/connectors/:id/my-credential` | any member | Whether you are connected, and for per-user values which variables to enter; no token or value is returned |
+| `PUT /api/connectors/:id/my-credential` `{ "variables": { "NAME": "value" } }` | any member (per-user values) | Enter your own values; stored only when the connection test passes |
 | `DELETE /api/connectors/:id/my-credential` | any member | Disconnect your own account |
 | `GET /auth/connect/:id` | anyone (HTML) | The connect page; signs the user in first |
+| `POST /auth/connect/:id/variables`, `POST /auth/connect/:id/remove` | the signed-in member (HTML form with CSRF token) | Save or remove your own values on the connect page |
 
 Tokens are stored encrypted with `ENCRYPTION_KEY`, one row per user and
 connector (`user_connector_credentials`). They are deleted with the user, the
@@ -4674,6 +4789,32 @@ is sent as a plain argument. A value the caller gives always wins, and a
 variable that is not set leaves the call as it was. The default is applied
 before the schema's own `default`s, on a tool call and on "Run test" alike.
 
+`endpointMapping.envAllowlist` limits a parameter to the values a connector
+variable lists, comma-separated, for an id that should stay within a set the
+workspace chose (the GA4 properties of one client):
+
+```json
+"endpointMapping": {
+  "method": "GET",
+  "path": "/v1beta/properties/{property_id}",
+  "envAllowlist": {
+    "property_id": { "variable": "GA4_PROPERTY_IDS", "normalize": "digits" }
+  }
+}
+```
+
+The value is a variable name, or `{ "variable", "normalize" }`. An empty or
+unset variable changes nothing. With one value, it is the default when the
+call leaves the parameter out; with several, the call must pass one of them.
+A value outside the list, or a left-out one the list cannot fill, is refused
+with an error that names the allowed values, before any request is sent, on a
+tool call and on "Run test" alike. Values are compared whole after trimming;
+`"normalize": "digits"` keeps only the digits on both sides (so
+`properties/385356434` and `385-356-434` match `385356434`), and the
+normalised value is what is sent. As with `envDefaults`, the parameter must be
+one the tool declares and does not list in `required`, and the variable a
+non-secret one the adapter declares.
+
 See [connector configuration](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md#connector>)
 and [authentication](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md#authentication>) for the nested connector fields.
 
@@ -5647,6 +5788,28 @@ that uploaded it. Nothing to declare in the tool: every `__file` parameter gets 
 MCP endpoint adds a sentence about it to the parameter's description. See
 [File uploads from AI clients](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/file-uploads.md>).
 
+### The file as the whole body (`bodyEncoding: "binary"`)
+
+Some APIs take the file's bytes as the request body itself, with the file's media type as
+`Content-Type` and everything else in the query string (weclapp's `POST /document/upload`). Set
+`"bodyEncoding": "binary"` and a `bodyMapping` with exactly one `__file` marker and nothing else:
+
+```json
+{
+  "method": "POST",
+  "path": "/document/upload",
+  "queryParams": { "entityName": "$entityName", "entityId": "$entityId", "name": "$name" },
+  "bodyEncoding": "binary",
+  "bodyMapping": { "file": { "__file": "$file" } }
+}
+```
+
+The file is resolved like a multipart part: a URL fetched server-side, or an `amcp-file:<id>`
+reference. The request's `Content-Type` is the file's media type (`application/pdf` for a PDF),
+replacing a connector-wide one, unless the tool's own `headers` set `Content-Type`. The file is
+required: a call without it is refused before anything is sent. A mapping with a second field is a
+configuration error.
+
 ### JSON-encoded fields (`__json`)
 
 Some APIs take a method's arguments as one field holding JSON text, e.g. a form body
@@ -6596,7 +6759,7 @@ On AnythingMCP Cloud the shared endpoint follows the Claude Directory policy, so
 
 AnythingMCP is listed in Claude's connector directory: [claude.ai/directory/anythingmcp](<https://claude.ai/directory/anythingmcp>). This is the fastest path if you use AnythingMCP Cloud.
 
-1. Open [the AnythingMCP listing](<https://claude.ai/directory/anythingmcp>), or in Claude open **Plugins** (still called **Customize** on some plans) → **Connectors**, browse the connectors and search for AnythingMCP.
+1. Open [the AnythingMCP listing](<https://claude.ai/directory/anythingmcp>), or in Claude open **Plugins** and search for AnythingMCP.
 2. Click **Connect**.
 3. Sign in to AnythingMCP Cloud and approve access. If you have several MCP servers, choose the ones Claude may reach.
 
@@ -6612,16 +6775,16 @@ The listing always connects to AnythingMCP Cloud. For a self-hosted instance, us
 
 Adds one specific MCP server, on Cloud or on a self-hosted instance.
 
-1. In Claude, open **Plugins** (still called **Customize** on some plans) → **Connectors**.
-2. Click **+ Add**, then **Add custom connector**.
+1. In Claude, open **Plugins** ([claude.ai/plugins](<https://claude.ai/plugins>)).
+2. Click **Add** (top right), then **Add custom connector**.
 3. Enter a name (for example AnythingMCP) and paste the endpoint URL, `https://<your-host>/mcp/<server-id>`, then click **Continue**.
 4. Keep the detected authentication settings and click **Continue**.
 5. Choose **Sign in now**, keep the default OAuth client and click **Add**.
 6. Sign in to AnythingMCP and approve access.
 
-Claude is replacing **Customize** with a single **Plugins** page that holds skills, connectors and plugins. Most plans have it since November 9, 2026; Enterprise plans get it from November 30, 2026. Until then some accounts still show **Customize**: the steps are the same.
+Claude replaced **Customize** with a single **Plugins** page that holds skills, connectors and plugins; there is no separate Connectors tab any more (use the **Connectors** filter to list them). Free, Pro, Max and Ultra plans have it; Team plans get it gradually from November 30, 2026 and Enterprise plans in the following weeks. If your account still shows **Customize**, open **Customize → Connectors**, click **+ Add**, then **Add custom connector**; the remaining steps are the same.
 
-Connectors added on claude.ai also appear in Claude Desktop and the mobile apps. The **Add to Claude** button in the server's Quick Connect panel opens the same dialog.
+Connectors added on claude.ai also appear in Claude Desktop and the mobile apps. The **Add to Claude** button in the server's Quick Connect panel opens the **Add custom connector** dialog directly on individual plans (Free, Pro, Max, Ultra). On Team and Enterprise plans it opens only the Plugins page, because there an owner adds custom connectors (see below).
 
 ### Team and Enterprise plans
 
@@ -6631,13 +6794,13 @@ On Team and Enterprise plans, an owner adds the custom connector once for the wh
 2. Click **Add**, hover **Custom** and select **Web**.
 3. Enter a name and the endpoint URL, then finish the same steps as above.
 
-Members then open **Plugins** (or **Customize**) → **Connectors**, find the connector, click **Connect**, sign in to AnythingMCP and approve access.
+Members then open **Plugins** (or **Customize → Connectors** where Claude still shows it), find the connector, click **Connect**, sign in to AnythingMCP and approve access.
 
 Claude connects to custom connectors from Anthropic's cloud, so a self-hosted instance must be reachable on a **public HTTPS URL**; `localhost` does not work here. See the [Deployment Guide](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/deployment.md>).
 
 ### Claude Desktop and `claude_desktop_config.json`
 
-Use **Plugins** (or **Customize**) → **Connectors** in Claude Desktop as well. The `claude_desktop_config.json` file only launches local (stdio) commands: a remote URL entry in it is skipped as "not a valid MCP server configuration".
+Use **Plugins** → **Add** → **Add custom connector** in Claude Desktop as well. The `claude_desktop_config.json` file only launches local (stdio) commands: a remote URL entry in it is skipped as "not a valid MCP server configuration".
 
 If you must use the config file, bridge the remote server through the [`mcp-remote`](<https://www.npmjs.com/package/mcp-remote>) package (requires Node.js), then restart Claude Desktop:
 
@@ -8709,6 +8872,12 @@ silently mint a new access token from an old refresh token. Because the
 watermark is per user, a member who also belongs to other workspaces is signed
 out there too; the response says how many.
 
+Members can do the same for themselves: *Settings → Profile → Sessions → Sign
+out of all devices* (`POST /api/auth/logout-all`) moves their own watermark,
+recorded as `SESSIONS_REVOKED`. A plain **Sign out** (`POST /api/auth/logout`)
+ends only that browser's session on the server, so a copy of its token stops
+working before it expires; other sessions and AI-client connections stay.
+
 **MCP API keys (`mcp_…`) are not sessions** and are left alone by default.
 Tick *Also deactivate MCP API keys* in either dialog to revoke them as well;
 deactivated keys cannot be restored.
@@ -10406,9 +10575,10 @@ tools always read the current version).
 
 **claude.ai caches the tool list.** After you add the first skill to a server,
 turn on learning or memory for a user, or upgrade AnythingMCP, claude.ai keeps
-offering the tools it listed before. Refresh them under **Plugins** (or
-**Customize**) → **Connectors** → the connector → **⋮** → **Refresh tools
-list**; new chats then get the current tools and descriptions.
+offering the tools it listed before. Open the connector from **Plugins**
+(under **Your plugins**) and refresh its tool list (on the older **Customize**
+page: **Customize** → **Connectors** → the connector → **⋮** → **Refresh tools
+list**); new chats then get the current tools and descriptions.
 
 ---
 
@@ -10528,9 +10698,10 @@ only those the user's access level allows. The shared `/mcp` endpoint is
 unchanged.
 
 claude.ai caches a connector's tool list: after memory is turned on for a user,
-refresh it under **Plugins** (or **Customize**) → **Connectors** → the
-connector → **⋮** → **Refresh tools list** before the memory tools appear in
-new chats.
+open the connector from **Plugins** (under **Your plugins**) and refresh its
+tool list (on the older **Customize** page: **Customize** → **Connectors** →
+the connector → **⋮** → **Refresh tools list**) before the memory tools appear
+in new chats.
 
 | Tool | Offered from | What it does |
 |---|---|---|
@@ -10718,8 +10889,10 @@ be kept and chooses **Accept** or **Decline**. The notice they accepted is
 stored with the project.
 
 After accepting, they refresh the connector's tool list in their AI client
-(in claude.ai: **Plugins** (or **Customize**) → **Connectors** → the connector
-→ **⋮** → **Refresh tools list**) and work as usual.
+(in claude.ai: open the connector from **Plugins** under **Your plugins** and
+refresh its tool list; on the older **Customize** page: **Customize** →
+**Connectors** → the connector → **⋮** → **Refresh tools list**) and work as
+usual.
 
 At any time they can **Stop** the project on the same page, and choose to
 erase everything that was not published. Their opt-out of

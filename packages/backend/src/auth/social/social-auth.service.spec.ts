@@ -112,7 +112,8 @@ function setup(opts: {
     organizationMember: { findFirst: jest.fn(async () => ({ userId: 'u1' })) },
     $transaction: jest.fn(async (fn: any) => fn(tx)),
   };
-  const env = { ALLOW_OPEN_REGISTRATION: 'true', FRONTEND_URL: 'https://cloud.example', ...opts.env };
+  // Social sign-in is Cloud only (CloudOnlyGuard).
+  const env = { DEPLOYMENT_MODE: 'cloud', ALLOW_OPEN_REGISTRATION: 'true', FRONTEND_URL: 'https://cloud.example', ...opts.env };
   const config = { get: (k: string) => (env as any)[k] };
   const accounts = {
     createPasswordlessAccount: jest.fn(async () => makeUser({ id: 'new1', passwordHash: null })),
@@ -310,6 +311,12 @@ describe('SocialAuthService — account resolution', () => {
   it('refuses a throwaway address', async () => {
     const { service } = setup({ profile: { email: 'x@mailinator.com' } });
     await expect(complete(service)).rejects.toMatchObject({ reason: 'disposable_email' });
+  });
+
+  it('accepts a throwaway address when DISPOSABLE_EMAIL_CHECK=off', async () => {
+    const { service, accounts } = setup({ profile: { email: 'x@mailinator.com' }, env: { DISPOSABLE_EMAIL_CHECK: 'off' } });
+    await complete(service);
+    expect(accounts.createPasswordlessAccount).toHaveBeenCalled();
   });
 
   it('refuses a new account when registration is closed', async () => {

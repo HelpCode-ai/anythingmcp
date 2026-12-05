@@ -63,6 +63,7 @@ import * as paperlessNgx from './de/paperless-ngx.json';
 import * as papershift from './de/papershift.json';
 import * as payone from './de/payone.json';
 import * as personio from './de/personio.json';
+import * as placetel from './de/placetel.json';
 import * as planradar from './de/planradar.json';
 import * as plentyone from './de/plentyone.json';
 import * as propstack from './de/propstack.json';
@@ -94,6 +95,7 @@ import * as brandalley from './gb/brandalley.json';
 import * as companiesHouse from './gb/companies-house.json';
 import * as debenhams from './gb/debenhams.json';
 import * as fruugo from './gb/fruugo.json';
+import * as icuk from './gb/icuk.json';
 import * as mountainWarehouse from './gb/mountain-warehouse.json';
 import * as oddsrelay from './gb/oddsrelay.json';
 import * as onbuy from './gb/onbuy.json';
@@ -134,6 +136,7 @@ import * as amplitude from './intl/amplitude.json';
 import * as apiFootball from './intl/api-football.json';
 import * as apify from './intl/apify.json';
 import * as apollo from './intl/apollo.json';
+import * as appstleMemberships from './intl/appstle-memberships.json';
 import * as appstleSubscriptions from './intl/appstle-subscriptions.json';
 import * as appwrite from './intl/appwrite.json';
 import * as archer from './intl/archer.json';
@@ -249,6 +252,7 @@ import * as deepgram from './intl/deepgram.json';
 import * as deputy from './intl/deputy.json';
 import * as deribit from './intl/deribit.json';
 import * as dialpad from './intl/dialpad.json';
+import * as didox from './intl/didox.json';
 import * as diffbot from './intl/diffbot.json';
 import * as digitalocean from './intl/digitalocean.json';
 import * as directus from './intl/directus.json';
@@ -308,6 +312,7 @@ import * as flutterwave from './intl/flutterwave.json';
 import * as folk from './intl/folk.json';
 import * as footballCharts from './intl/football-charts.json';
 import * as footballData from './intl/football-data.json';
+import * as frankfurter from './intl/frankfurter.json';
 import * as fred from './intl/fred.json';
 import * as freepik from './intl/freepik.json';
 import * as freshbooks from './intl/freshbooks.json';
@@ -442,6 +447,7 @@ import * as leroyMerlin from './intl/leroy-merlin.json';
 import * as lessAnnoyingCrm from './intl/less-annoying-crm.json';
 import * as lever from './intl/lever.json';
 import * as lightspeedEcom from './intl/lightspeed-ecom.json';
+import * as lightspeedRSeries from './intl/lightspeed-r-series.json';
 import * as lightspeedRetail from './intl/lightspeed-retail.json';
 import * as linear from './intl/linear.json';
 import * as linkedin from './intl/linkedin.json';
@@ -498,6 +504,7 @@ import * as microsoftTodo from './intl/microsoft-todo.json';
 import * as microsoftWord from './intl/microsoft-word.json';
 import * as mimecast from './intl/mimecast.json';
 import * as mindbody from './intl/mindbody.json';
+import * as minicrm from './intl/minicrm.json';
 import * as minted from './intl/minted.json';
 import * as mintlify from './intl/mintlify.json';
 import * as mirakl from './intl/mirakl.json';
@@ -555,6 +562,7 @@ import * as onecEnterprise from './intl/onec-enterprise.json';
 import * as onepasswordConnect from './intl/onepassword-connect.json';
 import * as onepasswordEvents from './intl/onepassword-events.json';
 import * as onesignal from './intl/onesignal.json';
+import * as openLibrary from './intl/open-library.json';
 import * as openMeteo from './intl/open-meteo.json';
 import * as openai from './intl/openai.json';
 import * as openalex from './intl/openalex.json';
@@ -638,6 +646,7 @@ import * as retellAi from './intl/retell-ai.json';
 import * as reverb from './intl/reverb.json';
 import * as reverbListings from './intl/reverb-listings.json';
 import * as revolutBusiness from './intl/revolut-business.json';
+import * as rfms from './intl/rfms.json';
 import * as ringcentral from './intl/ringcentral.json';
 import * as ringostat from './intl/ringostat.json';
 import * as ripley from './intl/ripley.json';
@@ -724,6 +733,7 @@ import * as squarespaceCommerce from './intl/squarespace-commerce.json';
 import * as stabilityAi from './intl/stability-ai.json';
 import * as statsig from './intl/statsig.json';
 import * as statuspage from './intl/statuspage.json';
+import * as steel from './intl/steel.json';
 import * as storyblok from './intl/storyblok.json';
 import * as strapi from './intl/strapi.json';
 import * as strava from './intl/strava.json';
@@ -782,6 +792,7 @@ import * as untappd from './intl/untappd.json';
 import * as ups from './intl/ups.json';
 import * as uptimeRobot from './intl/uptime-robot.json';
 import * as urbn from './intl/urbn.json';
+import * as usgsEarthquakes from './intl/usgs-earthquakes.json';
 import * as usps from './intl/usps.json';
 import * as uzumMarket from './intl/uzum-market.json';
 import * as vapi from './intl/vapi.json';
@@ -850,13 +861,16 @@ import * as zoom from './intl/zoom.json';
 import * as zoominfo from './intl/zoominfo.json';
 import * as zuora from './intl/zuora.json';
 import * as bling from './br/bling.json';
+import * as contaAzul from './br/conta-azul.json';
 import * as digisac from './br/digisac.json';
 import * as kabum from './br/kabum.json';
 import * as lojaIntegrada from './br/loja-integrada.json';
 import * as magalu from './br/magalu.json';
 import * as mercadoLibre from './br/mercado-libre.json';
 import * as mercadoPago from './br/mercado-pago.json';
+import * as omie from './br/omie.json';
 import * as tiendanube from './br/tiendanube.json';
+import * as w12Evo from './br/w12-evo.json';
 import * as zApi from './br/z-api.json';
 import * as doubletick from './in/doubletick.json';
 import * as flipkartSeller from './in/flipkart-seller.json';
@@ -1344,6 +1358,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   papershift as unknown as AdapterDefinition,
   payone as unknown as AdapterDefinition,
   personio as unknown as AdapterDefinition,
+  placetel as unknown as AdapterDefinition,
   planradar as unknown as AdapterDefinition,
   plentyone as unknown as AdapterDefinition,
   propstack as unknown as AdapterDefinition,
@@ -1375,6 +1390,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   companiesHouse as unknown as AdapterDefinition,
   debenhams as unknown as AdapterDefinition,
   fruugo as unknown as AdapterDefinition,
+  icuk as unknown as AdapterDefinition,
   mountainWarehouse as unknown as AdapterDefinition,
   oddsrelay as unknown as AdapterDefinition,
   onbuy as unknown as AdapterDefinition,
@@ -1415,6 +1431,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   apiFootball as unknown as AdapterDefinition,
   apify as unknown as AdapterDefinition,
   apollo as unknown as AdapterDefinition,
+  appstleMemberships as unknown as AdapterDefinition,
   appstleSubscriptions as unknown as AdapterDefinition,
   appwrite as unknown as AdapterDefinition,
   archer as unknown as AdapterDefinition,
@@ -1530,6 +1547,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   deputy as unknown as AdapterDefinition,
   deribit as unknown as AdapterDefinition,
   dialpad as unknown as AdapterDefinition,
+  didox as unknown as AdapterDefinition,
   diffbot as unknown as AdapterDefinition,
   digitalocean as unknown as AdapterDefinition,
   directus as unknown as AdapterDefinition,
@@ -1589,6 +1607,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   folk as unknown as AdapterDefinition,
   footballCharts as unknown as AdapterDefinition,
   footballData as unknown as AdapterDefinition,
+  frankfurter as unknown as AdapterDefinition,
   fred as unknown as AdapterDefinition,
   freepik as unknown as AdapterDefinition,
   freshbooks as unknown as AdapterDefinition,
@@ -1723,6 +1742,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   lessAnnoyingCrm as unknown as AdapterDefinition,
   lever as unknown as AdapterDefinition,
   lightspeedEcom as unknown as AdapterDefinition,
+  lightspeedRSeries as unknown as AdapterDefinition,
   lightspeedRetail as unknown as AdapterDefinition,
   linear as unknown as AdapterDefinition,
   linkedin as unknown as AdapterDefinition,
@@ -1779,6 +1799,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   microsoftWord as unknown as AdapterDefinition,
   mimecast as unknown as AdapterDefinition,
   mindbody as unknown as AdapterDefinition,
+  minicrm as unknown as AdapterDefinition,
   minted as unknown as AdapterDefinition,
   mintlify as unknown as AdapterDefinition,
   mirakl as unknown as AdapterDefinition,
@@ -1836,6 +1857,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   onepasswordConnect as unknown as AdapterDefinition,
   onepasswordEvents as unknown as AdapterDefinition,
   onesignal as unknown as AdapterDefinition,
+  openLibrary as unknown as AdapterDefinition,
   openMeteo as unknown as AdapterDefinition,
   openai as unknown as AdapterDefinition,
   openalex as unknown as AdapterDefinition,
@@ -1919,6 +1941,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   reverb as unknown as AdapterDefinition,
   reverbListings as unknown as AdapterDefinition,
   revolutBusiness as unknown as AdapterDefinition,
+  rfms as unknown as AdapterDefinition,
   ringcentral as unknown as AdapterDefinition,
   ringostat as unknown as AdapterDefinition,
   ripley as unknown as AdapterDefinition,
@@ -2005,6 +2028,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   stabilityAi as unknown as AdapterDefinition,
   statsig as unknown as AdapterDefinition,
   statuspage as unknown as AdapterDefinition,
+  steel as unknown as AdapterDefinition,
   storyblok as unknown as AdapterDefinition,
   strapi as unknown as AdapterDefinition,
   strava as unknown as AdapterDefinition,
@@ -2063,6 +2087,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   ups as unknown as AdapterDefinition,
   uptimeRobot as unknown as AdapterDefinition,
   urbn as unknown as AdapterDefinition,
+  usgsEarthquakes as unknown as AdapterDefinition,
   usps as unknown as AdapterDefinition,
   uzumMarket as unknown as AdapterDefinition,
   vapi as unknown as AdapterDefinition,
@@ -2131,13 +2156,16 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   zoominfo as unknown as AdapterDefinition,
   zuora as unknown as AdapterDefinition,
   bling as unknown as AdapterDefinition,
+  contaAzul as unknown as AdapterDefinition,
   digisac as unknown as AdapterDefinition,
   kabum as unknown as AdapterDefinition,
   lojaIntegrada as unknown as AdapterDefinition,
   magalu as unknown as AdapterDefinition,
   mercadoLibre as unknown as AdapterDefinition,
   mercadoPago as unknown as AdapterDefinition,
+  omie as unknown as AdapterDefinition,
   tiendanube as unknown as AdapterDefinition,
+  w12Evo as unknown as AdapterDefinition,
   zApi as unknown as AdapterDefinition,
   doubletick as unknown as AdapterDefinition,
   flipkartSeller as unknown as AdapterDefinition,

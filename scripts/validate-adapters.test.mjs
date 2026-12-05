@@ -1013,3 +1013,36 @@ test('envDefaults must name an optional tool parameter and a declared, non-secre
   assert.match(check({ chat: 'GOOD_KEY' })[0].message, /not a non-secret variable/);
   assert.equal(check({ chat: 'OTHER' })[0].docs, 'tools');
 });
+
+test('envAllowlist must name an optional tool parameter and a declared, non-secret variable', () => {
+  const tool = (envAllowlist, required = []) => ({
+    name: 'good_report', description: 'x'.repeat(60),
+    parameters: { type: 'object', required, properties: { property: { type: 'string', description: 'property' } } },
+    endpointMapping: { method: 'GET', path: '/properties/{property}', envAllowlist },
+  });
+  const check = (envAllowlist, required) => validateAdapter(adapter({
+    optionalEnvVars: ['GOOD_PROPERTIES'], envVarMeta: { GOOD_KEY: { label: 'Key', kind: 'credential', secret: true } },
+    tools: [tool(envAllowlist, required)],
+  }), 'good.json', 'de').errors.filter((e) => e.rule === 'env-allowlist');
+
+  assert.deepEqual(check({ property: 'GOOD_PROPERTIES' }), []);
+  assert.deepEqual(check({ property: { variable: 'GOOD_PROPERTIES', normalize: 'digits' } }), []);
+  assert.match(check(['property'])[0].message, /must map a tool parameter/);
+  assert.match(check({ site: 'GOOD_PROPERTIES' })[0].message, /no parameter "site"/);
+  assert.match(check({ property: 'GOOD_PROPERTIES' }, ['property'])[0].message, /is required/);
+  assert.match(check({ property: { variable: 'GOOD_PROPERTIES', normalize: 'lowercase' } })[0].message, /unknown normalize/);
+  assert.match(check({ property: 'OTHER' })[0].message, /not a non-secret variable/);
+  assert.match(check({ property: 'GOOD_KEY' })[0].message, /not a non-secret variable/);
+  assert.match(check({ property: { normalize: 'digits' } })[0].message, /not a non-secret variable/);
+});
+
+test('an optional variable named in a tool envAllowlist counts as referenced', () => {
+  const limited = adapter({
+    requiredEnvVars: [],
+    optionalEnvVars: ['GOOD_PROPERTIES'],
+    tools: [{ name: 'good_report', description: 'x'.repeat(60),
+      parameters: { type: 'object', properties: { property: { type: 'string', description: 'Property; GOOD_PROPERTIES when left out.' } } },
+      endpointMapping: { method: 'GET', path: '/properties/{property}', envAllowlist: { property: { variable: 'GOOD_PROPERTIES', normalize: 'digits' } } } }],
+  });
+  assert.deepEqual(validateAdapter(limited, 'good.json', 'de').warnings, []);
+});

@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AuthService } from './auth.service';
+import { AuthService, isDashboardToken, isMcpAccessToken } from './auth.service';
 import { McpApiKeysService } from '../roles/mcp-api-keys.service';
 import { presentedMcpApiKey } from './mcp-api-key.util';
 
@@ -80,8 +80,13 @@ export class McpAuthGuard implements CanActivate {
       // Check JWT token
       try {
         const payload = this.authService.verifyToken(token);
-        request.user = payload;
-        return true;
+        // An MCP access token or a dashboard token; not an MCP refresh token
+        // or another kind of JWT signed with the same secret.
+        const claims = payload as unknown as Record<string, unknown>;
+        if (isMcpAccessToken(claims) || isDashboardToken(claims)) {
+          request.user = payload;
+          return true;
+        }
       } catch {
         // Invalid token — fall through to 401
       }
