@@ -1,4 +1,4 @@
-import { sampleRateFor } from './sentry-sampler';
+import { sampleRateFor, tracingRatesFromEnv } from './sentry-sampler';
 
 const rates = { base: 0.05, mcp: 0.01 };
 
@@ -56,5 +56,28 @@ describe('sampleRateFor', () => {
     expect(sampleRateFor({ name: 'prisma:client:operation' }, rates)).toBe(0);
     expect(sampleRateFor({ name: 'pg-pool.connect', attributes: { 'db.system': 'postgresql' } }, rates)).toBe(0);
     expect(sampleRateFor({ name: 'SELECT "public"."kg_edges"."id" FROM "public"."kg_edges"' }, rates)).toBe(0);
+  });
+});
+
+describe('tracingRatesFromEnv', () => {
+  it('returns null when nothing is traced, so no tracing instrumentation is loaded', () => {
+    expect(tracingRatesFromEnv({})).toBeNull();
+    expect(tracingRatesFromEnv({ SENTRY_TRACES_SAMPLE_RATE: '0' })).toBeNull();
+    expect(tracingRatesFromEnv({ SENTRY_TRACES_SAMPLE_RATE: '' })).toBeNull();
+    expect(tracingRatesFromEnv({ SENTRY_TRACES_SAMPLE_RATE: 'abc' })).toBeNull();
+    expect(tracingRatesFromEnv({ SENTRY_TRACES_SAMPLE_RATE: '0', SENTRY_MCP_TRACES_SAMPLE_RATE: '0' })).toBeNull();
+  });
+
+  it('gives MCP a fifth of the HTTP rate unless set', () => {
+    expect(tracingRatesFromEnv({ SENTRY_TRACES_SAMPLE_RATE: '0.005' })).toEqual({ base: 0.005, mcp: 0.001 });
+    expect(tracingRatesFromEnv({ SENTRY_TRACES_SAMPLE_RATE: '0.1', SENTRY_MCP_TRACES_SAMPLE_RATE: '0.5' })).toEqual({ base: 0.1, mcp: 0.5 });
+  });
+
+  it('traces MCP alone when only its rate is set', () => {
+    expect(tracingRatesFromEnv({ SENTRY_MCP_TRACES_SAMPLE_RATE: '0.01' })).toEqual({ base: 0, mcp: 0.01 });
+  });
+
+  it('ignores rates outside 0..1', () => {
+    expect(tracingRatesFromEnv({ SENTRY_TRACES_SAMPLE_RATE: '2' })).toBeNull();
   });
 });

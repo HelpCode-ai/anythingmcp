@@ -8079,6 +8079,8 @@ What leaves the process is an allowlist (`packages/backend/src/common/sentry-scr
 
 Set rates between `0` and `1`. `0.1` = 10 %.
 
+With `SENTRY_TRACES_SAMPLE_RATE` and `SENTRY_MCP_TRACES_SAMPLE_RATE` both `0` (the default), the backend does not load Sentry's tracing instrumentation at all. Any rate above `0` loads it for every request, sampled or not, which costs CPU on a busy server: keep tracing for short investigations.
+
 To confirm the pipeline end to end, set `SENTRY_VERIFY_TOKEN` and:
 
 - backend: `curl -H "x-sentry-verify: $TOKEN" https://<host>/health/sentry-verify` → a 500 and an event "Sentry verification (backend)";
