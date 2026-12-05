@@ -34,6 +34,7 @@ import { UserCredentialsCard } from '@/components/user-credentials-card';
 import { WebhookCard } from '@/components/webhook-card';
 import { FilesPanel } from '@/components/file-search/files-panel';
 import Link from 'next/link';
+import { sessionStore } from '@/lib/storage';
 import {
   EMPTY_EMAIL_FORM,
   EmailSettingsFields,
@@ -597,9 +598,11 @@ export default function ConnectorDetailPage() {
     // The new-connector form moved a secret typed into the URL or a header
     // into a variable; say so the first time the connector is opened.
     const noticeKey = `amcp:secretsNotice:${id}`;
-    const notice = typeof window !== 'undefined' ? window.sessionStorage.getItem(noticeKey) : null;
+    // sessionStore, not window.sessionStorage: Safari throws SecurityError
+    // when storage is blocked, and that broke the whole page.
+    const notice = sessionStore.get(noticeKey);
     if (notice) {
-      window.sessionStorage.removeItem(noticeKey);
+      sessionStore.remove(noticeKey);
       setMsg(notice);
     }
   }, [id]);
