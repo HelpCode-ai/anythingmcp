@@ -83,6 +83,7 @@ import {
   userVariablePlacementProblem,
 } from '../connectors/user-variable-switch.util';
 import { ToolRateLimitService } from './tool-rate-limit.service';
+import { WorkspaceCallLimiter } from './workspace-call-limits';
 import { connectorErrorWhen, connectorLargeIntegers } from '../connectors/error-when.util';
 import {
   isBinaryBody,
@@ -179,6 +180,48 @@ const REFUSAL_COUNT_TTL_S = 14 * 24 * 60 * 60;
 const REFUSAL_EMAIL_KEY = 'cred_refused_mail:';
 const REFUSAL_EMAIL_PAUSE_S = 7 * 24 * 60 * 60;
 
+/** Who is calling executeTool, and through which endpoint. */
+export interface ExecuteToolContext {
+  userId?: string;
+  userEmail?: string;
+  organizationId?: string;
+  authMethod?: string;
+  apiKeyName?: string;
+  /** Set when the caller used an operator's support key (support-keys.ts). */
+  supportKeyId?: string;
+  mcpServerId?: string;
+  mcpServerName?: string;
+  connectorIds?: string[];
+  intent?: string;
+  /** The caller contributes to skill learning (stamped on the log row). */
+  learnable?: boolean;
+  /**
+   * The caller's allowed tool ids in this org (null = unrestricted), as the
+   * controllers already resolve via RolesService. A code tool in `invoker`
+   * mode re-checks this before every inner call; when it is undefined for an
+   * identified user the code tool fails closed (denies inner calls) rather
+   * than guess. Plain tool calls ignore it (their role is gated upstream).
+   */
+  allowedToolIds?: string[] | null;
+  /** Set on calls made from inside a code run, so a code tool cannot be
+   *  reached from within another (no recursion). */
+  inCodeRun?: boolean;
+  /** The OAuth client the caller's access token was issued to, if any. */
+  oauthClientId?: string;
+}
+
+/** What executeTool returns. */
+export interface ExecuteToolResult {
+  content: ToolResultContent;
+  isError?: boolean;
+  /**
+   * The result as an object, before it was serialized into `content[0].text`.
+   * Lets the MCP endpoint build structuredContent without re-parsing the text
+   * — which silently produced `{}` for any tool with a followUp hint.
+   */
+  structured?: unknown;
+}
+
 @Injectable()
 export class DynamicMcpTools {
   private readonly logger = new Logger(DynamicMcpTools.name);
@@ -210,6 +253,7 @@ export class DynamicMcpTools {
     // Required by Nest (no @Optional); older manually built test fixtures may omit it.
     @Inject(ToolRateLimitService) private readonly toolRateLimits?: ToolRateLimitService,
     @Optional() private readonly authStatus?: ConnectorAuthStatusService,
+    @Optional() private readonly workspaceLimits?: WorkspaceCallLimiter,
   ) {
     this.blockedCalls = new TrialBlockedCallRecorder(prisma, productEvents);
   }
@@ -392,48 +436,40 @@ export class DynamicMcpTools {
   /**
    * Execute a tool by name with the given parameters.
    * Handles caching, audit logging, env interpolation, and engine dispatch.
+   *
+   * Every call first passes the per-workspace limits (workspace-call-limits.ts):
+   * counted in `dry-run`, refused only in `on`.
    */
   async executeTool(
     toolName: string,
     params: Record<string, unknown>,
-    context?: {
-      userId?: string;
-      userEmail?: string;
-      organizationId?: string;
-      authMethod?: string;
-      apiKeyName?: string;
-      /** Set when the caller used an operator's support key (support-keys.ts). */
-      supportKeyId?: string;
-      mcpServerId?: string;
-      mcpServerName?: string;
-      connectorIds?: string[];
-      intent?: string;
-      /** The caller contributes to skill learning (stamped on the log row). */
-      learnable?: boolean;
-      /**
-       * The caller's allowed tool ids in this org (null = unrestricted), as the
-       * controllers already resolve via RolesService. A code tool in `invoker`
-       * mode re-checks this before every inner call; when it is undefined for an
-       * identified user the code tool fails closed (denies inner calls) rather
-       * than guess. Plain tool calls ignore it (their role is gated upstream).
-       */
-      allowedToolIds?: string[] | null;
-      /** Set on calls made from inside a code run, so a code tool cannot be
-       *  reached from within another (no recursion). */
-      inCodeRun?: boolean;
-      /** The OAuth client the caller's access token was issued to, if any. */
-      oauthClientId?: string;
-    },
-  ): Promise<{
-    content: ToolResultContent;
-    isError?: boolean;
-    /**
-     * The result as an object, before it was serialized into `content[0].text`.
-     * Lets the MCP endpoint build structuredContent without re-parsing the text
-     * — which silently produced `{}` for any tool with a followUp hint.
-     */
-    structured?: unknown;
-  }> {
+    context?: ExecuteToolContext,
+  ): Promise<ExecuteToolResult> {
+    const admission = this.workspaceLimits
+      ? await this.workspaceLimits.admit(context?.organizationId)
+      : null;
+    if (admission && !admission.allowed && admission.refusal) {
+      const result: { content: ToolResultContent; isError: true } = {
+        content: [{ type: 'text', text: JSON.stringify(admission.refusal) }],
+        isError: true,
+      };
+      const tool = this.resolveTool(toolName, context);
+      if (tool) await this.logRateLimited(tool, params, context, admission.refusal.error, result);
+      return result;
+    }
+    this.workspaceLimits?.noteRepeat(context?.organizationId, toolName, params);
+    try {
+      return await this.executeToolUnlimited(toolName, params, context);
+    } finally {
+      admission?.release();
+    }
+  }
+
+  private async executeToolUnlimited(
+    toolName: string,
+    params: Record<string, unknown>,
+    context?: ExecuteToolContext,
+  ): Promise<ExecuteToolResult> {
     // Check license before executing tool (cloud mode only)
     try {
       await this.licenseGuard.checkLicenseActive(context?.organizationId);
