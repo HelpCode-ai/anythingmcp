@@ -230,7 +230,13 @@ describe('etsy adapter: write tools', () => {
     expect(sent().method).toBe('DELETE');
     expect(sent().url).toBe('https://openapi.etsy.com/v3/application/listings/456');
     const off = (tools as Array<Tool & { enabled?: boolean }>).filter((t) => t.enabled === false).map((t) => t.name);
-    expect(off.sort()).toEqual(['etsy_delete_listing_image', 'etsy_delete_listing_permanently', 'etsy_delete_listing_property']);
+    expect(off.sort()).toEqual([
+      'etsy_delete_listing_image',
+      'etsy_delete_listing_permanently',
+      'etsy_delete_listing_property',
+      'etsy_delete_return_policy',
+      'etsy_delete_shop_section',
+    ]);
     for (const t of tools) {
       if (t.endpointMapping.method === 'DELETE') expect(off).toContain(t.name);
     }
@@ -268,8 +274,75 @@ describe('etsy adapter: write tools', () => {
     }
   });
 
+  /**
+   * Shop settings, sections and return policies (scope shops_w), asked for by
+   * a seller who edits the shop from Claude. Request shapes follow Etsy's
+   * OpenAPI spec: updateShop, createShopSection, updateShopSection,
+   * createShopReturnPolicy and updateShopReturnPolicy take form-urlencoded
+   * bodies.
+   */
+  it('edits the shop settings with PUT and sends only the fields given', async () => {
+    await run('etsy_edit_shop', { shop_id: 123, announcement: 'Back from holiday on 2 January' });
+    expect(sent().method).toBe('PUT');
+    expect(sent().url).toBe('https://openapi.etsy.com/v3/application/shops/123');
+    expect(sent().headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+    expect(new URLSearchParams(sent().data).get('announcement')).toBe('Back from holiday on 2 January');
+    expect(sent().data).toBe('announcement=Back+from+holiday+on+2+January');
+    expect(tool('etsy_edit_shop').parameters.required).toEqual(['shop_id']);
+  });
+
+  it('adds and renames a shop section, form-urlencoded', async () => {
+    await run('etsy_add_shop_section', { shop_id: 123, title: 'Mugs' });
+    expect(sent().method).toBe('POST');
+    expect(sent().url).toBe('https://openapi.etsy.com/v3/application/shops/123/sections');
+    expect(sent().data).toBe('title=Mugs');
+    mockedAxios.mockClear();
+    await run('etsy_rename_shop_section', { shop_id: 123, shop_section_id: 9, title: 'Cups' });
+    expect(sent().method).toBe('PUT');
+    expect(sent().url).toBe('https://openapi.etsy.com/v3/application/shops/123/sections/9');
+    expect(sent().data).toBe('title=Cups');
+  });
+
+  it('adds and edits a return policy with the deadlines Etsy accepts', async () => {
+    await run('etsy_add_return_policy', { shop_id: 123, accepts_returns: true, accepts_exchanges: false, return_deadline: 30 });
+    expect(sent().method).toBe('POST');
+    expect(sent().url).toBe('https://openapi.etsy.com/v3/application/shops/123/policies/return');
+    const body = new URLSearchParams(sent().data);
+    expect(body.get('accepts_returns')).toBe('true');
+    expect(body.get('accepts_exchanges')).toBe('false');
+    expect(body.get('return_deadline')).toBe('30');
+    mockedAxios.mockClear();
+    await run('etsy_edit_return_policy', { shop_id: 123, return_policy_id: 5, accepts_returns: false, accepts_exchanges: false });
+    expect(sent().method).toBe('PUT');
+    expect(sent().url).toBe('https://openapi.etsy.com/v3/application/shops/123/policies/return/5');
+    expect(new URLSearchParams(sent().data).has('return_deadline')).toBe(false);
+    for (const name of ['etsy_add_return_policy', 'etsy_edit_return_policy']) {
+      const deadline = tool(name).parameters.properties.return_deadline as { enum: number[] };
+      expect(deadline.enum).toEqual([7, 14, 21, 30, 45, 60, 90]);
+    }
+  });
+
+  it('deletes sections and return policies on their own routes, with path ids encoded', async () => {
+    await run('etsy_delete_shop_section', { shop_id: 123, shop_section_id: 9 });
+    expect(sent().method).toBe('DELETE');
+    expect(sent().url).toBe('https://openapi.etsy.com/v3/application/shops/123/sections/9');
+    mockedAxios.mockClear();
+    await run('etsy_delete_return_policy', { shop_id: 123, return_policy_id: 5 });
+    expect(sent().method).toBe('DELETE');
+    expect(sent().url).toBe('https://openapi.etsy.com/v3/application/shops/123/policies/return/5');
+    for (const name of [
+      'etsy_edit_shop', 'etsy_add_shop_section', 'etsy_rename_shop_section', 'etsy_delete_shop_section',
+      'etsy_add_return_policy', 'etsy_edit_return_policy', 'etsy_delete_return_policy',
+    ]) {
+      expect(`${name}:${tool(name).endpointMapping.encodePathParams}`).toBe(`${name}:true`);
+    }
+  });
+
   it('does not reuse names customers gave their own Etsy tools', () => {
-    const taken = ['etsy_update_listing', 'etsy_create_draft_listing', 'etsy_update_listing_inventory', 'etsy_upload_listing_image', 'etsy_get_listing_inventory', 'etsy_get_seller_taxonomy'];
+    const taken = [
+      'etsy_update_listing', 'etsy_create_draft_listing', 'etsy_update_listing_inventory', 'etsy_upload_listing_image',
+      'etsy_get_listing_inventory', 'etsy_get_seller_taxonomy', 'etsy_update_shop', 'etsy_create_shop_section',
+    ];
     for (const name of taken) expect(tools.some((t) => t.name === name)).toBe(false);
   });
 });
