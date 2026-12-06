@@ -299,3 +299,55 @@ export class ProcessGauges {
 }
 
 export const processGauges = new ProcessGauges();
+
+/** What one garbage collection was, as far as the vitals line cares. */
+export type GcKind = 'major' | 'minor' | 'incremental' | 'other';
+
+export interface GcKindStats {
+  count: number;
+  totalMs: number;
+  maxMs: number;
+}
+
+/**
+ * Garbage-collection pauses since the last vitals line.
+ *
+ * The event-loop delay in the vitals line says THAT the loop stalled; it
+ * cannot say why. On Cloud the long stalls (1-2 s with a 4 GB heap, up to
+ * 8 s with 6 GB, 2026-12-06) lined up with old-space collections, but that
+ * was read off heap sizes before and after, 30 s apart. Counting the
+ * collections themselves, by kind, makes the next heap or semi-space change
+ * a measurement instead of a guess: `major` is a stop-the-world old-space
+ * collection, `minor` a young-generation scavenge.
+ */
+export class GcWindow {
+  private stats = new Map<GcKind, GcKindStats>();
+
+  record(kind: GcKind, durationMs: number): void {
+    if (!Number.isFinite(durationMs) || durationMs < 0) return;
+    const s = this.stats.get(kind) ?? { count: 0, totalMs: 0, maxMs: 0 };
+    s.count += 1;
+    s.totalMs += durationMs;
+    if (durationMs > s.maxMs) s.maxMs = durationMs;
+    this.stats.set(kind, s);
+  }
+
+  /** The window so far, rounded to whole milliseconds; then starts a new one. */
+  snapshotAndReset(): Partial<Record<GcKind, GcKindStats>> {
+    const out: Partial<Record<GcKind, GcKindStats>> = {};
+    for (const [kind, s] of this.stats) {
+      out[kind] = { count: s.count, totalMs: Math.round(s.totalMs), maxMs: Math.round(s.maxMs) };
+    }
+    this.stats = new Map();
+    return out;
+  }
+}
+
+/** Map a `PerformanceEntry.detail.kind` of a `gc` entry (perf_hooks constants) to a GcKind. */
+export function gcKind(kind: unknown): GcKind {
+  // NODE_PERFORMANCE_GC_MINOR = 1, _MAJOR = 4, _INCREMENTAL = 8, _WEAKCB = 16.
+  if (kind === 4) return 'major';
+  if (kind === 1) return 'minor';
+  if (kind === 8) return 'incremental';
+  return 'other';
+}
