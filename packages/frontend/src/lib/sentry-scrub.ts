@@ -175,6 +175,10 @@ export const BROWSER_IGNORE_ERRORS: Array<string | RegExp> = [
   // A WebExtension (runtime.sendMessage is extension-only API; the site
   // never calls it) messaging a tab that has closed (ANYTHINGMCP-WEBSITE-J on the site).
   /Invalid call to runtime\.sendMessage\(\)\. Tab not found/,
+  // Chrome's answer when an extension's content script messages an extension
+  // page that is not listening; the app never calls chrome.runtime
+  // (ANYTHINGMCP-CLOUD-FRONTEND-13, on /login).
+  /^Could not establish connection\. Receiving end does not exist\.$/,
   // Google Tag Manager's own beacons blocked by an ad blocker or dropped by
   // the network; the SDK names the host in the message (ANYTHINGMCP-CLOUD-FRONTEND-D).
   // GA4 sends its beacons to analytics.google.com (ANYTHINGMCP-CLOUD-FRONTEND-N, -P),

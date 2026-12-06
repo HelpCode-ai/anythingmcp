@@ -193,10 +193,15 @@ export function ToolEditor({
   // What the loaded tool has beyond what the form renders; written back on save.
   const [preserved, setPreserved] = useState<PreservedMapping | undefined>(undefined);
 
-  // Initialize from existing tool
+  // Initialize from existing tool. The connector page passes `existingTool`
+  // as a new object on every render, so the reset is keyed on its content:
+  // keyed on the object, any re-render of the page (a status message, the
+  // "Add Tool" panel opening) wiped what the user had typed.
+  const existingToolJson = existingTool ? JSON.stringify(existingTool) : '';
   useEffect(() => {
-    if (existingTool) {
-      const form = formStateFromParsed(parseExistingTool(existingTool, type));
+    if (existingToolJson) {
+      const loaded = JSON.parse(existingToolJson) as ExistingTool;
+      const form = formStateFromParsed(parseExistingTool(loaded, type));
       setName(form.name);
       setDescription(form.description);
       setMethod(form.method);
@@ -219,7 +224,7 @@ export function ToolEditor({
       setResponseMappingExtra(form.responseMappingExtra);
       setPreserved(form.preserved);
     }
-  }, [existingTool, type]);
+  }, [existingToolJson, type]);
 
   // Auto-detect path params from {param} patterns
   const detectPathParams = useCallback((pathStr: string) => {
