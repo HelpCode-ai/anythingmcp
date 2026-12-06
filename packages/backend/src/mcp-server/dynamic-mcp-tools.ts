@@ -64,7 +64,7 @@ import { envVarsForMcpTool, resolveMcpFixedArguments } from '../connectors/mcp-c
 import { processGauges } from '../common/process-vitals';
 import { recordToolCall } from '../common/metrics';
 import { applyEnvDefaults, applySchemaDefaults } from '../common/schema-defaults.util';
-import { applyEnvAllowlist } from '../common/env-allowlist.util';
+import { applyEnvAllowlist, applyEnvAllowlistResponse } from '../common/env-allowlist.util';
 import { renderStaticResponse } from '../connectors/static-response.util';
 import { ODataEngine, isODataBuiltinMethod } from '../connectors/engines/odata.engine';
 import { EmailEngine } from '../connectors/engines/email.engine';
@@ -598,18 +598,25 @@ export class DynamicMcpTools {
         try {
           const raw = JSON.parse(cached);
           this.logger.debug(`Cache hit for tool ${toolName}`);
+          // The cache holds the raw body, so a list tool is cut to the
+          // connector's allowlist on every read (envAllowlistResponse): a
+          // changed list applies at once, not after cacheTtl.
+          const allowed = (body: unknown) =>
+            applyEnvAllowlistResponse(tool.endpointMapping, body, tool.connectorConfig.envVars, (message) =>
+              this.logger.warn(`${toolName}: ${message}`),
+            );
           // Entries written with response meta are wrapped; older ones are
           // the bare body. Both must keep rendering.
           if (raw && typeof raw === 'object' && raw.__amcpEnvelope === 1) {
             return this.renderResult(
-              raw.body,
+              allowed(raw.body),
               responseMapping,
               toolName,
               raw.meta,
               tool.endpointMapping?.queryParams,
             ).result;
           }
-          return this.renderResult(raw, responseMapping, toolName).result;
+          return this.renderResult(allowed(raw), responseMapping, toolName).result;
         } catch {
           // Unreadable entry — fall through and re-execute.
           this.logger.warn(`Discarding unparsable cache entry for tool ${toolName}`);
@@ -1019,18 +1026,28 @@ export class DynamicMcpTools {
         { patterns: false },
       );
 
+      // A list tool (gsc_list_sites, …) returns only the entries the
+      // connector's allowlist names (endpointMapping.envAllowlistResponse),
+      // before any response mapping. The call log records this filtered body,
+      // what the client got: the list is a limit, so the log does not show
+      // what it removed. The cache keeps the raw body and is cut on every
+      // read, so a changed list applies at once.
+      const visible = applyEnvAllowlistResponse(tool.endpointMapping, result, envVars, (message) =>
+        this.logger.warn(`${toolName}: ${message}`),
+      );
+
       const durationMs = Date.now() - startTime;
 
       // Rendered before the log row, so a result over the size limit is
       // logged as the error the client gets.
       const { result: rendered, tooLarge } = this.renderResult(
-        result,
+        visible,
         responseMapping,
         toolName,
         meta,
         tool.endpointMapping?.queryParams,
         // A success that needs explaining (an empty Telegram read).
-        deriveResultHint({ adapterSlug, toolName: tool.name, args: params, result }),
+        deriveResultHint({ adapterSlug, toolName: tool.name, args: params, result: visible }),
       );
 
       await this.auditService.logInvocation({
@@ -1051,7 +1068,7 @@ export class DynamicMcpTools {
         // more serialization of the whole payload.
         output: tooLarge
           ? undefined
-          : (withoutBinaryData(result) as Record<string, unknown>),
+          : (withoutBinaryData(visible) as Record<string, unknown>),
         status: tooLarge ? 'ERROR' : 'SUCCESS',
         durationMs,
         error: tooLarge ? this.formatStoredError({ error: tooLarge.message }) : undefined,

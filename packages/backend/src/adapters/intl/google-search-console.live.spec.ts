@@ -4,7 +4,7 @@ import { RestEngine } from '../../connectors/engines/rest.engine';
 import { OAuth2TokenService } from '../../connectors/engines/oauth2-token.service';
 import { LoginTokenService } from '../../connectors/engines/login-token.service';
 import { deriveToolAnnotations } from '../../mcp-server/tool-annotations';
-import { applyEnvAllowlist } from '../../common/env-allowlist.util';
+import { applyEnvAllowlist, applyEnvAllowlistResponse } from '../../common/env-allowlist.util';
 
 /**
  * Two layers of verification for the Google Search Console adapter:
@@ -310,6 +310,22 @@ describe('google-search-console adapter — static spec conformance', () => {
       for (const near of ['https://www.example.com', 'https://example.com/', 'sc-domain:example.com']) {
         expect(() => applyEnvAllowlist(mapping, { site_url: near }, env)).toThrow(/not allowed/);
       }
+    });
+
+    it('lists only the allowed properties, compared exactly', () => {
+      const mapping = tool('gsc_list_sites').endpointMapping;
+      const body = {
+        siteEntry: [
+          { siteUrl: 'https://www.example.com/', permissionLevel: 'siteOwner' },
+          { siteUrl: 'https://www.example.com', permissionLevel: 'siteOwner' },
+          { siteUrl: 'sc-domain:example.org', permissionLevel: 'siteFullUser' },
+          { siteUrl: 'https://other-client.com/', permissionLevel: 'siteOwner' },
+        ],
+      };
+      const env = { GSC_SITE_URLS: 'https://www.example.com/,sc-domain:example.org' };
+      const out = applyEnvAllowlistResponse(mapping, body, env) as typeof body;
+      expect(out.siteEntry.map((s) => s.siteUrl)).toEqual(['https://www.example.com/', 'sc-domain:example.org']);
+      expect(applyEnvAllowlistResponse(mapping, body, {})).toBe(body);
     });
   });
 

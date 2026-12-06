@@ -272,5 +272,41 @@ describe('ConnectorsService.executeConnectorCall placeholders', () => {
       await service.executeConnectorCall(ga4(''), mapping, { property_id: '999' }, 'ga4_get_property_details');
       expect(restEngine.execute.mock.calls[0][2]).toMatchObject({ property_id: '999' });
     });
+
+    describe('list tools (envAllowlistResponse)', () => {
+      const listMapping = {
+        method: 'GET',
+        path: '/v1beta/accountSummaries',
+        envAllowlistResponse: {
+          variable: 'GA4_PROPERTY_IDS',
+          items: 'accountSummaries[*].propertySummaries',
+          key: 'property',
+          normalize: 'digits',
+          dropEmptyParents: true,
+        },
+      } as any;
+      const body = {
+        accountSummaries: [
+          { account: 'accounts/1', propertySummaries: [{ property: 'properties/385356434' }, { property: 'properties/1' }] },
+          { account: 'accounts/2', propertySummaries: [{ property: 'properties/2' }] },
+        ],
+      };
+
+      it('shows "Run test" only the allowed entries', async () => {
+        restEngine.execute.mockResolvedValue(body);
+        await expect(
+          service.executeConnectorCall(ga4('385356434'), listMapping, {}, 'ga4_get_account_summaries'),
+        ).resolves.toEqual({
+          accountSummaries: [{ account: 'accounts/1', propertySummaries: [{ property: 'properties/385356434' }] }],
+        });
+      });
+
+      it('returns the full list when the setting is empty', async () => {
+        restEngine.execute.mockResolvedValue(body);
+        await expect(
+          service.executeConnectorCall(ga4(''), listMapping, {}, 'ga4_get_account_summaries'),
+        ).resolves.toEqual(body);
+      });
+    });
   });
 });
