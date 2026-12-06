@@ -364,6 +364,11 @@ x-frontend: &frontend
   environment:
     - NODE_ENV=production
     - NEXT_PUBLIC_API_URL=https://${DOMAIN}
+    # Next's standalone server closes idle keep-alive connections after 5 s
+    # unless told otherwise. Caddy reuses them for longer, and a POST sent
+    # on a connection just closed came back as a 502. 65 s, as the backend
+    # has; Caddy lets go first, at 55 s (deploy/cloud/Caddyfile).
+    - KEEP_ALIVE_TIMEOUT=65000
     - GTM_ID=${GTM_ID:-}
     - COOKIE_DOMAIN=${COOKIE_DOMAIN:-}
     # Sentry: server runtime, and handed to the browser by the root layout
