@@ -1,10 +1,12 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { monitorEventLoopDelay, IntervalHistogram } from 'node:perf_hooks';
+import { monitorEventLoopDelay, IntervalHistogram, PerformanceObserver } from 'node:perf_hooks';
 import * as v8 from 'node:v8';
 import {
   evaluateHeap,
+  gcKind,
+  GcWindow,
   HeapPolicy,
   HeapSample,
   HeapState,
@@ -70,7 +72,8 @@ const mb = (n: number | undefined) => (n === undefined ? undefined : Math.round(
  * What it does each tick:
  *
  *   1. read memory, the heap limit, the cgroup limit, event-loop delay,
- *      active handles and the live gauges other modules maintain;
+ *      garbage-collection pauses by kind, active handles and the live gauges
+ *      other modules maintain;
  *   2. log them as one structured line, so the trend before any incident is
  *      in the log rather than reconstructed from `docker stats` afterwards;
  *   3. warn once when the heap crosses HEAP_WARN_PERCENT;
@@ -90,6 +93,9 @@ export class ProcessVitalsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ProcessVitalsService.name);
   private timer?: ReturnType<typeof setInterval>;
   private loopDelay?: IntervalHistogram;
+  private gcObserver?: PerformanceObserver;
+  /** Public so tests can feed collections without a real GC. */
+  readonly gc = new GcWindow();
   private state: HeapState = { ...INITIAL_HEAP_STATE };
   private exitRequested = false;
   private rssLimit: number | undefined;
@@ -109,6 +115,17 @@ export class ProcessVitalsService implements OnModuleInit, OnModuleDestroy {
     }
     this.loopDelay = monitorEventLoopDelay({ resolution: 20 });
     this.loopDelay.enable();
+    try {
+      this.gcObserver = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          this.gc.record(gcKind((entry as { detail?: { kind?: unknown } }).detail?.kind), entry.duration);
+        }
+      });
+      this.gcObserver.observe({ entryTypes: ['gc'] });
+    } catch (err) {
+      // Diagnostics only: a runtime without GC entries still gets its vitals.
+      this.logger.warn(`GC observer not available: ${(err as Error)?.message ?? err}`);
+    }
     this.rssLimit = this.collector.rssLimit();
 
     const limit = this.collector.heapLimit();
@@ -128,6 +145,7 @@ export class ProcessVitalsService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
     this.loopDelay?.disable();
+    this.gcObserver?.disconnect();
   }
 
   /** One tick. Never throws: a diagnostics failure must not become an outage. */
@@ -176,6 +194,7 @@ export class ProcessVitalsService implements OnModuleInit, OnModuleDestroy {
       activeResources: resources.length,
       activeByType: byType,
       eventLoop: loop,
+      gc: this.gc.snapshotAndReset(),
       gauges: processGauges.snapshot(),
     };
     // An object message: nestjs-pino merges it into the JSON line, so every

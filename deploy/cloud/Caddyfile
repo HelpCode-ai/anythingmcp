@@ -41,14 +41,31 @@
 	}
 }
 
+# Idle upstream connections are dropped after 55 s, before the app drops
+# them itself: the backend at 65 s (keepAliveTimeout, main.ts), the frontend
+# at 65 s (KEEP_ALIVE_TIMEOUT, docker-compose.cloud.yml). With Caddy's
+# default of 2 minutes the app closed first, and a POST sent on a connection
+# it had just closed came back as a 502 "connection reset by peer" (the
+# uptime probe's /mcp/demo call on 2026-12-06 07:36 UTC, right after a long
+# GC pause had let the backend's idle timers expire all at once).
+(upstream_keepalive) {
+	transport http {
+		keepalive 55s
+	}
+}
+
 (backend) {
 	@blue vars amcp_colour blue
 	@green vars amcp_colour green
 	handle @blue {
-		reverse_proxy backend-blue:4000
+		reverse_proxy backend-blue:4000 {
+			import upstream_keepalive
+		}
 	}
 	handle @green {
-		reverse_proxy backend-green:4000
+		reverse_proxy backend-green:4000 {
+			import upstream_keepalive
+		}
 	}
 	handle {
 		respond "No live release selected" 503
@@ -59,10 +76,14 @@
 	@blue vars amcp_colour blue
 	@green vars amcp_colour green
 	handle @blue {
-		reverse_proxy frontend-blue:3000
+		reverse_proxy frontend-blue:3000 {
+			import upstream_keepalive
+		}
 	}
 	handle @green {
-		reverse_proxy frontend-green:3000
+		reverse_proxy frontend-green:3000 {
+			import upstream_keepalive
+		}
 	}
 	handle {
 		respond "No live release selected" 503
@@ -233,6 +254,7 @@
 				header_up -X-Forwarded-For
 				header_up -X-Real-IP
 				header_up -Forwarded
+				import upstream_keepalive
 			}
 		}
 		handle @green {
@@ -240,6 +262,7 @@
 				header_up -X-Forwarded-For
 				header_up -X-Real-IP
 				header_up -Forwarded
+				import upstream_keepalive
 			}
 		}
 		handle {
