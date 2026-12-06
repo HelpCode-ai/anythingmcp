@@ -525,9 +525,14 @@ export class RestEngine {
             // placeholders that had nothing to substitute: that is the usual
             // cause and the only part that is safe to repeat.
             const missing = missingTemplateParams(template, templateParams);
-            const hint = missing.length
-              ? ` No value was supplied for ${missing.map((m) => `\`\${${m}}\``).join(', ')}, which is the usual cause.`
-              : '';
+            const settings = unresolvedSettings(template);
+            const hint =
+              (missing.length
+                ? ` No value was supplied for ${missing.map((m) => `\`\${${m}}\``).join(', ')}, which is the usual cause.`
+                : '') +
+              (settings.length
+                ? ` The connector setting${settings.length > 1 ? 's' : ''} ${settings.map((s) => `\`${s}\``).join(', ')} ${settings.length > 1 ? 'have' : 'has'} no value: fill ${settings.length > 1 ? 'them' : 'it'} in on the connector page.`
+                : '');
             throw new Error(
               `bodyTemplate produced invalid JSON after interpolation (${jsonParseErrorKind(e)}).${hint}`,
             );
@@ -2782,6 +2787,17 @@ function missingTemplateParams(
     referenced.add(match[1]);
   }
   return [...referenced].filter((name) => params[name] === undefined);
+}
+
+/**
+ * Connector settings (`{{NAME}}`) still in a bodyTemplate after the env vars
+ * were applied: interpolation keeps the placeholder of a setting that is
+ * missing, or empty in a bare JSON slot. Names only, never values.
+ */
+function unresolvedSettings(template: string): string[] {
+  const names = new Set<string>();
+  for (const m of template.matchAll(/\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g)) names.add(m[1]);
+  return [...names];
 }
 
 /**

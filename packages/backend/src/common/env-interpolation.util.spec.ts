@@ -130,6 +130,23 @@ describe('EnvInterpolation', () => {
       const set = interpolateConnectorConfig({ baseUrl: 'https://api.example.com' }, mapping, { ...envVars, XERO_TENANT_ID: 'tenant-1' });
       expect(set.endpointMapping.headers!['xero-tenant-id']).toBe('tenant-1');
     });
+
+    it('keeps the placeholder of an empty setting in a bare JSON body slot', () => {
+      // Odoo JSON-RPC: `"args":["{{ODOO_DB}}",{{ODOO_UID}},...]`. An empty
+      // ODOO_UID rendered `["db",,"key"]`, a parse error that named nothing.
+      const mapping = {
+        method: 'POST',
+        path: '/jsonrpc',
+        bodyTemplate: '{"args":["{{ODOO_DB}}",{{ODOO_UID}},"{{ODOO_KEY}}"],"note":"{{ODOO_NOTE}}"}',
+      };
+      const vars = { ODOO_DB: 'db', ODOO_UID: '', ODOO_KEY: 'k"1', ODOO_NOTE: '' };
+      const empty = interpolateConnectorConfig({ baseUrl: 'https://erp.example.com' }, mapping, vars);
+      expect(empty.endpointMapping.bodyTemplate).toBe(
+        '{"args":["db",{{ODOO_UID}},"k\\"1"],"note":""}',
+      );
+      const set = interpolateConnectorConfig({ baseUrl: 'https://erp.example.com' }, mapping, { ...vars, ODOO_UID: '7' });
+      expect(JSON.parse(set.endpointMapping.bodyTemplate!)).toEqual({ args: ['db', 7, 'k"1'], note: '' });
+    });
   });
 
   // ── ReDoS regression ──────────────────────────────────────────────────────

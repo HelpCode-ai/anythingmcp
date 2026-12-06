@@ -185,16 +185,52 @@ export function interpolateConnectorConfig(
       // the document. Without this, {{VAR}} (and {{amcp.*}}) silently reached
       // the target system unresolved.
       bodyTemplate: endpointMapping.bodyTemplate
-        ? interpolateString(endpointMapping.bodyTemplate, envVars, {
-            ...options,
-            ...(xmlBody ? { xmlEscape: true } : { jsonEscape: true }),
-          })
+        ? xmlBody
+          ? interpolateString(endpointMapping.bodyTemplate, envVars, {
+              ...options,
+              xmlEscape: true,
+            })
+          : interpolateJsonBodyTemplate(endpointMapping.bodyTemplate, envVars, options)
         : undefined,
       headers: endpointMapping.headers
         ? interpolateToolHeaders(endpointMapping.headers, envVars, options)
         : undefined,
     },
   };
+}
+
+/**
+ * A JSON bodyTemplate, interpolated with JSON escaping, except that a
+ * variable set to an empty string in a bare (unquoted) slot keeps its
+ * placeholder. `[{{ODOO_UID}}, ...]` with an empty setting would become
+ * `[, ...]`: invalid JSON either way, but the placeholder lets the engine
+ * name the setting that needs a value instead of a bare parse error.
+ */
+function interpolateJsonBodyTemplate(
+  template: string,
+  envVars: Record<string, string>,
+  options?: InterpolateOptions,
+): string {
+  const jsonOptions = { ...options, jsonEscape: true };
+  const keepEmpty = new Set(
+    Object.keys(envVars ?? {}).filter((k) => typeof envVars[k] === 'string' && envVars[k].trim() === ''),
+  );
+  if (keepEmpty.size === 0) return interpolateString(template, envVars, jsonOptions);
+  return template.replace(VAR_PATTERN, (match, varName, offset: number) => {
+    if (keepEmpty.has(varName.trim()) && isBareJsonSlot(template, offset, match.length)) return match;
+    return interpolateString(match, envVars, jsonOptions);
+  });
+}
+
+/** True when the placeholder at `offset` is not inside a JSON string. */
+function isBareJsonSlot(template: string, offset: number, length: number): boolean {
+  let before = offset - 1;
+  while (before >= 0 && /\s/.test(template[before])) before--;
+  let after = offset + length;
+  while (after < template.length && /\s/.test(template[after])) after++;
+  const prev = before >= 0 ? template[before] : '';
+  const next = after < template.length ? template[after] : '';
+  return /[:,[]/.test(prev) && /[,\]}]/.test(next);
 }
 
 /** A value that is exactly one `{{VAR}}` placeholder. */

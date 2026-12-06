@@ -2480,6 +2480,12 @@ describe('RestEngine — bodyTemplate that will not parse', () => {
     expect(err.message).not.toMatch(/No value was supplied/);
   });
 
+  it('names a connector setting that has no value', async () => {
+    const err: any = await call('{"args":["db",{{ODOO_UID}},"${model}"]}', { model: 'res.partner' }).catch((e) => e);
+    expect(err.message).toMatch(/The connector setting `ODOO_UID` has no value/);
+    expect(err.message).not.toMatch(/No value was supplied/);
+  });
+
   it('never repeats a rendered value, which may be a credential', async () => {
     const err: any = await call('{"t": "${token}",,}', {
       token: 'super-secret',
