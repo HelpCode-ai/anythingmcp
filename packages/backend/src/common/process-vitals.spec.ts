@@ -1,5 +1,7 @@
 import {
   evaluateHeap,
+  gcKind,
+  GcWindow,
   heapStatus,
   HeapPolicy,
   INITIAL_HEAP_STATE,
@@ -227,6 +229,26 @@ describe('ProcessGauges', () => {
   });
 });
 
+describe('GcWindow', () => {
+  it('counts collections by kind, keeps the longest, and starts over after a snapshot', () => {
+    const gc = new GcWindow();
+    gc.record('major', 1200.4);
+    gc.record('major', 8100.2);
+    gc.record('minor', 3.2);
+    gc.record('minor', NaN);
+    gc.record('minor', -1);
+    expect(gc.snapshotAndReset()).toEqual({
+      major: { count: 2, totalMs: 9301, maxMs: 8100 },
+      minor: { count: 1, totalMs: 3, maxMs: 3 },
+    });
+    expect(gc.snapshotAndReset()).toEqual({});
+  });
+
+  it('maps perf_hooks GC kinds', () => {
+    expect([1, 4, 8, 16, undefined].map(gcKind)).toEqual(['minor', 'major', 'incremental', 'other', 'other']);
+  });
+});
+
 describe('ProcessVitalsService.tick', () => {
   function service(samples: Array<{ heapPct: number; rss?: number }>, overrides: Partial<HeapPolicy> = {}) {
     const svc = new ProcessVitalsService();
@@ -267,6 +289,20 @@ describe('ProcessVitalsService.tick', () => {
     expect(typeof line.vitals.rssPercent).toBe('number');
     expect(line.vitals.activeByType).toEqual({ TCPSocketWrap: 2, Timeout: 1 });
     expect(typeof line.vitals.gauges).toBe('object');
+    expect(line.vitals.gc).toEqual({});
+  });
+
+  it('reports the GC pauses of the interval once', async () => {
+    const { svc, log } = service([{ heapPct: 40 }]);
+    svc.gc.record('major', 1500);
+    svc.gc.record('minor', 4);
+    await svc.tick();
+    await svc.tick();
+    expect(log.log.mock.calls[0][0].vitals.gc).toEqual({
+      major: { count: 1, totalMs: 1500, maxMs: 1500 },
+      minor: { count: 1, totalMs: 4, maxMs: 4 },
+    });
+    expect(log.log.mock.calls[1][0].vitals.gc).toEqual({});
   });
 
   it('pauses to flush the log before writing the snapshot, writes once, and requests exit once', async () => {

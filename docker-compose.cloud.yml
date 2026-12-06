@@ -67,6 +67,12 @@ x-backend: &backend
     # .env when the host has the RAM to back it — roughly half of total is a
     # safe ceiling, since postgres, redis, motis and caddy share the box.
     - NODE_MAX_OLD_SPACE_MB=${NODE_MAX_OLD_SPACE_MB:-2048}
+    # V8 semi-space (young generation) in MB, read by start.sh; 0 keeps V8's
+    # default of 16. 64 keeps the garbage of a tool call out of the old
+    # space, so the old-space collections that stall the event loop come
+    # less often (reasoning in start.sh). The `gc` block of the vitals log
+    # line shows the effect.
+    - NODE_MAX_SEMI_SPACE_MB=${NODE_MAX_SEMI_SPACE_MB:-64}
     # Heap guard (packages/backend/src/common/process-vitals.ts; every var
     # documented in .env.example). The snapshot stays OFF here: on a heap
     # this size V8's snapshot builder is what pushed RSS into the cgroup

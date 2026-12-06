@@ -62,7 +62,20 @@ REPORT_FLAGS=""
 if node --report-exclude-env -e 0 >/dev/null 2>&1; then
   REPORT_FLAGS="--report-on-fatalerror --report-exclude-env --report-compact --report-directory=${HEAP_SNAPSHOT_DIR:-/tmp}"
 fi
-BACKEND_CMD="node --max-old-space-size=${NODE_MAX_OLD_SPACE_MB:-2048} ${REPORT_FLAGS} dist/src/main.js"
+# Young generation. V8's default semi-space (16 MB) fills several times a
+# second under load, so objects that live only as long as one tool call (a
+# second or two) survive two scavenges and are promoted to the old space,
+# which then needs frequent stop-the-world collections: on Cloud, 1-2 s every
+# few minutes with a 4 GB heap, up to 8 s with 6 GB (2026-12-06). A larger
+# semi-space lets request garbage die young. Opt-in via NODE_MAX_SEMI_SPACE_MB
+# (MB, digits only); unset or 0 keeps V8's default. Costs about three times
+# its value in RSS.
+SEMI_SPACE_FLAG=""
+case "${NODE_MAX_SEMI_SPACE_MB:-}" in
+  ''|0|*[!0-9]*) ;;
+  *) SEMI_SPACE_FLAG="--max-semi-space-size=${NODE_MAX_SEMI_SPACE_MB}" ;;
+esac
+BACKEND_CMD="node --max-old-space-size=${NODE_MAX_OLD_SPACE_MB:-2048} ${SEMI_SPACE_FLAG} ${REPORT_FLAGS} dist/src/main.js"
 
 case "$MODE" in
   backend)
