@@ -687,19 +687,24 @@
             "description": "exakter Code"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Teil des Platznamens"
           },
           "parent_id": {
-            "type": "integer"
+            "type": "integer",
+            "description": "nur Unterplätze dieses übergeordneten Lagerplatzes (id)"
           },
           "location_type": {
-            "type": "string"
+            "type": "string",
+            "description": "Lagerplatztyp, z. B. shelf, bin, zone"
           },
           "is_active": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "true = nur aktive, false = nur deaktivierte Plätze"
           },
           "page": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Seite, beginnend bei 1"
           },
           "limit": {
             "type": "integer",
@@ -737,16 +742,20 @@
             "description": "inbound/inventory brauchen Ziel, outbound braucht Quelle, transfer beides"
           },
           "product_sku": {
-            "type": "string"
+            "type": "string",
+            "description": "Artikelnummer (SKU)"
           },
           "quantity": {
-            "type": "number"
+            "type": "number",
+            "description": "Menge, größer 0"
           },
           "from_location_id": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Quell-Lagerplatz (id aus inventory_locations_list)"
           },
           "to_location_id": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Ziel-Lagerplatz (id aus inventory_locations_list)"
           },
           "from_location_code": {
             "type": "string",
@@ -757,10 +766,12 @@
             "description": "statt to_location_id"
           },
           "notes": {
-            "type": "string"
+            "type": "string",
+            "description": "freier Buchungshinweis"
           },
           "lot_number": {
-            "type": "string"
+            "type": "string",
+            "description": "Charge/Los, falls der Artikel chargengeführt ist"
           },
           "best_before": {
             "type": "string",
@@ -793,19 +804,24 @@
         "type": "object",
         "properties": {
           "from_location_id": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Quell-Lagerplatz (id aus inventory_locations_list)"
           },
           "to_location_id": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Ziel-Lagerplatz (id aus inventory_locations_list)"
           },
           "from_location_code": {
-            "type": "string"
+            "type": "string",
+            "description": "Quell-Lagerplatz per Code, statt from_location_id"
           },
           "to_location_code": {
-            "type": "string"
+            "type": "string",
+            "description": "Ziel-Lagerplatz per Code, statt to_location_id"
           },
           "notes": {
-            "type": "string"
+            "type": "string",
+            "description": "freier Buchungshinweis"
           },
           "items": {
             "type": "array",
@@ -823,7 +839,8 @@
                 "product_sku",
                 "quantity"
               ]
-            }
+            },
+            "description": "Artikel mit product_sku und quantity"
           }
         },
         "required": [
@@ -915,16 +932,20 @@
               "pick",
               "return",
               "ship"
-            ]
+            ],
+            "description": "Bewegungsart filtern"
           },
           "product_sku": {
-            "type": "string"
+            "type": "string",
+            "description": "Artikelnummer (SKU)"
           },
           "location_id": {
-            "type": "integer"
+            "type": "integer",
+            "description": "nur dieser Lagerplatz (id)"
           },
           "location_code": {
-            "type": "string"
+            "type": "string",
+            "description": "nur dieser Lagerplatz (Code), statt location_id"
           },
           "from_date": {
             "type": "string",
@@ -935,10 +956,12 @@
             "description": "YYYY-MM-DD"
           },
           "page": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Seite, beginnend bei 1"
           },
           "limit": {
-            "type": "integer"
+            "type": "integer",
+            "description": "max. 100, Standard 50"
           }
         },
         "additionalProperties": true
@@ -965,7 +988,8 @@
             "description": "Pfad-Parameter"
           },
           "notes": {
-            "type": "string"
+            "type": "string",
+            "description": "freier Buchungshinweis"
           }
         },
         "required": [
@@ -1032,13 +1056,16 @@
             "description": "exakte SKU"
           },
           "location_id": {
-            "type": "integer"
+            "type": "integer",
+            "description": "nur dieser Lagerplatz (id)"
           },
           "location_code": {
-            "type": "string"
+            "type": "string",
+            "description": "nur dieser Lagerplatz (Code), statt location_id"
           },
           "page": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Seite, beginnend bei 1"
           },
           "limit": {
             "type": "integer",

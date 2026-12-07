@@ -4,6 +4,7 @@ import * as ablefy from './de/ablefy.json';
 import * as afterbuy from './de/afterbuy.json';
 import * as apaleo from './de/apaleo.json';
 import * as autodoc from './de/autodoc.json';
+import * as beeunity from './de/beeunity.json';
 import * as billbee from './de/billbee.json';
 import * as billomat from './de/billomat.json';
 import * as buchhaltungsbutler from './de/buchhaltungsbutler.json';
@@ -1301,6 +1302,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   afterbuy as unknown as AdapterDefinition,
   apaleo as unknown as AdapterDefinition,
   autodoc as unknown as AdapterDefinition,
+  beeunity as unknown as AdapterDefinition,
   billbee as unknown as AdapterDefinition,
   billomat as unknown as AdapterDefinition,
   buchhaltungsbutler as unknown as AdapterDefinition,
