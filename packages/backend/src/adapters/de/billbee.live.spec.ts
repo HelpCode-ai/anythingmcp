@@ -1,3 +1,5 @@
+import { existsSync } from 'fs';
+import { join } from 'path';
 import * as adapter from './billbee.json';
 import { RestEngine } from '../../connectors/engines/rest.engine';
 import { OAuth2TokenService } from '../../connectors/engines/oauth2-token.service';
@@ -32,6 +34,12 @@ describe('billbee adapter — static spec conformance', () => {
     };
     tools: Array<{ name: string; endpointMapping: { method: string; path: string } }>;
   };
+
+  it('has its logo in the frontend (the icon was a 404 on every connector list)', () => {
+    const icon = (adapter as unknown as { icon: string }).icon;
+    expect(icon).toBe('billbee');
+    expect(existsSync(join(__dirname, '../../../../frontend/public/logos/connectors', `${icon}.svg`))).toBe(true);
+  });
 
   it('targets the Billbee REST API base URL (api.billbee.io, not app.billbee.io)', () => {
     expect(a.connector.baseUrl).toBe('https://api.billbee.io/api/v1');
