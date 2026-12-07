@@ -74,6 +74,28 @@ The `service.version` value now comes from `APP_VERSION` (resolved from `package
 
 Auth: standard `OTEL_EXPORTER_OTLP_HEADERS` (e.g. `authorization=Bearer …`).
 
+### Tool-call spans
+
+Every MCP tool call gets its own span, following the OpenTelemetry MCP
+semantic conventions: `tools/call {tool}` (kind `SERVER`), with the upstream
+HTTP request as its child span. Its attributes are fixed and contain no data
+of the call:
+
+| Attribute | Value |
+|---|---|
+| `mcp.method.name` | `tools/call` |
+| `gen_ai.operation.name` | `execute_tool` |
+| `gen_ai.tool.name` | the tool name |
+| `anythingmcp.organization.id`, `anythingmcp.mcp_server.id` | ids of the workspace and the MCP server |
+| `anythingmcp.connector.id`, `anythingmcp.connector.type` | the connector the tool belongs to |
+| `anythingmcp.tool.status` | `success` or `error` |
+| `anythingmcp.upstream.status_code` | the upstream HTTP status of a failed call |
+| `error.type` | `tool_error`, or the error's code or class name |
+
+Parameter values, response bodies, URLs (with their query strings), headers
+and error messages are never added; a failed call is described by
+`error.type` only (`packages/backend/src/mcp-server/tool-call-span.ts`).
+
 Suggested collectors:
 - Self-hosted: Tempo + Grafana, or Jaeger.
 - Managed: Honeycomb, Lightstep, Datadog APM (via OTLP receiver).

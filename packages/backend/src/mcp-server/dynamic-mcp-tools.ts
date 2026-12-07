@@ -63,6 +63,7 @@ import { egressIps } from '../connectors/egress';
 import { envVarsForMcpTool, resolveMcpFixedArguments } from '../connectors/mcp-connector-config.util';
 import { processGauges } from '../common/process-vitals';
 import { recordToolCall } from '../common/metrics';
+import { annotateToolCallSpan, withToolCallSpan } from './tool-call-span';
 import { applyEnvDefaults, applySchemaDefaults } from '../common/schema-defaults.util';
 import { applyEnvAllowlist, applyEnvAllowlistResponse } from '../common/env-allowlist.util';
 import { renderStaticResponse } from '../connectors/static-response.util';
@@ -334,6 +335,14 @@ export class DynamicMcpTools {
     upstreamStatus?: number,
   ): void {
     const resultBytes = renderedText ? Buffer.byteLength(renderedText) : 0;
+    // The OpenTelemetry span of this call (tool-call-span.ts): ids and the
+    // outcome only, never a value, a body, a URL or a header.
+    annotateToolCallSpan({
+      connectorId: tool.connectorId,
+      connectorType: tool.connectorType,
+      status,
+      upstreamStatus,
+    });
     recordToolCall({
       connectorType: tool.connectorType,
       status: status === 'SUCCESS' ? 'success' : 'error',
@@ -439,8 +448,22 @@ export class DynamicMcpTools {
    *
    * Every call first passes the per-workspace limits (workspace-call-limits.ts):
    * counted in `dry-run`, refused only in `on`.
+   *
+   * Each call runs in a `tools/call {tool}` OpenTelemetry span when OTLP is
+   * configured (tool-call-span.ts, #990); otherwise the span is a no-op.
    */
   async executeTool(
+    toolName: string,
+    params: Record<string, unknown>,
+    context?: ExecuteToolContext,
+  ): Promise<ExecuteToolResult> {
+    return withToolCallSpan(
+      { toolName, organizationId: context?.organizationId, mcpServerId: context?.mcpServerId },
+      () => this.executeToolAdmitted(toolName, params, context),
+    );
+  }
+
+  private async executeToolAdmitted(
     toolName: string,
     params: Record<string, unknown>,
     context?: ExecuteToolContext,
