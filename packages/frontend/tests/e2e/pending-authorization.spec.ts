@@ -157,23 +157,37 @@ test.describe('pending-authorization helpers', () => {
     expect(Array.from(displayClientName('😀'.repeat(60))!)).toHaveLength(CLIENT_NAME_MAX);
   });
 
-  test('a question that takes too long is aborted with a named reason and gives null', async () => {
+  test('a question that takes too long gives null and is never aborted', async () => {
     const realFetch = globalThis.fetch;
-    let reason: unknown;
-    globalThis.fetch = ((_input: unknown, init?: { signal?: AbortSignal }) =>
-      new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => {
-          reason = init.signal!.reason;
-          reject(init.signal!.reason);
-        });
-      })) as typeof fetch;
+    let signal: AbortSignal | undefined | null = null;
+    let answer: ((r: Response) => void) | undefined;
+    globalThis.fetch = ((_input: unknown, init?: { signal?: AbortSignal }) => {
+      signal = init?.signal;
+      return new Promise<Response>((resolve) => {
+        answer = resolve;
+      });
+    }) as typeof fetch;
     try {
       expect(await fetchPendingAuthorization(10)).toBeNull();
+      // No abort signal: an aborted request is what Sentry reported as an
+      // unhandled error (CLOUD-FRONTEND-Y / -10 / -14).
+      expect(signal).toBeUndefined();
+      // A late answer is ignored and rejects nothing.
+      answer?.(new Response(JSON.stringify({ pending: true, step: 'allow' }), { status: 200 }));
     } finally {
       globalThis.fetch = realFetch;
     }
-    expect(reason).toBeInstanceOf(DOMException);
-    expect((reason as DOMException).name).toBe('TimeoutError');
+  });
+
+  test('an answer within the time is used', async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ pending: true, client: 'Claude', step: 'continue' }), { status: 200 })) as typeof fetch;
+    try {
+      expect(await fetchPendingAuthorization(1000)).toEqual({ client: 'Claude', step: 'continue' });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 
   test('the sign-up names only the assistants it knows', () => {

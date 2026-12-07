@@ -59,28 +59,38 @@ export function pendingAuthorizationPath(step: PendingAuthorizationStep): '/auth
   return step === 'continue' ? '/callback' : '/auth/login';
 }
 
-/** Asks the backend; null when nothing is waiting or the question failed. */
+/**
+ * Asks the backend; null when nothing is waiting, the question failed, or no
+ * answer came within `timeoutMs`.
+ *
+ * The request is never aborted: a late answer is simply ignored. Aborting it
+ * made Sentry's fetch instrumentation report the abort as an unhandled error
+ * although this function caught it, first as "signal is aborted without
+ * reason" (CLOUD-FRONTEND-Y / -10), then with a named reason as
+ * "GET /auth/pending timed out" (CLOUD-FRONTEND-14).
+ */
 export async function fetchPendingAuthorization(timeoutMs = 5000): Promise<PendingAuthorization | null> {
-  const controller = typeof AbortController === 'undefined' ? null : new AbortController();
-  // Abort with a named reason: a bare abort() rejects with "signal is aborted
-  // without reason", which Sentry's fetch instrumentation reported as an
-  // unhandled error (CLOUD-FRONTEND-Y / -10) although this function catches it.
-  const timer = controller
-    ? setTimeout(() => controller.abort(new DOMException('GET /auth/pending timed out', 'TimeoutError')), timeoutMs)
-    : null;
+  const ask = (async (): Promise<PendingAuthorization | null> => {
+    try {
+      const response = await fetch('/auth/pending', {
+        headers: { Accept: 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (response.status !== 200) return null;
+      return parsePendingAuthorization(await response.json());
+    } catch {
+      return null;
+    }
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const giveUp = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
   try {
-    const response = await fetch('/auth/pending', {
-      headers: { Accept: 'application/json' },
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal: controller?.signal,
-    });
-    if (response.status !== 200) return null;
-    return parsePendingAuthorization(await response.json());
-  } catch {
-    return null;
+    return await Promise.race([ask, giveUp]);
   } finally {
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 
