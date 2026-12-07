@@ -919,7 +919,7 @@
     },
     {
       "name": "mercado_libre_get_items",
-      "description": "Read up to 20 listings in one call (items multiget). Returns one entry per id with a code (200, 404, ...) and a body holding the listing. Pass attributes to get only the fields you need, e.g. id,title,price,available_quantity,sold_quantity,status. Use instead of many mercado_libre_get_item calls.",
+      "description": "Read up to 20 listings in one call (items bulk). Returns one entry per id with its status code (200, 404, ...) and a body holding the listing. Pass attributes to get only the fields you need, e.g. id,title,price,available_quantity,sold_quantity,status. Use instead of many mercado_libre_get_item calls.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -938,7 +938,7 @@
       },
       "endpointMapping": {
         "method": "GET",
-        "path": "/items",
+        "path": "/items/bulk",
         "queryParams": {
           "ids": "$ids",
           "attributes": "$attributes"

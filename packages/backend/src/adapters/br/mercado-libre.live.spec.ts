@@ -287,7 +287,7 @@ describe('mercado-libre adapter: static spec conformance', () => {
 });
 
 const SELLER_TOOLS: Array<[string, Record<string, unknown>, string, string]> = [
-  ['mercado_libre_get_items', { ids: 'MLB1,MLB2', attributes: 'id,price' }, 'GET', '/items'],
+  ['mercado_libre_get_items', { ids: 'MLB1,MLB2', attributes: 'id,price' }, 'GET', '/items/bulk'],
   ['mercado_libre_get_order', { order_id: '2000001' }, 'GET', '/orders/2000001'],
   ['mercado_libre_get_shipment_costs', { shipment_id: '4000001' }, 'GET', '/shipments/4000001/costs'],
   ['mercado_libre_get_free_shipping_cost', { user_id: '123', item_id: 'MLB1' }, 'GET', '/users/123/shipping_options/free'],
