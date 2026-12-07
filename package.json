@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "concurrently": "^9.2.5"
   },
   "dependencies": {
