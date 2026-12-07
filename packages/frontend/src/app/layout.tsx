@@ -72,7 +72,9 @@ export const metadata: Metadata = {
       { url: '/icon-192.png', type: 'image/png', sizes: '192x192' },
       { url: '/icon-512.png', type: 'image/png', sizes: '512x512' },
     ],
-    apple: '/apple-icon.svg',
+    // iOS takes a PNG only; Next does not serve an SVG apple-icon from
+    // src/app either, so the old /apple-icon.svg was a 404.
+    apple: { url: '/apple-icon.png', type: 'image/png', sizes: '180x180' },
   },
 };
 
