@@ -78,14 +78,15 @@
     },
     {
       "name": "gads_list_accessible_customers",
-      "description": "List the Google Ads accounts the authorised Google user can access directly, as resource names ('customers/1234567890'). Call this first. Accounts reachable only through a manager (MCC) account are not listed here: use gads_list_client_accounts on the manager.",
+      "description": "List the Google Ads accounts the authorised Google user can access directly, as resource names ('customers/1234567890'). Call this first. Accounts reachable only through a manager (MCC) account are not listed here: use gads_list_client_accounts on the manager. When the connector is limited to some accounts (GOOGLE_ADS_CUSTOMER_IDS), only those are listed.",
       "parameters": {
         "type": "object",
         "properties": {}
       },
       "endpointMapping": {
         "method": "GET",
-        "path": "/customers:listAccessibleCustomers"
+        "path": "/customers:listAccessibleCustomers",
+        "envAllowlistResponse": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "items": "resourceNames", "normalize": "digits" }
       }
     },
     {
@@ -118,7 +119,7 @@
     },
     {
       "name": "gads_list_client_accounts",
-      "description": "List the accounts under a manager (MCC) account: id, name, depth in the hierarchy, whether each is itself a manager, currency, time zone and status. Pass the MANAGER's id as customer_id. Level 0 is the manager itself.",
+      "description": "List the accounts under a manager (MCC) account: id, name, depth in the hierarchy, whether each is itself a manager, currency, time zone and status. Pass the MANAGER's id as customer_id. Level 0 is the manager itself. When the connector is limited to some accounts (GOOGLE_ADS_CUSTOMER_IDS), only those rows are returned.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -147,6 +148,7 @@
         "method": "POST",
         "path": "/customers/{customer_id}/googleAds:search",
         "envAllowlist": { "customer_id": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "normalize": "digits" } },
+        "envAllowlistResponse": { "variable": "GOOGLE_ADS_CUSTOMER_IDS", "items": "results", "key": "customerClient.id", "normalize": "digits" },
         "bodyMapping": {
           "query": "SELECT customer_client.id, customer_client.descriptive_name, customer_client.level, customer_client.manager, customer_client.currency_code, customer_client.time_zone, customer_client.status, customer_client.test_account, customer_client.hidden FROM customer_client WHERE customer_client.level <= ${max_level} ORDER BY customer_client.level, customer_client.descriptive_name LIMIT ${limit}"
         },

@@ -111,6 +111,8 @@ function isPlaceholderReferenced(envVar, adapter) {
   if ((adapter.tools || []).some((tool) => Object.values(tool?.endpointMapping?.envDefaults || {}).includes(envVar))) return true;
   // A tool parameter limited to the values the variable lists (envAllowlist).
   if ((adapter.tools || []).some((tool) => Object.values(tool?.endpointMapping?.envAllowlist || {}).some((rule) => (typeof rule === 'string' ? rule : rule?.variable) === envVar))) return true;
+  // A list tool cut to the entries the variable lists (envAllowlistResponse).
+  if ((adapter.tools || []).some((tool) => responseAllowlistEntries(tool).some((rule) => rule?.variable === envVar))) return true;
   // A bearer-token renewal names its optional variables instead of using
   // placeholders (see bearer-token-renewal.service.ts); configIdVar is the
   // Meta Unified Login configuration the sign-in reads (meta-login.util.ts).
@@ -769,6 +771,45 @@ function envAllowlistErrors(adapter, tool, base) {
 }
 
 /**
+ * `endpointMapping.envAllowlistResponse` cuts a list tool's answer to the
+ * entries a connector variable lists: `{ "variable": "GSC_SITE_URLS",
+ * "items": "siteEntry", "key": "siteUrl" }`, or a list of such rules. `items`
+ * is a dotted path to the array (`a[*].b` walks every element of `a`), `key` a
+ * dotted path inside each item (absent: the item itself). The variable must be
+ * one the adapter declares and never a secret
+ * (packages/backend/src/common/env-allowlist.util.ts).
+ */
+function responseAllowlistEntries(tool) {
+  const raw = tool?.endpointMapping?.envAllowlistResponse;
+  if (raw === undefined) return [];
+  return Array.isArray(raw) ? raw : [raw];
+}
+const RESPONSE_ITEMS_PATH = /^[^.[\]]+(\[\*\])?(\.[^.[\]]+(\[\*\])?)*$/;
+const RESPONSE_KEY_PATH = /^[^.[\]]+(\.[^.[\]]+)*$/;
+function envAllowlistResponseErrors(adapter, tool, base) {
+  if (tool.endpointMapping?.envAllowlistResponse === undefined) return [];
+  const rule = 'env-allowlist-response';
+  const errors = [];
+  const known = new Set([...declaredVars(adapter), ...Object.keys(adapter.derivedEnvVars ?? {})]);
+  const raw = tool.endpointMapping.envAllowlistResponse;
+  responseAllowlistEntries(tool).forEach((entry, i) => {
+    const at = `${base}.endpointMapping.envAllowlistResponse${Array.isArray(raw) ? `[${i}]` : ''}`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      errors.push(error(rule, at, 'envAllowlistResponse must be a rule object or a list of them', 'Use { "variable": "GSC_SITE_URLS", "items": "siteEntry", "key": "siteUrl" }.', 'tools'));
+      return;
+    }
+    const { variable, items, key, normalize, dropEmptyParents } = entry;
+    const secret = adapter.envVarMeta?.[variable]?.secret === true || adapter.envVarMeta?.[variable]?.kind === 'credential';
+    if (typeof variable !== 'string' || !known.has(variable) || secret) errors.push(error(rule, `${at}.variable`, `"${variable}" is not a non-secret variable of this adapter`, 'Name a setting the adapter declares in requiredEnvVars or optionalEnvVars; a secret is never used as an allowlist.', 'tools'));
+    if (typeof items !== 'string' || !RESPONSE_ITEMS_PATH.test(items) || items.endsWith('[*]')) errors.push(error(rule, `${at}.items`, `items must be a dotted path to the array to filter, not ${JSON.stringify(items)}`, 'Use "siteEntry", or "accountSummaries[*].propertySummaries" to walk every account.', 'tools'));
+    if (key !== undefined && (typeof key !== 'string' || !RESPONSE_KEY_PATH.test(key))) errors.push(error(rule, `${at}.key`, `key must be a dotted path inside each item, not ${JSON.stringify(key)}`, 'Use "siteUrl" or "customerClient.id", or leave it out to compare the item itself.', 'tools'));
+    if (normalize !== undefined && !ENV_ALLOWLIST_NORMALIZE.has(normalize)) errors.push(error(rule, `${at}.normalize`, `unknown normalize "${normalize}"`, `Use one of: ${[...ENV_ALLOWLIST_NORMALIZE].join(', ')}, or leave it out to compare exactly.`, 'tools'));
+    if (dropEmptyParents !== undefined && typeof dropEmptyParents !== 'boolean') errors.push(error(rule, `${at}.dropEmptyParents`, `dropEmptyParents must be true or false, not ${JSON.stringify(dropEmptyParents)}`, 'Set it to true to remove an element walked with [*] whose list ends up empty.', 'tools'));
+  });
+  return errors;
+}
+
+/**
  * The GraphQL engine (packages/backend/src/connectors/engines/graphql.engine.ts)
  * builds `variables` from exactly two places: `endpointMapping.queryParams`, one
  * flat entry per variable whose value is `"$param"` or a literal, or the whole
@@ -1218,6 +1259,7 @@ export function validateAdapter(adapter, file, region) {
     }
     errors.push(...envDefaultErrors(adapter, tool, base));
     errors.push(...envAllowlistErrors(adapter, tool, base));
+    errors.push(...envAllowlistResponseErrors(adapter, tool, base));
     if (adapter.connector?.type === 'GRAPHQL') errors.push(...graphqlVariableErrors(adapter, tool, base));
   }
   // Last, so existing warnings keep their order.
