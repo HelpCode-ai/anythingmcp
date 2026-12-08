@@ -56,12 +56,12 @@
       "token": "{{BEEUNITY_API_KEY}}:{{BEEUNITY_API_SECRET}}"
     },
     "config": {
-      "mcpToolPrefix": "beeunity_mcp_"
+      "mcpToolPrefix": "beeunity_"
     }
   },
   "tools": [
     {
-      "name": "beeunity_mcp_beeunity_context",
+      "name": "beeunity_context",
       "description": "START HIER: Firma, Key-Person, Scopes, verfügbare Bereiche und Arbeitsweise dieses MCP. Einmal pro Sitzung aufrufen.",
       "parameters": {
         "type": "object",
@@ -80,7 +80,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_beeunity_find_tools",
+      "name": "beeunity_find_tools",
       "description": "Passende Werkzeuge und Aktionen per Stichwort finden (Deutsch oder Englisch), z. B. \"Lagerauftrag anlegen\", \"Bestand Artikel\", \"einbuchen\". Liefert Werkzeugname, Aktion und Lese/Schreib-Art.",
       "parameters": {
         "type": "object",
@@ -111,7 +111,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_beeunity_describe_tool",
+      "name": "beeunity_describe_tool",
       "description": "Felder, Pflichtfelder und ein Beispiel-Aufruf für ein Werkzeug (optional nur eine Aktion). Vor jedem Schreibaufruf nutzen.",
       "parameters": {
         "type": "object",
@@ -142,7 +142,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_beeunity_lookup",
+      "name": "beeunity_lookup",
       "description": "Lagerplatz (Code/Name → id) oder Artikel (SKU/Titel → SKU, Bestand je Platz) nachschlagen. Meldet, ob der Treffer eindeutig ist. Nutzt die Lese-Werkzeuge dieses Keys.",
       "parameters": {
         "type": "object",
@@ -182,7 +182,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_beeunity_glossary",
+      "name": "beeunity_glossary",
       "description": "Was meint die Kundin bzw. der Kunde mit einem Begriff oder einer Abkürzung (z. B. \"BB\", \"Versandstrategie\", \"Packstation\")? Liefert Bedeutung in beeUnity, Verwechslungsgefahr, passende Werkzeuge und Hilfeartikel. Ohne term: alle Begriffe.",
       "parameters": {
         "type": "object",
@@ -206,7 +206,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_beeunity_help",
+      "name": "beeunity_help",
       "description": "beeUnity-Hilfeartikel suchen (q) oder lesen (slug). Für Erklärungen, Klickwege und Tipps an die Kundin bzw. den Kunden; Antwort enthält den Link zum Artikel.",
       "parameters": {
         "type": "object",
@@ -238,7 +238,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_automations_automations_agent_get",
+      "name": "beeunity_automations_automations_agent_get",
       "description": "Automationen – lesen. Automationen aus Kundensprache bauen: Knotenkatalog lesen, Ablauf (graph) zusammensetzen, prüfen, ohne Ausführung testen und als Entwurf speichern. Ablauf: catalog ? (catalog mit types) ? validate ? test ? create. Ohne Scope automations.automations.activate wird immer als Entwurf (is_active = false) gespeichert. Aktionen: list, get, catalog, lists, templates, template, samples. Felder je Aktion: beeunity_describe_tool.",
       "parameters": {
         "type": "object",
@@ -299,7 +299,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_automations_automations_agent_post",
+      "name": "beeunity_automations_automations_agent_post",
       "description": "Automationen – schreiben (ändert Daten). Automationen aus Kundensprache bauen: Knotenkatalog lesen, Ablauf (graph) zusammensetzen, prüfen, ohne Ausführung testen und als Entwurf speichern. Ablauf: catalog ? (catalog mit types) ? validate ? test ? create. Ohne Scope automations.automations.activate wird immer als Entwurf (is_active = false) gespeichert. Aktionen: validate, test, create, update, create_from_template. Felder je Aktion: beeunity_describe_tool. Lesen über automations.automations-agent.get.",
       "parameters": {
         "type": "object",
@@ -378,7 +378,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_automations_automations_runs_get",
+      "name": "beeunity_automations_automations_runs_get",
       "description": "Automations-Läufe – lesen. Automations-Läufe Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -402,7 +402,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_automations_automations_get",
+      "name": "beeunity_automations_automations_get",
       "description": "Automationen – lesen. Rohzugriff auf Automationen wie im Editor. Für Agenten besser automations.automations-agent.get / automations.automations-agent.post (Katalog, Prüfung, Testlauf, Entwurfsschutz). Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -426,7 +426,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_automations_automations_post",
+      "name": "beeunity_automations_automations_post",
       "description": "Automationen – schreiben (ändert Daten). Rohzugriff auf Automationen wie im Editor. Für Agenten besser automations.automations-agent.get / automations.automations-agent.post (Katalog, Prüfung, Testlauf, Entwurfsschutz). Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über automations.automations.get.",
       "parameters": {
         "type": "object",
@@ -451,7 +451,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_basic_email_templates_get",
+      "name": "beeunity_basic_email_templates_get",
       "description": "E-Mail-Vorlagen – lesen. E-Mail-Vorlagen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -475,7 +475,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_basic_email_templates_post",
+      "name": "beeunity_basic_email_templates_post",
       "description": "E-Mail-Vorlagen – schreiben (ändert Daten). E-Mail-Vorlagen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über basic.email-templates.get.",
       "parameters": {
         "type": "object",
@@ -500,7 +500,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_basic_integration_status_get",
+      "name": "beeunity_basic_integration_status_get",
       "description": "Integrationsstatus – lesen. Integrationsstatus Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -524,7 +524,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_basic_number_ranges_get",
+      "name": "beeunity_basic_number_ranges_get",
       "description": "Nummernkreise – lesen. Nummernkreise Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -548,7 +548,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_basic_number_ranges_post",
+      "name": "beeunity_basic_number_ranges_post",
       "description": "Nummernkreise – schreiben (ändert Daten). Nummernkreise Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über basic.number-ranges.get.",
       "parameters": {
         "type": "object",
@@ -573,7 +573,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_basic_report_groups_get",
+      "name": "beeunity_basic_report_groups_get",
       "description": "Meldegruppen – lesen. Meldegruppen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -597,7 +597,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_basic_report_groups_post",
+      "name": "beeunity_basic_report_groups_post",
       "description": "Meldegruppen – schreiben (ändert Daten). Meldegruppen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über basic.report-groups.get.",
       "parameters": {
         "type": "object",
@@ -622,7 +622,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_feiertage_feiertage_get",
+      "name": "beeunity_feiertage_feiertage_get",
       "description": "Feiertage – lesen. Feiertage Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -646,7 +646,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_locations_get",
+      "name": "beeunity_inventory_locations_get",
       "description": "Lagerplatz lesen – lesen. Einen Lagerplatz per id lesen [GET /api/v1/inventory/locations/{id}]",
       "parameters": {
         "type": "object",
@@ -673,7 +673,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_locations_list",
+      "name": "beeunity_inventory_locations_list",
       "description": "Lagerplätze listen – lesen. Lagerplätze suchen/listen. Für Code-Suche q oder code nutzen; liefert id für Buchungen. [GET /api/v1/inventory/locations]",
       "parameters": {
         "type": "object",
@@ -725,7 +725,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_movements_create",
+      "name": "beeunity_inventory_movements_create",
       "description": "Warenbewegung anlegen – schreiben (ändert Daten). Bestand SOFORT buchen (Einbuchen, Ausbuchen, Umbuchen, Inventur). Für geplante Arbeit am Regal stattdessen einen Lagerauftrag anlegen. [POST /api/v1/inventory/movements]",
       "parameters": {
         "type": "object",
@@ -798,7 +798,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_movements_create_batch",
+      "name": "beeunity_inventory_movements_create_batch",
       "description": "Warenbewegungen batch anlegen – schreiben (ändert Daten). Mehrere Artikel in einer Transaktion von einem Platz auf einen anderen umbuchen [POST /api/v1/inventory/movements/batch]",
       "parameters": {
         "type": "object",
@@ -861,7 +861,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_movements_delete",
+      "name": "beeunity_inventory_movements_delete",
       "description": "Warenbewegung löschen – löschen. Warenbewegung löschen [DELETE /api/v1/inventory/movements/{id}]",
       "parameters": {
         "type": "object",
@@ -889,7 +889,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_movements_get",
+      "name": "beeunity_inventory_movements_get",
       "description": "Warenbewegung lesen – lesen. Warenbewegung lesen [GET /api/v1/inventory/movements/{id}]",
       "parameters": {
         "type": "object",
@@ -916,7 +916,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_movements_list",
+      "name": "beeunity_inventory_movements_list",
       "description": "Warenbewegungen listen – lesen. Warenbewegungen (Buchungshistorie) filtern [GET /api/v1/inventory/movements]",
       "parameters": {
         "type": "object",
@@ -978,7 +978,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_movements_update",
+      "name": "beeunity_inventory_movements_update",
       "description": "Warenbewegung aktualisieren – schreiben (ändert Daten). Nur die Notiz einer Warenbewegung ändern [PUT /api/v1/inventory/movements/{id}]",
       "parameters": {
         "type": "object",
@@ -1010,7 +1010,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_stock_get",
+      "name": "beeunity_inventory_stock_get",
       "description": "Bestand an Lagerplatz lesen – lesen. Bestand eines Artikels an einem Lagerplatz [GET /api/v1/inventory/stock/{location_id}/{product_sku}]",
       "parameters": {
         "type": "object",
@@ -1042,7 +1042,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_inventory_stock_list",
+      "name": "beeunity_inventory_stock_list",
       "description": "Bestände listen – lesen. Bestände je Lagerplatz und Artikel. Mit q nach SKU/Titel suchen – auch zum Finden der richtigen SKU. [GET /api/v1/inventory/stock]",
       "parameters": {
         "type": "object",
@@ -1086,7 +1086,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_print_print_journal_get",
+      "name": "beeunity_print_print_journal_get",
       "description": "Druckjournal – lesen. Druckjournal Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1110,7 +1110,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_print_print_journal_post",
+      "name": "beeunity_print_print_journal_post",
       "description": "Druckjournal – schreiben (ändert Daten). Druckjournal Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über print.print-journal.get.",
       "parameters": {
         "type": "object",
@@ -1135,7 +1135,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_inbound_get",
+      "name": "beeunity_procurement_procurement_inbound_get",
       "description": "Wareneingang – lesen. Wareneingang Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1159,7 +1159,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_inbound_post",
+      "name": "beeunity_procurement_procurement_inbound_post",
       "description": "Wareneingang – schreiben (ändert Daten). Wareneingang Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-inbound.get.",
       "parameters": {
         "type": "object",
@@ -1184,7 +1184,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_orders_get",
+      "name": "beeunity_procurement_procurement_orders_get",
       "description": "Bestellungen – lesen. Bestellungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1208,7 +1208,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_orders_post",
+      "name": "beeunity_procurement_procurement_orders_post",
       "description": "Bestellungen – schreiben (ändert Daten). Bestellungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-orders.get.",
       "parameters": {
         "type": "object",
@@ -1233,7 +1233,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_products_get",
+      "name": "beeunity_procurement_procurement_products_get",
       "description": "Artikel – lesen. Artikel Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1257,7 +1257,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_products_post",
+      "name": "beeunity_procurement_procurement_products_post",
       "description": "Artikel – schreiben (ändert Daten). Artikel Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-products.get.",
       "parameters": {
         "type": "object",
@@ -1282,7 +1282,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_returns_get",
+      "name": "beeunity_procurement_procurement_returns_get",
       "description": "Lieferantenretouren – lesen. Lieferantenretouren Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1306,7 +1306,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_returns_post",
+      "name": "beeunity_procurement_procurement_returns_post",
       "description": "Lieferantenretouren – schreiben (ändert Daten). Lieferantenretouren Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-returns.get.",
       "parameters": {
         "type": "object",
@@ -1331,7 +1331,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_rfq_get",
+      "name": "beeunity_procurement_procurement_rfq_get",
       "description": "Angebotsanfragen – lesen. Angebotsanfragen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1355,7 +1355,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_rfq_post",
+      "name": "beeunity_procurement_procurement_rfq_post",
       "description": "Angebotsanfragen – schreiben (ändert Daten). Angebotsanfragen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-rfq.get.",
       "parameters": {
         "type": "object",
@@ -1380,7 +1380,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_shipments_get",
+      "name": "beeunity_procurement_procurement_shipments_get",
       "description": "Lieferungen – lesen. Lieferungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1404,7 +1404,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_shipments_post",
+      "name": "beeunity_procurement_procurement_shipments_post",
       "description": "Lieferungen – schreiben (ändert Daten). Lieferungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-shipments.get.",
       "parameters": {
         "type": "object",
@@ -1429,7 +1429,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_suggestions_get",
+      "name": "beeunity_procurement_procurement_suggestions_get",
       "description": "Bestellvorschläge – lesen. Bestellvorschläge Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1453,7 +1453,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_suggestions_post",
+      "name": "beeunity_procurement_procurement_suggestions_post",
       "description": "Bestellvorschläge – schreiben (ändert Daten). Bestellvorschläge Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-suggestions.get.",
       "parameters": {
         "type": "object",
@@ -1478,7 +1478,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_supplier_invoices_get",
+      "name": "beeunity_procurement_procurement_supplier_invoices_get",
       "description": "Eingangsrechnungen – lesen. Eingangsrechnungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1502,7 +1502,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_supplier_invoices_post",
+      "name": "beeunity_procurement_procurement_supplier_invoices_post",
       "description": "Eingangsrechnungen – schreiben (ändert Daten). Eingangsrechnungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-supplier-invoices.get.",
       "parameters": {
         "type": "object",
@@ -1527,7 +1527,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_suppliers_get",
+      "name": "beeunity_procurement_procurement_suppliers_get",
       "description": "Lieferanten – lesen. Lieferanten Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1551,7 +1551,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_procurement_procurement_suppliers_post",
+      "name": "beeunity_procurement_procurement_suppliers_post",
       "description": "Lieferanten – schreiben (ändert Daten). Lieferanten Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-suppliers.get.",
       "parameters": {
         "type": "object",
@@ -1576,7 +1576,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_address_validation_check",
+      "name": "beeunity_ship_address_validation_check",
       "description": "Adresse prüfen – schreiben (ändert Daten). Adresse prüfen [POST /api/v1/ship/address-validation/check]",
       "parameters": {
         "type": "object",
@@ -1596,7 +1596,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_address_validation_index",
+      "name": "beeunity_ship_address_validation_index",
       "description": "Adressprüfung Info – lesen. Adressprüfung Info [GET /api/v1/ship/address-validation]",
       "parameters": {
         "type": "object",
@@ -1615,7 +1615,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_instructions_create",
+      "name": "beeunity_ship_instructions_create",
       "description": "Packanweisung anlegen – schreiben (ändert Daten). Packanweisung anlegen [POST /api/v1/ship/instructions]",
       "parameters": {
         "type": "object",
@@ -1635,7 +1635,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_instructions_delete",
+      "name": "beeunity_ship_instructions_delete",
       "description": "Packanweisung löschen – löschen. Packanweisung löschen [DELETE /api/v1/ship/instructions/{id}]",
       "parameters": {
         "type": "object",
@@ -1663,7 +1663,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_instructions_export",
+      "name": "beeunity_ship_instructions_export",
       "description": "Packanweisungen exportieren – lesen. Packanweisungen exportieren [GET /api/v1/ship/instructions/export]",
       "parameters": {
         "type": "object",
@@ -1682,7 +1682,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_instructions_get",
+      "name": "beeunity_ship_instructions_get",
       "description": "Packanweisung lesen – lesen. Packanweisung lesen [GET /api/v1/ship/instructions/{id}]",
       "parameters": {
         "type": "object",
@@ -1709,7 +1709,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_instructions_import",
+      "name": "beeunity_ship_instructions_import",
       "description": "Packanweisungen importieren – schreiben (ändert Daten). Packanweisungen importieren [POST /api/v1/ship/instructions/import]",
       "parameters": {
         "type": "object",
@@ -1729,7 +1729,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_instructions_list",
+      "name": "beeunity_ship_instructions_list",
       "description": "Packanweisungen listen – lesen. Packanweisungen listen [GET /api/v1/ship/instructions]",
       "parameters": {
         "type": "object",
@@ -1748,7 +1748,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_instructions_template",
+      "name": "beeunity_ship_instructions_template",
       "description": "Packanweisungs-Vorlage – lesen. Packanweisungs-Vorlage [GET /api/v1/ship/instructions/template]",
       "parameters": {
         "type": "object",
@@ -1767,7 +1767,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_returns_get",
+      "name": "beeunity_ship_returns_get",
       "description": "Retouren – lesen. Retouren Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1791,7 +1791,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_carrier_pickups_get",
+      "name": "beeunity_ship_ship_carrier_pickups_get",
       "description": "Paketdienst-Abholungen – lesen. Paketdienst-Abholungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1815,7 +1815,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_carrier_pickups_post",
+      "name": "beeunity_ship_ship_carrier_pickups_post",
       "description": "Paketdienst-Abholungen – schreiben (ändert Daten). Paketdienst-Abholungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-carrier-pickups.get.",
       "parameters": {
         "type": "object",
@@ -1840,7 +1840,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_inventory_get",
+      "name": "beeunity_ship_ship_inventory_get",
       "description": "Bestand – lesen. Bestand Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1864,7 +1864,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_inventory_post",
+      "name": "beeunity_ship_ship_inventory_post",
       "description": "Bestand – schreiben (ändert Daten). Bestand Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-inventory.get.",
       "parameters": {
         "type": "object",
@@ -1889,7 +1889,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_location_suggestions_get",
+      "name": "beeunity_ship_ship_location_suggestions_get",
       "description": "Lagerplatz-Vorschläge – lesen. Lagerplatz-Vorschläge Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -1913,7 +1913,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_location_suggestions_post",
+      "name": "beeunity_ship_ship_location_suggestions_post",
       "description": "Lagerplatz-Vorschläge – schreiben (ändert Daten). Lagerplatz-Vorschläge Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-location-suggestions.get.",
       "parameters": {
         "type": "object",
@@ -1938,7 +1938,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_locations_get",
+      "name": "beeunity_ship_ship_locations_get",
       "description": "Lagerplätze – lesen. Lagerplätze (Baum aus Zonen, Regalen, Fächern) suchen, lesen und pflegen Aktionen: search, get, list, path, location_types. Felder je Aktion: beeunity_describe_tool.",
       "parameters": {
         "type": "object",
@@ -2005,7 +2005,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_locations_post",
+      "name": "beeunity_ship_ship_locations_post",
       "description": "Lagerplätze – schreiben (ändert Daten). Lagerplätze (Baum aus Zonen, Regalen, Fächern) suchen, lesen und pflegen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-locations.get.",
       "parameters": {
         "type": "object",
@@ -2030,7 +2030,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_picklists_get",
+      "name": "beeunity_ship_ship_picklists_get",
       "description": "Picklisten – lesen. Picklisten Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
       "parameters": {
         "type": "object",
@@ -2054,7 +2054,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_picklists_post",
+      "name": "beeunity_ship_ship_picklists_post",
       "description": "Picklisten – schreiben (ändert Daten). Picklisten Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-picklists.get.",
       "parameters": {
         "type": "object",
@@ -2079,7 +2079,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_reasons_get",
+      "name": "beeunity_ship_ship_reasons_get",
       "description": "Buchungsgründe – lesen. Buchungsgründe (Texte für Ein-/Aus-/Umbuchungen) Aktionen: list, get. Felder je Aktion: beeunity_describe_tool.",
       "parameters": {
         "type": "object",
@@ -2115,7 +2115,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_reasons_post",
+      "name": "beeunity_ship_ship_reasons_post",
       "description": "Buchungsgründe – schreiben (ändert Daten). Buchungsgründe (Texte für Ein-/Aus-/Umbuchungen) Aktionen: create, update, delete. Felder je Aktion: beeunity_describe_tool. Lesen über ship.ship-reasons.get.",
       "parameters": {
         "type": "object",
@@ -2160,7 +2160,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_stock_tasks_get",
+      "name": "beeunity_ship_ship_stock_tasks_get",
       "description": "Lageraufträge – lesen. Lageraufträge: geplante Lagerarbeit (Umlagern, Einbuchen einer Lieferung, Ausbuchen, Inventur, Zurücklagern) anlegen, zuweisen und abarbeiten. Ein Auftrag bucht erst, wenn Mitarbeitende ihn am Regal bestätigen. Aktionen: list, get, mine, assignees, search_locations, search_skus, location_stock, suggest_targets. Felder je Aktion: beeunity_describe_tool.",
       "parameters": {
         "type": "object",
@@ -2226,7 +2226,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_ship_ship_stock_tasks_post",
+      "name": "beeunity_ship_ship_stock_tasks_post",
       "description": "Lageraufträge – schreiben (ändert Daten). Lageraufträge: geplante Lagerarbeit (Umlagern, Einbuchen einer Lieferung, Ausbuchen, Inventur, Zurücklagern) anlegen, zuweisen und abarbeiten. Ein Auftrag bucht erst, wenn Mitarbeitende ihn am Regal bestätigen. Aktionen: create, update, send, claim, unclaim, confirm_line, receive, complete, cancel. Felder je Aktion: beeunity_describe_tool. Lesen über ship.ship-stock-tasks.get.",
       "parameters": {
         "type": "object",
@@ -2392,7 +2392,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_shipments_by_order",
+      "name": "beeunity_shipments_by_order",
       "description": "Sendungen zur Bestellung – lesen. Sendungen zur Bestellung [GET /api/v1/shipments/order/{order_id}]",
       "parameters": {
         "type": "object",
@@ -2419,7 +2419,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_shipments_order_pdf",
+      "name": "beeunity_shipments_order_pdf",
       "description": "Sendungs-PDF zur Bestellung – lesen. Sendungs-PDF zur Bestellung [GET /api/v1/shipments/order/{order_id}/pdf/{type}]",
       "parameters": {
         "type": "object",
@@ -2451,7 +2451,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_shipments_pdf",
+      "name": "beeunity_shipments_pdf",
       "description": "Sendungs-PDF – lesen. Sendungs-PDF [GET /api/v1/shipments/{shipment_id}/pdf/{type}]",
       "parameters": {
         "type": "object",
@@ -2483,7 +2483,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_tasks_tasks_kanban_get",
+      "name": "beeunity_tasks_tasks_kanban_get",
       "description": "Aufgaben (Kanban) – lesen. Aufgaben im Kanban-Board lesen und anlegen/ändern Aktionen: meta, board, categories. Felder je Aktion: beeunity_describe_tool.",
       "parameters": {
         "type": "object",
@@ -2515,7 +2515,7 @@
       }
     },
     {
-      "name": "beeunity_mcp_tasks_tasks_kanban_post",
+      "name": "beeunity_tasks_tasks_kanban_post",
       "description": "Aufgaben (Kanban) – schreiben (ändert Daten). Aufgaben im Kanban-Board lesen und anlegen/ändern Aktionen: create_task, update_status, update_task, delete_task. Felder je Aktion: beeunity_describe_tool. Lesen über tasks.tasks-kanban.get.",
       "parameters": {
         "type": "object",

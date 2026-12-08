@@ -43,7 +43,7 @@ describe('beeunity adapter: static spec conformance', () => {
     expect(a.connector.authConfig).toEqual({
       token: '{{BEEUNITY_API_KEY}}:{{BEEUNITY_API_SECRET}}',
     });
-    expect(a.connector.config.mcpToolPrefix).toBe('beeunity_mcp_');
+    expect(a.connector.config.mcpToolPrefix).toBe('beeunity_');
     expect(a.connector.config.mcpOAuth).toBeUndefined();
     expect(a.requiredEnvVars).toEqual([
       'BEEUNITY_URL',
