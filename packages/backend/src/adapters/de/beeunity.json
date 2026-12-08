@@ -1,0 +1,2606 @@
+{
+  "slug": "beeunity",
+  "name": "beeUnity",
+  "aliases": [
+    "beeUnity MCP",
+    "beeUnity Warenwirtschaft",
+    "beeUnity Packstation",
+    "beeUnity WMS"
+  ],
+  "description": "Connect Claude, ChatGPT or Copilot to beeUnity — DACH warehouse & fulfillment (inventory, pack stations, shipments, packing instructions, address validation, automations). Uses beeUnity’s native MCP with the same REST API keys from /api-keys.",
+  "region": "de",
+  "category": "erp",
+  "icon": "beeunity",
+  "docsUrl": "https://app.beeunity.cloud/api-keys",
+  "requiredEnvVars": [
+    "BEEUNITY_URL",
+    "BEEUNITY_API_KEY",
+    "BEEUNITY_API_SECRET"
+  ],
+  "envVarMeta": {
+    "BEEUNITY_URL": {
+      "label": "beeUnity base URL",
+      "kind": "address",
+      "secret": false,
+      "help": "Usually https://app.beeunity.cloud. Only change for Beta/Dev channel hosts.",
+      "example": "https://app.beeunity.cloud",
+      "pattern": "^https://[a-z0-9.-]+\\.beeunity\\.cloud$",
+      "patternMessage": "Use an https beeunity.cloud host without a path, e.g. https://app.beeunity.cloud"
+    },
+    "BEEUNITY_API_KEY": {
+      "label": "API Key",
+      "kind": "credential",
+      "secret": true,
+      "help": "From beeUnity → Einstellungen → API-Keys. Public key part."
+    },
+    "BEEUNITY_API_SECRET": {
+      "label": "API Secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "Shown once when the key is created. Create a new key if you lost it."
+    }
+  },
+  "prerequisites": "- Active **REST-API** module (Feature Store, free) on the company.\n- An API key from `/api-keys` with the scopes the assistant should use.\n- For Live: `https://app.beeunity.cloud`.",
+  "instructions": "## beeUnity\nThis connector bridges the **beeUnity MCP server** at `{{BEEUNITY_URL}}/api/mcp/rest`. beeUnity is a DACH warehouse and fulfillment platform (pack stations, inventory, shipments, packing instructions, address checks, automations, procurement). The native MCP exposes every public REST-v1 operation whose scope is on your API key.\n\n**Setup (about 3 minutes)**\n1. In beeUnity open **Einstellungen → REST-API / API-Keys** (`/api-keys`). Install the free **REST-API** module from the Feature Store if it is not active yet.\n2. Create an API key with the scopes your assistants need (start with read scopes). Copy **Key** and **Secret** once — the secret is shown only at creation.\n3. Fill in:\n   - `BEEUNITY_URL`: usually `https://app.beeunity.cloud` (use Beta/Dev hosts only if your tenant runs there).\n   - `BEEUNITY_API_KEY` and `BEEUNITY_API_SECRET` from step 2. AnythingMCP sends `Authorization: Bearer {key}:{secret}`.\n4. After install, click **Discover tools** if scopes change — the live tool list follows the key.\n\n**Auth**\nSame credentials as the beeUnity REST API. The MCP endpoint accepts them as Bearer `key:secret` (also documented on `/api-keys` under „Mit KI-Assistenten verbinden“).\n\n**Writes**\nWrite tools ship switched off. An admin enables the ones the workspace needs. Prefer read-only keys for assistants that only answer questions.\n\n**Rate limit**\nDefault 1000 requests/hour per API key. Avoid tight polling.\n\n**Docs**\n`/api-keys`, `/api-documentation`, OpenAPI at `{{BEEUNITY_URL}}/api/v1/openapi.json`.\n",
+  "verifyHints": {
+    "401": "Key or secret wrong, inactive, or expired. Create a new key under /api-keys and paste both values.",
+    "403": "REST-API module not active for this company, or the key lacks the scope for that tool. Activate the module in the Feature Store and extend the key scopes.",
+    "404": "Check BEEUNITY_URL (must be the app host without a path). The MCP endpoint is {BEEUNITY_URL}/api/mcp/rest."
+  },
+  "connector": {
+    "name": "beeUnity MCP",
+    "type": "MCP",
+    "baseUrl": "{{BEEUNITY_URL}}/api/mcp/rest",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{BEEUNITY_API_KEY}}:{{BEEUNITY_API_SECRET}}"
+    },
+    "config": {
+      "mcpToolPrefix": "beeunity_"
+    }
+  },
+  "tools": [
+    {
+      "name": "beeunity_context",
+      "description": "START HIER: Firma, Key-Person, Scopes, verfügbare Bereiche und Arbeitsweise dieses MCP. Einmal pro Sitzung aufrufen.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "beeunity_context",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_find_tools",
+      "description": "Passende Werkzeuge und Aktionen per Stichwort finden (Deutsch oder Englisch), z. B. \"Lagerauftrag anlegen\", \"Bestand Artikel\", \"einbuchen\". Liefert Werkzeugname, Aktion und Lese/Schreib-Art.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Was erledigt werden soll, in eigenen Worten"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "max. Treffer (Standard 6)"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "beeunity_find_tools",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_describe_tool",
+      "description": "Felder, Pflichtfelder und ein Beispiel-Aufruf für ein Werkzeug (optional nur eine Aktion). Vor jedem Schreibaufruf nutzen.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Werkzeugname, z. B. ship.ship-stock-tasks.post"
+          },
+          "action": {
+            "type": "string",
+            "description": "optional: nur diese Aktion, z. B. create"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "beeunity_describe_tool",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_lookup",
+      "description": "Lagerplatz (Code/Name → id) oder Artikel (SKU/Titel → SKU, Bestand je Platz) nachschlagen. Meldet, ob der Treffer eindeutig ist. Nutzt die Lese-Werkzeuge dieses Keys.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "location",
+              "product"
+            ],
+            "description": "location = Lagerplatz, product = Artikel"
+          },
+          "q": {
+            "type": "string",
+            "description": "Code, Name, SKU oder Titel"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "max. Treffer (Standard 10)"
+          }
+        },
+        "required": [
+          "kind",
+          "q"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "beeunity_lookup",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_glossary",
+      "description": "Was meint die Kundin bzw. der Kunde mit einem Begriff oder einer Abkürzung (z. B. \"BB\", \"Versandstrategie\", \"Packstation\")? Liefert Bedeutung in beeUnity, Verwechslungsgefahr, passende Werkzeuge und Hilfeartikel. Ohne term: alle Begriffe.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "Begriff oder Abkürzung; leer = Liste aller Begriffe"
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "beeunity_glossary",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_help",
+      "description": "beeUnity-Hilfeartikel suchen (q) oder lesen (slug). Für Erklärungen, Klickwege und Tipps an die Kundin bzw. den Kunden; Antwort enthält den Link zum Artikel.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "description": "Suchbegriff, z. B. \"Versandstrategie Zeitplan\""
+          },
+          "slug": {
+            "type": "string",
+            "description": "Artikel vollständig lesen, z. B. versandstrategie-aus-vorlage"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "max. Treffer bei Suche (Standard 5)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "beeunity_help",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_automations_automations_agent_get",
+      "description": "Automationen – lesen. Automationen aus Kundensprache bauen: Knotenkatalog lesen, Ablauf (graph) zusammensetzen, prüfen, ohne Ausführung testen und als Entwurf speichern. Ablauf: catalog ? (catalog mit types) ? validate ? test ? create. Ohne Scope automations.automations.activate wird immer als Entwurf (is_active = false) gespeichert. Aktionen: list, get, catalog, lists, templates, template, samples. Felder je Aktion: beeunity_describe_tool.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "get",
+              "catalog",
+              "lists",
+              "templates",
+              "template",
+              "samples"
+            ],
+            "description": "list = Automationen der Firma listen (ohne Ablauf); get = Eine Automation mit Ablauf (graph) lesen; catalog = Knotenkatalog: Auslöser (triggers), Knoten (nodes) mit Verfügbarkeit, Vergleichsoperatoren. Mit types die Felder einzelner Knoten bzw. die Payload-Felder eines Auslösers.; lists = Auswahlwerte für Knotenfelder: Bestellstatus (order_states), Bestellfelder (order_fields), Shops, Versandprodukte, Verpackungsarten; templates = Vorlagen der aktiven Module (ohne Ablauf). Oft schneller als ein eigener Ablauf.; template = Eine Vorlage mit fertigem Ablauf (graph) lesen, z. B. als Ausgangspunkt für create; samples = Letzte Bestellungen (Nummer, Status, Tags) als Testdaten für test"
+          },
+          "q": {
+            "type": "string",
+            "description": "(list) Suche in Titel und Beschreibung"
+          },
+          "trigger": {
+            "type": "string",
+            "description": "(list) nur dieser Auslöser, z. B. order.created"
+          },
+          "is_active": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "(list) 1 = nur live, 0 = nur Entwürfe"
+          },
+          "id": {
+            "type": "integer",
+            "description": "(get) Automation-ID"
+          },
+          "types": {
+            "type": "string",
+            "description": "(catalog) kommagetrennte Knotentypen oder Auslöser, z. B. order.created,logic.filter,orders.update"
+          },
+          "template_id": {
+            "type": "string",
+            "description": "(template)"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "automations.automations-agent.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_automations_automations_agent_post",
+      "description": "Automationen – schreiben (ändert Daten). Automationen aus Kundensprache bauen: Knotenkatalog lesen, Ablauf (graph) zusammensetzen, prüfen, ohne Ausführung testen und als Entwurf speichern. Ablauf: catalog ? (catalog mit types) ? validate ? test ? create. Ohne Scope automations.automations.activate wird immer als Entwurf (is_active = false) gespeichert. Aktionen: validate, test, create, update, create_from_template. Felder je Aktion: beeunity_describe_tool. Lesen über automations.automations-agent.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "validate",
+              "test",
+              "create",
+              "update",
+              "create_from_template"
+            ],
+            "description": "validate = Ablauf prüfen, ohne etwas zu speichern: Aufbau, unbekannte oder nicht verfügbare Knoten, fehlende Pflichtfelder, Verbindung zum Auslöser; test = Probelauf ohne Ausführung: jede Aktion läuft nur als Vorschau, Wartezeiten werden übersprungen, es wird nichts verändert. Liefert die durchlaufenen Schritte.; create = Automation als Entwurf anlegen (vorher validate und test). is_active wirkt nur mit Scope automations.automations.activate.; update = Entwurf bearbeiten (Titel, Beschreibung, Ablauf, Kategorie). Live geschaltete Automationen nur mit Scope automations.automations.activate.; create_from_template = Entwurf aus einer Vorlage anlegen (immer inaktiv)"
+          },
+          "graph": {
+            "type": "object",
+            "description": "(validate, test, create, update) Ablauf {nodes:[…], edges:[…]}, Format siehe notes"
+          },
+          "automation_id": {
+            "type": "integer",
+            "description": "(test) gespeicherte Automation testen"
+          },
+          "order_number": {
+            "type": "string",
+            "description": "(test) mit dieser Bestellung testen (sonst die neueste)"
+          },
+          "payload": {
+            "type": "object",
+            "description": "(test) eigene Beispieldaten statt einer echten Bestellung"
+          },
+          "simulate_error": {
+            "type": "boolean",
+            "description": "(test) nur order.shipped: fehlgeschlagenen Versand simulieren"
+          },
+          "title": {
+            "type": "string",
+            "description": "(create, update, create_from_template) kurzer Name in Kundensprache"
+          },
+          "description": {
+            "type": "string",
+            "description": "(create, update)"
+          },
+          "category_id": {
+            "type": "integer",
+            "description": "(create, update)"
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "(create, update) nur mit Freigabe und ausdrücklichem Wunsch"
+          },
+          "id": {
+            "type": "integer",
+            "description": "(update)"
+          },
+          "template_id": {
+            "type": "string",
+            "description": "(create_from_template)"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "automations.automations-agent.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_automations_automations_runs_get",
+      "description": "Automations-Läufe – lesen. Automations-Läufe Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "automations.automations-runs.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_automations_automations_get",
+      "description": "Automationen – lesen. Rohzugriff auf Automationen wie im Editor. Für Agenten besser automations.automations-agent.get / automations.automations-agent.post (Katalog, Prüfung, Testlauf, Entwurfsschutz). Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "automations.automations.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_automations_automations_post",
+      "description": "Automationen – schreiben (ändert Daten). Rohzugriff auf Automationen wie im Editor. Für Agenten besser automations.automations-agent.get / automations.automations-agent.post (Katalog, Prüfung, Testlauf, Entwurfsschutz). Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über automations.automations.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "automations.automations.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_basic_email_templates_get",
+      "description": "E-Mail-Vorlagen – lesen. E-Mail-Vorlagen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "basic.email-templates.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_basic_email_templates_post",
+      "description": "E-Mail-Vorlagen – schreiben (ändert Daten). E-Mail-Vorlagen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über basic.email-templates.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "basic.email-templates.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_basic_integration_status_get",
+      "description": "Integrationsstatus – lesen. Integrationsstatus Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "basic.integration-status.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_basic_number_ranges_get",
+      "description": "Nummernkreise – lesen. Nummernkreise Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "basic.number-ranges.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_basic_number_ranges_post",
+      "description": "Nummernkreise – schreiben (ändert Daten). Nummernkreise Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über basic.number-ranges.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "basic.number-ranges.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_basic_report_groups_get",
+      "description": "Meldegruppen – lesen. Meldegruppen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "basic.report-groups.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_basic_report_groups_post",
+      "description": "Meldegruppen – schreiben (ändert Daten). Meldegruppen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über basic.report-groups.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "basic.report-groups.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_feiertage_feiertage_get",
+      "description": "Feiertage – lesen. Feiertage Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "feiertage.feiertage.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_locations_get",
+      "description": "Lagerplatz lesen – lesen. Einen Lagerplatz per id lesen [GET /api/v1/inventory/locations/{id}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.locations.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_locations_list",
+      "description": "Lagerplätze listen – lesen. Lagerplätze suchen/listen. Für Code-Suche q oder code nutzen; liefert id für Buchungen. [GET /api/v1/inventory/locations]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "description": "Freitext in Code/Name, exakte Treffer zuerst"
+          },
+          "code": {
+            "type": "string",
+            "description": "exakter Code"
+          },
+          "name": {
+            "type": "string",
+            "description": "Teil des Platznamens"
+          },
+          "parent_id": {
+            "type": "integer",
+            "description": "nur Unterplätze dieses übergeordneten Lagerplatzes (id)"
+          },
+          "location_type": {
+            "type": "string",
+            "description": "Lagerplatztyp, z. B. shelf, bin, zone"
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "true = nur aktive, false = nur deaktivierte Plätze"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Seite, beginnend bei 1"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "max. 100, Standard 50"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.locations.list",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_movements_create",
+      "description": "Warenbewegung anlegen – schreiben (ändert Daten). Bestand SOFORT buchen (Einbuchen, Ausbuchen, Umbuchen, Inventur). Für geplante Arbeit am Regal stattdessen einen Lagerauftrag anlegen. [POST /api/v1/inventory/movements]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "inbound",
+              "outbound",
+              "transfer",
+              "inventory",
+              "adjustment"
+            ],
+            "description": "inbound/inventory brauchen Ziel, outbound braucht Quelle, transfer beides"
+          },
+          "product_sku": {
+            "type": "string",
+            "description": "Artikelnummer (SKU)"
+          },
+          "quantity": {
+            "type": "number",
+            "description": "Menge, größer 0"
+          },
+          "from_location_id": {
+            "type": "integer",
+            "description": "Quell-Lagerplatz (id aus inventory_locations_list)"
+          },
+          "to_location_id": {
+            "type": "integer",
+            "description": "Ziel-Lagerplatz (id aus inventory_locations_list)"
+          },
+          "from_location_code": {
+            "type": "string",
+            "description": "statt from_location_id"
+          },
+          "to_location_code": {
+            "type": "string",
+            "description": "statt to_location_id"
+          },
+          "notes": {
+            "type": "string",
+            "description": "freier Buchungshinweis"
+          },
+          "lot_number": {
+            "type": "string",
+            "description": "Charge/Los, falls der Artikel chargengeführt ist"
+          },
+          "best_before": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          }
+        },
+        "required": [
+          "type",
+          "product_sku",
+          "quantity"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.movements.create",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_movements_create_batch",
+      "description": "Warenbewegungen batch anlegen – schreiben (ändert Daten). Mehrere Artikel in einer Transaktion von einem Platz auf einen anderen umbuchen [POST /api/v1/inventory/movements/batch]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from_location_id": {
+            "type": "integer",
+            "description": "Quell-Lagerplatz (id aus inventory_locations_list)"
+          },
+          "to_location_id": {
+            "type": "integer",
+            "description": "Ziel-Lagerplatz (id aus inventory_locations_list)"
+          },
+          "from_location_code": {
+            "type": "string",
+            "description": "Quell-Lagerplatz per Code, statt from_location_id"
+          },
+          "to_location_code": {
+            "type": "string",
+            "description": "Ziel-Lagerplatz per Code, statt to_location_id"
+          },
+          "notes": {
+            "type": "string",
+            "description": "freier Buchungshinweis"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "product_sku": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "product_sku",
+                "quantity"
+              ]
+            },
+            "description": "Artikel mit product_sku und quantity"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.movements.create_batch",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_movements_delete",
+      "description": "Warenbewegung löschen – löschen. Warenbewegung löschen [DELETE /api/v1/inventory/movements/{id}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.movements.delete",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_movements_get",
+      "description": "Warenbewegung lesen – lesen. Warenbewegung lesen [GET /api/v1/inventory/movements/{id}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.movements.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_movements_list",
+      "description": "Warenbewegungen listen – lesen. Warenbewegungen (Buchungshistorie) filtern [GET /api/v1/inventory/movements]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "inbound",
+              "outbound",
+              "transfer",
+              "inventory",
+              "adjustment",
+              "pick",
+              "return",
+              "ship"
+            ],
+            "description": "Bewegungsart filtern"
+          },
+          "product_sku": {
+            "type": "string",
+            "description": "Artikelnummer (SKU)"
+          },
+          "location_id": {
+            "type": "integer",
+            "description": "nur dieser Lagerplatz (id)"
+          },
+          "location_code": {
+            "type": "string",
+            "description": "nur dieser Lagerplatz (Code), statt location_id"
+          },
+          "from_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "to_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Seite, beginnend bei 1"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "max. 100, Standard 50"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.movements.list",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_movements_update",
+      "description": "Warenbewegung aktualisieren – schreiben (ändert Daten). Nur die Notiz einer Warenbewegung ändern [PUT /api/v1/inventory/movements/{id}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          },
+          "notes": {
+            "type": "string",
+            "description": "freier Buchungshinweis"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.movements.update",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_stock_get",
+      "description": "Bestand an Lagerplatz lesen – lesen. Bestand eines Artikels an einem Lagerplatz [GET /api/v1/inventory/stock/{location_id}/{product_sku}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "location_id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          },
+          "product_sku": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          }
+        },
+        "required": [
+          "location_id",
+          "product_sku"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.stock.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_inventory_stock_list",
+      "description": "Bestände listen – lesen. Bestände je Lagerplatz und Artikel. Mit q nach SKU/Titel suchen – auch zum Finden der richtigen SKU. [GET /api/v1/inventory/stock]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "description": "SKU oder Artikeltitel (Teiltreffer)"
+          },
+          "product_sku": {
+            "type": "string",
+            "description": "exakte SKU"
+          },
+          "location_id": {
+            "type": "integer",
+            "description": "nur dieser Lagerplatz (id)"
+          },
+          "location_code": {
+            "type": "string",
+            "description": "nur dieser Lagerplatz (Code), statt location_id"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Seite, beginnend bei 1"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "max. 100"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "inventory.stock.list",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_print_print_journal_get",
+      "description": "Druckjournal – lesen. Druckjournal Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "print.print-journal.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_print_print_journal_post",
+      "description": "Druckjournal – schreiben (ändert Daten). Druckjournal Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über print.print-journal.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "print.print-journal.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_inbound_get",
+      "description": "Wareneingang – lesen. Wareneingang Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-inbound.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_inbound_post",
+      "description": "Wareneingang – schreiben (ändert Daten). Wareneingang Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-inbound.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-inbound.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_orders_get",
+      "description": "Bestellungen – lesen. Bestellungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-orders.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_orders_post",
+      "description": "Bestellungen – schreiben (ändert Daten). Bestellungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-orders.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-orders.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_products_get",
+      "description": "Artikel – lesen. Artikel Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-products.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_products_post",
+      "description": "Artikel – schreiben (ändert Daten). Artikel Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-products.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-products.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_returns_get",
+      "description": "Lieferantenretouren – lesen. Lieferantenretouren Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-returns.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_returns_post",
+      "description": "Lieferantenretouren – schreiben (ändert Daten). Lieferantenretouren Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-returns.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-returns.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_rfq_get",
+      "description": "Angebotsanfragen – lesen. Angebotsanfragen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-rfq.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_rfq_post",
+      "description": "Angebotsanfragen – schreiben (ändert Daten). Angebotsanfragen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-rfq.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-rfq.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_shipments_get",
+      "description": "Lieferungen – lesen. Lieferungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-shipments.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_shipments_post",
+      "description": "Lieferungen – schreiben (ändert Daten). Lieferungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-shipments.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-shipments.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_suggestions_get",
+      "description": "Bestellvorschläge – lesen. Bestellvorschläge Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-suggestions.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_suggestions_post",
+      "description": "Bestellvorschläge – schreiben (ändert Daten). Bestellvorschläge Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-suggestions.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-suggestions.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_supplier_invoices_get",
+      "description": "Eingangsrechnungen – lesen. Eingangsrechnungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-supplier-invoices.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_supplier_invoices_post",
+      "description": "Eingangsrechnungen – schreiben (ändert Daten). Eingangsrechnungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-supplier-invoices.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-supplier-invoices.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_suppliers_get",
+      "description": "Lieferanten – lesen. Lieferanten Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-suppliers.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_procurement_procurement_suppliers_post",
+      "description": "Lieferanten – schreiben (ändert Daten). Lieferanten Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über procurement.procurement-suppliers.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "procurement.procurement-suppliers.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_address_validation_check",
+      "description": "Adresse prüfen – schreiben (ändert Daten). Adresse prüfen [POST /api/v1/ship/address-validation/check]",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.address_validation.check",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_address_validation_index",
+      "description": "Adressprüfung Info – lesen. Adressprüfung Info [GET /api/v1/ship/address-validation]",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.address_validation.index",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_instructions_create",
+      "description": "Packanweisung anlegen – schreiben (ändert Daten). Packanweisung anlegen [POST /api/v1/ship/instructions]",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.instructions.create",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_instructions_delete",
+      "description": "Packanweisung löschen – löschen. Packanweisung löschen [DELETE /api/v1/ship/instructions/{id}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.instructions.delete",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_instructions_export",
+      "description": "Packanweisungen exportieren – lesen. Packanweisungen exportieren [GET /api/v1/ship/instructions/export]",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.instructions.export",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_instructions_get",
+      "description": "Packanweisung lesen – lesen. Packanweisung lesen [GET /api/v1/ship/instructions/{id}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.instructions.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_instructions_import",
+      "description": "Packanweisungen importieren – schreiben (ändert Daten). Packanweisungen importieren [POST /api/v1/ship/instructions/import]",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.instructions.import",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_instructions_list",
+      "description": "Packanweisungen listen – lesen. Packanweisungen listen [GET /api/v1/ship/instructions]",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.instructions.list",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_instructions_template",
+      "description": "Packanweisungs-Vorlage – lesen. Packanweisungs-Vorlage [GET /api/v1/ship/instructions/template]",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.instructions.template",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_returns_get",
+      "description": "Retouren – lesen. Retouren Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.returns.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_carrier_pickups_get",
+      "description": "Paketdienst-Abholungen – lesen. Paketdienst-Abholungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-carrier-pickups.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_carrier_pickups_post",
+      "description": "Paketdienst-Abholungen – schreiben (ändert Daten). Paketdienst-Abholungen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-carrier-pickups.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-carrier-pickups.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_inventory_get",
+      "description": "Bestand – lesen. Bestand Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-inventory.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_inventory_post",
+      "description": "Bestand – schreiben (ändert Daten). Bestand Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-inventory.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-inventory.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_location_suggestions_get",
+      "description": "Lagerplatz-Vorschläge – lesen. Lagerplatz-Vorschläge Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-location-suggestions.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_location_suggestions_post",
+      "description": "Lagerplatz-Vorschläge – schreiben (ändert Daten). Lagerplatz-Vorschläge Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-location-suggestions.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-location-suggestions.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_locations_get",
+      "description": "Lagerplätze – lesen. Lagerplätze (Baum aus Zonen, Regalen, Fächern) suchen, lesen und pflegen Aktionen: search, get, list, path, location_types. Felder je Aktion: beeunity_describe_tool.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "search",
+              "get",
+              "list",
+              "path",
+              "location_types"
+            ],
+            "description": "search = Lagerplatz per Code/Name suchen; get = Einen Lagerplatz per id oder code lesen; list = Lagerplätze listen (flat=1 für flache, paginierte Liste); path = Pfad (Zone > Regal > Fach) eines Lagerplatzes; location_types = Verfügbare Lagerplatztypen"
+          },
+          "q": {
+            "type": "string",
+            "description": "(search, list) Code oder Name"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "(search)"
+          },
+          "include_system": {
+            "type": "boolean",
+            "description": "(search, get)"
+          },
+          "id": {
+            "type": "integer",
+            "description": "(get, path)"
+          },
+          "code": {
+            "type": "string",
+            "description": "(get)"
+          },
+          "flat": {
+            "type": "boolean",
+            "description": "(list)"
+          },
+          "page": {
+            "type": "integer",
+            "description": "(list)"
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "(list)"
+          },
+          "include_path": {
+            "type": "boolean",
+            "description": "(list)"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-locations.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_locations_post",
+      "description": "Lagerplätze – schreiben (ändert Daten). Lagerplätze (Baum aus Zonen, Regalen, Fächern) suchen, lesen und pflegen Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-locations.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-locations.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_picklists_get",
+      "description": "Picklisten – lesen. Picklisten Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-picklists.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_picklists_post",
+      "description": "Picklisten – schreiben (ändert Daten). Picklisten Aktionen nicht dokumentiert; Feld \"action\" des Handlers angeben. Lesen über ship.ship-picklists.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Aktionsname des Endpunkts"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-picklists.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_reasons_get",
+      "description": "Buchungsgründe – lesen. Buchungsgründe (Texte für Ein-/Aus-/Umbuchungen) Aktionen: list, get. Felder je Aktion: beeunity_describe_tool.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "get"
+            ],
+            "description": "list = Buchungsgründe listen; get = Buchungsgrund lesen"
+          },
+          "category": {
+            "type": "string",
+            "description": "(list)"
+          },
+          "id": {
+            "type": "integer",
+            "description": "(get)"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-reasons.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_reasons_post",
+      "description": "Buchungsgründe – schreiben (ändert Daten). Buchungsgründe (Texte für Ein-/Aus-/Umbuchungen) Aktionen: create, update, delete. Felder je Aktion: beeunity_describe_tool. Lesen über ship.ship-reasons.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "description": "create = Buchungsgrund anlegen; update = Buchungsgrund ändern; delete = Buchungsgrund löschen"
+          },
+          "category": {
+            "type": "string",
+            "description": "(create, update)"
+          },
+          "text": {
+            "type": "string",
+            "description": "(create, update)"
+          },
+          "id": {
+            "type": "integer",
+            "description": "(update, delete)"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-reasons.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_stock_tasks_get",
+      "description": "Lageraufträge – lesen. Lageraufträge: geplante Lagerarbeit (Umlagern, Einbuchen einer Lieferung, Ausbuchen, Inventur, Zurücklagern) anlegen, zuweisen und abarbeiten. Ein Auftrag bucht erst, wenn Mitarbeitende ihn am Regal bestätigen. Aktionen: list, get, mine, assignees, search_locations, search_skus, location_stock, suggest_targets. Felder je Aktion: beeunity_describe_tool.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "get",
+              "mine",
+              "assignees",
+              "search_locations",
+              "search_skus",
+              "location_stock",
+              "suggest_targets"
+            ],
+            "description": "list = Lageraufträge listen; get = Einen Lagerauftrag mit Positionen lesen; mine = Offene Aufträge, die der Key-Person oder ihren Rollen zugewiesen sind; assignees = Personen und Rollen, denen ein Auftrag zugewiesen werden kann (für assignees bei create); search_locations = Lagerplatz per Code/Name suchen (liefert id für source_location_id/dest_location_id); search_skus = Artikel mit Lagerbestand per SKU/Titel suchen; location_stock = Bestand eines Lagerplatzes (frei/reserviert) – vor Umlagerungen nützlich; suggest_targets = Einlagerungsvorschläge für einen Artikel einer offenen Lieferung"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done"
+            ],
+            "description": "(list) open = offen/in Arbeit (Standard), done = abgeschlossen/storniert"
+          },
+          "q": {
+            "type": "string",
+            "description": "(list, search_locations, search_skus) Suche in Nummer, Lagerplatz, SKU, Kommentar"
+          },
+          "id": {
+            "type": "integer",
+            "description": "(get, suggest_targets) Lagerauftrags-ID"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "(mine) max. Anzahl (Standard 8)"
+          },
+          "exclude_location_id": {
+            "type": "integer",
+            "description": "(search_skus) nur freien Bestand außerhalb dieses Platzes zählen"
+          },
+          "location_id": {
+            "type": "integer",
+            "description": "(location_stock)"
+          },
+          "sku": {
+            "type": "string",
+            "description": "(suggest_targets)"
+          }
+        },
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-stock-tasks.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_ship_ship_stock_tasks_post",
+      "description": "Lageraufträge – schreiben (ändert Daten). Lageraufträge: geplante Lagerarbeit (Umlagern, Einbuchen einer Lieferung, Ausbuchen, Inventur, Zurücklagern) anlegen, zuweisen und abarbeiten. Ein Auftrag bucht erst, wenn Mitarbeitende ihn am Regal bestätigen. Aktionen: create, update, send, claim, unclaim, confirm_line, receive, complete, cancel. Felder je Aktion: beeunity_describe_tool. Lesen über ship.ship-stock-tasks.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "send",
+              "claim",
+              "unclaim",
+              "confirm_line",
+              "receive",
+              "complete",
+              "cancel"
+            ],
+            "description": "create = Lagerauftrag anlegen. Bucht noch keinen Bestand.; update = Offenen Auftrag ohne gebuchte Mengen ändern (gleiche Felder wie create); send = Auftrag an die zugewiesenen Personen senden (Benachrichtigung); claim = Auftrag in Bearbeitung übernehmen; unclaim = Bearbeitung beenden, Auftrag wieder offen; confirm_line = Position bestätigen – bucht den Bestand; receive = Ware einer offenen Lieferung (open_receipt) auf einen Platz buchen; complete = Auftrag abschließen; cancel = Auftrag stornieren (gibt Reservierungen frei)"
+          },
+          "workflow": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "multi_transfer",
+              "inbound",
+              "inventory",
+              "putaway",
+              "outbound"
+            ],
+            "description": "(create) transfer = Umlagern (Quelle → Ziel), inbound = Einbuchen/Lieferung (nur Ziel), outbound = Ausbuchen (nur Quelle), inventory = Inventur am Ziel, putaway = Zurücklagern"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "selected_items",
+              "whole_location",
+              "pull_to_location"
+            ],
+            "description": "(create) Nur transfer: selected_items = Positionen aus lines (Standard), whole_location = ganzer freier Bestand des Quellplatzes, pull_to_location = Artikel (sku/qty) von beliebigen Plätzen zum Ziel holen"
+          },
+          "source_location_id": {
+            "type": "integer",
+            "description": "(create, confirm_line) Quellplatz-ID (transfer, outbound, putaway)"
+          },
+          "dest_location_id": {
+            "type": "integer",
+            "description": "(create, receive) Zielplatz-ID (transfer, inbound, inventory, putaway); bei open_receipt optional = Zone"
+          },
+          "lines": {
+            "type": "array",
+            "description": "(create) Positionen [{sku, qty}] – Pflicht bei inbound und transfer/selected_items",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sku": {
+                  "type": "string"
+                },
+                "qty": {
+                  "type": "number"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sku",
+                "qty"
+              ]
+            }
+          },
+          "sku": {
+            "type": "string",
+            "description": "(create, receive) Nur mode=pull_to_location: Artikel-SKU"
+          },
+          "qty": {
+            "type": "number",
+            "description": "(create, confirm_line, receive) Nur mode=pull_to_location: Menge (0 = gesamter freier Bestand)"
+          },
+          "open_receipt": {
+            "type": "boolean",
+            "description": "(create) Nur inbound: offene Lieferung ohne feste Positionen; Mitarbeitende buchen beim Eintreffen per receive. note ist dann Pflicht."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ],
+            "description": "(create)"
+          },
+          "due_date": {
+            "type": "string",
+            "description": "(create) Fälligkeit YYYY-MM-DD"
+          },
+          "note": {
+            "type": "string",
+            "description": "(create) Kommentar, z. B. Lieferungsnummer (max. 500 Zeichen)"
+          },
+          "assignees": {
+            "type": "array",
+            "description": "(create) [{kind: user|role, ref_id}] – IDs aus action=assignees",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "role"
+                  ]
+                },
+                "ref_id": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "id": {
+            "type": "integer",
+            "description": "(update, send, claim, unclaim, confirm_line, receive, complete, cancel)"
+          },
+          "override_assignee": {
+            "type": "boolean",
+            "description": "(claim)"
+          },
+          "line_id": {
+            "type": "integer",
+            "description": "(confirm_line)"
+          },
+          "lot_number": {
+            "type": "string",
+            "description": "(confirm_line, receive)"
+          },
+          "best_before": {
+            "type": "string",
+            "description": "(confirm_line, receive) YYYY-MM-DD"
+          },
+          "close_remainder": {
+            "type": "boolean",
+            "description": "(complete) offene Restmengen verwerfen"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "(cancel) muss true sein"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "ship.ship-stock-tasks.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_shipments_by_order",
+      "description": "Sendungen zur Bestellung – lesen. Sendungen zur Bestellung [GET /api/v1/shipments/order/{order_id}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "shipments.by_order",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_shipments_order_pdf",
+      "description": "Sendungs-PDF zur Bestellung – lesen. Sendungs-PDF zur Bestellung [GET /api/v1/shipments/order/{order_id}/pdf/{type}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          },
+          "type": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          }
+        },
+        "required": [
+          "order_id",
+          "type"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "shipments.order_pdf",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_shipments_pdf",
+      "description": "Sendungs-PDF – lesen. Sendungs-PDF [GET /api/v1/shipments/{shipment_id}/pdf/{type}]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment_id": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          },
+          "type": {
+            "type": "string",
+            "description": "Pfad-Parameter"
+          }
+        },
+        "required": [
+          "shipment_id",
+          "type"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "shipments.pdf",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_tasks_tasks_kanban_get",
+      "description": "Aufgaben (Kanban) – lesen. Aufgaben im Kanban-Board lesen und anlegen/ändern Aktionen: meta, board, categories. Felder je Aktion: beeunity_describe_tool.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "meta",
+              "board",
+              "categories"
+            ],
+            "description": "meta = Kategorien, zuweisbare Personen und Verknüpfungstypen (vor create_task); board = Ganzes Board mit Aufgaben je Status; categories = Sichtbare Kategorien (id, name)"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "tasks.tasks-kanban.get",
+        "path": "/api/mcp/rest"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "beeunity_tasks_tasks_kanban_post",
+      "description": "Aufgaben (Kanban) – schreiben (ändert Daten). Aufgaben im Kanban-Board lesen und anlegen/ändern Aktionen: create_task, update_status, update_task, delete_task. Felder je Aktion: beeunity_describe_tool. Lesen über tasks.tasks-kanban.get.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create_task",
+              "update_status",
+              "update_task",
+              "delete_task"
+            ],
+            "description": "create_task = Aufgabe anlegen; update_status = Status einer Aufgabe setzen; update_task = Aufgabe ändern (gleiche Felder wie create_task); delete_task = Aufgabe löschen"
+          },
+          "title": {
+            "type": "string",
+            "description": "(create_task)"
+          },
+          "description": {
+            "type": "string",
+            "description": "(create_task)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_progress",
+              "review",
+              "done"
+            ],
+            "description": "(create_task, update_status)"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ],
+            "description": "(create_task)"
+          },
+          "due_date": {
+            "type": "string",
+            "description": "(create_task) YYYY-MM-DD"
+          },
+          "category_id": {
+            "type": "integer",
+            "description": "(create_task) aus action=meta/categories"
+          },
+          "assigned_users": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "(create_task) User-IDs aus action=meta"
+          },
+          "assigned_groups": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "(create_task)"
+          },
+          "task_id": {
+            "type": "integer",
+            "description": "(update_status, update_task, delete_task)"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "tasks.tasks-kanban.post",
+        "path": "/api/mcp/rest"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}
