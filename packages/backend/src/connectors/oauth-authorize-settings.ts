@@ -173,12 +173,14 @@ export function resolveRestAuthorizeSettings(
   //    used to ask for (`previousOAuthScopes`); a row holding exactly one of
   //    them was never narrowed by hand, so it asks for the current set. Any
   //    other row, a hand-picked subset included, is left as it is.
-  const widened = widenedScopes(
-    str(cfg.scopes),
-    catalogAuthConfig ? str(catalogAuthConfig.scopes) : undefined,
-    previousScopes,
-  );
-  if (widened && !adopted.scopes) adopted.scopes = widened;
+  //
+  //    The current set may also be none at all: an adapter that stopped
+  //    sending `scope` (Mercado Libre, whose newer apps get a token narrowed
+  //    to whatever `scope` names) clears the old set, adopted as an empty
+  //    string, so the request carries no scope parameter and the row stores
+  //    the empty value once the authorization succeeds.
+  const updated = updatedScopes(str(cfg.scopes), catalogAuthConfig, previousScopes);
+  if (updated !== undefined && adopted.scopes === undefined) adopted.scopes = updated;
 
   // 4. A redirect value the provider wants instead of the callback URL
   //    (eBay's RuName). Kept as written (placeholder included) when adopted,
@@ -226,13 +228,16 @@ export function resolveRestAuthorizeSettings(
 /**
  * The catalog's current scopes when the row holds exactly one of the sets the
  * adapter used to ask for (order and separators aside), otherwise undefined.
+ * An empty string when the catalog adapter now declares no scopes: the old
+ * set is dropped and no scope is sent.
  */
-function widenedScopes(
+function updatedScopes(
   row: string | undefined,
-  catalog: string | undefined,
+  catalogAuthConfig: Record<string, unknown> | null | undefined,
   previous: readonly string[] | undefined,
 ): string | undefined {
-  if (!row || !catalog || !previous?.length) return undefined;
+  if (!row || !catalogAuthConfig || !previous?.length) return undefined;
+  const catalog = str(catalogAuthConfig.scopes) ?? '';
   if (findUnresolvedPlaceholders(catalog).length > 0) return undefined;
   const key = (v: string) => v.split(/[\s,]+/).filter(Boolean).sort().join(' ');
   if (key(row) === key(catalog)) return undefined;
