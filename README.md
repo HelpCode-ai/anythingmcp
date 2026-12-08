@@ -197,7 +197,7 @@ Tools register at runtime, without a restart. Per-connector `{{VAR}}` values are
 | [Kaufland Marketplace](https://anythingmcp.com/guides/connect-kaufland-to-claude) | DE | 7 | Orders and units, tickets, storefronts, warehouses |
 | [OTTO Market](https://anythingmcp.com/guides/connect-otto-market-to-claude) † | DE | 8 | Orders, products, returns, stock and price updates |
 | [Zalando Direct Ship](https://anythingmcp.com/guides/connect-zalando-zds-to-claude) † | EU | 5 | Orders, shipments, returns, stock, prices |
-| [Billbee](https://anythingmcp.com/guides/connect-billbee-to-claude) | DACH | 8 | Orders, products, customers, shipping providers |
+| [Billbee](https://anythingmcp.com/guides/connect-billbee-to-claude) | DACH | 17 | Orders, products, customers, stock, shipments and labels, invoices (8 tools write) |
 | [Mercado Libre](https://anythingmcp.com/guides/connect-mercado-libre-to-claude) | LATAM | 4 | Item search, seller orders |
 
 † Built from the vendor's published API documentation and not yet exercised against a live seller account.

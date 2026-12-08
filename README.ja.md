@@ -206,7 +206,7 @@ amd64 ではイメージの取得に約 30 秒、その 24 秒後に API が利�
 | [Kaufland Marketplace](https://anythingmcp.com/ja/guides/connect-kaufland-to-claude) | ドイツ | 8 | 注文とユニット、出荷、チケット、ストアフロント |
 | [OTTO Market](https://anythingmcp.com/ja/guides/connect-otto-market-to-claude) † | ドイツ | 8 | 注文、商品、返品、在庫と価格の更新 |
 | [Zalando Direct Ship](https://anythingmcp.com/ja/guides/connect-zalando-zds-to-claude) † | EU | 7 | 注文、出荷、返品、在庫、価格 |
-| [Billbee](https://anythingmcp.com/guides/connect-billbee-to-claude) | DACH | 8 | 注文、商品、顧客、配送業者 |
+| [Billbee](https://anythingmcp.com/guides/connect-billbee-to-claude) | DACH | 17 | 注文、商品、顧客、在庫、出荷とラベル、請求書（8 ツールは書き込み） |
 | [Mercado Libre](https://anythingmcp.com/ja/guides/connect-mercado-libre-to-claude) | 中南米 | 4 | 商品検索、販売者の注文 |
 
 † ベンダーが公開している API ドキュメントを基に作成しており、実際の販売者アカウントではまだ検証していません。
