@@ -179,6 +179,30 @@ const ODOO_MODEL_HINT =
   'app is not installed (for example stock.production.lot is stock.lot since Odoo 16). Check ' +
   'the model name before retrying, e.g. search ir.model by name.';
 
+// odoo_call_method with a record method (unlink, copy, message_post,
+// action_confirm) and `args: []`: Odoo reads the record ids from the first
+// positional argument and fails with an IndexError (16 calls in 8 workspaces
+// on 7 Dec 2026, retried with the same arguments).
+const ODOO_RECORD_IDS_HINT =
+  'Odoo could not find the record ids: this method acts on records, and their ids must be the ' +
+  'first positional argument, e.g. args [[42]] (a list inside the list), with any other ' +
+  'arguments after it or in kwargs. Do not retry with an empty args list.';
+
+// The JSON-2 API (Odoo 19) binds the call to the method's signature and names
+// the argument that was left out ('vals' for create and write).
+const ODOO_MISSING_ARGUMENT_HINT =
+  'Odoo says the method needs the argument named in the error. Pass it by that name in kwargs ' +
+  '(for create and write: kwargs {"vals": {...}}) instead of leaving it out; if the method acts ' +
+  'on records, also send their ids.';
+
+// Mercado Libre retires `GET /items?ids=` app by app and answers 403
+// ResourceDeprecated. The catalog's get_items moved to /items/bulk (#2019), but
+// a connector installed earlier keeps the old path until "Apply update".
+const MERCADO_LIBRE_DEPRECATED_HINT =
+  'Mercado Libre has retired this endpoint for the app. Retrying will not help: ask the user to ' +
+  'open this connector in AnythingMCP and click "Apply update", which moves mercado_libre_get_items ' +
+  'to the new endpoint. Until then read the listings one at a time with mercado_libre_get_item.';
+
 const ETSY_NO_SHOP_HINT =
   'The Etsy account that authorized this connector has no shop ("Could not find a shop for ' +
   'User"). Retrying or trying other shop ids will not help. Tell the user to open the connector in ' +
@@ -844,6 +868,13 @@ function ruleHint(input: ErrorHintInput, text: string): string | undefined {
     return MISSING_SCOPE_HINT;
   }
 
+  if (
+    /ResourceDeprecated/.test(text) &&
+    (input.adapterSlug === 'mercado-libre' || hostMatches(input.host, 'api.mercadolibre.com'))
+  ) {
+    return MERCADO_LIBRE_DEPRECATED_HINT;
+  }
+
   // Odoo answers an unknown field or model with a 500 ValueError (REST) or a
   // JSON-RPC "Odoo Server Error", and the host is the customer's own domain.
   if (/_check_contents should handle that/.test(text)) {
@@ -864,6 +895,12 @@ function ruleHint(input: ErrorHintInput, text: string): string | undefined {
   }
   if (/Object [\w.]+ doesn't exist|Model not found: [\w.]+/i.test(text)) {
     return ODOO_MODEL_HINT;
+  }
+  if (/Odoo Server Error: tuple index out of range/i.test(text)) {
+    return ODOO_RECORD_IDS_HINT;
+  }
+  if (/missing a required argument: '\w+'/.test(text) && /web_json_2_rpc|UnprocessableEntity/.test(text)) {
+    return ODOO_MISSING_ARGUMENT_HINT;
   }
   // JSON-2 (Odoo 19) answers 401 "Invalid apikey"; /jsonrpc answers an
   // AccessDenied inside a 200.
