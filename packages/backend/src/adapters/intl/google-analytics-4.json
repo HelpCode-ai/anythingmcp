@@ -47,7 +47,7 @@
   "tools": [
     {
       "name": "ga4_get_account_summaries",
-      "description": "List the user's GA4 accounts and their properties (account ID, account name, property IDs, display names). Always call this first — every other tool needs a property ID (the 9-12 digit numeric value, NOT the G-XXX measurement ID). Paginated via pageToken.",
+      "description": "List the user's GA4 accounts and their properties (account ID, account name, property IDs, display names). Always call this first — every other tool needs a property ID (the 9-12 digit numeric value, NOT the G-XXX measurement ID). Paginated via pageToken. When the connector is limited to some properties (GA4_PROPERTY_IDS), only those are listed, and an account with none of them is left out.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -58,6 +58,7 @@
       "endpointMapping": {
         "method": "GET",
         "path": "https://analyticsadmin.googleapis.com/v1beta/accountSummaries",
+        "envAllowlistResponse": { "variable": "GA4_PROPERTY_IDS", "items": "accountSummaries[*].propertySummaries", "key": "property", "normalize": "digits", "dropEmptyParents": true },
         "queryParams": {
           "pageSize": "$pageSize",
           "pageToken": "$pageToken"

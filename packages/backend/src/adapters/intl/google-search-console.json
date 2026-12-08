@@ -71,14 +71,15 @@
     },
     {
       "name": "gsc_list_sites",
-      "description": "List every Search Console property the authorised Google account can see, with its permission level (siteOwner, siteFullUser, siteRestrictedUser, siteUnverifiedUser). Call this first: every other tool needs a siteUrl exactly as returned here.",
+      "description": "List every Search Console property the authorised Google account can see, with its permission level (siteOwner, siteFullUser, siteRestrictedUser, siteUnverifiedUser). Call this first: every other tool needs a siteUrl exactly as returned here. When the connector is limited to some properties (GSC_SITE_URLS), only those are listed.",
       "parameters": {
         "type": "object",
         "properties": {}
       },
       "endpointMapping": {
         "method": "GET",
-        "path": "/webmasters/v3/sites"
+        "path": "/webmasters/v3/sites",
+        "envAllowlistResponse": { "variable": "GSC_SITE_URLS", "items": "siteEntry", "key": "siteUrl" }
       }
     },
     {

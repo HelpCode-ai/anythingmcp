@@ -63,7 +63,7 @@ import { connectorPageUrl, normalizeConnectorBaseUrl } from '../common/url.util'
 import { resolveAdapterIcon } from './connector-icon.util';
 import { envVarsForMcpTool, mcpPathOf, resolveMcpFixedArguments } from './mcp-connector-config.util';
 import { applyEnvDefaults, applySchemaDefaults } from '../common/schema-defaults.util';
-import { applyEnvAllowlist } from '../common/env-allowlist.util';
+import { applyEnvAllowlist, applyEnvAllowlistResponse } from '../common/env-allowlist.util';
 import { missingRequiredDefault } from '../mcp-server/required-env-defaults';
 import { renderStaticResponse } from './static-response.util';
 import { ODataEngine, isODataBuiltinMethod } from './engines/odata.engine';
@@ -1760,12 +1760,21 @@ export class ConnectorsService implements OnApplicationBootstrap {
             mergedParams,
           );
           return attachResponseMeta(
-            out.body,
+            applyEnvAllowlistResponse(endpointMapping, out.body, envVars, (message) =>
+              this.logger.warn(`${toolName ?? endpointMapping.path}: ${message}`),
+            ),
             { headers: out.headers },
             endpointMapping.queryParams,
           );
         }
-        return this.restEngine.execute(config, endpointMapping, mergedParams);
+        // A list tool shows only the entries the connector's allowlist
+        // names, as on a real call (envAllowlistResponse).
+        return applyEnvAllowlistResponse(
+          endpointMapping,
+          await this.restEngine.execute(config, endpointMapping, mergedParams),
+          envVars,
+          (message) => this.logger.warn(`${toolName ?? endpointMapping.path}: ${message}`),
+        );
       }
       case 'SOAP':
         return this.soapEngine.execute(config, endpointMapping, mergedParams);
