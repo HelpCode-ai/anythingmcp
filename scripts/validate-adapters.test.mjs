@@ -1047,6 +1047,38 @@ test('envAllowlist must name an optional tool parameter and a declared, non-secr
   assert.match(check({ property: { variable: 'GOOD_PROPERTIES', fill: 'no' } })[0].message, /fill must be true or false/);
 });
 
+test('envAllowlistResponse must name a declared, non-secret variable and usable paths', () => {
+  const check = (envAllowlistResponse) => validateAdapter(adapter({
+    optionalEnvVars: ['GOOD_SITES'], envVarMeta: { GOOD_KEY: { label: 'Key', kind: 'credential', secret: true } },
+    tools: [{ name: 'good_list', description: 'x'.repeat(60), parameters: { type: 'object', properties: {} },
+      endpointMapping: { method: 'GET', path: '/sites', envAllowlistResponse } }],
+  }), 'good.json', 'de').errors.filter((e) => e.rule === 'env-allowlist-response');
+
+  assert.deepEqual(check({ variable: 'GOOD_SITES', items: 'siteEntry', key: 'siteUrl' }), []);
+  assert.deepEqual(check({ variable: 'GOOD_SITES', items: 'accounts[*].properties', key: 'property', normalize: 'digits', dropEmptyParents: true }), []);
+  assert.deepEqual(check([{ variable: 'GOOD_SITES', items: 'a' }, { variable: 'GOOD_SITES', items: 'b' }]), []);
+  assert.match(check('GOOD_SITES')[0].message, /must be a rule object/);
+  assert.match(check({ variable: 'OTHER', items: 'siteEntry' })[0].message, /not a non-secret variable/);
+  assert.match(check({ variable: 'GOOD_KEY', items: 'siteEntry' })[0].message, /not a non-secret variable/);
+  assert.match(check({ variable: 'GOOD_SITES' })[0].message, /items must be a dotted path/);
+  assert.match(check({ variable: 'GOOD_SITES', items: 'a[*]' })[0].message, /items must be a dotted path/);
+  assert.match(check({ variable: 'GOOD_SITES', items: 'a..b' })[0].message, /items must be a dotted path/);
+  assert.match(check({ variable: 'GOOD_SITES', items: 'a', key: 'b[0]' })[0].message, /key must be a dotted path/);
+  assert.match(check({ variable: 'GOOD_SITES', items: 'a', normalize: 'lower' })[0].message, /unknown normalize/);
+  assert.match(check({ variable: 'GOOD_SITES', items: 'a', dropEmptyParents: 'yes' })[0].message, /dropEmptyParents must be true or false/);
+  assert.match(check([{ variable: 'GOOD_SITES', items: 'a' }, { variable: 'OTHER', items: 'b' }])[0].path, /envAllowlistResponse\[1\]/);
+});
+
+test('an optional variable named only in a tool envAllowlistResponse counts as referenced', () => {
+  const limited = adapter({
+    requiredEnvVars: [],
+    optionalEnvVars: ['GOOD_SITES'],
+    tools: [{ name: 'good_list', description: 'x'.repeat(60), parameters: { type: 'object', properties: {} },
+      endpointMapping: { method: 'GET', path: '/sites', envAllowlistResponse: { variable: 'GOOD_SITES', items: 'siteEntry', key: 'siteUrl' } } }],
+  });
+  assert.deepEqual(validateAdapter(limited, 'good.json', 'de').warnings, []);
+});
+
 test('an optional variable named in a tool envAllowlist counts as referenced', () => {
   const limited = adapter({
     requiredEnvVars: [],

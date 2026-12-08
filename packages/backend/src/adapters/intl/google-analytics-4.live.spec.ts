@@ -1,5 +1,5 @@
 import * as adapter from './google-analytics-4.json';
-import { applyEnvAllowlist } from '../../common/env-allowlist.util';
+import { applyEnvAllowlist, applyEnvAllowlistResponse } from '../../common/env-allowlist.util';
 const a = adapter as unknown as {
   optionalEnvVars: string[];
   envVarMeta: Record<string, { kind?: string; secret?: boolean; pattern?: string }>;
@@ -95,5 +95,34 @@ describe('google-analytics-4 adapter: property allowlist (GA4_PROPERTY_IDS)', ()
       .toEqual({ property_id: '412345678' });
     expect(() => applyEnvAllowlist(mapping, { property_id: '111111111' }, { GA4_PROPERTY_IDS: '385356434' })).toThrow(/Allowed: 385356434/);
     expect(applyEnvAllowlist(mapping, { property_id: '111111111' }, {})).toEqual({ property_id: '111111111' });
+  });
+
+  it('lists only the allowed properties, and only the accounts that hold one', () => {
+    const summaries = a.tools.find((t) => t.name === 'ga4_get_account_summaries')!;
+    const body = {
+      accountSummaries: [
+        {
+          account: 'accounts/1',
+          displayName: 'Client A',
+          propertySummaries: [
+            { property: 'properties/385356434', displayName: 'A web' },
+            { property: 'properties/111111111', displayName: 'A old' },
+          ],
+        },
+        { account: 'accounts/2', displayName: 'Client B', propertySummaries: [{ property: 'properties/222222222' }] },
+      ],
+      nextPageToken: 'next',
+    };
+    expect(applyEnvAllowlistResponse(summaries.endpointMapping, body, { GA4_PROPERTY_IDS: '385356434' })).toEqual({
+      accountSummaries: [
+        {
+          account: 'accounts/1',
+          displayName: 'Client A',
+          propertySummaries: [{ property: 'properties/385356434', displayName: 'A web' }],
+        },
+      ],
+      nextPageToken: 'next',
+    });
+    expect(applyEnvAllowlistResponse(summaries.endpointMapping, body, {})).toBe(body);
   });
 });

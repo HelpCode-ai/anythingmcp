@@ -5,7 +5,7 @@ import { OAuth2TokenService } from '../../connectors/engines/oauth2-token.servic
 import { LoginTokenService } from '../../connectors/engines/login-token.service';
 import { DynamicMcpTools } from '../../mcp-server/dynamic-mcp-tools';
 import { deriveToolAnnotations } from '../../mcp-server/tool-annotations';
-import { applyEnvAllowlist } from '../../common/env-allowlist.util';
+import { applyEnvAllowlist, applyEnvAllowlistResponse } from '../../common/env-allowlist.util';
 
 /**
  * Two layers of verification for the Google Ads adapter:
@@ -200,6 +200,27 @@ describe('google-ads adapter — static spec conformance', () => {
     expect(() => applyEnvAllowlist(mapping, { customer_id: '1111111111' }, { GOOGLE_ADS_CUSTOMER_IDS: '1234567890' }))
       .toThrow(/Allowed: 1234567890/);
     expect(applyEnvAllowlist(mapping, { customer_id: '1111111111' }, {})).toEqual({ customer_id: '1111111111' });
+  });
+
+  it('lists only the allowed accounts with GOOGLE_ADS_CUSTOMER_IDS', () => {
+    const env = { GOOGLE_ADS_CUSTOMER_IDS: '123-456-7890, 5555555555' };
+    const accessible = { resourceNames: ['customers/1234567890', 'customers/9876543210', 'customers/5555555555'] };
+    expect(applyEnvAllowlistResponse(tool('gads_list_accessible_customers').endpointMapping, accessible, env)).toEqual({
+      resourceNames: ['customers/1234567890', 'customers/5555555555'],
+    });
+
+    const clients = {
+      results: [
+        { customerClient: { id: '1234567890', level: '0', manager: true } },
+        { customerClient: { id: '5555555555', level: '1' } },
+        { customerClient: { id: '9876543210', level: '1' } },
+      ],
+      fieldMask: 'customerClient.id',
+    };
+    const out = applyEnvAllowlistResponse(tool('gads_list_client_accounts').endpointMapping, clients, env) as typeof clients;
+    expect(out.results.map((r) => r.customerClient.id)).toEqual(['1234567890', '5555555555']);
+    expect(out.fieldMask).toBe('customerClient.id');
+    expect(applyEnvAllowlistResponse(tool('gads_list_client_accounts').endpointMapping, clients, {})).toBe(clients);
   });
 
   it('sends login-customer-id only when the manager id is configured', async () => {

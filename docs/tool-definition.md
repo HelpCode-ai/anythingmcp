@@ -215,6 +215,39 @@ non-secret one the adapter declares. A write that must always name its target
 sets `"fill": false`: the parameter stays in `required`, a single allowed value
 is never used as its default, and the list is still enforced.
 
+`endpointMapping.envAllowlistResponse` does the same for the tool that lists
+those ids, so the model only ever sees the entries the workspace chose:
+
+```json
+"endpointMapping": {
+  "method": "GET",
+  "path": "https://analyticsadmin.googleapis.com/v1beta/accountSummaries",
+  "envAllowlistResponse": {
+    "variable": "GA4_PROPERTY_IDS",
+    "items": "accountSummaries[*].propertySummaries",
+    "key": "property",
+    "normalize": "digits",
+    "dropEmptyParents": true
+  }
+}
+```
+
+`items` is the dotted path of the array to filter; `[*]` walks every element
+of an array on the way. `key` is the dotted path of the compared value inside
+each item (`siteUrl`, `customerClient.id`); without it the item itself is
+compared (`resourceNames: ["customers/1234567890"]`). Values are compared as
+for `envAllowlist`. `dropEmptyParents` also removes an element walked with
+`[*]` whose array ends up empty or missing (a GA4 account with none of the
+allowed properties), so other clients' names don't reach the model either. A
+list of rules is applied in order. An empty or unset variable leaves the
+response as it is. So does a response that lacks the `items` path, or has an
+item without the `key`: the tool keeps working after an API change, and a
+warning is logged. The filter runs before the
+[response mapping](#3-response-mapping-optional), on a tool call, on a cached
+answer and on "Run test" alike. The call log shows the filtered body, what the
+client got; the cache keeps the full upstream body and is filtered on every
+read, so a changed list applies at once.
+
 See [connector configuration](#connector)
 and [authentication](#authentication) for the nested connector fields.
 

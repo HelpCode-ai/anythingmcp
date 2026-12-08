@@ -408,6 +408,73 @@ describe('DynamicMcpTools — response cache', () => {
   });
 });
 
+describe('DynamicMcpTools — list tools cut to the allowlist (envAllowlistResponse)', () => {
+  const SITES = {
+    siteEntry: [
+      { siteUrl: 'https://www.example.com/', permissionLevel: 'siteOwner' },
+      { siteUrl: 'https://other-client.com/', permissionLevel: 'siteOwner' },
+    ],
+  };
+  const ALLOWED = { siteEntry: [{ siteUrl: 'https://www.example.com/', permissionLevel: 'siteOwner' }] };
+  const listTool = (sites: string, responseMapping?: Record<string, unknown>): RegisteredTool => ({
+    ...makeTool(responseMapping),
+    name: 'gsc_list_sites',
+    connectorConfig: { baseUrl: 'https://api.example.com', authType: 'NONE', envVars: { GSC_SITE_URLS: sites } },
+    endpointMapping: {
+      method: 'GET',
+      path: '/webmasters/v3/sites',
+      envAllowlistResponse: { variable: 'GSC_SITE_URLS', items: 'siteEntry', key: 'siteUrl' },
+    } as RegisteredTool['endpointMapping'],
+  });
+
+  it('returns only the allowed entries, and the call log shows the same', async () => {
+    const { executor, audit } = build(listTool('https://www.example.com/'), { engineResult: SITES });
+    const res = await executor.executeTool('gsc_list_sites', {});
+    expect(JSON.parse(res.content[0].text)).toEqual(ALLOWED);
+    expect(res.structured).toEqual(ALLOWED);
+    expect(audit.logInvocation.mock.calls[0][0].output).toEqual(ALLOWED);
+  });
+
+  it('leaves the answer as it is when the setting is empty', async () => {
+    const { executor } = build(listTool(''), { engineResult: SITES });
+    const res = await executor.executeTool('gsc_list_sites', {});
+    expect(JSON.parse(res.content[0].text)).toEqual(SITES);
+  });
+
+  it('caches the full body and cuts it on every read, so a changed list applies at once', async () => {
+    const fresh = build(listTool('https://www.example.com/', { cacheTtl: 300 }), { engineResult: SITES });
+    await fresh.executor.executeTool('gsc_list_sites', {});
+    expect(JSON.parse(fresh.redis.set.mock.calls[0][1])).toEqual(SITES);
+
+    const hit = build(listTool('https://www.example.com/', { cacheTtl: 300 }), { cached: JSON.stringify(SITES) });
+    const res = await hit.executor.executeTool('gsc_list_sites', {});
+    expect(hit.restEngine.execute).not.toHaveBeenCalled();
+    expect(JSON.parse(res.content[0].text)).toEqual(ALLOWED);
+  });
+
+  it('applies a changed list to an answer cached under the old one', async () => {
+    // Cached while the connector allowed both sites (or none): the raw body.
+    const before = build(listTool('', { cacheTtl: 300 }), { engineResult: SITES });
+    await before.executor.executeTool('gsc_list_sites', {});
+    const cached = before.redis.set.mock.calls[0][1];
+
+    // The list now names only the other site; the cache hit must follow it.
+    const after = build(listTool('https://other-client.com/', { cacheTtl: 300 }), { cached });
+    const res = await after.executor.executeTool('gsc_list_sites', {});
+    expect(after.restEngine.execute).not.toHaveBeenCalled();
+    expect(JSON.parse(res.content[0].text)).toEqual({
+      siteEntry: [{ siteUrl: 'https://other-client.com/', permissionLevel: 'siteOwner' }],
+    });
+  });
+
+  it('cuts the list before the response mapping runs', async () => {
+    const mapping = { transform: { select: { sites: { $from: '$.siteEntry[*]', $select: { url: 'siteUrl' } } } } };
+    const { executor } = build(listTool('https://www.example.com/', mapping), { engineResult: SITES });
+    const res = await executor.executeTool('gsc_list_sites', {});
+    expect(JSON.parse(res.content[0].text)).toEqual({ sites: [{ url: 'https://www.example.com/' }] });
+  });
+});
+
 /**
  * Which tool a name resolves to, when two tenants have registered the same one.
  *
