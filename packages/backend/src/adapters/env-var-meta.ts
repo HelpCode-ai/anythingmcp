@@ -1,6 +1,7 @@
 import { isSecretName } from '../connectors/connector-secrets.util';
 import { isMachineGrant } from '../connectors/oauth-grant.util';
 import type { AdapterDefinition } from './catalog';
+import { serverFallbackMappings, serverProvidedVars } from '../connectors/server-fallback-vars.util';
 
 /**
  * How a connector's variables are presented when someone sets it up: in the
@@ -60,6 +61,12 @@ export interface EnvVarDescriptor extends Required<Pick<EnvVarMeta, 'label' | 'k
   advanced?: boolean;
   options?: EnvVarOption[];
   lookedUp?: boolean;
+  /**
+   * This server provides the value when the field is left empty
+   * (serverFallbackEnvVars: Billbee's application key on Cloud). Only that
+   * fact, never the value. Such a field is optional and shown collapsed.
+   */
+  serverProvided?: boolean;
 }
 
 /**
@@ -141,9 +148,14 @@ export function describeAdapterEnvVars(
   adapter: Pick<
     AdapterDefinition,
     'slug' | 'connector' | 'requiredEnvVars' | 'optionalEnvVars'
-  > & { envVarMeta?: Record<string, EnvVarMeta> },
+  > & { envVarMeta?: Record<string, EnvVarMeta>; serverFallbackEnvVars?: Record<string, string> },
+  env: Record<string, string | undefined> = process.env,
 ): EnvVarDescriptor[] {
   const browser = needsBrowserAuthorization(adapter);
+  // Variables the server may provide: optional when it does (and shown
+  // collapsed), required when it does not, since nothing else fills them.
+  const fallbacks = new Set(serverFallbackMappings(adapter).map(([name]) => name));
+  const provided = serverProvidedVars(adapter, env);
   const tokens = tokenVariables(adapter);
   const baseUrl = adapter.connector.baseUrl ?? '';
   const names: Array<[string, boolean]> = [
@@ -167,6 +179,15 @@ export function describeAdapterEnvVars(
     };
     const own = adapter.envVarMeta?.[name] ?? {};
     const described = { ...derived, ...own, name, required } as EnvVarDescriptor;
+    if (fallbacks.has(name)) {
+      if (provided.has(name)) {
+        described.serverProvided = true;
+        described.advanced = true;
+        described.required = false;
+      } else {
+        described.required = true;
+      }
+    }
     if (described.options !== undefined) {
       // Only well-formed choices reach the form, the chat and the checks.
       const options = envVarOptions(own);

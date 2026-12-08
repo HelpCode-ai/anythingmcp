@@ -1,4 +1,5 @@
 import { withCatalogUserAgent } from './catalog-user-agent.util';
+import { withServerFallbackHeaders } from './server-fallback-vars.util';
 import {
   BadRequestException,
   ConflictException,
@@ -1041,12 +1042,17 @@ export class ConnectorsService implements OnApplicationBootstrap {
       }
       const authConfig = withTokenRenewal(connector.authType, storedAuth, connector.config, envVars);
       const baseUrl = interpolateDeep(connector.baseUrl, envVars);
-      const headers = withCatalogUserAgent(
-        interpolateDeep((connector.headers as Record<string, string>) || undefined, envVars),
-        connector.config,
-      );
+      // A value the server provides for a variable the connector leaves empty
+      // (serverFallbackEnvVars), in memory for this test only, as on a call.
+      const serverFallback = withServerFallbackHeaders({
+        headers: interpolateDeep((connector.headers as Record<string, string>) || undefined, envVars),
+        baseUrl,
+        connectorConfig: connector.config,
+        envVars,
+      });
+      const headers = withCatalogUserAgent(serverFallback.headers, connector.config);
       // Masked in the engines' log lines (a user's own values included).
-      const logSecrets = connectorSecretValues({ ...connector, envVars });
+      const logSecrets = [...connectorSecretValues({ ...connector, envVars }), ...serverFallback.secretValues];
 
       // A connector whose credentials were never filled in would otherwise send
       // "{{MY_TOKEN}}" upstream and report the vendor's complaint about it,
@@ -1664,12 +1670,21 @@ export class ConnectorsService implements OnApplicationBootstrap {
         envVars ?? {},
         resolveVars,
       );
+    // A value the server provides for a variable the connector leaves empty
+    // (serverFallbackEnvVars): the setup check and "Run Test" send it as a
+    // real call does, in memory only.
+    const serverFallback = withServerFallbackHeaders({
+      headers: resolved.headers as Record<string, string> | undefined,
+      baseUrl: resolved.baseUrl,
+      connectorConfig: connector.config,
+      envVars,
+    });
     assertNoUnresolvedPlaceholders(
       {
         baseUrl: resolved.baseUrl,
         path: resolvedMapping.path,
         queryParams: resolvedMapping.queryParams,
-        headers: resolved.headers,
+        headers: serverFallback.headers,
         authConfig,
         body: {
           template: resolvedMapping.bodyTemplate,
@@ -1706,13 +1721,13 @@ export class ConnectorsService implements OnApplicationBootstrap {
       baseUrl: resolved.baseUrl,
       authType: connector.authType,
       authConfig: withTokenRenewal(connector.authType, authConfig, connector.config, envVars),
-      headers: withCatalogUserAgent(resolved.headers as Record<string, string>, connector.config) as Record<string, string>,
+      headers: withCatalogUserAgent(serverFallback.headers, connector.config) as Record<string, string>,
       specUrl: connector.specUrl ?? undefined,
       connectorId: credentialKey ?? connector.id,
       errorWhen: connectorErrorWhen(connector.config),
       largeIntegers: connectorLargeIntegers(connector.config),
       // The caller's own values included, when the connector asks for them.
-      logSecrets: connectorSecretValues({ ...connector, envVars }),
+      logSecrets: [...connectorSecretValues({ ...connector, envVars }), ...serverFallback.secretValues],
       // Lets the test run take an uploaded file (amcp-file:) of this workspace.
       organizationId: connector.organizationId,
       ...(options.useProxy && process.env.CONNECTOR_PROXY_URL

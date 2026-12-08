@@ -60,6 +60,7 @@ import {
   SetupKind,
 } from './env-var-meta';
 import { computeSetupState } from '../connectors/connector-setup-status.util';
+import { serverFallbackMappings, serverFallbackMissingMessage } from '../connectors/server-fallback-vars.util';
 import { storableBaseUrl } from '../connectors/catalog-env-rebuild.util';
 import { setupEffort } from './setup-guide';
 import { fileSearchSetupPath } from './file-search-setup';
@@ -710,6 +711,27 @@ export class AdaptersService {
       toolMappings: adapter.tools.map((t) => t.endpointMapping),
     });
     if (state.status === 'needs_input') {
+      // A variable the server could provide (serverFallbackEnvVars) but does
+      // not, on this server: say where the value can come from.
+      const fallbacks = new Map(serverFallbackMappings(getAdapter(slug)));
+      const labels = new Map(describeAdapterEnvVars(adapter).map((d) => [d.name, d.label]));
+      const fields = Object.fromEntries(
+        state.missing
+          .filter((name) => fallbacks.has(name))
+          .map((name) => [name, serverFallbackMissingMessage(labels.get(name) ?? name, fallbacks.get(name)!)]),
+      );
+      const others = state.missing.filter((name) => !fallbacks.has(name));
+      if (Object.keys(fields).length > 0) {
+        return {
+          ok: false,
+          kind: 'invalid_input',
+          missing: state.missing,
+          fields,
+          message: [others.length > 0 ? `Still empty: ${others.join(', ')}.` : '', ...Object.values(fields)]
+            .filter(Boolean)
+            .join(' '),
+        };
+      }
       return {
         ok: false,
         kind: 'invalid_input',

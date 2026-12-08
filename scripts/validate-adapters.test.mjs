@@ -108,6 +108,36 @@ test('envVarAliases must be keyed by a current variable and list only previous n
   ]);
 });
 
+test('serverFallbackEnvVars maps an optional header variable to a <SLUG>_PLATFORM_ server variable', () => {
+  const base = {
+    optionalEnvVars: ['GOOD_APP_KEY'],
+    connector: {
+      type: 'REST', authType: 'API_KEY', baseUrl: 'https://api.good.test',
+      headers: { 'X-App-Key': '{{GOOD_APP_KEY}}' },
+    },
+  };
+  const ok = validateAdapter(adapter({ ...base, serverFallbackEnvVars: { GOOD_APP_KEY: 'GOOD_PLATFORM_APP_KEY' } }), 'good.json', 'de');
+  assert.deepEqual(ok.errors, []);
+
+  const shape = validateAdapter(adapter({ ...base, serverFallbackEnvVars: ['GOOD_APP_KEY'] }), 'good.json', 'de');
+  assert.deepEqual(shape.errors.map(({ rule }) => rule), ['server-fallback-shape']);
+
+  // Another adapter's or any other server setting is refused.
+  const name = validateAdapter(adapter({ ...base, serverFallbackEnvVars: { GOOD_APP_KEY: 'JWT_SECRET' } }), 'good.json', 'de');
+  assert.deepEqual(name.errors.map(({ rule }) => rule), ['server-fallback-name']);
+
+  const required = validateAdapter(adapter({ ...base, serverFallbackEnvVars: { GOOD_KEY: 'GOOD_PLATFORM_KEY' } }), 'good.json', 'de');
+  assert.deepEqual(required.errors.map(({ rule }) => rule), ['server-fallback-optional', 'server-fallback-header']);
+
+  const templatedHost = validateAdapter(adapter({
+    ...base,
+    connector: { ...base.connector, baseUrl: 'https://{{GOOD_HOST}}/api' },
+    optionalEnvVars: ['GOOD_APP_KEY', 'GOOD_HOST'],
+    serverFallbackEnvVars: { GOOD_APP_KEY: 'GOOD_PLATFORM_APP_KEY' },
+  }), 'good.json', 'de');
+  assert.ok(templatedHost.errors.some(({ rule }) => rule === 'server-fallback-base-url'));
+});
+
 test('aliases are short names, each listed once', () => {
   const ok = validateAdapter(adapter({ aliases: ['Old Good', 'GD'] }), 'good.json', 'de');
   assert.deepEqual(ok.errors, []);

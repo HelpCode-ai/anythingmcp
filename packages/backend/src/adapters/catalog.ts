@@ -1056,6 +1056,13 @@ export interface AdapterMeta {
    *  variables reads the old name when the current one is not set, so an older
    *  install keeps working instead of getting an unresolved `{{VAR}}`. */
   envVarAliases?: Record<string, string[]>;
+  /** Optional connector variables the server may provide when the connector
+   *  leaves them empty: connector variable → server variable, which must be
+   *  `<SLUG>_PLATFORM_...` (Billbee's one application key for all users:
+   *  `{ "BILLBEE_API_KEY": "BILLBEE_PLATFORM_API_KEY" }`). Filled into the
+   *  template's headers in memory, per request, and never stored on the
+   *  connector; see connectors/server-fallback-vars.util.ts. */
+  serverFallbackEnvVars?: Record<string, string>;
   toolCount: number;
   /** Content-addressed version of the adapter's installable content (tools +
    *  connector meta + instructions). Stamped onto a connector at install

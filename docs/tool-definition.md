@@ -33,6 +33,28 @@ Connectors installed before the rename still hold the old name; saving their
 environment variables reads it when the current one is not set, instead of
 leaving an unresolved `{{IS24_CONSUMER_KEY}}` in the credentials.
 
+`serverFallbackEnvVars` maps an optional connector variable to a server
+variable that provides it when the connector leaves it empty:
+`{ "BILLBEE_API_KEY": "BILLBEE_PLATFORM_API_KEY" }`. It is for a credential
+that identifies the integration rather than the customer (Billbee asks
+integrations to use one application key for all their users). When the
+connector's value is empty or an unfilled `{{VAR}}` and the server sets the
+variable, its value is filled into the `connector.headers` that reference the
+variable, in memory, for each tool call, setup check, "Run Test" and
+connection test; it is never written to the connector, never put into its
+variables and is masked like the connector's own secrets. A connector with a
+value of its own always sends that one. The setup page shows the field as
+optional and collapsed when the server provides it, and as required when it
+does not; the setup check then names the server variable. A 401 or 403 on
+calls of several connectors that sent the server's value logs one error and
+one Sentry message per hour instead of marking those connectors. The
+validator requires the connector variable to be in `optionalEnvVars` and
+used only in `connector.headers`, a fixed `connector.baseUrl` (the value is
+only sent to that host), and a server variable named
+`<SLUG>_PLATFORM_...` (`billbee` → `BILLBEE_PLATFORM_`), so no adapter can
+read another server setting. See
+`packages/backend/src/connectors/server-fallback-vars.util.ts`.
+
 `aliases` lists other names people search the app by: a former name
 (`["lexoffice"]` for Lexware Office), a translation (`"Mercado Livre"`), a
 common short form (`"D365"`, `"SAP B1"`) or the vendor's umbrella brand

@@ -6,6 +6,7 @@ import { tiktokShopMissingAppVars, tiktokShopNeedsAuthorization } from './engine
 import { iopNeedsAuthorization } from './engines/iop-token.service';
 import { sheinNeedsAuthorization } from './engines/shein-token.service';
 import { interpolateDeep, interpolateString } from '../common/env-interpolation.util';
+import { serverFallbackCoveredVars, serverFallbackMissingVars } from './server-fallback-vars.util';
 import { CALLER_CONTEXT_PREFIX } from '../common/caller-context.util';
 import {
   findUnresolvedPlaceholders,
@@ -162,6 +163,7 @@ export function computeSetupState(input: SetupStatusInput): SetupState {
     ? Object.fromEntries(Object.entries(authConfig).filter(([k]) => !TOKEN_FIELDS.has(k)))
     : authConfig;
 
+  const serverCovered = new Set(serverFallbackCoveredVars(input.config, envVars));
   const missing = [
     ...new Set([
       ...findUnresolvedPlaceholders({
@@ -173,9 +175,14 @@ export function computeSetupState(input: SetupStatusInput): SetupState {
       // A TikTok Shop connector leaves its app variables empty to use the
       // server's app; on a server without one they are still to fill in.
       ...tiktokShopMissingAppVars(input.authType, authConfig),
+      // Same for a variable the adapter lets the server provide
+      // (serverFallbackEnvVars, Billbee's application key).
+      ...serverFallbackMissingVars(input.config, envVars),
     ]),
   ]
     .filter((name) => !name.startsWith(CALLER_CONTEXT_PREFIX))
+    // An unresolved {{VAR}} the server fills in at call time is no gap.
+    .filter((name) => !serverCovered.has(name))
     .sort();
   if (missing.length > 0) return { status: 'needs_input', missing };
 
