@@ -1019,7 +1019,11 @@ function SetupContent() {
       <div key={f.name}>
         <label htmlFor={id} className="mb-1 block text-sm font-medium text-[var(--text)]">
           {f.label}
-          {!f.required && <span className="ml-1 font-normal text-[var(--text-3)]">{t('field.optional')}</span>}
+          {!f.required && (
+            <span className="ml-1 font-normal text-[var(--text-3)]">
+              {f.serverProvided ? t('field.serverProvided') : t('field.optional')}
+            </span>
+          )}
           {f.required && f.lookedUp && (
             <span className="ml-1 font-normal text-[var(--text-3)]">{t('field.lookedUp')}</span>
           )}

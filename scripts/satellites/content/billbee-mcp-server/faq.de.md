@@ -2,7 +2,7 @@
 Ja, diesen hier. Er verbindet Billbee über AnythingMCP mit Claude, ChatGPT und Copilot: 8 Tools für Bestellungen, Artikel, Kunden und Versandanbieter.
 
 ### Was brauche ich für die Verbindung?
-Drei Werte: einen API-Key, den du bei Billbee beantragst, die E-Mail-Adresse deines Logins und ein eigenes API-Passwort, das du in Billbee unter **Einstellungen → Billbee API** festlegst. Alle drei sind nötig.
+In der AnythingMCP Cloud zwei Werte: die E-Mail-Adresse deines Billbee-Logins und ein eigenes API-Passwort, das du in Billbee unter **Einstellungen → Billbee API** festlegst. Billbee möchte, dass Integrationen einen einzigen Anwendungsschlüssel für alle Nutzer verwenden; die Cloud stellt ihn bereit, du beantragst also keinen API-Key selbst. Auf einem selbst gehosteten Server ist zusätzlich ein Billbee-API-Key nötig: trage ihn am Connector ein oder setze `BILLBEE_PLATFORM_API_KEY` in der Umgebung des Servers.
 
 ### Kann die KI Bestellungen in Billbee ändern?
 Nein. Alle 8 Tools lesen nur.

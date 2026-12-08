@@ -7,10 +7,37 @@
   "icon": "billbee",
   "docsUrl": "https://app.billbee.io/swagger/ui/index",
   "requiredEnvVars": [
-    "BILLBEE_API_KEY",
     "BILLBEE_LOGIN_EMAIL",
     "BILLBEE_API_PASSWORD"
   ],
+  "optionalEnvVars": [
+    "BILLBEE_API_KEY"
+  ],
+  "serverFallbackEnvVars": {
+    "BILLBEE_API_KEY": "BILLBEE_PLATFORM_API_KEY"
+  },
+  "envVarMeta": {
+    "BILLBEE_LOGIN_EMAIL": {
+      "label": "Billbee login email",
+      "kind": "credential",
+      "help": "The email address you sign in to Billbee with."
+    },
+    "BILLBEE_API_PASSWORD": {
+      "label": "Billbee API password",
+      "help": "A separate password for API access, not your login password. In Billbee: Settings → Billbee API (Einstellungen → Billbee API) → turn on API access and set the API password there."
+    },
+    "BILLBEE_API_KEY": {
+      "label": "Billbee API key",
+      "help": "The application key Billbee expects in the X-Billbee-Api-Key header. Leave it empty when this server provides one (AnythingMCP Cloud does). On a server without one, enter a Billbee API key here, or set BILLBEE_PLATFORM_API_KEY in the server's environment."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "Billbee refused the sign-in. Check the login email and the API password: the API password is set in Billbee under Settings → Billbee API, it is not your login password. If you entered an API key of your own, check that too.",
+      "field": "BILLBEE_API_PASSWORD"
+    },
+    "403": "Billbee refused the application key (X-Billbee-Api-Key). On a self-hosted server, enter a valid Billbee API key on the connector or set BILLBEE_PLATFORM_API_KEY in the server's environment."
+  },
   "connector": {
     "name": "Billbee REST API",
     "type": "REST",
@@ -25,7 +52,7 @@
       "Accept": "application/json"
     }
   },
-  "instructions": "Billbee is the leading German/DACH multichannel order-management tool (20,000+ retailers) connecting marketplaces and shops (Amazon, eBay, Otto, Kaufland, Shopify, WooCommerce, etc.). This connector wraps the REST API at https://api.billbee.io/api/v1.\n\n## Authentication (THREE credentials, all required)\nBillbee requires both an application API key AND HTTP Basic Auth at the same time:\n1. `BILLBEE_API_KEY` — sent in the `X-Billbee-Api-Key` header. Request it from Billbee (via their API request form / support@billbee.io, describing what you build).\n2. `BILLBEE_LOGIN_EMAIL` — your Billbee account login email (Basic Auth username).\n3. `BILLBEE_API_PASSWORD` — a dedicated API password (NOT your normal login password). Enable the API and set this password in the Billbee web app under Settings → Billbee API → General Settings.\nAll three are mandatory; the API key alone or Basic Auth alone will be rejected.\n\n## Pagination\nList endpoints use `page` (1-based) and `pageSize` (max 250). Responses wrap rows in a paged envelope: a `Data` array plus a `Paging` object with `Page`, `TotalPages`, `TotalRows`. Iterate `page` until `Page == TotalPages`.\n\n## Orders\n`billbee_list_orders` filters by `minOrderDate`/`maxOrderDate` and `modifiedAtMin`/`modifiedAtMax` (incremental sync). Order states are numeric; use `billbee_get_order` for full detail, or `billbee_get_order_by_extref` to look up by the marketplace's external order number.\n\n## Writing\nThe write tools act on the live account, and Billbee passes most changes on to the connected shops and marketplaces:\n- `billbee_set_order_state`: 3 paid, 4 shipped, 8 canceled, 13 packed (full list in the parameter). The shop or marketplace may email the buyer.\n- `billbee_add_shipment_to_order` stores a tracking number created elsewhere. `billbee_ship_order_with_label` books a real label with a carrier connected in Billbee (DHL, DPD, GLS...); take `providerId` and `productId` from `billbee_list_shipping_providers`, and ask the user before booking.\n- `billbee_update_stock` sets the absolute quantity by SKU; with multi-stock, pass `stockId` from `billbee_list_stocks`.\n- `billbee_update_order` and `billbee_update_product` change only the fields passed, with Billbee's PascalCase names.\n- `billbee_create_invoice` is limited to one call per order every 5 minutes.\nOrder ids in paths are Billbee's internal ids (`BillBeeOrderId`), not the shop order number: look those up with `billbee_get_order_by_extref`.\n\n## Rate limit\nHard limit of 2 requests per second per (API key + user); exceeding it returns HTTP 429 — back off and retry. The API has usage-based pricing above a free allotment, so avoid tight polling loops; prefer `modifiedAtMin`/`updatedOrNewSince`-style incremental queries.",
+  "instructions": "Billbee is the leading German/DACH multichannel order-management tool (20,000+ retailers) connecting marketplaces and shops (Amazon, eBay, Otto, Kaufland, Shopify, WooCommerce, etc.). This connector wraps the REST API at https://api.billbee.io/api/v1.\n\n## Authentication\nEvery call carries two things: an application key in the `X-Billbee-Api-Key` header, which identifies the integration, and the user's own Billbee login via HTTP Basic Auth.\n1. `BILLBEE_LOGIN_EMAIL`: the Billbee account's login email (Basic Auth username).\n2. `BILLBEE_API_PASSWORD`: a dedicated API password, NOT the normal login password. Turn on API access and set this password in the Billbee web app under Settings → Billbee API.\n3. `BILLBEE_API_KEY` (optional): Billbee asks integrations to use one application key for all their users. When the server provides it (AnythingMCP Cloud does), leave this empty. On a server without one, a Billbee API key must be entered here, or set as `BILLBEE_PLATFORM_API_KEY` in the server's environment.\nA 401 means Billbee refused the login email or the API password; a 403 that names the X-Billbee-Api-Key header means the application key is missing or not accepted.\n\n## Pagination\nList endpoints use `page` (1-based) and `pageSize` (max 250). Responses wrap rows in a paged envelope: a `Data` array plus a `Paging` object with `Page`, `TotalPages`, `TotalRows`. Iterate `page` until `Page == TotalPages`.\n\n## Orders\n`billbee_list_orders` filters by `minOrderDate`/`maxOrderDate` and `modifiedAtMin`/`modifiedAtMax` (incremental sync). Order states are numeric; use `billbee_get_order` for full detail, or `billbee_get_order_by_extref` to look up by the marketplace's external order number.\n\n## Writing\nThe write tools act on the live account, and Billbee passes most changes on to the connected shops and marketplaces:\n- `billbee_set_order_state`: 3 paid, 4 shipped, 8 canceled, 13 packed (full list in the parameter). The shop or marketplace may email the buyer.\n- `billbee_add_shipment_to_order` stores a tracking number created elsewhere. `billbee_ship_order_with_label` books a real label with a carrier connected in Billbee (DHL, DPD, GLS...); take `providerId` and `productId` from `billbee_list_shipping_providers`, and ask the user before booking.\n- `billbee_update_stock` sets the absolute quantity by SKU; with multi-stock, pass `stockId` from `billbee_list_stocks`.\n- `billbee_update_order` and `billbee_update_product` change only the fields passed, with Billbee's PascalCase names.\n- `billbee_create_invoice` is limited to one call per order every 5 minutes.\nOrder ids in paths are Billbee's internal ids (`BillBeeOrderId`), not the shop order number: look those up with `billbee_get_order_by_extref`.\n\n## Rate limit\nHard limit of 2 requests per second per (API key + user); exceeding it returns HTTP 429 — back off and retry. The API has usage-based pricing above a free allotment, so avoid tight polling loops; prefer `modifiedAtMin`/`updatedOrNewSince`-style incremental queries.",
   "tools": [
     {
       "name": "billbee_list_orders",
