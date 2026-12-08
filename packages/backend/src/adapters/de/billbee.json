@@ -19,7 +19,7 @@
   "envVarMeta": {
     "BILLBEE_LOGIN_EMAIL": {
       "label": "Billbee login email",
-      "kind": "credential",
+      "kind": "setting",
       "help": "The email address you sign in to Billbee with."
     },
     "BILLBEE_API_PASSWORD": {
