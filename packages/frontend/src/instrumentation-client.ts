@@ -11,6 +11,7 @@ import {
   BROWSER_CONFIG_GLOBAL,
   BROWSER_DENY_URLS,
   BROWSER_IGNORE_ERRORS,
+  BROWSER_TRACE_PROPAGATION_TARGETS,
   DATA_COLLECTION,
   beforeSendBrowser,
   scrubBreadcrumb,
@@ -30,6 +31,8 @@ function init(): void {
     environment: config.environment,
     release: config.release,
     tracesSampleRate: config.tracesSampleRate,
+    // Browser traces stay in the browser: the backend does not continue them.
+    tracePropagationTargets: BROWSER_TRACE_PROPAGATION_TARGETS,
     // Session replay stays off: it would record what users type into
     // connector configurations and credentials forms.
     replaysSessionSampleRate: 0,

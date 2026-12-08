@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test';
 import type { Event } from '@sentry/nextjs';
-import { BROWSER_IGNORE_ERRORS, beforeSendBrowser, isInjectedScriptError } from '../../src/lib/sentry-scrub';
+import {
+  BROWSER_IGNORE_ERRORS,
+  BROWSER_TRACE_PROPAGATION_TARGETS,
+  beforeSendBrowser,
+  isInjectedScriptError,
+} from '../../src/lib/sentry-scrub';
 
 /**
  * Errors thrown entirely inside scripts the browser injected (Chrome on iOS
@@ -48,5 +53,11 @@ test.describe('ignored browser messages', () => {
     expect(ignored('Failed to fetch')).toBe(false);
     expect(ignored('Failed to fetch (google.com)')).toBe(false);
     expect(ignored('Failed to fetch (accounts.google.com)')).toBe(false);
+  });
+});
+
+test.describe('trace propagation', () => {
+  test('the browser sends no trace headers, so the backend starts no spans', () => {
+    expect(BROWSER_TRACE_PROPAGATION_TARGETS).toEqual([]);
   });
 });

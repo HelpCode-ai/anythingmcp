@@ -234,3 +234,17 @@ export const BROWSER_DENY_URLS: RegExp[] = [
   // MetaMask's content script, as it appears once frames are normalised.
   /\/scripts\/inpage\.js$/i,
 ];
+
+/**
+ * Hosts the browser adds `sentry-trace` / `baggage` headers to: none.
+ *
+ * By default the SDK adds them to same-origin requests, so every sampled
+ * page view made the backend continue the trace and send its own spans
+ * (http.server, middleware, handler) even with SENTRY_TRACES_SAMPLE_RATE=0:
+ * an incoming sampled trace is kept without a sampler. On Cloud that was
+ * about 116k backend spans a day in December 2026, after backend tracing had
+ * been switched off for its CPU cost, and it pushed the span budget over.
+ * Page loads are still traced in the browser at
+ * SENTRY_BROWSER_TRACES_SAMPLE_RATE.
+ */
+export const BROWSER_TRACE_PROPAGATION_TARGETS: Array<string | RegExp> = [];
