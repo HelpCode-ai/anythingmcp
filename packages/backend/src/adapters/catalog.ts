@@ -754,6 +754,7 @@ import * as tailscale from './intl/tailscale.json';
 import * as tally from './intl/tally.json';
 import * as tamara from './intl/tamara.json';
 import * as targetPlus from './intl/target-plus.json';
+import * as taskade from './intl/taskade.json';
 import * as tavily from './intl/tavily.json';
 import * as tbank from './intl/tbank.json';
 import * as teamworkProjects from './intl/teamwork-projects.json';
@@ -2053,6 +2054,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   tally as unknown as AdapterDefinition,
   tamara as unknown as AdapterDefinition,
   targetPlus as unknown as AdapterDefinition,
+  taskade as unknown as AdapterDefinition,
   tavily as unknown as AdapterDefinition,
   tbank as unknown as AdapterDefinition,
   teamworkProjects as unknown as AdapterDefinition,
