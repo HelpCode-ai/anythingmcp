@@ -1,0 +1,221 @@
+{
+  "slug": "taskade",
+  "name": "Taskade",
+  "description": "Taskade workspaces: browse workspaces, folders, projects and tasks, create projects and tasks, edit, complete and reopen tasks, and set task notes and dates through the REST API.",
+  "instructions": "Taskade organises work as workspaces, folders, projects and tasks. A project is a tree of tasks: a task can hold nested tasks. This adapter reads them and can create projects and tasks, edit, complete and reopen tasks, and set task notes and dates as the token's user.\n\n**Getting credentials**\n1. In Taskade, open Settings, then API, or open https://www.taskade.com/settings/api.\n2. Create a personal access token and copy it into `TASKADE_API_KEY`. It acts with your permissions.\n\n**Workflow**: start with `taskade_list_workspaces`. Pass a workspace id to `taskade_list_folders`. Pass a folder id to `taskade_list_projects`: the workspace id also works as a folder id and lists the projects at the top of the workspace. Pass a project id to `taskade_list_tasks`, and a task id to `taskade_get_task`.\n\n**Formats and gotchas**: a project id has 16 characters, a task id is a UUID. A task has `id`, `text`, `completed` and, when it is nested, `parentId`. Task text is one line of Markdown, up to 2,000 characters. `taskade_create_project` takes Markdown: the first `#` heading names the project, and each list item becomes a task. `taskade_set_task_date` takes `start` and an optional `end`, each with `date` (YYYY-MM-DD), an optional `time` (HH:MM) and an optional IANA `timezone`.\n\n**Writes**: `taskade_create_project`, `taskade_create_task`, `taskade_update_task`, `taskade_complete_task`, `taskade_uncomplete_task`, `taskade_set_task_note` and `taskade_set_task_date` change real data that the members of the workspace see. Show the user what will be written and wait for confirmation. Never retry a successful create.\n\n**Pagination and rate limits**: `taskade_list_tasks` returns up to `limit` tasks (default 100, max 1000). While `hasMore` is true, call it again with `after` set to `nextCursor`. Taskade allows 40 requests per 60 seconds for each IP address. On HTTP 429, wait for the `Retry-After` seconds.\n\n**Cloud reachability**: `www.taskade.com` is a public HTTPS API, so AnythingMCP Cloud and self-hosted installs reach it without extra network setup.",
+  "region": "intl",
+  "category": "project-management",
+  "icon": "taskade",
+  "docsUrl": "https://www.taskade.com/api/documentation/v1",
+  "requiredEnvVars": ["TASKADE_API_KEY"],
+  "envVarMeta": {
+    "TASKADE_API_KEY": {
+      "label": "Personal access token",
+      "kind": "credential",
+      "secret": true,
+      "help": "Create it in Taskade under Settings, then API. Paste only the token.",
+      "link": "https://www.taskade.com/settings/api",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste only the token, without spaces or the word Bearer."
+    }
+  },
+  "verifyHints": {
+    "401": "Taskade refused the token. Create a new personal access token at https://www.taskade.com/settings/api and paste it without the word Bearer.",
+    "rate_limited": "Taskade allows 40 requests per 60 seconds for each IP address. Wait for the Retry-After time and try again."
+  },
+  "probe": {
+    "tool": "taskade_list_workspaces"
+  },
+  "connector": {
+    "name": "Taskade REST API v1",
+    "type": "REST",
+    "baseUrl": "https://www.taskade.com/api/v1",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{TASKADE_API_KEY}}"
+    },
+    "healthcheckPath": "/workspaces"
+  },
+  "tools": [
+    {
+      "name": "taskade_list_workspaces",
+      "description": "List the Taskade workspaces of the token's user, with their ids and names. Call this first to confirm the connection and pick a workspace id.",
+      "parameters": { "type": "object", "properties": {} },
+      "endpointMapping": { "method": "GET", "path": "/workspaces" }
+    },
+    {
+      "name": "taskade_list_folders",
+      "description": "List the folders of a Taskade workspace, with their ids and names. Pass a folder id to taskade_list_projects.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "workspace_id": { "type": "string", "description": "Workspace id from taskade_list_workspaces." }
+        },
+        "required": ["workspace_id"]
+      },
+      "endpointMapping": { "method": "GET", "path": "/workspaces/{workspace_id}/folders" }
+    },
+    {
+      "name": "taskade_list_projects",
+      "description": "List the projects in a Taskade folder: id, name, icon and completed. The workspace id also works as a folder id and lists the projects at the top of the workspace.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "folder_id": { "type": "string", "description": "Folder id from taskade_list_folders, or a workspace id." }
+        },
+        "required": ["folder_id"]
+      },
+      "endpointMapping": { "method": "GET", "path": "/folders/{folder_id}/projects" }
+    },
+    {
+      "name": "taskade_list_tasks",
+      "description": "List the tasks of a Taskade project in order: id, text, completed and parentId for a nested task. While hasMore is true, call again with after set to nextCursor.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": { "type": "string", "description": "Project id from taskade_list_projects." },
+          "limit": { "type": "integer", "default": 100, "minimum": 1, "maximum": 1000, "description": "Tasks per page, 1 to 1000. Default 100." },
+          "after": { "type": "string", "description": "Cursor: nextCursor from the previous response. Omit for the first page." }
+        },
+        "required": ["project_id"]
+      },
+      "endpointMapping": { "method": "GET", "path": "/projects/{project_id}/tasks", "queryParams": { "limit": "$limit", "after": "$after" } }
+    },
+    {
+      "name": "taskade_get_task",
+      "description": "Get one Taskade task by its id: id, text, completed, and parentId when the task is nested.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": { "type": "string", "description": "Project id of the task." },
+          "task_id": { "type": "string", "description": "Task id from taskade_list_tasks." }
+        },
+        "required": ["project_id", "task_id"]
+      },
+      "endpointMapping": { "method": "GET", "path": "/projects/{project_id}/tasks/{task_id}" }
+    },
+    {
+      "name": "taskade_create_project",
+      "description": "Create a Taskade project from Markdown in a folder or at the top of a workspace. Writes real data: show the user the name and the content and get confirmation first. Each call creates another project, so never retry a successful call.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "folder_id": { "type": "string", "description": "Folder id from taskade_list_folders, or a workspace id for the top of the workspace." },
+          "content": { "type": "string", "description": "Markdown. The first line, a # heading, names the project. Each list item becomes a task, and an indented item becomes a nested task. Example: \"# Launch plan\\n\\n- Draft the post\\n- Review the post\"." },
+          "content_type": { "type": "string", "enum": ["text/markdown"], "default": "text/markdown", "description": "Format of content. Only text/markdown." }
+        },
+        "required": ["folder_id", "content"]
+      },
+      "endpointMapping": { "method": "POST", "path": "/projects", "bodyMapping": { "folderId": "$folder_id", "contentType": "$content_type", "content": "$content" } }
+    },
+    {
+      "name": "taskade_create_task",
+      "description": "Add one task to a Taskade project. Writes real data: show the user the text and the place and get confirmation first. Each call creates another task, so never retry a successful call. Returns the id of the new task.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": { "type": "string", "description": "Project id from taskade_list_projects." },
+          "content": { "type": "string", "maxLength": 2000, "description": "Task text, one line, up to 2,000 characters." },
+          "content_type": { "type": "string", "enum": ["text/markdown", "text/plain"], "default": "text/markdown", "description": "Format of content. Default text/markdown." },
+          "task_id": { "type": "string", "description": "Optional existing task to place the new task next to or inside. Omit to place it at the top level of the project." },
+          "placement": { "type": "string", "enum": ["afterbegin", "beforeend", "beforebegin", "afterend"], "default": "beforeend", "description": "Where the new task goes. Without task_id: afterbegin (first) or beforeend (last) at the top level. With task_id: afterbegin or beforeend inside that task, beforebegin or afterend next to it. Default beforeend." }
+        },
+        "required": ["project_id", "content"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/projects/{project_id}/tasks/",
+        "bodyMapping": { "tasks": [{ "contentType": "$content_type", "content": "$content", "taskId": "$task_id", "placement": "$placement" }] }
+      }
+    },
+    {
+      "name": "taskade_update_task",
+      "description": "Replace the text of a Taskade task. Writes real data: show the user the old and the new text and get confirmation first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": { "type": "string", "description": "Project id of the task." },
+          "task_id": { "type": "string", "description": "Task id from taskade_list_tasks." },
+          "content": { "type": "string", "maxLength": 2000, "description": "New task text, one line, up to 2,000 characters." },
+          "content_type": { "type": "string", "enum": ["text/markdown", "text/plain"], "default": "text/markdown", "description": "Format of content. Default text/markdown." }
+        },
+        "required": ["project_id", "task_id", "content"]
+      },
+      "endpointMapping": { "method": "PUT", "path": "/projects/{project_id}/tasks/{task_id}", "bodyMapping": { "contentType": "$content_type", "content": "$content" } }
+    },
+    {
+      "name": "taskade_complete_task",
+      "description": "Mark a Taskade task as completed. Writes real data: confirm the task with the user first. Returns the task with completed true.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": { "type": "string", "description": "Project id of the task." },
+          "task_id": { "type": "string", "description": "Task id from taskade_list_tasks." }
+        },
+        "required": ["project_id", "task_id"]
+      },
+      "endpointMapping": { "method": "POST", "path": "/projects/{project_id}/tasks/{task_id}/complete", "bodyMapping": {} }
+    },
+    {
+      "name": "taskade_uncomplete_task",
+      "description": "Mark a completed Taskade task as not completed. Writes real data: confirm the task with the user first. Returns the task with completed false.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": { "type": "string", "description": "Project id of the task." },
+          "task_id": { "type": "string", "description": "Task id from taskade_list_tasks." }
+        },
+        "required": ["project_id", "task_id"]
+      },
+      "endpointMapping": { "method": "POST", "path": "/projects/{project_id}/tasks/{task_id}/uncomplete", "bodyMapping": {} }
+    },
+    {
+      "name": "taskade_set_task_note",
+      "description": "Add or replace the note of a Taskade task. Writes real data: show the user the note and get confirmation first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": { "type": "string", "description": "Project id of the task." },
+          "task_id": { "type": "string", "description": "Task id from taskade_list_tasks." },
+          "value": { "type": "string", "minLength": 1, "description": "Note text, one line." },
+          "type": { "type": "string", "enum": ["text/markdown", "text/plain"], "default": "text/markdown", "description": "Format of the note. Default text/markdown." }
+        },
+        "required": ["project_id", "task_id", "value"]
+      },
+      "endpointMapping": { "method": "PUT", "path": "/projects/{project_id}/tasks/{task_id}/note", "bodyMapping": { "type": "$type", "value": "$value" } }
+    },
+    {
+      "name": "taskade_set_task_date",
+      "description": "Set the date of a Taskade task, with an optional end date and time. The task then shows in the Calendar and Gantt views. Writes real data: show the user the date and get confirmation first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": { "type": "string", "description": "Project id of the task." },
+          "task_id": { "type": "string", "description": "Task id from taskade_list_tasks." },
+          "start": {
+            "type": "object",
+            "description": "Start of the task date.",
+            "properties": {
+              "date": { "type": "string", "description": "YYYY-MM-DD." },
+              "time": { "type": "string", "description": "Optional time, HH:MM or HH:MM:SS, 24-hour." },
+              "timezone": { "type": "string", "description": "Optional IANA time zone, for example America/New_York." }
+            },
+            "required": ["date"]
+          },
+          "end": {
+            "type": "object",
+            "description": "Optional end of the task date, with the same fields as start.",
+            "properties": {
+              "date": { "type": "string", "description": "YYYY-MM-DD." },
+              "time": { "type": "string", "description": "Optional time, HH:MM or HH:MM:SS, 24-hour." },
+              "timezone": { "type": "string", "description": "Optional IANA time zone, for example America/New_York." }
+            },
+            "required": ["date"]
+          }
+        },
+        "required": ["project_id", "task_id", "start"]
+      },
+      "endpointMapping": { "method": "PUT", "path": "/projects/{project_id}/tasks/{task_id}/date", "bodyMapping": { "start": "$start", "end": "$end" } }
+    }
+  ]
+}
