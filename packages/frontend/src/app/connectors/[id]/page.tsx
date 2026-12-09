@@ -17,6 +17,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { NetworkNote } from '@/components/connector-setup/network-note';
 import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Badge, StatusPill } from '@/components/ui/badge';
 import { SetupStatusBanner, SetupStatusPill, finishSetupHref } from '@/components/setup-status';
 import { AuthStatusBanner, AuthStatusPill, isCredentialsRefused } from '@/components/auth-status';
@@ -2850,9 +2851,10 @@ export default function ConnectorDetailPage() {
           )}
 
           {toolList.length === 0 ? (
-            <p className="text-sm text-[var(--text-3)] py-4 text-center">
-              {canManage ? tt('empty') : tt('emptyReadOnly')}
-            </p>
+            <EmptyState
+              variant="inline"
+              title={canManage ? tt('empty') : tt('emptyReadOnly')}
+            />
           ) : (
             <div className="space-y-3">
               {toolList.map((tool) => (

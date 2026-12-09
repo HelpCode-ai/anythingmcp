@@ -13,6 +13,7 @@ import { PausedByPlanBadge, PlanSwapDialog } from '@/components/plan-swap-dialog
 import { AppShell } from '@/components/app-shell';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Badge, StatusPill, type Tone } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { ConnectionCheck } from '@/components/connection-check';
@@ -1179,9 +1180,7 @@ Auth: OAuth`;
         <Card className="p-[22px]">
           <div className="mb-[14px] text-sm font-semibold">{t('tools.title', { count: toolsList.length })}</div>
           {toolsList.length === 0 ? (
-            <p className="text-[12.5px] text-[var(--text-3)]">
-              {t('tools.none')}
-            </p>
+            <EmptyState variant="inline" title={t('tools.none')} />
           ) : (
             <div className="space-y-2">
               {toolsList.map((tool: any) => (
