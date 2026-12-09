@@ -166,3 +166,66 @@ describe('startConnectorAuthorization redirect_uri', () => {
     });
   });
 });
+
+/**
+ * Mercado Libre's authorization URL takes no scope; one sent anyway narrows
+ * the token of an app with functional permissions to the scopes named.
+ */
+describe('startConnectorAuthorization scope (Mercado Libre)', () => {
+  const service = new McpOAuthService();
+  const env = {
+    MERCADO_LIBRE_CLIENT_ID: '1234567890123456',
+    MERCADO_LIBRE_CLIENT_SECRET: 's'.repeat(32),
+    MERCADO_LIBRE_SITE_DOMAIN: 'mercadolivre.com.br',
+  };
+  const start = async (authConfig: Record<string, unknown>) => {
+    const started = await startConnectorAuthorization(
+      {
+        connectorsService: { updateAuthConfigMerge: jest.fn() },
+        mcpOAuthService: service,
+        logger: { log: jest.fn() },
+        encryptionKey: KEY,
+        callbackUrl: CALLBACK,
+      } as any,
+      {
+        id: 'c1',
+        type: 'REST',
+        baseUrl: 'https://api.mercadolibre.com',
+        authConfig: encrypt(JSON.stringify(authConfig), KEY),
+        envVars: env,
+        config: { adapterSlug: 'mercado-libre' },
+        headers: null,
+      } as any,
+      { userId: 'u1' },
+    );
+    if ('error' in started) throw new Error(started.error);
+    const record = await service.getPendingFlow(started.state);
+    return { url: new URL(started.authorizationUrl), flow: record!.flow };
+  };
+  const installedWith = (scopes?: string) => ({
+    clientId: '{{MERCADO_LIBRE_CLIENT_ID}}',
+    clientSecret: '{{MERCADO_LIBRE_CLIENT_SECRET}}',
+    authorizationUrl: 'https://auth.{{MERCADO_LIBRE_SITE_DOMAIN}}/authorization',
+    tokenUrl: 'https://api.mercadolibre.com/oauth/token',
+    ...(scopes !== undefined ? { scopes } : {}),
+  });
+
+  it('sends no scope for a connector installed from the current adapter', async () => {
+    const { url, flow } = await start({ ...getAdapter('mercado-libre')!.connector.authConfig });
+    expect(url.origin + url.pathname).toBe('https://auth.mercadolivre.com.br/authorization');
+    expect(url.searchParams.has('scope')).toBe(false);
+    expect(flow.persistAuthConfig).toEqual({});
+  });
+
+  it('sends no scope for a connector installed with the old set, and clears it on success', async () => {
+    const { url, flow } = await start(installedWith('offline_access read write'));
+    expect(url.searchParams.has('scope')).toBe(false);
+    expect(flow.persistAuthConfig).toEqual({ scopes: '' });
+  });
+
+  it('keeps sending a scope list edited by hand', async () => {
+    const { url, flow } = await start(installedWith('offline_access read'));
+    expect(url.searchParams.get('scope')).toBe('offline_access read');
+    expect(flow.persistAuthConfig).toEqual({});
+  });
+});

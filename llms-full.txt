@@ -5550,6 +5550,13 @@ the vendor first; the setup page shows it above the form.
 address not registered with the provider (eMAG, Shopee, the Korean law API):
 the setup page then shows the server's outbound IP addresses (`EGRESS_IPS`)
 as a step to complete, not as a side note.
+`previousOAuthScopes` lists the `authConfig.scopes` strings earlier versions of
+an OAuth2 adapter asked for. A connector installed with one of them keeps it in
+its stored `authConfig`; on its next "Authorize with Provider" it asks for the
+current `authConfig.scopes` instead, or sends no `scope` at all when the
+adapter no longer declares any. A scope list someone edited by hand is never
+changed. See `intl/etsy.json` (scopes widened) and `br/mercado-libre.json`
+(scope removed).
 
 ### DATABASE adapters
 
