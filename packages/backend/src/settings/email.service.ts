@@ -42,6 +42,12 @@ import { createEmailLinkToken } from '../common/email-link-token';
 import { marketingOrigin } from '../license/license-checkout';
 import { isSocialProviderId } from '../auth/social/social-providers';
 import { maskEmail } from '../auth/mcp-email-verification';
+import {
+  describeSmtpError,
+  openSmtpPass,
+  pinSmtpHost,
+  smtpErrorKind,
+} from './workspace-smtp';
 
 /** The longest an email waits for the trust numbers before going out without fresh ones. */
 const STATS_WAIT_MS = 3000;
@@ -187,7 +193,7 @@ export class EmailService {
     user: string;
     pass: string;
     replyTo?: string;
-  }) {
+  }, workspace?: { servername?: string }) {
     return nodemailer.createTransport(
       {
         host: smtp.host,
@@ -197,7 +203,17 @@ export class EmailService {
         connectionTimeout: 10_000,
         greetingTimeout: 10_000,
         socketTimeout: 20_000,
-      },
+        // A workspace's own server: the host was pinned to the checked
+        // address (servername keeps TLS on the real name), and the mail
+        // may not pull in local files or URLs.
+        ...(workspace
+          ? {
+              disableFileAccess: true,
+              disableUrlAccess: true,
+              ...(workspace.servername ? { tls: { servername: workspace.servername } } : {}),
+            }
+          : {}),
+      } as any,
       // Message defaults: our emails say "just reply", and a noreply sender
       // would swallow the answer. Only the operator's system SMTP sets one.
       smtp.replyTo ? { replyTo: smtp.replyTo } : undefined,
@@ -293,8 +309,31 @@ export class EmailService {
    */
   private async orgSmtp(organizationId?: string) {
     if (!organizationId) return null;
-    return this.normalizeSmtp(
+    const smtp = this.normalizeSmtp(
       await this.orgSettings.getJson<any>(organizationId, 'smtp_config'),
+    );
+    if (!smtp) return null;
+    try {
+      return { ...smtp, pass: openSmtpPass(smtp.pass, organizationId) };
+    } catch (err) {
+      this.logger.error(
+        `Workspace SMTP password of org ${organizationId} could not be decrypted: ${(err as Error).message}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Transport for a workspace's own SMTP. On Cloud the host goes through the
+   * outbound guard and the connection is pinned to the checked address
+   * (throws SsrfBlockedError for a private, loopback or link-local host);
+   * self-hosted, the host is used as entered.
+   */
+  private async workspaceTransport(smtp: NonNullable<ReturnType<EmailService['normalizeSmtp']>>) {
+    const target = await pinSmtpHost(smtp.host, this.deployment.isCloud());
+    return this.buildTransport(
+      { ...smtp, host: target.host },
+      { servername: target.servername },
     );
   }
 
@@ -373,7 +412,20 @@ export class EmailService {
   // ── Invitation Email (SMTP with external API fallback) ────────────────────
 
   private async createTransporter(organizationId?: string) {
-    const smtp = await this.resolveSmtp(organizationId);
+    const org = await this.orgSmtp(organizationId);
+    if (org) {
+      try {
+        return {
+          transporter: await this.workspaceTransport(org),
+          from: org.from || `AnythingMCP <${org.user}>`,
+        };
+      } catch (err) {
+        this.logger.warn(
+          `Workspace SMTP of org ${organizationId} not used (${describeSmtpError(err)}), falling back to the platform sender`,
+        );
+      }
+    }
+    const smtp = await this.instanceSmtp();
     if (!smtp) return null;
     return {
       transporter: this.buildTransport(smtp),
@@ -395,11 +447,17 @@ export class EmailService {
     }> = [];
     const org = await this.orgSmtp(organizationId);
     if (org) {
-      candidates.push({
-        transporter: this.buildTransport(org),
-        from: org.from || `AnythingMCP <${org.user}>`,
-        source: 'workspace',
-      });
+      try {
+        candidates.push({
+          transporter: await this.workspaceTransport(org),
+          from: org.from || `AnythingMCP <${org.user}>`,
+          source: 'workspace',
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Workspace SMTP of org ${organizationId} not used (${describeSmtpError(err)}), falling back to the platform sender`,
+        );
+      }
     }
     const instance = await this.instanceSmtp();
     if (instance) {
@@ -447,7 +505,8 @@ export class EmailService {
           `Failed to send invitation via ${transport.source} SMTP to ${maskEmail(to)}: ${err}`,
         );
         if (transport.source === 'workspace') {
-          workspaceError = err.message || 'SMTP delivery failed';
+          // Shown to the admin: no remote reply, no internal address.
+          workspaceError = describeSmtpError(err);
         } else {
           return { sent: false, error: err.message || 'SMTP delivery failed' };
         }
@@ -1205,18 +1264,22 @@ export class EmailService {
     }
 
     try {
-      await this.buildTransport(smtp).verify();
+      await (await this.workspaceTransport(smtp)).verify();
       return { ok: true, message: 'SMTP connection successful' };
     } catch (err: any) {
-      let message = err.message || 'Connection failed';
+      // The raw error can carry the remote server's first line and internal
+      // addresses: log it, show the admin only what kind of failure it was.
+      this.logger.warn(`SMTP test for org ${organizationId} failed: ${err?.message || err}`);
+      const kind = smtpErrorKind(err);
+      let message = describeSmtpError(err);
       if (
         this.deployment.isCloud() &&
         [25, 465, 587].includes(smtp.port) &&
-        /timeout|ETIMEDOUT|ECONNREFUSED/i.test(message)
+        (kind === 'timeout' || kind === 'refused')
       ) {
         message +=
           ' — note: the cloud network blocks outbound SMTP ports 25/465/587. Use a provider that supports port 2525, or remove the workspace SMTP config to send via the platform mail service.';
-      } else if (hasFallback) {
+      } else if (hasFallback && kind !== 'blocked') {
         message +=
           ' — emails will fall back to the platform mail service until this is fixed.';
       }
