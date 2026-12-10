@@ -36,6 +36,7 @@ import { validateRequiredSecretsAtStartup } from './common/secrets.util';
 import { cookieSecrets } from './common/cookie-secrets.util';
 import { resolveTrustProxy } from './common/trust-proxy.util';
 import { startMetricsServer, stopMetricsServer } from './common/metrics';
+import { listenWithBacklog } from './common/listen-backlog.util';
 
 async function bootstrap() {
   // Fail fast if required secrets are missing or use known placeholder values.
@@ -190,7 +191,8 @@ async function bootstrap() {
   app.connectMicroservice({ strategy: mcpStrategy });
   await app.startAllMicroservices();
 
-  const server = await app.listen(port);
+  // A longer accept queue than Node's 511: see listen-backlog.util.ts.
+  const server = await listenWithBacklog(app, port);
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
 
