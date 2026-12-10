@@ -19,6 +19,15 @@ import { OrgSettingsService } from './org-settings.service';
 import { EmailService } from './email.service';
 import { SsrfPolicyService } from '../common/ssrf-policy.service';
 import { SelfHostedOnlyGuard } from '../common/self-hosted-only.guard';
+import { DeploymentService } from '../common/deployment.service';
+import { Throttle } from '@nestjs/throttler';
+import {
+  SMTP_HOST_BLOCKED_MESSAGE,
+  assertSmtpHostAllowed,
+  openSmtpPass,
+  sealSmtpPass,
+  smtpErrorKind,
+} from './workspace-smtp';
 
 class SmtpConfigDto {
   @ApiProperty({ description: 'SMTP server hostname.', example: 'smtp.sendgrid.net' })
@@ -151,6 +160,7 @@ export class SiteSettingsAdminController {
     private readonly orgSettings: OrgSettingsService,
     private readonly emailService: EmailService,
     private readonly ssrfPolicy: SsrfPolicyService,
+    private readonly deployment: DeploymentService,
   ) {}
 
   @Get('smtp')
@@ -173,24 +183,39 @@ export class SiteSettingsAdminController {
   @Put('smtp')
   @ApiOperation({ summary: 'Update SMTP configuration for current organization (ADMIN)' })
   async updateSmtpConfig(@Req() req: any, @Body() dto: SmtpConfigDto) {
+    const orgId = req.user.organizationId;
+    const host = String(dto.host || '').trim();
+    if (!host) throw new BadRequestException('SMTP host is required');
+    if (!Number.isInteger(dto.port) || dto.port < 1 || dto.port > 65535) {
+      throw new BadRequestException('SMTP port must be between 1 and 65535');
+    }
+    // On Cloud every sign-up is the admin of its own workspace: refuse
+    // internal addresses before saving. Self-hosted, the admin is the
+    // operator and an internal relay is allowed, as before.
+    try {
+      await assertSmtpHostAllowed(host, this.deployment.isCloud());
+    } catch (err) {
+      if (smtpErrorKind(err) === 'blocked') {
+        throw new BadRequestException(SMTP_HOST_BLOCKED_MESSAGE);
+      }
+      // A name that does not resolve yet is saved: every connection checks
+      // and pins the address again, so it cannot reach an internal host later.
+    }
     // Empty password = keep the stored one, so admins can edit host/port
     // without re-entering the secret (the GET never returns it).
     let pass = dto.pass;
     if (!pass) {
-      const existing = await this.orgSettings.getJson<any>(
-        req.user.organizationId,
-        'smtp_config',
-      );
-      pass = existing?.pass;
+      const existing = await this.orgSettings.getJson<any>(orgId, 'smtp_config');
+      pass = openSmtpPass(existing?.pass, orgId);
       if (!pass) {
         throw new BadRequestException('SMTP password is required');
       }
     }
-    await this.orgSettings.setJson(req.user.organizationId, 'smtp_config', {
-      host: dto.host,
+    await this.orgSettings.setJson(orgId, 'smtp_config', {
+      host,
       port: dto.port,
       user: dto.user,
-      pass,
+      pass: sealSmtpPass(pass, orgId),
       from: dto.from || '',
       secure: dto.secure ?? (dto.port === 465),
     });
@@ -208,6 +233,7 @@ export class SiteSettingsAdminController {
   }
 
   @Post('smtp/test')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Test SMTP connection (ADMIN)' })
   async testSmtp(@Req() req: any) {
     return this.emailService.testConnection(req.user.organizationId);
