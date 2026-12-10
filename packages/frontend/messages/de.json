@@ -1557,6 +1557,8 @@
       "basicHint": "Wechseln Sie zu HTTP Basic, wenn der Token-Austausch mit 401 fehlschlägt – Datto RMM und DATEV verlangen das. Gilt auch für Erneuerungen. Autorisieren Sie nach der Änderung erneut.",
       "pkce": "PKCE bei der Autorisierung verwenden",
       "pkceHint": "Standardmäßig an. Schalten Sie es nur aus, wenn der Anbieter PKCE ablehnt: Der Standard-Web-Flow von LinkedIn antwortet darauf mit 401 invalid_client. Autorisieren Sie nach der Änderung erneut.",
+      "parUrl": "URL für Pushed Authorization Requests (optional)",
+      "parUrlHint": "Nur für Anbieter, die PAR (RFC 9126) verlangen, etwa FAPI-basierte Gesundheits- oder Banking-APIs. Wenn gesetzt, wird die Autorisierungsanfrage zuerst dorthin gesendet und der Browser erhält nur eine request_uri. Für alle anderen leer lassen.",
       "keepNote": "Lassen Sie Client-ID / Client-Secret leer, um die gespeicherten Werte zu behalten. Die Endpunkte werden wie konfiguriert angezeigt und lassen sich hier korrigieren – nützlich, wenn ein Connector nach dem Anlegen auf OAuth2 umgestellt wurde und noch keine hat."
     },
     "oauth1": {

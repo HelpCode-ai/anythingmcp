@@ -362,6 +362,11 @@ eBay is the case: its `redirect_uri` is the app's RuName, and the RuName's
 Use a variable (`"providerRedirectUri": "{{EBAY_RUNAME}}"`); until it has a
 value, the sign-in asks for it instead of starting. `authConfig.pkce: false`
 leaves out the PKCE challenge and verifier for providers that do not use them.
+`authConfig.parUrl` names a pushed authorization request endpoint (RFC 9126)
+for providers that accept the authorization request only that way: the request
+is posted there first, and the browser gets only `client_id` and the returned
+`request_uri` (see
+[REST connectors](connectors/rest.md#pushed-authorization-requests-parurl)).
 
 The token answer is read as RFC 6749 has it, with `access_token`,
 `refresh_token` and `expires_in` at the top level. A provider that wraps them

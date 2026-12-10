@@ -2762,6 +2762,10 @@ The MCP Bridge supports automatic token refresh for OAuth2-protected remote serv
    authorization server's) and the RFC 8707 `resource` indicator on the authorization request,
    the code exchange and every refresh, whenever the server publishes a protected-resource
    document.
+   When the authorization server's metadata sets `require_pushed_authorization_requests`, these
+   parameters are first posted to its `pushed_authorization_request_endpoint` (RFC 9126), and
+   the browser gets only `client_id` and the returned `request_uri`. A server that offers PAR
+   without requiring it gets the plain authorization URL.
 5. **Imports the tools** the server lists once the token is stored. A connector installed from
    a catalog adapter goes through the same policy as the install: tools the catalog switches off
    arrive switched off, catalog annotations fill what the server leaves out, the tool prefix
@@ -3896,6 +3900,36 @@ Notes:
   only `hasClientSecret` / `hasAccessToken` / `hasRefreshToken` booleans.
 - After switching the method, re-run **Authorize with Provider** so a token is fetched the new way.
 
+#### Pushed authorization requests (`parUrl`)
+
+Some providers accept the authorization request only through a **pushed authorization request** endpoint
+(PAR, RFC 9126): FAPI profiles and several healthcare and banking APIs refuse a plain authorization URL.
+Set the endpoint in the connector form under **Pushed authorization request URL**, or directly:
+
+```bash
+curl -s -X PATCH http://localhost:4000/api/connectors/$CONNECTOR_ID/oauth-config \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"parUrl": "https://auth.example.com/oauth2/par"}'
+```
+
+With `parUrl` set, **Authorize with Provider** works in two steps:
+
+1. The backend posts `response_type`, `client_id`, `redirect_uri`, `state`, `scope` and the PKCE challenge
+   to `parUrl`, authenticated like the code exchange (`tokenAuthMethod`: body credentials, HTTP Basic or
+   `private_key_jwt`).
+2. The browser is sent to `authorizationUrl` with only `client_id` and the `request_uri` the provider returned.
+
+Notes:
+
+- The callback, the code exchange and the refreshes do not change.
+- When the provider refuses the push, the button shows the provider's `error` and `error_description`
+  (a redirect URI the app does not list, a scope it may not request) instead of opening a broken page.
+- `parUrl` accepts a `{{VAR}}` placeholder (a tenant in the host, for example); until the variable has a
+  value, the sign-in asks for it instead of starting.
+- Send `""` to turn it off. Without `parUrl` nothing changes: the parameters go in the authorization URL.
+- A catalog adapter can declare `parUrl` in its `authConfig` next to `authorizationUrl` and `tokenUrl`.
+
 #### Grants without a sign-in (`client_credentials`, `password`)
 
 Some APIs issue a token from stored credentials and expect the client to ask again when it expires,
@@ -4972,6 +5006,11 @@ eBay is the case: its `redirect_uri` is the app's RuName, and the RuName's
 Use a variable (`"providerRedirectUri": "{{EBAY_RUNAME}}"`); until it has a
 value, the sign-in asks for it instead of starting. `authConfig.pkce: false`
 leaves out the PKCE challenge and verifier for providers that do not use them.
+`authConfig.parUrl` names a pushed authorization request endpoint (RFC 9126)
+for providers that accept the authorization request only that way: the request
+is posted there first, and the browser gets only `client_id` and the returned
+`request_uri` (see
+[REST connectors](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/rest.md#pushed-authorization-requests-parurl>)).
 
 The token answer is read as RFC 6749 has it, with `access_token`,
 `refresh_token` and `expires_in` at the top level. A provider that wraps them

@@ -156,6 +156,10 @@ The MCP Bridge supports automatic token refresh for OAuth2-protected remote serv
    authorization server's) and the RFC 8707 `resource` indicator on the authorization request,
    the code exchange and every refresh, whenever the server publishes a protected-resource
    document.
+   When the authorization server's metadata sets `require_pushed_authorization_requests`, these
+   parameters are first posted to its `pushed_authorization_request_endpoint` (RFC 9126), and
+   the browser gets only `client_id` and the returned `request_uri`. A server that offers PAR
+   without requiring it gets the plain authorization URL.
 5. **Imports the tools** the server lists once the token is stored. A connector installed from
    a catalog adapter goes through the same policy as the install: tools the catalog switches off
    arrive switched off, catalog annotations fill what the server leaves out, the tool prefix
