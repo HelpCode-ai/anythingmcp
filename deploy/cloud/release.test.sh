@@ -337,9 +337,11 @@ docker tag "${IMAGE}:r3" "${IMAGE}:latest"
 gzip -c </dev/null > "$LOGS/${PROJECT}-backend-20200101T000000Z.log.gz"
 touch -t 202001010000 "$LOGS/${PROJECT}-backend-20200101T000000Z.log.gz"
 # A cron run in progress when the old colour is retired: a stand-in
-# systemctl reports the unit active for its first two checks.
+# systemctl reports the unit as a running oneshot ("activating", which
+# `systemctl is-active` does not count as active) for its first two checks,
+# then "inactive". It answers only `show -p ActiveState --value <unit>`.
 mkdir -p "$WORK/bin"
-printf '#!/bin/sh\nn=$(cat "%s" 2>/dev/null || echo 0)\necho $((n + 1)) > "%s"\n[ "$n" -lt 2 ]\n' \
+printf '#!/bin/sh\n[ "$1 $2 $3 $4" = "show -p ActiveState --value" ] || exit 1\nn=$(cat "%s" 2>/dev/null || echo 0)\necho $((n + 1)) > "%s"\nif [ "$n" -lt 2 ]; then echo activating; else echo inactive; fi\n' \
   "$WORK/cron-checks" "$WORK/cron-checks" > "$WORK/bin/systemctl"
 chmod +x "$WORK/bin/systemctl"
 load_start; code=$(release PATH="$WORK/bin:$PATH" CRON_UNITS=fake-cron.service CRON_POLL=1); sleep 1; load_stop
