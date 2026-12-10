@@ -29,7 +29,7 @@
     "META_APP_ID": {
       "label": "Meta app ID (optional)",
       "kind": "setting",
-      "help": "Leave empty on a server with its own Meta app (on AnythingMCP Cloud only once the connector page offers the one-click sign-in, which waits for Meta's approval). With an app of your own: developers.facebook.com → My Apps → your app → App settings → Basic → App ID. Add <your AnythingMCP address>/api/meta/callback as the redirect URL of its Unified Login configuration (or to Facebook Login's valid OAuth redirect URIs on an older app), then click Authorize with Provider. A pasted user token is also exchanged for a long-lived one and renewed with this app. Leave empty with a System User token.",
+      "help": "Leave empty on AnythingMCP Cloud for the one-click sign-in (profile, posts and Direct Messages), or on a server with its own Meta app. Fill it in on Cloud to use comments, insights and publishing through an app of your own. With an app of your own: developers.facebook.com → My Apps → your app → App settings → Basic → App ID. Add <your AnythingMCP address>/api/meta/callback as the redirect URL of its Unified Login configuration (or to Facebook Login's valid OAuth redirect URIs on an older app), then click Authorize with Provider. A pasted user token is also exchanged for a long-lived one and renewed with this app. Leave empty with a System User token.",
       "link": "https://developers.facebook.com/apps/",
       "example": "1234567890123456",
       "pattern": "^[0-9]{5,20}$",
@@ -54,7 +54,7 @@
       "patternMessage": "The configuration id is a number, shown next to the configuration in API setup with Unified login."
     }
   },
-  "prerequisites": "An Instagram **business or creator** account. You also need a Meta app of your own with the Instagram use case (or a **System User** token from Meta Business settings). On AnythingMCP Cloud the one-click sign-in without an app of your own waits for Meta's approval; until the connector page offers it, use your own app or a token. Personal Instagram accounts have no API access.",
+  "prerequisites": "An Instagram **business or creator** account. On AnythingMCP Cloud, sign in with one click on the connector page (no app of your own needed): it covers the profile, posts and Direct Messages; comments, insights and publishing still need a Meta app of your own with the Instagram use case or a **System User** token from Meta Business settings. On a self-hosted server you need your own Meta app or a System User token. The account must belong to a business portfolio. Personal Instagram accounts have no API access.",
   "verifyHints": {
     "400": "Meta refused the request. Error 190 means the token is invalid or expired: generate a System User token with expiry Never. If the message says the object does not exist, use the 1784... account id (not the username or the Page id) and assign the Instagram account to the system user.",
     "401": "Meta refused the token, or it has expired (error 190). Click Authorize with Provider on the connector page, generate a System User token with expiry Never, or paste a new user token and set META_APP_ID and META_APP_SECRET so it is renewed automatically.",
