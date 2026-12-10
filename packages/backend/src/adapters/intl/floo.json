@@ -1,0 +1,608 @@
+{
+  "slug": "floo",
+  "name": "Floo",
+  "aliases": [
+    "getfloo.com",
+    "Floo MCP"
+  ],
+  "description": "Build and run production web apps with your agent through Floo's official MCP server: hosting, Postgres, auth, scheduled jobs and storage, with deploys, logs, releases and spend checks.",
+  "instructions": "## Floo\nThis connector bridges **Floo's official remote MCP server** (`https://api.getfloo.com/mcp`, Streamable HTTP) with a Floo API key. Floo builds and runs production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP. AnythingMCP puts the tools behind your MCP endpoint with OAuth for Claude and ChatGPT, per-tool roles and the audit log.\n\n**The tools come from the server**: at install AnythingMCP lists what Floo's server offers (about 40 tools) and installs those schemas; the snapshot here is the catalog fallback. When Floo adds tools, open the connector and click **Discover tools**.\n\n**Setup (about 2 minutes)**\n1. Sign in at https://app.getfloo.com (plans start with Starter; Floo offers a 7-day free trial).\n2. Open **API keys** under https://app.getfloo.com/settings and create a key.\n3. Paste it into `FLOO_KEY` and install. It is sent as a Bearer token and stored encrypted. The key acts with your account's permissions, and org roles and approval policies still apply to every call.\n\n**Where to start**\n- Inventory: `floo_list_orgs`, then `floo_list_apps` for the apps in one org.\n- Deploy: `floo_plan_deploy` first (it creates nothing and names the next call), then `floo_create_app` or a push, and `floo_get_deploy` with `wait` until the deploy is live or failed. `floo_get_app_status` says whether a commit is live on dev and what to do next.\n- Code Floo hosts: `floo_list_files`, `floo_read_file` and `floo_write_files` (each write is one commit that deploys to dev); `floo_create_git_token` mints a short-lived git password. On an app that deploys from your own GitHub repository these return a source error naming the repository and branch to push to.\n- GitHub source: `floo_begin_github_setup` and `floo_poll_github_setup` install Floo's GitHub App; `floo_set_app_source` points an app at a repository.\n- Operate: `floo_list_deploys`, `floo_list_deploy_steps` and `floo_create_deploy` for deploys, `floo_get_logs` for runtime logs, `floo_set_env_var` plus `floo_restart_app` for variables and secrets, and `floo_invite_to_app` to invite a person by email.\n- Releases and billing: `floo_list_releases`, `floo_get_spend_cap` and `floo_get_paygo_balance`.\n- Everything else: `floo_search_api` finds any other Floo /v1 operation and `floo_read_api` calls the read ones; `floo_search_app_api` and `floo_read_app_api` do the same for your own app's routes, called as you.\n\n**Switched off at install**: `floo_promote_app` and `floo_rollback_deploy` (Floo marks both destructive), plus `floo_write_api` and `floo_write_app_api`, which can change or delete resources and app data. An admin switches them on when the workspace needs them.\n\n**Costs**: creating apps and deploying run on your Floo plan and credits. Confirm with the user before `floo_create_app`, `floo_write_files`, `floo_create_deploy` or inviting people, and check `floo_get_paygo_balance` when a call reports a plan or credit limit.\n\n**Secrets**: never print or log the API key, a git token from `floo_create_git_token`, or a secret value passed to `floo_set_env_var`. A 401 means the key was revoked or is wrong: create a new one under API keys at https://app.getfloo.com/settings.\n\nAll snapshot tools: `floo_list_orgs`, `floo_list_apps`, `floo_plan_deploy`, `floo_create_app`, `floo_get_app_status`, `floo_list_files`, `floo_read_file`, `floo_write_files`, `floo_create_git_token`, `floo_begin_github_setup`, `floo_poll_github_setup`, `floo_set_app_source`, `floo_list_deploys`, `floo_get_deploy`, `floo_list_deploy_steps`, `floo_create_deploy`, `floo_get_logs`, `floo_set_env_var`, `floo_restart_app`, `floo_invite_to_app`, `floo_list_releases`, `floo_promote_app`, `floo_rollback_deploy`, `floo_get_spend_cap`, `floo_get_paygo_balance`, `floo_search_api`, `floo_read_api`, `floo_write_api`, `floo_search_app_api`, `floo_read_app_api`, `floo_write_app_api`.",
+  "region": "intl",
+  "category": "infrastructure",
+  "icon": "floo",
+  "docsUrl": "https://getfloo.com/docs/guides/mcp",
+  "requiredEnvVars": [
+    "FLOO_KEY"
+  ],
+  "envVarMeta": {
+    "FLOO_KEY": {
+      "label": "Floo API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "app.getfloo.com/settings, API keys, create a key. It acts with your account's permissions: it can create and deploy apps billed to your plan.",
+      "link": "https://app.getfloo.com/settings",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste the Floo API key alone, without the word Bearer and without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "Floo refused the API key. Create a new one under API keys at https://app.getfloo.com/settings and paste it alone, without Bearer."
+  },
+  "prerequisites": "- A Floo account at app.getfloo.com; plans start with Starter and Floo offers a 7-day free trial.\n- An API key created under API keys at app.getfloo.com/settings. It acts with your account's permissions.\n- Network access from the AnythingMCP server to api.getfloo.com over HTTPS.",
+  "connector": {
+    "name": "Floo",
+    "type": "MCP",
+    "baseUrl": "https://api.getfloo.com/mcp",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{FLOO_KEY}}"
+    },
+    "config": {
+      "mcpToolPrefix": "floo_"
+    }
+  },
+  "tools": [
+    {
+      "name": "floo_list_orgs",
+      "description": "List the Floo organizations the API key can reach, with their ids and names. Start here to find the org an app belongs to.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "list_orgs",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_list_apps",
+      "description": "List the apps in a Floo organization: name, id, source and status, so the agent can pick the app to work on.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "list_apps",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_plan_deploy",
+      "description": "Decide where an app's code lives (your GitHub repository, or hosted by Floo) and get the next call to make. It creates nothing, so call it first for any deploy.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "plan_deploy",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_create_app",
+      "description": "Create a Floo app from a GitHub repository or with code Floo hosts. A Floo-hosted app's first deploy starts at once and uses plan credits.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "create_app",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_get_app_status",
+      "description": "Check whether a commit is live on dev for a Floo app and, if not, why and what to do next.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "get_app_status",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_list_files",
+      "description": "List the files of a Floo-hosted app's code, with no git needed.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "list_files",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_read_file",
+      "description": "Read one file from a Floo-hosted app's code.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "read_file",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_write_files",
+      "description": "Write or delete files in a Floo-hosted app as one commit. Each call deploys to dev, so confirm the change with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "write_files",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_create_git_token",
+      "description": "Mint a short-lived git password for a Floo-hosted app's repository. Treat the returned token as a secret and never print or log it.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "create_git_token",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_begin_github_setup",
+      "description": "Start installing Floo's GitHub App on the account that owns a repository, so Floo can read it. Returns a link the user must open.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "begin_github_setup",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_poll_github_setup",
+      "description": "Check whether the Floo GitHub App installation started with floo_begin_github_setup is ready.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "poll_github_setup",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_set_app_source",
+      "description": "Point an existing Floo app at a GitHub repository; a push to its branch then deploys dev.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "set_app_source",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_list_deploys",
+      "description": "List a Floo app's deploys with their status, commit and times, newest first.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "list_deploys",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_get_deploy",
+      "description": "Read one Floo deploy. Pass wait to block up to 25 seconds per call until it is live or failed, then call again if needed.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "get_deploy",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_list_deploy_steps",
+      "description": "List the build and release steps of one Floo deploy, to see where a failed deploy stopped.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "list_deploy_steps",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_create_deploy",
+      "description": "Start a new deploy of a Floo app. Deploys use plan credits; confirm with the user before starting one.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "create_deploy",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_get_logs",
+      "description": "Read a Floo app's runtime logs, for example after a failed deploy or a runtime crash.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "get_logs",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_set_env_var",
+      "description": "Set an environment variable or secret on a Floo app. Confirm the key and value handling with the user; never echo secret values back.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "set_env_var",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_restart_app",
+      "description": "Restart a Floo app so new environment variables and secrets apply.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "restart_app",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_invite_to_app",
+      "description": "Invite a person by email to sign in to a Floo app. Confirm the address with the user before sending the invite.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "invite_to_app",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_list_releases",
+      "description": "List a Floo app's releases, including the one currently serving production.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "list_releases",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_promote_app",
+      "description": "Promote a Floo app's dev release to production. Destructive and installed switched off: an admin enables it deliberately.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "promote_app",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "floo_rollback_deploy",
+      "description": "Roll a Floo app back to an earlier deploy. Destructive and installed switched off: an admin enables it deliberately.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "rollback_deploy",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "floo_get_spend_cap",
+      "description": "Read the Floo organization's spend cap.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "get_spend_cap",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_get_paygo_balance",
+      "description": "Read the Floo organization's remaining pay-as-you-go credit balance.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "get_paygo_balance",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_search_api",
+      "description": "Search Floo's /v1 API operations by keyword to find the operation for a task the named tools do not cover.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "search_api",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_read_api",
+      "description": "Call a read (GET) operation of Floo's /v1 API found with floo_search_api.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "read_api",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_write_api",
+      "description": "Call a write operation of Floo's /v1 API found with floo_search_api. Installed switched off because it can change or delete resources.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "write_api",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "floo_search_app_api",
+      "description": "Search the routes of your own Floo-hosted app's API, to call them as the signed-in user.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "search_app_api",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_read_app_api",
+      "description": "Call a read (GET) route of your own Floo app's API found with floo_search_app_api.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "read_app_api",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "floo_write_app_api",
+      "description": "Call a write route of your own Floo app's API found with floo_search_app_api. Installed switched off because it can change app data.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "endpointMapping": {
+        "method": "write_app_api",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": true
+      },
+      "enabled": false
+    }
+  ]
+}
