@@ -177,6 +177,7 @@ import * as bloomingdales from './intl/bloomingdales.json';
 import * as bluesky from './intl/bluesky.json';
 import * as boldsign from './intl/boldsign.json';
 import * as bonanza from './intl/bonanza.json';
+import * as bookstack from './intl/bookstack.json';
 import * as botpress from './intl/botpress.json';
 import * as box from './intl/box.json';
 import * as braveSearch from './intl/brave-search.json';
@@ -1478,6 +1479,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   bluesky as unknown as AdapterDefinition,
   boldsign as unknown as AdapterDefinition,
   bonanza as unknown as AdapterDefinition,
+  bookstack as unknown as AdapterDefinition,
   botpress as unknown as AdapterDefinition,
   box as unknown as AdapterDefinition,
   braveSearch as unknown as AdapterDefinition,
