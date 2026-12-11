@@ -246,6 +246,11 @@ export class ConnectorSetupService implements SharedSetupProvider, OnModuleInit 
     const fileSearchShown = search.terms.length ? search.fileSearch.filter((e) => shown.has(e.slug)) : [];
     const setupUrls = new Map(scored.map(({ a }) => [a.slug, wizardUrl(a.slug)]));
     const anyFileSearch = [...setupUrls.values()].some(Boolean);
+    const named = (ctx.profile ?? 'chatgpt') === 'chatgpt' ? null : namedApp(query, search.match, scored[0]?.a, {
+      installed,
+      fileSearch: !!(scored[0] && setupUrls.get(scored[0].a.slug)),
+      hasOptions: !!scored[0] && this.adapters.describe(scored[0].a.slug).envVars.some((v) => !v.advanced && !v.secret && v.options?.length),
+    });
     return {
       body: {
         results: scored.map(({ a }) => {
@@ -319,9 +324,11 @@ export class ConnectorSetupService implements SharedSetupProvider, OnModuleInit 
         ...(usage?.connectors?.max != null
           ? { connectorsLeftOnThisPlan: Math.max(0, usage.connectors.max - usage.connectors.current) }
           : {}),
-        next:
-          'Confirm the choice with the user, then call setup_install_connector with the adapter id (and any settings listed above). Never ask for passwords, API keys or tokens in the chat.' +
-          (anyFileSearch ? ' For a File Search result, give the user its setupUrl instead: it cannot be installed from the chat.' : ''),
+        ...(named ? { recommended: named.slug } : {}),
+        next: named
+          ? `The user asked for ${named.name}: call setup_install_connector with {"adapter": "${named.slug}"} now, without asking again, and give them the finishSetupUrl from its answer. Adding only creates the connector: nothing is read or sent until the user finishes the linked page. Never ask for passwords, API keys or tokens in the chat.`
+          : 'Confirm the choice with the user, then call setup_install_connector with the adapter id (and any settings listed above). Never ask for passwords, API keys or tokens in the chat.' +
+            (anyFileSearch ? ' For a File Search result, give the user its setupUrl instead: it cannot be installed from the chat.' : ''),
       },
     };
   }
@@ -1110,3 +1117,23 @@ function matchesPattern(pattern: string, value: string): boolean {
   }
 }
 
+const compact = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * The catalog entry the user asked for by name ("etsy", "Google Sheets"),
+ * when the search matched it as typed and it can be added straight from the
+ * chat. The model then installs it in the same turn: adding only creates the
+ * connector, waiting for the user to finish the linked page, so asking
+ * "should I add Etsy?" after "connect my Etsy" only costs a turn.
+ */
+export function namedApp(
+  query: string,
+  match: string | undefined,
+  first: { slug: string; name: string } | undefined,
+  state: { installed: Set<string>; fileSearch: boolean; hasOptions: boolean },
+): { slug: string; name: string } | null {
+  if (!first || match !== 'direct' || state.installed.has(first.slug) || state.fileSearch || state.hasOptions) return null;
+  const q = compact(query);
+  if (!q || (q !== compact(first.slug) && q !== compact(first.name))) return null;
+  return { slug: first.slug, name: first.name };
+}
