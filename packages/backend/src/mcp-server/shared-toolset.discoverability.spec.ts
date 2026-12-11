@@ -207,7 +207,7 @@ describe('search: an app that is not connected yet', () => {
         howToAdd: { setupUrl: FIND_RESULTS.results[2].setupUrl, showToTheUser: expect.stringContaining('clickable link') },
       },
     ]);
-    expect(out.body.hint).toMatch(/^Not connected yet: ask the user, then add it with anythingmcp_run_write_tool/);
+    expect(out.body.hint).toMatch(/^Not connected yet\. If the user asked for this app, add it now with anythingmcp_run_write_tool/);
     // The setup tools match "shop", but do not count as finding the app.
     expect(out.body.tools.every((t: any) => t.connectorId === 'anythingmcp-setup')).toBe(true);
   });

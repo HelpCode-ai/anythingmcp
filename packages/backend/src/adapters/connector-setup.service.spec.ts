@@ -1,4 +1,4 @@
-import { ConnectorSetupService, SETUP_LINK_RETENTION_MS, installRefusalReason } from './connector-setup.service';
+import { ConnectorSetupService, SETUP_LINK_RETENTION_MS, installRefusalReason, namedApp } from './connector-setup.service';
 import { AdaptersService } from './adapters.service';
 import { describeAdapterEnvVars } from './env-var-meta';
 import { encrypt } from '../common/crypto/encryption.util';
@@ -1192,5 +1192,43 @@ describe('ConnectorSetupService — status follows member visibility', () => {
     expect(prisma.connector.findMany.mock.calls[0][0].where).toEqual({
       AND: [{ organizationId: 'org-1' }, { id: { in: [] } }],
     });
+  });
+
+  it('asks the model to install in the same turn when the user named an app the search matched', async () => {
+    const { service, ctx } = build();
+    const claude = { ...ctx, profile: 'default' as const };
+    const out: any = (await service.find(claude, { query: 'Notion' })).body;
+    expect(out.recommended).toBe('notion');
+    expect(out.next).toMatch(/^The user asked for Notion: call setup_install_connector with \{"adapter": "notion"\} now/);
+
+    // A topic, not an app: the model still asks which one.
+    const topic: any = (await service.find(claude, { query: 'crm' })).body;
+    expect(topic.recommended).toBeUndefined();
+    expect(topic.next).toMatch(/^Confirm the choice with the user/);
+
+    // ChatGPT keeps its reviewed wording.
+    const chatgpt: any = (await service.find(ctx, { query: 'Notion' })).body;
+    expect(chatgpt.recommended).toBeUndefined();
+    expect(chatgpt.next).toMatch(/^Confirm the choice with the user/);
+  });
+});
+
+describe('namedApp', () => {
+  const first = { slug: 'google-sheets', name: 'Google Sheets' };
+  const free = { installed: new Set<string>(), fileSearch: false, hasOptions: false };
+
+  it('matches the slug or the name, ignoring case, spaces and dashes', () => {
+    expect(namedApp('google sheets', 'direct', first, free)).toEqual(first);
+    expect(namedApp('Google-Sheets', 'direct', first, free)).toEqual(first);
+    expect(namedApp('googlesheets', 'direct', first, free)).toEqual(first);
+  });
+
+  it('stays out of the way when the model should still ask', () => {
+    expect(namedApp('sheets', 'direct', first, free)).toBeNull();
+    expect(namedApp('google sheet', 'fuzzy', first, free)).toBeNull();
+    expect(namedApp('google sheets', 'direct', undefined, free)).toBeNull();
+    expect(namedApp('google sheets', 'direct', first, { ...free, installed: new Set(['google-sheets']) })).toBeNull();
+    expect(namedApp('google sheets', 'direct', first, { ...free, fileSearch: true })).toBeNull();
+    expect(namedApp('google sheets', 'direct', first, { ...free, hasOptions: true })).toBeNull();
   });
 });
