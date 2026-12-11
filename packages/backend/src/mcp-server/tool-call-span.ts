@@ -78,12 +78,18 @@ export interface ToolCallSpanStart {
   mcpServerId?: string;
 }
 
+/** True for a result that reports a failed call the MCP way, with `isError`. */
+function isErrorResult(result: unknown): boolean {
+  return typeof result === 'object' && result !== null && Boolean((result as { isError?: unknown }).isError);
+}
+
 /**
  * Runs `run` inside a `tools/call {tool}` span. A thrown error and a result
  * with `isError` both mark the span failed (with `error.type` only); the
- * error is rethrown unchanged.
+ * error is rethrown unchanged. Any result type is accepted, so a caller does
+ * not have to declare `isError` on results that never set it.
  */
-export function withToolCallSpan<T extends { isError?: boolean }>(
+export function withToolCallSpan<T>(
   start: ToolCallSpanStart,
   run: () => Promise<T>,
 ): Promise<T> {
@@ -103,7 +109,7 @@ export function withToolCallSpan<T extends { isError?: boolean }>(
     async (span) => {
       try {
         const result = await context.with(context.active().setValue(TOOL_CALL_SPAN, span), run);
-        if (result?.isError) markFailed(span, 'tool_error');
+        if (isErrorResult(result)) markFailed(span, 'tool_error');
         return result;
       } catch (error) {
         markFailed(span, errorType(error));
