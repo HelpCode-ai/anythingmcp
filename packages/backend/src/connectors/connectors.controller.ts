@@ -512,6 +512,21 @@ class UpdateOAuthConfigDto {
   @IsOptional()
   @IsBoolean()
   pkce?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Pushed authorization request endpoint (RFC 9126). When set, "Authorize ' +
+      'with Provider" first posts the authorization request there, ' +
+      'authenticated like the code exchange, and sends the browser to the ' +
+      'authorization URL with `client_id` and the returned `request_uri` ' +
+      'only. For providers that refuse a plain authorization URL (FAPI ' +
+      'profiles, some healthcare and banking APIs). Empty string turns it off. ' +
+      'REST and GraphQL connectors only; MCP servers use PAR when their ' +
+      'metadata requires it.',
+  })
+  @IsOptional()
+  @IsString()
+  parUrl?: string;
 }
 
 class UpdateLoginTokenConfigDto {
@@ -2023,6 +2038,7 @@ export class ConnectorsController {
       authorizationUrl: str(cfg.authorizationUrl),
       tokenUrl: str(cfg.tokenUrl),
       scopes: str(cfg.scopes),
+      parUrl: str(cfg.parUrl),
       // Report what the token service will actually do. With nothing stored,
       // the client_credentials and password grants send HTTP Basic, not body
       // credentials; showing "in body" there made the form misstate every
@@ -2334,6 +2350,15 @@ export class ConnectorsController {
       'password',
     ] as const) {
       if (dto[key] !== undefined) patch[key] = dto[key];
+    }
+    if (dto.parUrl !== undefined) {
+      // Empty = no PAR: stored as absent, so a catalog adapter's PAR URL can
+      // still be adopted by a row without an authorization URL of its own.
+      const parUrl = dto.parUrl.trim();
+      if (parUrl && !/^https?:\/\//i.test(parUrl) && !parUrl.startsWith('{{')) {
+        throw new BadRequestException('parUrl must be an http(s) URL');
+      }
+      patch.parUrl = parUrl || undefined;
     }
     if (dto.grant !== undefined) {
       // The authorization-code flow is the default and is stored as no grant

@@ -588,6 +588,8 @@ export const connectors = {
       tokenAuthMethod: string;
       /** Whether "Authorize with Provider" sends PKCE (on unless turned off). */
       pkce: boolean;
+      /** Pushed authorization request endpoint (RFC 9126); '' = not used. */
+      parUrl?: string;
       hasClientSecret: boolean;
       hasUsername: boolean;
       hasPassword: boolean;
@@ -611,6 +613,7 @@ export const connectors = {
       scopes?: string;
       tokenAuthMethod?: string;
       pkce?: boolean;
+      parUrl?: string;
     },
     token: string,
   ) =>

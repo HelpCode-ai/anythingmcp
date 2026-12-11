@@ -1557,6 +1557,8 @@
       "basicHint": "Switch to HTTP Basic if the token exchange fails with 401 — Datto RMM and DATEV require it. Applies to refreshes too. Re-authorize after changing it.",
       "pkce": "Use PKCE when authorizing",
       "pkceHint": "On by default. Turn it off only if the provider refuses PKCE: LinkedIn's standard web flow answers 401 invalid_client to it. Re-authorize after changing it.",
+      "parUrl": "Pushed authorization request URL (optional)",
+      "parUrlHint": "Only for providers that require PAR (RFC 9126), such as FAPI-based healthcare or banking APIs. When set, the authorization request is sent there first and the browser gets only a request_uri. Leave empty for everyone else.",
       "keepNote": "Leave Client ID / Client Secret empty to keep the stored values. Endpoints are shown as configured and can be corrected here — useful when a connector was switched to OAuth2 after creation and has none yet."
     },
     "oauth1": {
