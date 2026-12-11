@@ -1,6 +1,8 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { Pool } from 'pg';
 import { PrismaClient } from '../generated/prisma/client';
+import { processGauges } from './process-vitals';
 import {
   envVarsAtRestExtension,
   isEncryptedEnvVars,
@@ -9,9 +11,43 @@ import {
   sealEnvVars,
 } from './crypto/env-vars-at-rest';
 
-const adapter = new PrismaPg({
+/** A positive integer from the environment, or the fallback. */
+function positiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+/**
+ * Connection pool size and how long a query may wait for a connection.
+ *
+ * Without options pg keeps 10 connections and Prisma waits 2 s to start a
+ * transaction (a nested read like the dashboard's user + memberships lookup
+ * needs one). On 10 Dec 2026 a busy Cloud backend held all 10 for over an
+ * hour and dashboard requests failed with P2028 "Unable to start a
+ * transaction in the given time". 20 connections per process stays well
+ * under PostgreSQL's default max_connections of 100, also while two backends
+ * and the files worker overlap during a blue/green switch.
+ */
+export function databasePoolSettings(env: NodeJS.ProcessEnv = process.env): {
+  max: number;
+  maxWaitMs: number;
+} {
+  return {
+    max: positiveInt(env.DATABASE_POOL_MAX, 20),
+    maxWaitMs: positiveInt(env.DATABASE_POOL_MAX_WAIT_MS, 5000),
+  };
+}
+
+const poolSettings = databasePoolSettings();
+const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
+  max: poolSettings.max,
 });
+// In every vitals line, so a pool that runs dry shows up before requests fail.
+processGauges.register('dbPoolTotal', () => pool.totalCount);
+processGauges.register('dbPoolIdle', () => pool.idleCount);
+processGauges.register('dbPoolWaiting', () => pool.waitingCount);
+const adapter = new PrismaPg(pool);
 
 @Injectable()
 export class PrismaService
@@ -21,7 +57,7 @@ export class PrismaService
   private readonly logger = new Logger(PrismaService.name);
 
   constructor() {
-    super({ adapter });
+    super({ adapter, transactionOptions: { maxWait: poolSettings.maxWaitMs } });
     // Hand out the extended client: connector variables are encrypted on
     // write and decrypted on read for every caller (see env-vars-at-rest.ts).
     // $extends keeps this instance as its prototype, so the methods below

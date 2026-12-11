@@ -215,6 +215,7 @@ export const GENERATIVE_MEDIA_ADAPTERS = [
   'heygen',
   'higgsfield',
   'kie-ai',
+  'kling-ai',
   'replicate',
   'stability-ai',
 ];
@@ -247,6 +248,8 @@ export const GENERATIVE_MEDIA_DOMAINS = [
   'heygen.com',
   'higgsfield.ai',
   'kie.ai',
+  'kling.ai',
+  'klingai.com',
   'replicate.com',
   'stability.ai',
   'suno.com',
