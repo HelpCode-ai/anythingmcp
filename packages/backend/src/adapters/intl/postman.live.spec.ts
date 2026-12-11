@@ -165,7 +165,7 @@ describe('postman adapter: static spec conformance', () => {
     const names = new Set(a.tools.map((t) => t.name));
     for (const name of names) expect(`${name}:${a.instructions.includes(`\`${name}\``)}`).toBe(`${name}:true`);
     for (const [m] of [...a.instructions.matchAll(/\bpostman_[a-z_]+/g), ...a.tools.flatMap((t) => [...t.description.matchAll(/\bpostman_[a-z_]+/g)])]) expect(names).toContain(m);
-    expect(a.instructions).toContain('https://mcp.postman.com/mcp');
+    expect(a.instructions).not.toMatch(/MCP server/);
     expect(JSON.stringify(adapter)).not.toMatch(/—/);
   });
 

@@ -2,7 +2,7 @@
 
 # Apify MCP connector
 
-Find and run Apify's ready-made scrapers for search engines, maps, social media and online shops, and pull their results into Claude, ChatGPT or Copilot through Apify's official MCP server. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 15 MCP tools for Apify: 9 read and 6 can change data.
+Find and run Apify's ready-made scrapers for search engines, maps, social media and online shops, and pull their results into Claude, ChatGPT or Copilot. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 15 MCP tools for Apify: 9 read and 6 can change data.
 
 [![Open Apify in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dapify&utm_source=github&utm_medium=catalog&utm_campaign=apify)
 

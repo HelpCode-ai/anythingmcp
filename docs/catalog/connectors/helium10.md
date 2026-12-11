@@ -2,7 +2,7 @@
 
 # Helium 10 MCP connector
 
-Research Amazon keywords and products, track rankings, analyse listings and check profits and ad performance from Claude, ChatGPT or Copilot through Helium 10's official MCP server. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 134 MCP tools for Helium 10: 106 read and 28 can change data.
+Research Amazon keywords and products, track rankings, analyse listings and check profits and ad performance from Claude, ChatGPT or Copilot. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 134 MCP tools for Helium 10: 106 read and 28 can change data.
 
 [![Open Helium 10 in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dhelium10&utm_source=github&utm_medium=catalog&utm_campaign=helium10)
 
