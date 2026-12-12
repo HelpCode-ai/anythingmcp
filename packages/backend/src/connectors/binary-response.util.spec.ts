@@ -1,3 +1,4 @@
+import { gzipSync } from 'zlib';
 import {
   BINARY_MARKER,
   DEFAULT_MAX_BINARY_BYTES,
@@ -60,6 +61,15 @@ describe('decodeResponseBody', () => {
   it('treats text-free control bytes under a generic type as binary', () => {
     const body = decodeResponseBody(Buffer.from([0x00, 0x01, 0x02, 0x41]), h('application/octet-stream'));
     expect(isBinaryBody(body)).toBe(true);
+  });
+
+  it('keeps a gzip file as bytes even when it is labelled as text', () => {
+    const gz = gzipSync(Buffer.from('a\tb\n1\t2\n'));
+    for (const type of ['text/tab-separated-values', 'text/plain', 'application/json']) {
+      const body = decodeResponseBody(gz, h(type)) as BinaryBody;
+      expect(isBinaryBody(body)).toBe(true);
+      expect(Buffer.from(body.base64, 'base64').equals(gz)).toBe(true);
+    }
   });
 
   it('reads AxiosHeaders-style objects with get()', () => {
