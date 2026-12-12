@@ -7,7 +7,7 @@
     "beeUnity Packstation",
     "beeUnity WMS"
   ],
-  "description": "Connect Claude, ChatGPT or Copilot to beeUnity — DACH warehouse & fulfillment (inventory, pack stations, shipments, packing instructions, address validation, automations). Uses beeUnity’s native MCP with the same REST API keys from /api-keys.",
+  "description": "Claude, ChatGPT oder Copilot mit beeUnity verbinden — DACH-Lager & Fulfillment (Bestand, Packstation, Sendungen, Packanweisungen, Adressprüfung, Automationen). Nutzt das native beeUnity-MCP mit denselben REST-API-Keys von /api-keys.",
   "region": "de",
   "category": "erp",
   "icon": "beeunity",
@@ -19,33 +19,33 @@
   ],
   "envVarMeta": {
     "BEEUNITY_URL": {
-      "label": "beeUnity base URL",
+      "label": "beeUnity-Basis-URL",
       "kind": "address",
       "secret": false,
-      "help": "Usually https://app.beeunity.cloud. Only change for Beta/Dev channel hosts.",
+      "help": "Meist https://app.beeunity.cloud. Nur für Beta-/Dev-Kanal-Hosts ändern.",
       "example": "https://app.beeunity.cloud",
       "pattern": "^https://[a-z0-9.-]+\\.beeunity\\.cloud$",
-      "patternMessage": "Use an https beeunity.cloud host without a path, e.g. https://app.beeunity.cloud"
+      "patternMessage": "Nutze einen https-Host unter beeunity.cloud ohne Pfad, z. B. https://app.beeunity.cloud"
     },
     "BEEUNITY_API_KEY": {
-      "label": "API Key",
+      "label": "API-Key",
       "kind": "credential",
       "secret": true,
-      "help": "From beeUnity → Einstellungen → API-Keys. Public key part."
+      "help": "Aus beeUnity → Einstellungen → API-Keys. Öffentlicher Key-Teil."
     },
     "BEEUNITY_API_SECRET": {
-      "label": "API Secret",
+      "label": "API-Secret",
       "kind": "credential",
       "secret": true,
-      "help": "Shown once when the key is created. Create a new key if you lost it."
+      "help": "Wird einmalig beim Anlegen des Keys angezeigt. Bei Verlust neuen Key erzeugen."
     }
   },
-  "prerequisites": "- Active **REST-API** module (Feature Store, free) on the company.\n- An API key from `/api-keys` with the scopes the assistant should use.\n- For Live: `https://app.beeunity.cloud`.",
-  "instructions": "## beeUnity\nThis connector bridges the **beeUnity MCP server** at `{{BEEUNITY_URL}}/api/mcp/rest`. beeUnity is a DACH warehouse and fulfillment platform (pack stations, inventory, shipments, packing instructions, address checks, automations, procurement). The native MCP exposes every public REST-v1 operation whose scope is on your API key.\n\n**Setup (about 3 minutes)**\n1. In beeUnity open **Einstellungen → REST-API / API-Keys** (`/api-keys`). Install the free **REST-API** module from the Feature Store if it is not active yet.\n2. Create an API key with the scopes your assistants need (start with read scopes). Copy **Key** and **Secret** once — the secret is shown only at creation.\n3. Fill in:\n   - `BEEUNITY_URL`: usually `https://app.beeunity.cloud` (use Beta/Dev hosts only if your tenant runs there).\n   - `BEEUNITY_API_KEY` and `BEEUNITY_API_SECRET` from step 2. AnythingMCP sends `Authorization: Bearer {key}:{secret}`.\n4. After install, click **Discover tools** if scopes change — the live tool list follows the key.\n\n**Auth**\nSame credentials as the beeUnity REST API. The MCP endpoint accepts them as Bearer `key:secret` (also documented on `/api-keys` under „Mit KI-Assistenten verbinden“).\n\n**Writes**\nWrite tools ship switched off. An admin enables the ones the workspace needs. Prefer read-only keys for assistants that only answer questions.\n\n**Rate limit**\nDefault 1000 requests/hour per API key. Avoid tight polling.\n\n**Docs**\n`/api-keys`, `/api-documentation`, OpenAPI at `{{BEEUNITY_URL}}/api/v1/openapi.json`.\n",
+  "prerequisites": "- Aktives Modul **REST-API** (Feature Store, kostenlos) in der Firma.\n- Ein API-Key unter `/api-keys` mit den Scopes, die der Assistent nutzen soll.\n- Für Live: `https://app.beeunity.cloud`.",
+  "instructions": "## beeUnity\nDieser Connector verbindet den **beeUnity-MCP-Server** unter `{{BEEUNITY_URL}}/api/mcp/rest`. beeUnity ist eine DACH-Plattform für Lager und Fulfillment (Packstation, Bestand, Sendungen, Packanweisungen, Adressprüfung, Automationen, Beschaffung). Das native MCP stellt jede öffentliche REST-v1-Operation bereit, deren Scope auf dem API-Key liegt.\n\n**Einrichtung (ca. 3 Minuten)**\n1. In beeUnity öffne **Einstellungen → REST-API / API-Keys** (`/api-keys`). Falls nötig, das kostenlose Modul **REST-API** im Feature Store aktivieren.\n2. API-Key anlegen mit den Scopes, die deine Assistenten brauchen (zuerst Lesen-Scopes). **Key** und **Secret** einmalig kopieren — das Secret wird nur bei der Erstellung angezeigt.\n3. Eintragen:\n   - `BEEUNITY_URL`: meist `https://app.beeunity.cloud` (Beta-/Dev-Hosts nur, wenn der Mandant dort läuft).\n   - `BEEUNITY_API_KEY` und `BEEUNITY_API_SECRET` aus Schritt 2. AnythingMCP sendet `Authorization: Bearer {key}:{secret}`.\n4. Nach der Installation bei Scope-Änderungen **Discover tools** ausführen — die Live-Tool-Liste folgt dem Key.\n\n**Auth**\nDieselben Zugangsdaten wie die beeUnity-REST-API. Der MCP-Endpunkt akzeptiert sie als Bearer `key:secret` (auch dokumentiert unter `/api-keys` → „Mit KI-Assistenten verbinden“).\n\n**Schreiben**\nSchreib-Tools sind standardmäßig aus. Eine Admin-Person schaltet die benötigten frei. Für reine Auskunft Assistenten mit Read-only-Keys bevorzugen.\n\n**Rate-Limit**\nStandard 1000 Anfragen/Stunde pro API-Key. Enges Polling vermeiden.\n\n**Doku**\n`/api-keys`, `/api-documentation`, OpenAPI unter `{{BEEUNITY_URL}}/api/v1/openapi.json`.\n",
   "verifyHints": {
-    "401": "Key or secret wrong, inactive, or expired. Create a new key under /api-keys and paste both values.",
-    "403": "REST-API module not active for this company, or the key lacks the scope for that tool. Activate the module in the Feature Store and extend the key scopes.",
-    "404": "Check BEEUNITY_URL (must be the app host without a path). The MCP endpoint is {BEEUNITY_URL}/api/mcp/rest."
+    "401": "Key oder Secret falsch, inaktiv oder abgelaufen. Unter /api-keys einen neuen Key anlegen und beide Werte einfügen.",
+    "403": "REST-API-Modul für diese Firma nicht aktiv, oder dem Key fehlt der Scope für dieses Tool. Modul im Feature Store aktivieren und Key-Scopes erweitern.",
+    "404": "BEEUNITY_URL prüfen (App-Host ohne Pfad). Der MCP-Endpunkt ist {BEEUNITY_URL}/api/mcp/rest."
   },
   "connector": {
     "name": "beeUnity MCP",
