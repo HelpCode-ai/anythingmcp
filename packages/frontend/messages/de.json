@@ -1056,6 +1056,7 @@
       "chooseOne": "Bitte eine der Optionen wählen",
       "optional": "(optional)",
       "lookedUp": "(wird gefunden, wenn leer)",
+      "serverProvided": "(optional: dieser Server stellt einen bereit, wenn leer)",
       "stored": "Gespeichert. Leer lassen, um den Wert zu behalten",
       "hide": "Verbergen",
       "show": "Anzeigen",

@@ -206,7 +206,7 @@ docker compose up -d
 | [Kaufland Marketplace](https://anythingmcp.com/zh/guides/connect-kaufland-to-claude) | DE | 8 | 订单及订单单元、发货、工单、店铺 |
 | [OTTO Market](https://anythingmcp.com/zh/guides/connect-otto-market-to-claude) † | DE | 8 | 订单、商品、退货、库存和价格更新 |
 | [Zalando Direct Ship](https://anythingmcp.com/zh/guides/connect-zalando-zds-to-claude) † | EU | 7 | 订单、发货、退货、库存、价格 |
-| [Billbee](https://anythingmcp.com/guides/connect-billbee-to-claude) | DACH | 8 | 订单、商品、客户、物流服务商 |
+| [Billbee](https://anythingmcp.com/guides/connect-billbee-to-claude) | DACH | 17 | 订单、商品、客户、库存、发货与面单、发票（8 个工具可写入） |
 | [Mercado Libre](https://anythingmcp.com/zh/guides/connect-mercado-libre-to-claude) | LATAM | 4 | 商品搜索、卖家订单 |
 
 † 根据供应商公开的 API 文档构建，尚未在实际运行的卖家账户上测试。

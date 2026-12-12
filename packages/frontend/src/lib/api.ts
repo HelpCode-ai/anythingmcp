@@ -1008,6 +1008,8 @@ export interface EnvVarDescriptor {
   options?: EnvVarOption[];
   /** Required, but found by the setup check when left empty (an Odoo database name). */
   lookedUp?: boolean;
+  /** This server provides the value when the field is left empty (never the value itself). */
+  serverProvided?: boolean;
 }
 
 export interface AdapterSetupInfo {

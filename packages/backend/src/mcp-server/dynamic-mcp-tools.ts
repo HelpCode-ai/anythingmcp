@@ -1,4 +1,8 @@
 import { withCatalogUserAgent } from '../connectors/catalog-user-agent.util';
+import {
+  PlatformCredentialRefusalAlert,
+  withServerFallbackHeaders,
+} from '../connectors/server-fallback-vars.util';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AxiosError } from 'axios';
 import { ToolRegistry } from './tool-registry';
@@ -229,6 +233,9 @@ export class DynamicMcpTools {
   private readonly odooFieldLists = new Map<string, { at: number; fields: OdooField[] }>();
   /** Repeated 401s on read tools, recorded as the connector's credential status. */
   private readonly credentialRefusals = new CredentialRefusalTracker();
+  // A provider refusing a value the server provides for every connector
+  // (serverFallbackEnvVars): one aggregated alert for the operator.
+  private readonly platformRefusals = new PlatformCredentialRefusalAlert();
 
   constructor(
     private readonly toolRegistry: ToolRegistry,
@@ -626,6 +633,9 @@ export class DynamicMcpTools {
 
     const startTime = Date.now();
     let usedProxy = false;
+    // Server variables whose value this call sent in place of the connector's
+    // own (serverFallbackEnvVars, e.g. Billbee's application key). Names only.
+    let platformVarsUsed: string[] = [];
     // The connector's credentials, as filled into the URL, headers and auth.
     // An error message or an echoing API can quote them back (a URL with the
     // bot token in its path); they never reach the client or the log.
@@ -796,11 +806,23 @@ export class DynamicMcpTools {
           ? resolveMcpFixedArguments(tool.connectorConfig.config, envVars)
           : undefined;
 
+      // A value the server provides for a variable the connector leaves
+      // empty (Billbee's one application key): filled into the headers here,
+      // in memory, for this call only, and masked like the connector's own.
+      const serverFallback = withServerFallbackHeaders({
+        headers: interpolatedConfig.headers,
+        baseUrl: interpolatedConfig.baseUrl,
+        connectorConfig: tool.connectorConfig.config,
+        envVars,
+      });
+      secretValues.push(...serverFallback.secretValues);
+      platformVarsUsed = serverFallback.usedServerVars;
+
       const engineConfig = {
         baseUrl: interpolatedConfig.baseUrl,
         authType: tool.connectorConfig.authType,
         authConfig,
-        headers: withCatalogUserAgent(interpolatedConfig.headers, tool.connectorConfig.config),
+        headers: withCatalogUserAgent(serverFallback.headers, tool.connectorConfig.config),
         specUrl: (tool.connectorConfig as any).specUrl,
         // The engines key the OAuth2 token cache, the refresh lock and the
         // saving of a renewed token on the connector id. Without it every
@@ -1177,13 +1199,18 @@ export class DynamicMcpTools {
 
       // A stored key refused again and again: the dashboard and
       // setup_get_status show it, and the owner of a connector that used to
-      // work is emailed (credential-refusal-tracker.ts).
-      this.noteCredentialRefused(
-        tool,
-        typeof errorDetail.status === 'number' ? errorDetail.status : undefined,
-        hint,
-        adapterSlug,
-      );
+      // work is emailed (credential-refusal-tracker.ts). A refusal of a call
+      // that sent the server's value instead (serverFallbackEnvVars) is the
+      // operator's to fix: one aggregated alert, no connector marked, no
+      // email to its owner.
+      const refusedStatus = typeof errorDetail.status === 'number' ? errorDetail.status : undefined;
+      if (platformVarsUsed.length > 0 && (refusedStatus === 401 || refusedStatus === 403)) {
+        for (const serverVar of platformVarsUsed) {
+          this.platformRefusals.refused(serverVar, tool.connectorId, adapterSlug);
+        }
+      } else {
+        this.noteCredentialRefused(tool, refusedStatus, hint, adapterSlug);
+      }
 
       await this.auditService.logInvocation({
         toolId: tool.id,

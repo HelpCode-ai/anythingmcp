@@ -18,8 +18,10 @@ import { LoginTokenService } from '../../connectors/engines/login-token.service'
  *      "X-Billbee-Api-Key Header is missing"; a request WITH a (bogus) key plus
  *      bogus Basic Auth is rejected with 400 — either way not 404, proving the
  *      endpoint exists and both layers are wired. A full data test needs a valid
- *      BILLBEE_API_KEY (requested from Billbee), the account login email, and an
- *      API password.
+ *      application key (Billbee asks integrations to use one key for all their
+ *      users: the connector's BILLBEE_API_KEY, or the server's
+ *      BILLBEE_PLATFORM_API_KEY when the connector leaves it empty), the account
+ *      login email, and an API password.
  *
  *   Run live with:  RUN_BILLBEE_LIVE=1 npx jest src/adapters/de/billbee.live.spec.ts
  */
@@ -53,6 +55,22 @@ describe('billbee adapter — static spec conformance', () => {
 
   it('also sends the application X-Billbee-Api-Key header (required alongside Basic Auth)', () => {
     expect(a.connector.headers?.['X-Billbee-Api-Key']).toBe('{{BILLBEE_API_KEY}}');
+  });
+
+  it('takes the application key from the server when the connector has none', () => {
+    const meta = adapter as unknown as {
+      requiredEnvVars: string[];
+      optionalEnvVars?: string[];
+      serverFallbackEnvVars?: Record<string, string>;
+      instructions: string;
+    };
+    // Users only enter their own login and API password; the key is optional.
+    expect(meta.requiredEnvVars).toEqual(['BILLBEE_LOGIN_EMAIL', 'BILLBEE_API_PASSWORD']);
+    expect(meta.optionalEnvVars).toEqual(['BILLBEE_API_KEY']);
+    expect(meta.serverFallbackEnvVars).toEqual({ BILLBEE_API_KEY: 'BILLBEE_PLATFORM_API_KEY' });
+    // Nobody is told to request a key of their own from Billbee any more.
+    expect(meta.instructions).not.toMatch(/Request it from Billbee|support@billbee\.io/);
+    expect(meta.instructions).toMatch(/BILLBEE_PLATFORM_API_KEY/);
   });
 
   it('exposes the documented order, product, customer and shipment paths', () => {

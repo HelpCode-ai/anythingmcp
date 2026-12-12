@@ -646,6 +646,44 @@ export function graphqlVariableDefinitions(document) {
     .filter(Boolean);
 }
 
+/**
+ * `serverFallbackEnvVars`: optional connector variables the server may
+ * provide (packages/backend/src/connectors/server-fallback-vars.util.ts). The
+ * backend applies the same rules at call time; checked here so an adapter
+ * that breaks one fails in CI instead of silently getting no fallback.
+ */
+function serverFallbackErrors(adapter) {
+  const out = [];
+  const map = adapter.serverFallbackEnvVars;
+  const path = 'serverFallbackEnvVars';
+  if (!map || typeof map !== 'object' || Array.isArray(map) || Object.values(map).some((v) => typeof v !== 'string')) {
+    out.push(error('server-fallback-shape', path, 'serverFallbackEnvVars must map a connector variable to a server variable name', 'Use { "MY_API_KEY": "MY_SLUG_PLATFORM_API_KEY" }.', 'adapter-fields'));
+    return out;
+  }
+  const prefix = `${String(adapter.slug).toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_PLATFORM_`;
+  const optional = Array.isArray(adapter.optionalEnvVars) ? adapter.optionalEnvVars : [];
+  const baseUrl = String(adapter.connector?.baseUrl ?? '');
+  if (/\{\{/.test(baseUrl)) {
+    out.push(error('server-fallback-base-url', path, 'serverFallbackEnvVars needs a fixed connector.baseUrl: the server value is only sent to that host', 'Remove the fallback, or use a base URL without variables.', 'adapter-fields'));
+  }
+  const headers = adapter.connector?.headers ?? {};
+  for (const [envVar, serverVar] of Object.entries(map)) {
+    const at = `${path}.${envVar}`;
+    if (!optional.includes(envVar)) out.push(error('server-fallback-optional', at, `"${envVar}" must be in optionalEnvVars: empty is how a connector asks for the server's value`, 'Move the variable to optionalEnvVars.', 'adapter-fields'));
+    if (!serverVar.startsWith(prefix) || serverVar.length <= prefix.length || !/^[A-Z0-9_]+$/.test(serverVar)) {
+      out.push(error('server-fallback-name', at, `"${serverVar}" must start with ${prefix} (upper case, digits and _)`, `Name the server variable ${prefix}…`, 'adapter-fields'));
+    }
+    const reference = new RegExp(`\\{\\{\\s*${envVar}\\s*\\}\\}`);
+    if (!Object.values(headers).some((v) => typeof v === 'string' && reference.test(v))) {
+      out.push(error('server-fallback-header', at, `No connector.headers value references {{${envVar}}}: the fallback only fills headers`, 'Reference the variable in a header, or remove the fallback.', 'adapter-fields'));
+    }
+    if (reference.test(baseUrl) || reference.test(JSON.stringify(adapter.connector?.authConfig ?? {}))) {
+      out.push(error('server-fallback-placement', at, `{{${envVar}}} may only appear in connector.headers`, 'Use the variable in a header only.', 'adapter-fields'));
+    }
+  }
+  return out;
+}
+
 const MIN_ENV_OPTIONS = 2;
 const MAX_ENV_OPTIONS = 20;
 // Connector types whose address variables are cleaned up when saved
@@ -1087,6 +1125,8 @@ export function validateAdapter(adapter, file, region) {
       }
     }
   }
+
+  if (adapter.serverFallbackEnvVars !== undefined) errors.push(...serverFallbackErrors(adapter));
 
   if (adapter.prerequisites !== undefined && (typeof adapter.prerequisites !== 'string' || !adapter.prerequisites.trim())) {
     errors.push(error('prerequisites', 'prerequisites', 'prerequisites must be a non-empty string', 'Say in a sentence or two what the user needs before starting, or remove the field.', 'adapter-fields'));

@@ -13,7 +13,7 @@ Manage orders, products, customers, stock and shipments in Billbee, the leading 
 No installation and no terminal: AnythingMCP Cloud runs the Billbee Order Management connector for you, operated by helpcode.ai in Frankfurt, Germany.
 
 1. **Click the button above** and create an account or sign in. The Billbee Order Management connector opens, ready to install.
-2. **Paste the API key or token from your Billbee Order Management account.** Every click is in the [step-by-step guide](https://anythingmcp.com/guides/billbee-to-mcp).
+2. **Enter your Billbee login email and Billbee API password.** You do not need a Billbee API key of your own: AnythingMCP Cloud provides it. Every click is in the [step-by-step guide](https://anythingmcp.com/guides/billbee-to-mcp).
 3. **Click Install.** AnythingMCP shows the address of your MCP server.
 4. **Add that address to your assistant:** [Claude](https://anythingmcp.com/guides/connect-billbee-to-claude) · [ChatGPT](https://anythingmcp.com/guides/connect-billbee-to-chatgpt) · [Microsoft Copilot](https://anythingmcp.com/guides/connect-billbee-to-copilot) · [Cursor](https://anythingmcp.com/guides/connect-billbee-to-cursor) · [Gemini CLI](https://anythingmcp.com/guides/connect-billbee-to-gemini) · [Meta Muse](https://anythingmcp.com/guides/connect-billbee-to-muse).
 5. **Ask your first question**, for example: *Find order SHOP-2026-0458 and tell me its Billbee id, total and current state.*
@@ -268,6 +268,6 @@ Create the invoice for an existing order with the account's invoice template. Bi
 
 ## Run it yourself
 
-AnythingMCP is open source (AGPL-3.0). [Run it with Docker](../../../README.md#run-it-yourself), open **Connectors → Store**, pick **Billbee Order Management** and enter `BILLBEE_API_KEY`, `BILLBEE_LOGIN_EMAIL`, `BILLBEE_API_PASSWORD`, then add your MCP server URL to the AI client.
+AnythingMCP is open source (AGPL-3.0). [Run it with Docker](../../../README.md#run-it-yourself), open **Connectors → Store**, pick **Billbee Order Management** and enter `BILLBEE_LOGIN_EMAIL`, `BILLBEE_API_PASSWORD`, plus `BILLBEE_API_KEY` (or `BILLBEE_PLATFORM_API_KEY` in the server's environment), then add your MCP server URL to the AI client.
 
 [← E-commerce connectors](../e-commerce.md) · [All categories](../README.md)
