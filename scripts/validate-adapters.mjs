@@ -1146,6 +1146,13 @@ export function validateAdapter(adapter, file, region) {
     }
   }
 
+  if (adapter.probe?.passStatuses !== undefined) {
+    const st = adapter.probe.passStatuses;
+    if (!Array.isArray(st) || st.length === 0 || !st.every((n) => Number.isInteger(n) && n >= 400 && n <= 499 && n !== 401 && n !== 403)) {
+      errors.push(error('probe-pass-statuses', 'probe.passStatuses', 'probe.passStatuses must list 4xx statuses other than 401 and 403', 'Name only the status a working credential gets for the probe call, e.g. [422].', 'adapter-fields'));
+    }
+  }
+
   if (adapter.derivedEnvVars !== undefined) {
     const derived = adapter.derivedEnvVars;
     if (!derived || typeof derived !== 'object' || Array.isArray(derived)) {

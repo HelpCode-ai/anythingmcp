@@ -1,0 +1,1582 @@
+{
+  "slug": "easyship",
+  "name": "Easyship",
+  "aliases": [
+    "Easyship API",
+    "Easyship Shipping"
+  ],
+  "description": "Easyship shipping platform (API 2024-09): shipments with label, pickup and delivery states, tracking checkpoints, multi-courier rate quotes, couriers and services, pickups, manifests, transaction records, addresses, products and boxes. Create and update shipments; buying labels switched off. API access token.",
+  "instructions": "## Easyship\nThis connector calls the **Easyship Public API, version 2024-09** (`https://public-api.easyship.com/2024-09`) of Easyship, the shipping platform with discounted rates from many couriers: shipments with their label, pickup and delivery states, tracking with checkpoints, rate quotes across couriers, couriers and courier services, pickups and pickup slots, manifests, billing lines (transaction records), saved addresses, products, boxes and item categories. Creating and updating shipments is included; buying and cancelling labels and paid address validation are switched off.\n\n**Setup (about 3 minutes)**\n1. Log in at https://app.easyship.com. In the sidebar open **Connect**, click **New Integration** and choose **API Integration** at the bottom of the page.\n2. Give it a name, pick API version **2024-09** and click **Connect**.\n3. Copy the **API Access Token** (it starts with `prod_`) into `EASYSHIP_API_TOKEN`. Under the token you see its scopes; click **Edit** to tick the read scopes you need (shipment, track, rate, courier, courier service, address, pickup, manifest, transaction record, product, box, reference) and the write scopes for creating shipments and addresses.\n4. `EASYSHIP_API_URL`: Production, or Sandbox for a sandbox token (starting with `sand_`), whose data, rates and labels are samples.\n\n**Where to start**\n- `easyship_get_account` checks the connection; `easyship_get_credit` shows the prepaid balance.\n- Shipments: `easyship_list_shipments` (filters on dates, label, pickup and delivery state, countries, order number), then `easyship_get_shipment` for one; `easyship_list_shipment_documents` for the commercial invoice.\n- Where is a parcel: `easyship_list_shipment_trackings` with shipment ids or order numbers. Parcels sent outside Easyship: `easyship_list_trackings`.\n- Prices: `easyship_request_rates` compares every courier for addresses and parcels; `easyship_list_couriers`, `easyship_list_courier_services` and `easyship_list_boxes` show what is available.\n- Costs: `easyship_list_transaction_records` (billing lines in a date range), `easyship_list_shipment_transaction_records` (one shipment).\n- Pickups and handover: `easyship_list_pickups`, `easyship_get_pickup`, `easyship_list_pickup_slots`, `easyship_list_manifests`.\n- Setup data: `easyship_list_addresses`, `easyship_create_address`, `easyship_list_products`, `easyship_list_item_categories`.\n- Shipping: `easyship_create_shipment` and `easyship_update_shipment` prepare a shipment but never buy its label.\n\n**Switched off at install**: `easyship_create_label` buys the label and charges the account, `easyship_cancel_shipment` cancels a bought label, `easyship_validate_address` is billed per call. An administrator can switch them on per connector; even then, state the shipment and the price and wait for the user's confirmation.\n\n**Reading the data**\n- `easyship_shipment_id` (e.g. ESUS1234567) identifies a shipment; `platform_order_number` is the order number of the sales channel.\n- States: `label_state` (not_created, pending, generated, printed, failed), `pickup_state`, `delivery_state` (in_transit_to_customer, out_for_delivery, delivered, exception, returned_to_shipper and so on). Filters with several values take them comma-separated.\n- Weights in answers are kg and dimensions cm; pass `weight_unit` and `dimension_unit` when you send lb, oz or inches. Delivery times are working days. Prices are in the account currency unless `output_currency` asks otherwise.\n- Paging: `page` and `per_page` (at most 100); `meta.pagination` tells whether there is a next page. Transaction record paging is not indexed (count is null): ask for the next page until it is empty.\n\n**Limits and errors**: 60 calls a minute and 10 a second (sandbox: 6 a minute); faster calls answer `429` until the window resets. `401` means a wrong or revoked token or a token for the other environment (prod_ against Sandbox or sand_ against Production); `403` a token without the scope for this endpoint (edit the integration's scopes); `404` an unknown shipment or pickup id.\n",
+  "region": "intl",
+  "category": "logistics",
+  "icon": "easyship",
+  "docsUrl": "https://developers.easyship.com/reference/introduction",
+  "prerequisites": "An Easyship account (app.easyship.com) and an API Integration on version 2024-09 under Connect, New Integration, for its API access token with the read scopes needed. About 3 minutes.",
+  "requiredEnvVars": [
+    "EASYSHIP_API_URL",
+    "EASYSHIP_API_TOKEN"
+  ],
+  "envVarMeta": {
+    "EASYSHIP_API_URL": {
+      "label": "Environment",
+      "kind": "address",
+      "help": "Production for real shipments (token starting prod_), Sandbox for tests with sample data (token starting sand_).",
+      "options": [
+        {
+          "value": "https://public-api.easyship.com/2024-09",
+          "label": "Production"
+        },
+        {
+          "value": "https://public-api-sandbox.easyship.com/2024-09",
+          "label": "Sandbox"
+        }
+      ]
+    },
+    "EASYSHIP_API_TOKEN": {
+      "label": "API access token",
+      "kind": "credential",
+      "secret": true,
+      "help": "app.easyship.com, Connect, your API Integration (version 2024-09): the API Access Token. It starts with prod_ (Production) or sand_ (Sandbox).",
+      "link": "https://developers.easyship.com/reference/scopes",
+      "pattern": "^(prod|sand)_\\S{10,}$",
+      "patternMessage": "Paste the whole token, starting with prod_ or sand_."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "Easyship refused the token. Copy the API Access Token again from your API Integration under Connect, and check that a prod_ token goes with Production and a sand_ token with Sandbox.",
+      "field": "EASYSHIP_API_TOKEN"
+    },
+    "403": "The token lacks the scope for this call. In app.easyship.com open Connect, your API Integration, click Edit under the token and tick the read scope (and the write scope for creating shipments or addresses).",
+    "404": "Easyship found no shipment, pickup or record with this id.",
+    "rate_limited": "Easyship allows 60 calls a minute and 10 a second (6 a minute in Sandbox). Wait a minute and try again."
+  },
+  "probe": {
+    "tool": "easyship_get_account",
+    "params": {}
+  },
+  "connector": {
+    "name": "Easyship Public API 2024-09",
+    "type": "REST",
+    "baseUrl": "{{EASYSHIP_API_URL}}",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{EASYSHIP_API_TOKEN}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    }
+  },
+  "tools": [
+    {
+      "name": "easyship_get_account",
+      "description": "Information about the connected Easyship account: company name, id, country, default currency, contact and the settings the token's scopes allow. A cheap call to check the connection.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/account"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_get_credit",
+      "description": "Prepaid credit balance of the account: available balance and currency. Labels bought through Easyship are paid from this balance or the saved card.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/account/credit"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_shipments",
+      "description": "List shipments, newest first, with filters on dates, states, countries and order number: per shipment easyship_shipment_id, platform_order_number, created_at, shipment_state, label_state, pickup_state, delivery_state, courier_service, tracking numbers, destination_address, parcels and charges. Multiple values in a state or country filter are comma-separated.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "easyship_shipment_id": {
+            "type": "string",
+            "description": "One or more Easyship shipment ids, comma-separated."
+          },
+          "platform_order_number": {
+            "type": "string",
+            "description": "Order number on the sales platform."
+          },
+          "created_at_from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created at or after (ISO 8601)."
+          },
+          "created_at_to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created before (ISO 8601)."
+          },
+          "updated_at_from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Updated at or after (ISO 8601)."
+          },
+          "updated_at_to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Updated before (ISO 8601)."
+          },
+          "label_paid_at_from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Label paid at or after (ISO 8601)."
+          },
+          "label_paid_at_to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Label paid before (ISO 8601)."
+          },
+          "shipment_state": {
+            "type": "string",
+            "enum": [
+              "created",
+              "cancelled"
+            ],
+            "description": "created or cancelled."
+          },
+          "label_state": {
+            "type": "string",
+            "description": "Label states, comma-separated: not_created, pending, generating, generated, printed, failed, technical_failed, reported."
+          },
+          "pickup_state": {
+            "type": "string",
+            "description": "Pickup states, comma-separated: not_requested, pending_confirmation, pending_drop_off, request_failed, requested, completed, cancelled."
+          },
+          "delivery_state": {
+            "type": "string",
+            "description": "Delivery states, comma-separated: not_created, pending, info_received, in_transit_to_customer, out_for_delivery, delivered, failed_attempt, exception, expired, lost_by_courier, returned_to_shipper."
+          },
+          "origin_country_alpha2": {
+            "type": "string",
+            "description": "Origin countries, two-letter codes, comma-separated."
+          },
+          "destination_country_alpha2": {
+            "type": "string",
+            "description": "Destination countries, two-letter codes, comma-separated."
+          },
+          "return": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ],
+            "description": "true: only return shipments; false: only outbound."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments",
+        "queryParams": {
+          "easyship_shipment_id": "$easyship_shipment_id",
+          "platform_order_number": "$platform_order_number",
+          "created_at_from": "$created_at_from",
+          "created_at_to": "$created_at_to",
+          "updated_at_from": "$updated_at_from",
+          "updated_at_to": "$updated_at_to",
+          "label_paid_at_from": "$label_paid_at_from",
+          "label_paid_at_to": "$label_paid_at_to",
+          "shipment_state": "$shipment_state",
+          "label_state": "$label_state",
+          "pickup_state": "$pickup_state",
+          "delivery_state": "$delivery_state",
+          "origin_country_alpha2": "$origin_country_alpha2",
+          "destination_country_alpha2": "$destination_country_alpha2",
+          "return": "$return",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_get_shipment",
+      "description": "One shipment with every detail: addresses, parcels and items, courier_service, rates, insurance, label_state, delivery_state, trackings with tracking numbers and, once a label exists, shipping_documents (label, commercial invoice, packing slip) in the requested format.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "easyship_shipment_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Easyship shipment id, e.g. ESUS1234567."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "URL",
+              "PDF",
+              "PNG"
+            ],
+            "default": "URL",
+            "description": "Document format: URL (links to PDF files, default and smallest), PDF or PNG (base64, large)."
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "A4",
+              "A5",
+              "letter",
+              "4x6"
+            ],
+            "description": "Label page size."
+          },
+          "commercial_invoice": {
+            "type": "string",
+            "enum": [
+              "A4",
+              "letter",
+              "4x6"
+            ],
+            "description": "Commercial invoice page size."
+          },
+          "packing_slip": {
+            "type": "string",
+            "enum": [
+              "none",
+              "A4",
+              "letter",
+              "4x6"
+            ],
+            "description": "Packing slip page size."
+          }
+        },
+        "required": [
+          "easyship_shipment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments/{easyship_shipment_id}",
+        "queryParams": {
+          "format": "$format",
+          "label": "$label",
+          "commercial_invoice": "$commercial_invoice",
+          "packing_slip": "$packing_slip"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_shipment_trackings",
+      "description": "Latest tracking status of shipments with their checkpoints: per shipment easyship_shipment_id, platform_order_number, tracking_number, tracking_page_url, status, eta_date and, with include_checkpoints, the checkpoint history (time, location, message).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "easyship_shipment_id": {
+            "type": "string",
+            "description": "Easyship shipment ids, comma-separated."
+          },
+          "platform_order_number": {
+            "type": "string",
+            "description": "Order numbers on the sales platform, comma-separated (instead of shipment ids)."
+          },
+          "include_checkpoints": {
+            "type": "boolean",
+            "default": true,
+            "description": "Include the checkpoint history. Default true."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments/trackings",
+        "queryParams": {
+          "easyship_shipment_id": "$easyship_shipment_id",
+          "platform_order_number": "$platform_order_number",
+          "include_checkpoints": "$include_checkpoints",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_shipment_documents",
+      "description": "Shipping documents of a shipment of one type (today only the commercial invoice), as files in the requested page size.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "easyship_shipment_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Easyship shipment id, e.g. ESUS1234567."
+          },
+          "document_type": {
+            "type": "string",
+            "enum": [
+              "commercial_invoice"
+            ],
+            "default": "commercial_invoice",
+            "description": "Document type."
+          },
+          "page_size": {
+            "type": "string",
+            "enum": [
+              "4x6",
+              "A4",
+              "letter"
+            ],
+            "description": "Page size."
+          }
+        },
+        "required": [
+          "easyship_shipment_id",
+          "document_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments/{easyship_shipment_id}/documents",
+        "queryParams": {
+          "document_type": "$document_type",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_transaction_records",
+      "description": "Billing lines of the account within a date range: per record type (shipment, pickup, claim, policy, payment), easyship_shipment_id, charge amount and currency, description, adjustment flag and created_at. Paging is not indexed: count is always null, so call the next page until it comes back empty.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from_date": {
+            "type": "string",
+            "format": "date",
+            "description": "First day, YYYY-MM-DD."
+          },
+          "to_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day, YYYY-MM-DD."
+          },
+          "days_from_now": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The last N days, instead of from_date and to_date."
+          },
+          "easyship_shipment_id": {
+            "type": "string",
+            "description": "Only the records of this shipment."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "shipment",
+              "pickup",
+              "claim",
+              "policy",
+              "payment"
+            ],
+            "description": "Record type."
+          },
+          "adjustment": {
+            "type": "boolean",
+            "description": "true: only adjustments (e.g. weight corrections billed later); false: none."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/transaction_records",
+        "queryParams": {
+          "from_date": "$from_date",
+          "to_date": "$to_date",
+          "days_from_now": "$days_from_now",
+          "easyship_shipment_id": "$easyship_shipment_id",
+          "type": "$type",
+          "adjustment": "$adjustment",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_shipment_transaction_records",
+      "description": "Billing lines of one shipment: label charge, surcharges, adjustments and refunds with amounts and currency.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "easyship_shipment_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Easyship shipment id, e.g. ESUS1234567."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        },
+        "required": [
+          "easyship_shipment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments/{easyship_shipment_id}/transaction_records",
+        "queryParams": {
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_request_rates",
+      "description": "Quote every courier service available for a prospective shipment: per rate courier_service (id, name, umbrella_name), total_charge, shipment_charge, fuel and other surcharges, insurance_fee, estimated import tax and duty, min_delivery_time and max_delivery_time (working days), cost_rank, delivery_time_rank and value_for_money_rank. Nothing is booked.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "origin_address": {
+            "type": "object",
+            "description": "Origin Address: line_1, line_2, city, state (required in AU, CA, CN, ID, MX, MY, TH, US, VN), postal_code, country_alpha2 (two letters, e.g. US, GB, DE), company_name, contact_name, contact_phone, contact_email. Here state, city and postal_code are required."
+          },
+          "destination_address": {
+            "type": "object",
+            "description": "Destination Address: line_1, line_2, city, state (required in AU, CA, CN, ID, MX, MY, TH, US, VN), postal_code, country_alpha2 (two letters, e.g. US, GB, DE), company_name, contact_name, contact_phone, contact_email. Here line_1, state, city, postal_code and country_alpha2 are required."
+          },
+          "parcels": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            },
+            "description": "Parcels, each with total_actual_weight (kg unless units say otherwise), box (slug from easyship_list_boxes, or length, width, height) and items. Each item has description, category (from easyship_list_item_categories) or hs_code, sku, quantity, actual_weight, declared_currency and declared_customs_value (per unit), and dimensions. Example: `[{\"total_actual_weight\": 1.2, \"box\": {\"length\": 30, \"width\": 20, \"height\": 10}, \"items\": [{\"description\": \"T-shirt\", \"category\": \"fashion\", \"quantity\": 2, \"declared_currency\": \"USD\", \"declared_customs_value\": 15}]}]`."
+          },
+          "incoterms": {
+            "type": "string",
+            "enum": [
+              "DDU",
+              "DDP"
+            ],
+            "description": "DDU: the buyer pays import duties and taxes (default). DDP: you pay them."
+          },
+          "calculate_tax_and_duties": {
+            "type": "boolean",
+            "description": "Estimate import tax and duty for international shipments (must be true with DDP)."
+          },
+          "set_as_residential": {
+            "type": "boolean",
+            "description": "Mark the US destination as residential (skips Easyship's automatic US address check)."
+          },
+          "return": {
+            "type": "boolean",
+            "description": "Quote a return shipment."
+          },
+          "insurance": {
+            "type": "object",
+            "description": "Quote with insurance: is_insured, insured_amount, insured_currency."
+          },
+          "apply_shipping_rules": {
+            "type": "boolean",
+            "description": "Apply the shipping rules set up in Easyship. Default true."
+          },
+          "output_currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency of the quoted prices, e.g. EUR."
+          },
+          "weight_unit": {
+            "type": "string",
+            "enum": [
+              "kg",
+              "g",
+              "lb",
+              "oz"
+            ],
+            "default": "kg",
+            "description": "Unit of the weights you pass. Default kg; answers are always in kg."
+          },
+          "dimension_unit": {
+            "type": "string",
+            "enum": [
+              "cm",
+              "in"
+            ],
+            "default": "cm",
+            "description": "Unit of the dimensions you pass. Default cm; answers are always in cm."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        },
+        "required": [
+          "origin_address",
+          "destination_address",
+          "parcels"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/rates",
+        "queryParams": {
+          "page": "$page",
+          "per_page": "$per_page"
+        },
+        "bodyMapping": {
+          "origin_address": "$origin_address",
+          "destination_address": "$destination_address",
+          "parcels": "$parcels",
+          "incoterms": "$incoterms",
+          "calculate_tax_and_duties": "$calculate_tax_and_duties",
+          "set_as_residential": "$set_as_residential",
+          "return": "$return",
+          "insurance": "$insurance",
+          "courier_settings": {
+            "apply_shipping_rules": "$apply_shipping_rules"
+          },
+          "shipping_settings": {
+            "output_currency": "$output_currency",
+            "units": {
+              "weight": "$weight_unit",
+              "dimensions": "$dimension_unit"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_couriers",
+      "description": "Couriers connected to the account (Easyship's own rates and your linked courier accounts): id, umbrella_name, nickname, country_alpha2, state, auth_state and whether it is an Easyship courier.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "country_alpha2": {
+            "type": "string",
+            "description": "Countries, two-letter codes, comma-separated."
+          },
+          "umbrella_name": {
+            "type": "string",
+            "description": "Courier brand, e.g. DHL, FedEx, UPS."
+          },
+          "state": {
+            "type": "string",
+            "description": "States, comma-separated: pending, pending_upgrade, active, inactive."
+          },
+          "easyship_courier": {
+            "type": "boolean",
+            "description": "true: only Easyship couriers; false: only linked own accounts (LYOC)."
+          },
+          "active_courier_services": {
+            "type": "boolean",
+            "description": "true: only couriers with available services."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/couriers",
+        "queryParams": {
+          "country_alpha2": "$country_alpha2",
+          "umbrella_name": "$umbrella_name",
+          "state": "$state",
+          "easyship_courier": "$easyship_courier",
+          "active_courier_services": "$active_courier_services",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_courier_services",
+      "description": "Courier services available to the account: id, name, umbrella_name, origin country, service type, whether it is domestic or international, supported incoterms and what it accepts (parcels, documents, batteries, liquids). The id books a shipment with courier_service_id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "country_alpha2": {
+            "type": "string",
+            "description": "Origin countries, two-letter codes, comma-separated."
+          },
+          "umbrella_name": {
+            "type": "string",
+            "description": "Courier brand, e.g. DHL."
+          },
+          "international": {
+            "type": "boolean",
+            "description": "true: only international services."
+          },
+          "domestic": {
+            "type": "boolean",
+            "description": "true: only domestic services."
+          },
+          "supported_incoterms": {
+            "type": "string",
+            "description": "DDU, DDP or both, comma-separated."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/courier_services",
+        "queryParams": {
+          "country_alpha2": "$country_alpha2",
+          "umbrella_name": "$umbrella_name",
+          "international": "$international",
+          "domestic": "$domestic",
+          "supported_incoterms": "$supported_incoterms",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_pickup_slots",
+      "description": "Pickup slots of a courier service for the next seven days, in local time: per day the available time windows with their slot ids.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "courier_service_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Courier service id."
+          },
+          "origin_address_id": {
+            "type": "string",
+            "description": "Saved origin address id; default the account's pickup address."
+          }
+        },
+        "required": [
+          "courier_service_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/courier_services/{courier_service_id}/pickup_slots",
+        "queryParams": {
+          "origin_address_id": "$origin_address_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_addresses",
+      "description": "Saved addresses of the account (origin, sender, return, billing), newest first: id, line_1, city, state, postal_code, country_alpha2, company_name, contact_name, contact_phone, contact_email and which defaults it is used for.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "default": "active",
+            "description": "active (default) or inactive."
+          },
+          "default_addresses": {
+            "type": "boolean",
+            "description": "true: only default addresses."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/addresses",
+        "queryParams": {
+          "status": "$status",
+          "default_addresses": "$default_addresses",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_create_address",
+      "description": "Save a new address (for example a second warehouse) in the account. Returns the address with its id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "line_1": {
+            "type": "string",
+            "description": "First line of the street address."
+          },
+          "line_2": {
+            "type": "string",
+            "description": "Second line of the street address."
+          },
+          "city": {
+            "type": "string",
+            "description": "City or suburb."
+          },
+          "state": {
+            "type": "string",
+            "description": "Required in AU, CA, CN, ID, MX, MY, TH, US, VN."
+          },
+          "postal_code": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "country_alpha2": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "Two-letter country code."
+          },
+          "company_name": {
+            "type": "string",
+            "description": "Company or organisation at the address."
+          },
+          "contact_name": {
+            "type": "string",
+            "description": "Full name of the contact person."
+          },
+          "contact_phone": {
+            "type": "string",
+            "description": "Phone number of the contact person."
+          },
+          "contact_email": {
+            "type": "string",
+            "format": "email",
+            "description": "Email address of the contact person."
+          },
+          "default_for": {
+            "type": "object",
+            "description": "Use as default: pickup, billing, sender, return (true or false each)."
+          }
+        },
+        "required": [
+          "line_1",
+          "city",
+          "country_alpha2",
+          "company_name",
+          "contact_name",
+          "contact_phone",
+          "contact_email"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/addresses",
+        "bodyMapping": {
+          "line_1": "$line_1",
+          "line_2": "$line_2",
+          "city": "$city",
+          "state": "$state",
+          "postal_code": "$postal_code",
+          "country_alpha2": "$country_alpha2",
+          "company_name": "$company_name",
+          "contact_name": "$contact_name",
+          "contact_phone": "$contact_phone",
+          "contact_email": "$contact_email",
+          "default_for": "$default_for"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "easyship_validate_address",
+      "description": "Check one address and get the corrected version with a validation status. Easyship bills each validation (US addresses at the US address validation rate), so it is switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "line_1": {
+            "type": "string",
+            "description": "First line of the street address."
+          },
+          "line_2": {
+            "type": "string",
+            "description": "Second line of the street address."
+          },
+          "city": {
+            "type": "string",
+            "description": "City or suburb."
+          },
+          "state": {
+            "type": "string",
+            "description": "State, province or region; required in AU, CA, CN, ID, MX, MY, TH, US, VN (use abbreviations such as CA or NSW)."
+          },
+          "postal_code": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "country_alpha2": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "Two-letter country code."
+          },
+          "company_name": {
+            "type": "string",
+            "description": "Company or organisation at the address."
+          }
+        },
+        "required": [
+          "line_1",
+          "city",
+          "country_alpha2"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/addresses/validations",
+        "bodyMapping": {
+          "line_1": "$line_1",
+          "line_2": "$line_2",
+          "city": "$city",
+          "state": "$state",
+          "postal_code": "$postal_code",
+          "country_alpha2": "$country_alpha2",
+          "company_name": "$company_name"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_pickups",
+      "description": "Scheduled courier pickups: easyship_pickup_id, courier, pickup state, date and time window, address and number of shipments.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pickup_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Pickup date, YYYY-MM-DD."
+          },
+          "pickup_state": {
+            "type": "string",
+            "enum": [
+              "cancelled",
+              "completed",
+              "partially-completed",
+              "pending-confirmation",
+              "pending-delayed-api-request",
+              "pending-drop-off",
+              "pending-handover",
+              "request-failed",
+              "request-pickup-window-failed",
+              "request-technical-failed",
+              "requested"
+            ],
+            "description": "Pickup state."
+          },
+          "shipment_id": {
+            "type": "string",
+            "description": "Only the pickup of this shipment."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pickups",
+        "queryParams": {
+          "pickup_date": "$pickup_date",
+          "pickup_state": "$pickup_state",
+          "shipment_id": "$shipment_id",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_get_pickup",
+      "description": "One pickup with its state, time window, address, courier and the shipments it collects.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "easyship_pickup_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Easyship pickup id from easyship_list_pickups."
+          }
+        },
+        "required": [
+          "easyship_pickup_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pickups/{easyship_pickup_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_manifests",
+      "description": "Manifests created for couriers: id, ref_number, courier, number of shipments, created_at and the document link.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "courier_umbrella_name": {
+            "type": "string",
+            "description": "Courier brand, e.g. USPS."
+          },
+          "created_at_from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created after (ISO 8601)."
+          },
+          "created_at_to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created before (ISO 8601)."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/manifests",
+        "queryParams": {
+          "courier_umbrella_name": "$courier_umbrella_name",
+          "created_at_from": "$created_at_from",
+          "created_at_to": "$created_at_to",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_products",
+      "description": "Products saved in Easyship (used to fill shipment items): id, sku, name, category, hs_code, weight, dimensions, customs value and currency.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Only this SKU."
+          },
+          "category": {
+            "type": "string",
+            "description": "Only this item category."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products",
+        "queryParams": {
+          "sku": "$sku",
+          "category": "$category",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_boxes",
+      "description": "Courier boxes and your custom boxes: slug, name, outer dimensions (cm) and weight. A slug can be used as box in parcels.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "courier_country_alpha2": {
+            "type": "string",
+            "description": "Two-letter country of the courier."
+          },
+          "courier_umbrella_name": {
+            "type": "string",
+            "enum": [
+              "Australia Post MyPost Business",
+              "Aramex",
+              "FedEx",
+              "USPS",
+              "UPS"
+            ],
+            "description": "Courier brand."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/boxes",
+        "queryParams": {
+          "courier_country_alpha2": "$courier_country_alpha2",
+          "courier_umbrella_name": "$courier_umbrella_name",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_item_categories",
+      "description": "Item categories Easyship uses for customs when no HS code is given: id, name and slug (e.g. fashion, mobiles, health_beauty).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100,
+            "description": "Records per page, at most 100. Default 100."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/item_categories",
+        "queryParams": {
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_list_trackings",
+      "description": "Trackings of shipments sent outside Easyship (needs the advanced scope public.track_3p:read): id, tracking_number, courier, origin and destination, tracking_state and source.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "origin_country_alpha2": {
+            "type": "string",
+            "description": "Two-letter origin country."
+          },
+          "destination_country_alpha2": {
+            "type": "string",
+            "description": "Two-letter destination country."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "easyship",
+              "external"
+            ],
+            "description": "easyship or external."
+          },
+          "tracking_state": {
+            "type": "string",
+            "enum": [
+              "created",
+              "active",
+              "pending",
+              "completed",
+              "overwritten_by_admin"
+            ],
+            "description": "Tracking state."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. meta.pagination.next tells whether there is another page."
+          },
+          "per_page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Records per page, at most 100. Default 20."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/trackings",
+        "queryParams": {
+          "origin_country_alpha2": "$origin_country_alpha2",
+          "destination_country_alpha2": "$destination_country_alpha2",
+          "source": "$source",
+          "tracking_state": "$tracking_state",
+          "page": "$page",
+          "per_page": "$per_page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "easyship_create_shipment",
+      "description": "Create a shipment without buying a label: addresses, parcels with items, incoterms and optionally the courier service. Returns easyship_shipment_id, the selected courier_service and its rates. The label is bought separately with easyship_create_label.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "origin_address_id": {
+            "type": "string",
+            "description": "Id of a saved origin address from easyship_list_addresses (instead of origin_address)."
+          },
+          "origin_address": {
+            "type": "object",
+            "description": "Origin Address: line_1, line_2, city, state (required in AU, CA, CN, ID, MX, MY, TH, US, VN), postal_code, country_alpha2 (two letters, e.g. US, GB, DE), company_name, contact_name, contact_phone, contact_email."
+          },
+          "destination_address": {
+            "type": "object",
+            "description": "Destination Address: line_1, line_2, city, state (required in AU, CA, CN, ID, MX, MY, TH, US, VN), postal_code, country_alpha2 (two letters, e.g. US, GB, DE), company_name, contact_name, contact_phone, contact_email. Also delivery_instructions."
+          },
+          "parcels": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            },
+            "description": "Parcels, each with total_actual_weight (kg unless units say otherwise), box (slug from easyship_list_boxes, or length, width, height) and items. Each item has description, category (from easyship_list_item_categories) or hs_code, sku, quantity, actual_weight, declared_currency and declared_customs_value (per unit), and dimensions. Example: `[{\"total_actual_weight\": 1.2, \"box\": {\"length\": 30, \"width\": 20, \"height\": 10}, \"items\": [{\"description\": \"T-shirt\", \"category\": \"fashion\", \"quantity\": 2, \"declared_currency\": \"USD\", \"declared_customs_value\": 15}]}]`."
+          },
+          "incoterms": {
+            "type": "string",
+            "enum": [
+              "DDU",
+              "DDP"
+            ],
+            "description": "DDU: the buyer pays import duties and taxes (default). DDP: you pay them."
+          },
+          "courier_service_id": {
+            "type": "string",
+            "description": "Courier service id (from easyship_request_rates or easyship_list_courier_services) to book with; omit to let Easyship pick by your shipping rules."
+          },
+          "set_as_residential": {
+            "type": "boolean",
+            "description": "Mark the US destination as residential (skips Easyship's automatic US address check)."
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Your own key-value pairs stored with the shipment."
+          },
+          "order_data": {
+            "type": "object",
+            "description": "Order details from the sales channel: platform_name, platform_order_number, order_tag_list, seller_notes, buyer_notes, buyer_selected_courier_name, order_created_at."
+          },
+          "consignee_tax_id": {
+            "type": "string",
+            "description": "Receiver's tax id, needed for customs in some countries (e.g. China, Brazil)."
+          },
+          "weight_unit": {
+            "type": "string",
+            "enum": [
+              "kg",
+              "g",
+              "lb",
+              "oz"
+            ],
+            "default": "kg",
+            "description": "Unit of the weights you pass. Default kg; answers are always in kg."
+          },
+          "dimension_unit": {
+            "type": "string",
+            "enum": [
+              "cm",
+              "in"
+            ],
+            "default": "cm",
+            "description": "Unit of the dimensions you pass. Default cm; answers are always in cm."
+          }
+        },
+        "required": [
+          "destination_address",
+          "parcels"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/shipments",
+        "bodyMapping": {
+          "origin_address_id": "$origin_address_id",
+          "origin_address": "$origin_address",
+          "destination_address": "$destination_address",
+          "parcels": "$parcels",
+          "incoterms": "$incoterms",
+          "courier_settings": {
+            "courier_service_id": "$courier_service_id"
+          },
+          "set_as_residential": "$set_as_residential",
+          "metadata": "$metadata",
+          "order_data": "$order_data",
+          "consignee_tax_id": "$consignee_tax_id",
+          "shipping_settings": {
+            "buy_label": false,
+            "buy_label_synchronous": false,
+            "units": {
+              "weight": "$weight_unit",
+              "dimensions": "$dimension_unit"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "easyship_update_shipment",
+      "description": "Change a shipment whose label is not yet bought: addresses, parcels, incoterms, courier service, metadata or order data. Only the fields you pass change. Never buys a label.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "easyship_shipment_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Easyship shipment id, e.g. ESUS1234567."
+          },
+          "origin_address_id": {
+            "type": "string",
+            "description": "Id of a saved origin address from easyship_list_addresses (instead of origin_address)."
+          },
+          "origin_address": {
+            "type": "object",
+            "description": "Origin Address: line_1, line_2, city, state (required in AU, CA, CN, ID, MX, MY, TH, US, VN), postal_code, country_alpha2 (two letters, e.g. US, GB, DE), company_name, contact_name, contact_phone, contact_email."
+          },
+          "destination_address": {
+            "type": "object",
+            "description": "Destination Address: line_1, line_2, city, state (required in AU, CA, CN, ID, MX, MY, TH, US, VN), postal_code, country_alpha2 (two letters, e.g. US, GB, DE), company_name, contact_name, contact_phone, contact_email. Also delivery_instructions."
+          },
+          "parcels": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            },
+            "description": "Parcels, each with total_actual_weight (kg unless units say otherwise), box (slug from easyship_list_boxes, or length, width, height) and items. Each item has description, category (from easyship_list_item_categories) or hs_code, sku, quantity, actual_weight, declared_currency and declared_customs_value (per unit), and dimensions. Example: `[{\"total_actual_weight\": 1.2, \"box\": {\"length\": 30, \"width\": 20, \"height\": 10}, \"items\": [{\"description\": \"T-shirt\", \"category\": \"fashion\", \"quantity\": 2, \"declared_currency\": \"USD\", \"declared_customs_value\": 15}]}]`."
+          },
+          "incoterms": {
+            "type": "string",
+            "enum": [
+              "DDU",
+              "DDP"
+            ],
+            "description": "DDU: the buyer pays import duties and taxes (default). DDP: you pay them."
+          },
+          "courier_service_id": {
+            "type": "string",
+            "description": "Courier service id (from easyship_request_rates or easyship_list_courier_services) to book with; omit to let Easyship pick by your shipping rules."
+          },
+          "set_as_residential": {
+            "type": "boolean",
+            "description": "Mark the US destination as residential (skips Easyship's automatic US address check)."
+          },
+          "metadata": {
+            "type": "object",
+            "description": "Your own key-value pairs stored with the shipment."
+          },
+          "order_data": {
+            "type": "object",
+            "description": "Order details from the sales channel: platform_name, platform_order_number, order_tag_list, seller_notes, buyer_notes, buyer_selected_courier_name, order_created_at."
+          },
+          "consignee_tax_id": {
+            "type": "string",
+            "description": "Receiver's tax id, needed for customs in some countries (e.g. China, Brazil)."
+          },
+          "weight_unit": {
+            "type": "string",
+            "enum": [
+              "kg",
+              "g",
+              "lb",
+              "oz"
+            ],
+            "default": "kg",
+            "description": "Unit of the weights you pass. Default kg; answers are always in kg."
+          },
+          "dimension_unit": {
+            "type": "string",
+            "enum": [
+              "cm",
+              "in"
+            ],
+            "default": "cm",
+            "description": "Unit of the dimensions you pass. Default cm; answers are always in cm."
+          }
+        },
+        "required": [
+          "easyship_shipment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/shipments/{easyship_shipment_id}",
+        "bodyMapping": {
+          "origin_address_id": "$origin_address_id",
+          "origin_address": "$origin_address",
+          "destination_address": "$destination_address",
+          "parcels": "$parcels",
+          "incoterms": "$incoterms",
+          "courier_settings": {
+            "courier_service_id": "$courier_service_id"
+          },
+          "set_as_residential": "$set_as_residential",
+          "metadata": "$metadata",
+          "order_data": "$order_data",
+          "consignee_tax_id": "$consignee_tax_id",
+          "shipping_settings": {
+            "buy_label": false,
+            "buy_label_synchronous": false,
+            "units": {
+              "weight": "$weight_unit",
+              "dimensions": "$dimension_unit"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "easyship_create_label",
+      "description": "Buy the label of a shipment: confirms it with the courier and charges the account (credit or card). Returns the label state and, when ready, the documents. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "easyship_shipment_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Easyship shipment id, e.g. ESUS1234567."
+          },
+          "courier_service_id": {
+            "type": "string",
+            "description": "Courier service to use instead of the one on the shipment."
+          }
+        },
+        "required": [
+          "easyship_shipment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/shipments/{easyship_shipment_id}/label",
+        "bodyMapping": {
+          "courier_service_id": "$courier_service_id"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "easyship_cancel_shipment",
+      "description": "Cancel a shipment whose label was bought but that is not yet in transit; the label charge is refunded to the account by Easyship's rules. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "easyship_shipment_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Easyship shipment id, e.g. ESUS1234567."
+          }
+        },
+        "required": [
+          "easyship_shipment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/shipments/{easyship_shipment_id}/cancel",
+        "bodyMapping": {}
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    }
+  ]
+}
