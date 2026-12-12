@@ -144,6 +144,7 @@ import { withTokenRenewal } from './engines/bearer-token-renewal.service';
 import { describeUserVariables } from './user-variable-fields.util';
 import { saveOwnUserVariables } from './user-variable-save.util';
 import { connectorConnectUrl } from '../common/url.util';
+import { maskUrlUserinfo } from '../common/log-safe-url.util';
 import { egressIps } from './egress';
 import { IOP_TOKEN_PROVIDER, isIopAuth } from './engines/iop-token.service';
 import { SHEIN_TOKEN_PROVIDER, isSheinAuth } from './engines/shein-token.service';
@@ -3262,7 +3263,7 @@ export class ConnectorsController {
           return { error: `Unknown import source: ${dto.source}` };
       }
     } catch (err: any) {
-      this.logger.warn(`Import failed for connector ${id}: ${err.message}`);
+      this.logger.warn(`Import failed for connector ${id}: ${maskUrlUserinfo(String(err?.message ?? err))}`);
       return { error: `Import failed: ${describeSpecError(err)}` };
     }
 

@@ -1,4 +1,4 @@
-import { authConfigSecrets, engineLogSecrets, urlForLog } from './log-safe-url.util';
+import { authConfigSecrets, engineLogSecrets, maskUrlUserinfo, urlForLog } from './log-safe-url.util';
 
 // Shaped like a real bot token (id:35 characters) but made up.
 const BOT_TOKEN = '123456789:AAHfakeTokenFor_Tests-0123456789abcd';
@@ -92,5 +92,26 @@ describe('authConfigSecrets / engineLogSecrets', () => {
     expect(
       engineLogSecrets({ authType: 'BEARER_TOKEN', authConfig: { token: 'bearer-token-1' }, logSecrets: ['var-value-1'] }),
     ).toEqual(['var-value-1', 'bearer-token-1']);
+  });
+});
+
+describe('maskUrlUserinfo', () => {
+  it('masks userinfo of a URL nested in another URL path', () => {
+    const text = 'https://proxy.example.com/https://alice:s3cretPassw0rd@mcp.example.com/mcp does not answer';
+    const out = maskUrlUserinfo(text);
+    expect(out).not.toContain('s3cretPassw0rd');
+    expect(out).not.toContain('alice');
+    expect(out).toBe('https://proxy.example.com/https://***@mcp.example.com/mcp does not answer');
+  });
+
+  it('leaves an e-mail address in a query alone and text without @ unchanged', () => {
+    expect(maskUrlUserinfo('https://x.example/a?email=a@b.example')).toBe('https://x.example/a?email=a@b.example');
+    expect(maskUrlUserinfo('no url here')).toBe('no url here');
+  });
+
+  it('is applied by urlForLog to a nested URL', () => {
+    const out = urlForLog('https://proxy.example.com/https://alice:s3cretPassw0rd@mcp.example.com/mcp?key=abc');
+    expect(out).not.toContain('s3cretPassw0rd');
+    expect(out).not.toContain('abc');
   });
 });
