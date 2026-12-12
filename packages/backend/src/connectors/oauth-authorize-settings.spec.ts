@@ -84,6 +84,89 @@ describe('resolveRestAuthorizeSettings', () => {
     expect(resolveRestAuthorizeSettings(row, null, etsyCatalog).adopted).toEqual({});
   });
 
+  describe('scopes the catalog dropped (Mercado Libre)', () => {
+    const meli = getAdapter('mercado-libre')!;
+    const meliCatalog = meli.connector.authConfig!;
+    const env = {
+      MERCADO_LIBRE_CLIENT_ID: '1234567890123456',
+      MERCADO_LIBRE_CLIENT_SECRET: 's'.repeat(32),
+      MERCADO_LIBRE_SITE_DOMAIN: 'mercadolivre.com.br',
+    };
+    // As an install copies it: the adapter's authConfig, placeholders kept.
+    const installed = (scopes?: string) => ({
+      clientId: '{{MERCADO_LIBRE_CLIENT_ID}}',
+      clientSecret: '{{MERCADO_LIBRE_CLIENT_SECRET}}',
+      authorizationUrl: 'https://auth.{{MERCADO_LIBRE_SITE_DOMAIN}}/authorization',
+      tokenUrl: 'https://api.mercadolibre.com/oauth/token',
+      ...(scopes !== undefined ? { scopes } : {}),
+    });
+
+    it('declares no scopes and lists the set it used to ask for', () => {
+      expect(meliCatalog.scopes).toBeUndefined();
+      expect(meli.previousOAuthScopes).toEqual(['offline_access read write']);
+    });
+
+    it('asks a new connector for no scope', () => {
+      const settings = resolveRestAuthorizeSettings(
+        { ...meliCatalog },
+        env,
+        meliCatalog,
+        meli.previousOAuthScopes,
+      );
+      expect(settings.scope).toBeUndefined();
+      expect(settings.adopted).toEqual({});
+      expect(settings.authorizationUrl).toBe('https://auth.mercadolivre.com.br/authorization');
+    });
+
+    it('drops the old set from a connector installed with it, in any order', () => {
+      for (const scopes of ['offline_access read write', 'write read offline_access', 'offline_access,read,write']) {
+        const settings = resolveRestAuthorizeSettings(
+          installed(scopes),
+          env,
+          meliCatalog,
+          meli.previousOAuthScopes,
+        );
+        expect(settings.scope).toBeUndefined();
+        // Stored as empty once the authorization succeeds, as the OAuth
+        // settings form stores a cleared field.
+        expect(settings.adopted).toEqual({ scopes: '' });
+      }
+    });
+
+    it('leaves a scope list edited by hand as it is', () => {
+      for (const scopes of ['offline_access read', 'offline_access read write urn:ml:all']) {
+        const settings = resolveRestAuthorizeSettings(
+          installed(scopes),
+          env,
+          meliCatalog,
+          meli.previousOAuthScopes,
+        );
+        expect(settings.scope).toBe(scopes);
+        expect(settings.adopted).toEqual({});
+      }
+    });
+
+    it('stays without scope once the empty value is stored', () => {
+      const settings = resolveRestAuthorizeSettings(
+        installed(''),
+        env,
+        meliCatalog,
+        meli.previousOAuthScopes,
+      );
+      expect(settings.scope).toBeUndefined();
+      expect(settings.adopted).toEqual({});
+    });
+
+    it('drops nothing without the catalog adapter or its history', () => {
+      const row = installed('offline_access read write');
+      expect(resolveRestAuthorizeSettings(row, env).scope).toBe('offline_access read write');
+      expect(resolveRestAuthorizeSettings(row, env, meliCatalog).scope).toBe('offline_access read write');
+      expect(
+        resolveRestAuthorizeSettings(row, env, undefined, meli.previousOAuthScopes).scope,
+      ).toBe('offline_access read write');
+    });
+  });
+
   it('resolves placeholders from the env vars', () => {
     const settings = resolveRestAuthorizeSettings(
       {

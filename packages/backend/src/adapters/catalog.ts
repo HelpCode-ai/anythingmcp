@@ -4,6 +4,7 @@ import * as ablefy from './de/ablefy.json';
 import * as afterbuy from './de/afterbuy.json';
 import * as apaleo from './de/apaleo.json';
 import * as autodoc from './de/autodoc.json';
+import * as beeunity from './de/beeunity.json';
 import * as billbee from './de/billbee.json';
 import * as billomat from './de/billomat.json';
 import * as buchhaltungsbutler from './de/buchhaltungsbutler.json';
@@ -432,6 +433,7 @@ import * as kieAi from './intl/kie-ai.json';
 import * as kittl from './intl/kittl.json';
 import * as klarna from './intl/klarna.json';
 import * as klaviyo from './intl/klaviyo.json';
+import * as klingAi from './intl/kling-ai.json';
 import * as kohls from './intl/kohls.json';
 import * as kommo from './intl/kommo.json';
 import * as koreaInvestment from './intl/korea-investment.json';
@@ -753,6 +755,7 @@ import * as tailscale from './intl/tailscale.json';
 import * as tally from './intl/tally.json';
 import * as tamara from './intl/tamara.json';
 import * as targetPlus from './intl/target-plus.json';
+import * as taskade from './intl/taskade.json';
 import * as tavily from './intl/tavily.json';
 import * as tbank from './intl/tbank.json';
 import * as teamworkProjects from './intl/teamwork-projects.json';
@@ -1116,7 +1119,8 @@ export interface AdapterMeta {
   /** OAuth scope sets this adapter asked for in earlier versions. A connector
    *  still holding one of them asks for the current `authConfig.scopes` the
    *  next time it is authorized (oauth-authorize-settings.ts), so tools added
-   *  later get the permissions they need. */
+   *  later get the permissions they need. An adapter that no longer declares
+   *  scopes makes such a connector send no `scope` at all. */
   previousOAuthScopes?: string[];
   /** What to tell the user when the check fails, keyed by HTTP status ("404"),
    *  failure kind ("auth_failed") or the error code in the provider's answer
@@ -1301,6 +1305,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   afterbuy as unknown as AdapterDefinition,
   apaleo as unknown as AdapterDefinition,
   autodoc as unknown as AdapterDefinition,
+  beeunity as unknown as AdapterDefinition,
   billbee as unknown as AdapterDefinition,
   billomat as unknown as AdapterDefinition,
   buchhaltungsbutler as unknown as AdapterDefinition,
@@ -1729,6 +1734,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   kittl as unknown as AdapterDefinition,
   klarna as unknown as AdapterDefinition,
   klaviyo as unknown as AdapterDefinition,
+  klingAi as unknown as AdapterDefinition,
   kohls as unknown as AdapterDefinition,
   kommo as unknown as AdapterDefinition,
   koreaInvestment as unknown as AdapterDefinition,
@@ -2050,6 +2056,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   tally as unknown as AdapterDefinition,
   tamara as unknown as AdapterDefinition,
   targetPlus as unknown as AdapterDefinition,
+  taskade as unknown as AdapterDefinition,
   tavily as unknown as AdapterDefinition,
   tbank as unknown as AdapterDefinition,
   teamworkProjects as unknown as AdapterDefinition,

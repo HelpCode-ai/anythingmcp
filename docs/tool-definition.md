@@ -362,6 +362,11 @@ eBay is the case: its `redirect_uri` is the app's RuName, and the RuName's
 Use a variable (`"providerRedirectUri": "{{EBAY_RUNAME}}"`); until it has a
 value, the sign-in asks for it instead of starting. `authConfig.pkce: false`
 leaves out the PKCE challenge and verifier for providers that do not use them.
+`authConfig.parUrl` names a pushed authorization request endpoint (RFC 9126)
+for providers that accept the authorization request only that way: the request
+is posted there first, and the browser gets only `client_id` and the returned
+`request_uri` (see
+[REST connectors](connectors/rest.md#pushed-authorization-requests-parurl)).
 
 The token answer is read as RFC 6749 has it, with `access_token`,
 `refresh_token` and `expires_in` at the top level. A provider that wraps them
@@ -940,6 +945,13 @@ the vendor first; the setup page shows it above the form.
 address not registered with the provider (eMAG, Shopee, the Korean law API):
 the setup page then shows the server's outbound IP addresses (`EGRESS_IPS`)
 as a step to complete, not as a side note.
+`previousOAuthScopes` lists the `authConfig.scopes` strings earlier versions of
+an OAuth2 adapter asked for. A connector installed with one of them keeps it in
+its stored `authConfig`; on its next "Authorize with Provider" it asks for the
+current `authConfig.scopes` instead, or sends no `scope` at all when the
+adapter no longer declares any. A scope list someone edited by hand is never
+changed. See `intl/etsy.json` (scopes widened) and `br/mercado-libre.json`
+(scope removed).
 
 ### DATABASE adapters
 

@@ -22,8 +22,8 @@ import {
  *    installed before its adapter gained an `authorizationUrl` has none and
  *    the button could only answer "No authorization URL configured". When the
  *    row has none, the catalog adapter it was installed from supplies the
- *    authorization URL (and the scopes / token URL / token auth method, each
- *    only if the row lacks it). Nothing is written at this point: the stored
+ *    authorization URL (and the scopes / token URL / token auth method /
+ *    pushed authorization request URL, each only if the row lacks it). Nothing is written at this point: the stored
  *    config is untouched unless and until the user completes the flow.
  *
  * Values that the row already has always win over the catalog's.
@@ -49,6 +49,14 @@ export interface RestAuthorizeSettings {
    */
   providerRedirectUri?: string;
   /**
+   * The provider's pushed authorization request endpoint (RFC 9126),
+   * resolved. When set, the authorization request is pushed there first and
+   * the browser is sent to the authorization URL with `client_id` and
+   * `request_uri` only. Unset: the parameters go in the authorization URL,
+   * as always.
+   */
+  parUrl?: string;
+  /**
    * Settings taken from the catalog because the row lacked them, to be
    * written to the row's authConfig once the authorization succeeds, so the
    * OAuth settings form shows what was used and a later re-authorization
@@ -64,6 +72,7 @@ const ADOPTABLE = [
   'scopes',
   'tokenUrl',
   'tokenAuthMethod',
+  'parUrl',
 ] as const;
 
 const str = (v: unknown): string | undefined =>
@@ -173,12 +182,14 @@ export function resolveRestAuthorizeSettings(
   //    used to ask for (`previousOAuthScopes`); a row holding exactly one of
   //    them was never narrowed by hand, so it asks for the current set. Any
   //    other row, a hand-picked subset included, is left as it is.
-  const widened = widenedScopes(
-    str(cfg.scopes),
-    catalogAuthConfig ? str(catalogAuthConfig.scopes) : undefined,
-    previousScopes,
-  );
-  if (widened && !adopted.scopes) adopted.scopes = widened;
+  //
+  //    The current set may also be none at all: an adapter that stopped
+  //    sending `scope` (Mercado Libre, whose newer apps get a token narrowed
+  //    to whatever `scope` names) clears the old set, adopted as an empty
+  //    string, so the request carries no scope parameter and the row stores
+  //    the empty value once the authorization succeeds.
+  const updated = updatedScopes(str(cfg.scopes), catalogAuthConfig, previousScopes);
+  if (updated !== undefined && adopted.scopes === undefined) adopted.scopes = updated;
 
   // 4. A redirect value the provider wants instead of the callback URL
   //    (eBay's RuName). Kept as written (placeholder included) when adopted,
@@ -191,6 +202,7 @@ export function resolveRestAuthorizeSettings(
   const clientSecret = str(merged.clientSecret);
   const tokenUrl = str(merged.tokenUrl) ?? '';
   const tokenAuthMethod = str(merged.tokenAuthMethod);
+  const parUrl = str(merged.parUrl)?.trim();
 
   // private_key_jwt signs with a key instead of sending a secret, so the key
   // and the claims (Revolut's `iss` is the redirect domain) are what has to
@@ -209,6 +221,7 @@ export function resolveRestAuthorizeSettings(
     clientAssertion,
     pkce: resolvePkce(cfg, catalogAuthConfig),
     ...(redirect.value ? { providerRedirectUri: redirect.value } : {}),
+    ...(parUrl ? { parUrl } : {}),
     adopted,
     missingVars: findUnresolvedPlaceholders(
       [
@@ -218,6 +231,9 @@ export function resolveRestAuthorizeSettings(
         // An empty RuName would send eBay `redirect_uri=` and an error page:
         // until it resolves, its variables count as missing.
         ...(redirect.raw && !redirect.value ? [redirect.raw] : []),
+        // A PAR URL with a tenant placeholder no env var fills would be
+        // pushed to a broken address.
+        ...(parUrl ? [parUrl] : []),
       ],
     ),
   };
@@ -226,13 +242,16 @@ export function resolveRestAuthorizeSettings(
 /**
  * The catalog's current scopes when the row holds exactly one of the sets the
  * adapter used to ask for (order and separators aside), otherwise undefined.
+ * An empty string when the catalog adapter now declares no scopes: the old
+ * set is dropped and no scope is sent.
  */
-function widenedScopes(
+function updatedScopes(
   row: string | undefined,
-  catalog: string | undefined,
+  catalogAuthConfig: Record<string, unknown> | null | undefined,
   previous: readonly string[] | undefined,
 ): string | undefined {
-  if (!row || !catalog || !previous?.length) return undefined;
+  if (!row || !catalogAuthConfig || !previous?.length) return undefined;
+  const catalog = str(catalogAuthConfig.scopes) ?? '';
   if (findUnresolvedPlaceholders(catalog).length > 0) return undefined;
   const key = (v: string) => v.split(/[\s,]+/).filter(Boolean).sort().join(' ');
   if (key(row) === key(catalog)) return undefined;

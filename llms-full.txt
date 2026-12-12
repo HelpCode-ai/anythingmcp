@@ -1,6 +1,6 @@
 # AnythingMCP
 
-> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 977 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
+> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 980 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
 
 ---
 
@@ -93,7 +93,7 @@ Tools register at runtime, without a restart. Per-connector `{{VAR}}` values are
 
 ## Connector catalog
 
-977 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
+980 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
 
 | Category | Examples |
 |---|---|
@@ -670,6 +670,8 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `DATABASE_POOL_MAX` | No | Database connections per backend process (default: 20) |
+| `DATABASE_POOL_MAX_WAIT_MS` | No | How long a query waits for a free connection before it fails (default: 5000) |
 | `JWT_SECRET` | Yes | JWT signing secret (min 32 chars) |
 | `ENCRYPTION_KEY` | Yes | AES-256-GCM key (exactly 32 chars) |
 | `PORT` | No | Backend port (default: 4000) |
@@ -1090,6 +1092,8 @@ The Database connector lets AI clients query databases directly through MCP. It 
 | **SAP HANA** | `hana://host:30015/?databaseName=TENANT&currentSchema=SCHEMA` (see [SAP HANA](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/sap-hana.md>)) |
 | **MongoDB** | `mongodb://user:pass@host:27017/dbname` or `mongodb+srv://...` |
 | **SQLite** | `sqlite:///absolute/path/to/db.sqlite` |
+
+**SQL Server encryption.** Add `encrypt` and `trustServerCertificate` to the connection string, for example `mssql://user:pass@myserver.database.windows.net:1433/dbname?encrypt=true`. Names are case-insensitive, as in an ADO.NET connection string, and `encrypt=strict` selects TDS 8.0. Azure SQL hosts (`*.database.windows.net` and the Azure Government, China, Synapse and Fabric endpoints) encrypt and verify the server certificate by default, so they need no parameter. Other hosts stay unencrypted unless `encrypt=true` is set; the certificate is then trusted without verification, because on-premises servers usually present a self-signed one. Add `trustServerCertificate=false` to verify it. This works the same on Cloud and self-hosted instances.
 
 On AnythingMCP Cloud, SQLite is not available, and parameters that point at files on the server are ignored with a warning in the log: `sslcert`, `sslkey`, `sslrootcert` and `options` for PostgreSQL, `tlsCAFile`, `tlsCRLFile` and `tlsCertificateKeyFile` for MongoDB. `sslmode` and every other parameter work as usual. Self-hosted instances accept them all.
 
@@ -2762,6 +2766,10 @@ The MCP Bridge supports automatic token refresh for OAuth2-protected remote serv
    authorization server's) and the RFC 8707 `resource` indicator on the authorization request,
    the code exchange and every refresh, whenever the server publishes a protected-resource
    document.
+   When the authorization server's metadata sets `require_pushed_authorization_requests`, these
+   parameters are first posted to its `pushed_authorization_request_endpoint` (RFC 9126), and
+   the browser gets only `client_id` and the returned `request_uri`. A server that offers PAR
+   without requiring it gets the plain authorization URL.
 5. **Imports the tools** the server lists once the token is stored. A connector installed from
    a catalog adapter goes through the same policy as the install: tools the catalog switches off
    arrive switched off, catalog annotations fill what the server leaves out, the tool prefix
@@ -3896,6 +3904,36 @@ Notes:
   only `hasClientSecret` / `hasAccessToken` / `hasRefreshToken` booleans.
 - After switching the method, re-run **Authorize with Provider** so a token is fetched the new way.
 
+#### Pushed authorization requests (`parUrl`)
+
+Some providers accept the authorization request only through a **pushed authorization request** endpoint
+(PAR, RFC 9126): FAPI profiles and several healthcare and banking APIs refuse a plain authorization URL.
+Set the endpoint in the connector form under **Pushed authorization request URL**, or directly:
+
+```bash
+curl -s -X PATCH http://localhost:4000/api/connectors/$CONNECTOR_ID/oauth-config \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"parUrl": "https://auth.example.com/oauth2/par"}'
+```
+
+With `parUrl` set, **Authorize with Provider** works in two steps:
+
+1. The backend posts `response_type`, `client_id`, `redirect_uri`, `state`, `scope` and the PKCE challenge
+   to `parUrl`, authenticated like the code exchange (`tokenAuthMethod`: body credentials, HTTP Basic or
+   `private_key_jwt`).
+2. The browser is sent to `authorizationUrl` with only `client_id` and the `request_uri` the provider returned.
+
+Notes:
+
+- The callback, the code exchange and the refreshes do not change.
+- When the provider refuses the push, the button shows the provider's `error` and `error_description`
+  (a redirect URI the app does not list, a scope it may not request) instead of opening a broken page.
+- `parUrl` accepts a `{{VAR}}` placeholder (a tenant in the host, for example); until the variable has a
+  value, the sign-in asks for it instead of starting.
+- Send `""` to turn it off. Without `parUrl` nothing changes: the parameters go in the authorization URL.
+- A catalog adapter can declare `parUrl` in its `authConfig` next to `authorizationUrl` and `tokenUrl`.
+
 #### Grants without a sign-in (`client_credentials`, `password`)
 
 Some APIs issue a token from stored credentials and expect the client to ask again when it expires,
@@ -4972,6 +5010,11 @@ eBay is the case: its `redirect_uri` is the app's RuName, and the RuName's
 Use a variable (`"providerRedirectUri": "{{EBAY_RUNAME}}"`); until it has a
 value, the sign-in asks for it instead of starting. `authConfig.pkce: false`
 leaves out the PKCE challenge and verifier for providers that do not use them.
+`authConfig.parUrl` names a pushed authorization request endpoint (RFC 9126)
+for providers that accept the authorization request only that way: the request
+is posted there first, and the browser gets only `client_id` and the returned
+`request_uri` (see
+[REST connectors](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/rest.md#pushed-authorization-requests-parurl>)).
 
 The token answer is read as RFC 6749 has it, with `access_token`,
 `refresh_token` and `expires_in` at the top level. A provider that wraps them
@@ -5550,6 +5593,13 @@ the vendor first; the setup page shows it above the form.
 address not registered with the provider (eMAG, Shopee, the Korean law API):
 the setup page then shows the server's outbound IP addresses (`EGRESS_IPS`)
 as a step to complete, not as a side note.
+`previousOAuthScopes` lists the `authConfig.scopes` strings earlier versions of
+an OAuth2 adapter asked for. A connector installed with one of them keeps it in
+its stored `authConfig`; on its next "Authorize with Provider" it asks for the
+current `authConfig.scopes` instead, or sends no `scope` at all when the
+adapter no longer declares any. A scope list someone edited by hand is never
+changed. See `intl/etsy.json` (scopes widened) and `br/mercado-libre.json`
+(scope removed).
 
 ### DATABASE adapters
 
@@ -10297,11 +10347,21 @@ MCP with an MCP API key.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/settings/smtp` | Get SMTP configuration |
-| PUT | `/api/settings/smtp` | Update SMTP configuration |
-| POST | `/api/settings/smtp/test` | Test SMTP connection |
-| GET | `/api/settings/footer-links` | Get footer link configuration |
-| PUT | `/api/settings/footer-links` | Update footer links |
+| GET | `/api/admin/settings/smtp` | Get the workspace SMTP configuration (never returns the password) |
+| PUT | `/api/admin/settings/smtp` | Update the workspace SMTP configuration |
+| DELETE | `/api/admin/settings/smtp` | Remove it; mail goes through the platform sender again |
+| POST | `/api/admin/settings/smtp/test` | Test the workspace SMTP connection (5 calls a minute) |
+| GET | `/api/admin/settings/footer-links` | Get footer link configuration |
+| PUT | `/api/admin/settings/footer-links` | Update footer links |
+
+On Cloud, the workspace SMTP host goes through the outbound SSRF guard, both
+when it is saved and on every connection, and the connection uses the address
+that was checked: private, loopback and link-local addresses are refused.
+Self-hosted, the workspace admin is the operator, so the host is used as
+entered and an internal relay keeps working. On both, the password is stored
+encrypted with `ENCRYPTION_KEY`, mail sent through the workspace SMTP cannot
+attach local files or URLs, and a failed test reports the kind of failure
+(refused, timed out, authentication, TLS) without the server's reply.
 
 ---
 

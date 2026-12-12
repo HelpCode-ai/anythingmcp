@@ -57,6 +57,41 @@ describe('deriveErrorHint', () => {
     ).toMatch(/stock\.lot/);
   });
 
+  it('asks for the record ids when an Odoo record method gets an empty args list', () => {
+    // 7 Dec 2026: odoo_call_method with unlink / message_post and args [], 16 calls in 8 workspaces.
+    expect(deriveErrorHint({ message: 'JSON-RPC error 200: Odoo Server Error: tuple index out of range' })).toMatch(
+      /args \[\[42\]\]/,
+    );
+    // The same Python error from another API is not Odoo's.
+    expect(deriveErrorHint({ message: 'IndexError: tuple index out of range' })).toBeUndefined();
+  });
+
+  it('names kwargs when the Odoo JSON-2 API misses a required argument', () => {
+    const hint = deriveErrorHint({
+      host: 'acme.odoo.com',
+      status: 422,
+      message: 'Request failed with status code 422',
+      body: {
+        name: 'werkzeug.exceptions.UnprocessableEntity',
+        message: "missing a required argument: 'vals'",
+        debug: 'File "/home/odoo/src/odoo/addons/rpc/controllers/json2.py", line 82, in web_json_2_rpc',
+      },
+    });
+    expect(hint).toMatch(/kwargs \{"vals"/);
+    expect(deriveErrorHint({ message: "TypeError: missing a required argument: 'vals'" })).toBeUndefined();
+  });
+
+  it('sends a retired Mercado Libre endpoint to Apply update', () => {
+    const body = {
+      message: 'Resource deprecated - client no longer allowed to consume this resource',
+      error: 'ResourceDeprecated',
+      status: 403,
+    };
+    expect(deriveErrorHint({ host: 'api.mercadolibre.com', status: 403, body })).toMatch(/Apply update/);
+    expect(deriveErrorHint({ adapterSlug: 'mercado-libre', status: 403, body })).toMatch(/mercado_libre_get_item\b/);
+    expect(deriveErrorHint({ host: 'api.example.com', status: 403, body })).toBeUndefined();
+  });
+
   it('names phone when Odoo 18.3+ refuses the dropped mobile field on contacts', () => {
     // 10 Oct 2026: 28 calls in a day asked res.partner for mobile on Odoo 19.
     const rest = deriveErrorHint({

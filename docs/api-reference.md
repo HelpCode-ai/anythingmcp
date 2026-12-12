@@ -649,11 +649,21 @@ MCP with an MCP API key.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/settings/smtp` | Get SMTP configuration |
-| PUT | `/api/settings/smtp` | Update SMTP configuration |
-| POST | `/api/settings/smtp/test` | Test SMTP connection |
-| GET | `/api/settings/footer-links` | Get footer link configuration |
-| PUT | `/api/settings/footer-links` | Update footer links |
+| GET | `/api/admin/settings/smtp` | Get the workspace SMTP configuration (never returns the password) |
+| PUT | `/api/admin/settings/smtp` | Update the workspace SMTP configuration |
+| DELETE | `/api/admin/settings/smtp` | Remove it; mail goes through the platform sender again |
+| POST | `/api/admin/settings/smtp/test` | Test the workspace SMTP connection (5 calls a minute) |
+| GET | `/api/admin/settings/footer-links` | Get footer link configuration |
+| PUT | `/api/admin/settings/footer-links` | Update footer links |
+
+On Cloud, the workspace SMTP host goes through the outbound SSRF guard, both
+when it is saved and on every connection, and the connection uses the address
+that was checked: private, loopback and link-local addresses are refused.
+Self-hosted, the workspace admin is the operator, so the host is used as
+entered and an internal relay keeps working. On both, the password is stored
+encrypted with `ENCRYPTION_KEY`, mail sent through the workspace SMTP cannot
+attach local files or URLs, and a failed test reports the kind of failure
+(refused, timed out, authentication, TLS) without the server's reply.
 
 ---
 

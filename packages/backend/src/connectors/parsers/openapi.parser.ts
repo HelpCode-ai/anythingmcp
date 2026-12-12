@@ -8,6 +8,7 @@ const yaml = require('js-yaml') as { load: (s: string) => unknown };
 import { assertSafeOutboundUrl } from '../../common/ssrf.util';
 import { normalizeOpenApi31 } from './openapi-3.1-normalizer';
 import { outboundAxiosOptions } from '../../common/outbound-http';
+import { parseSpecOffThread, shouldParseOffThread } from './openapi-parse-offthread';
 
 // Resolve only the $refs inside the document. Without these options
 // swagger-parser reads a string spec as a file path or URL, and follows
@@ -100,8 +101,21 @@ export class OpenApiParser {
 
   /**
    * Like parse() but also reports the auto-detected healthcheckPath.
+   * A large spec is parsed on a worker thread (openapi-parse-offthread.ts),
+   * so validating it does not stall the server.
    */
   async parseSpec(
+    spec: string | Record<string, unknown>,
+  ): Promise<ParsedSpec> {
+    if (!shouldParseOffThread(spec)) return this.parseSpecInProcess(spec);
+    this.logger.debug('Parsing OpenAPI specification on a worker thread...');
+    const result = await parseSpecOffThread(spec);
+    this.logger.log(`Extracted ${result.tools.length} tools from OpenAPI spec`);
+    return result;
+  }
+
+  /** parseSpec on the calling thread. Also the worker thread's entry point. */
+  async parseSpecInProcess(
     spec: string | Record<string, unknown>,
   ): Promise<ParsedSpec> {
     this.logger.debug('Parsing OpenAPI specification...');

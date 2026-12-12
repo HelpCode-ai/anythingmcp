@@ -357,6 +357,8 @@ export default function ConnectorDetailPage() {
   const [editOauthAuthUrl, setEditOauthAuthUrl] = useState('');
   const [editOauthTokenUrl, setEditOauthTokenUrl] = useState('');
   const [editOauthScopes, setEditOauthScopes] = useState('');
+  // OAuth2 only: the pushed authorization request endpoint (RFC 9126).
+  const [editOauthParUrl, setEditOauthParUrl] = useState('');
   // OAuth2 grant. `loadedOauthGrant` is what is stored: it decides whether the
   // connector shows "Authorize with Provider" (a machine grant needs no
   // sign-in), and saving sends the grant only when the user changed it.
@@ -519,6 +521,7 @@ export default function ConnectorDetailPage() {
             setEditOauthAuthUrl(r.authorizationUrl || '');
             setEditOauthTokenUrl(r.tokenUrl || '');
             setEditOauthScopes(r.scopes || '');
+            setEditOauthParUrl(r.parUrl || '');
             setEditOauthGrant(r.grant || 'authorization_code');
             setLoadedOauthGrant(r.grant || 'authorization_code');
             setOauthHasPasswordCreds(r.hasUsername && r.hasPassword);
@@ -918,6 +921,7 @@ export default function ConnectorDetailPage() {
         oauthPatch.tokenUrl = editOauthTokenUrl.trim();
         oauthPatch.scopes = editOauthScopes.trim();
         if (editPkce !== loadedPkce) oauthPatch.pkce = editPkce;
+        oauthPatch.parUrl = editOauthParUrl.trim();
         await connectors.updateOAuthConfig(id, oauthPatch, token);
       }
 
@@ -2212,6 +2216,21 @@ export default function ConnectorDetailPage() {
                     </label>
                     <p className="mt-1 text-xs text-[var(--text-3)]">
                       {t('oauth.pkceHint')}
+                    </p>
+                  </div>
+                  )}
+                  {!isMachineGrant(editOauthGrant) && (
+                  <div>
+                    <label className="block text-sm font-medium mb-1">{t('oauth.parUrl')}</label>
+                    <input
+                      type="text"
+                      value={editOauthParUrl}
+                      onChange={(e) => setEditOauthParUrl(e.target.value)}
+                      placeholder="https://provider.example/oauth2/par"
+                      className="w-full border border-[var(--border)] rounded-[9px] px-3 py-2 text-sm bg-[var(--surface)] focus:outline-none focus:border-[var(--border-strong)]"
+                    />
+                    <p className="mt-1 text-xs text-[var(--text-3)]">
+                      {t('oauth.parUrlHint')}
                     </p>
                   </div>
                   )}

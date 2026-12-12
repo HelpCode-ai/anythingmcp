@@ -1,0 +1,189 @@
+{
+  "slug": "kling-ai",
+  "name": "KLING AI",
+  "description": "Generate images and videos with KLING AI from your AI assistant through KLING's official MCP server: text to image, image to image, text to video, image to video, Omni Reference and Motion Control, with task status and the account's credit balance.",
+  "instructions": "This connector bridges the **KLING AI MCP server**, KLING's official remote MCP server for its Global accounts at `https://kling.ai/mcp/plugin`. KLING's own server provides the tools: image generation (text to image, image to image), video generation (text to video, image to video, Omni Reference, Motion Control), task status and the account's credits. AnythingMCP puts them behind your MCP endpoint with OAuth, per-tool roles, the audit log and response mapping, next to your other systems.\n\n**The tools come from the server.** KLING signs you in before it lists anything, so the catalog's list (the tools of KLING's official plugin) is installed first; once you authorize, AnythingMCP asks KLING's server for its tools and takes their current names, descriptions and schemas, including tools KLING adds later (Elements, audio, voices). Open the connector and click **Discover tools** to pick up new ones.\n\n**Credits**: connecting is free. Every generation spends the **KLING credits** of the signed-in account, as on kling.ai; video costs more than images, and higher resolutions or longer clips cost more. **Before every generation, tell the user what will run (tool, model, duration or number of images, resolution) and wait for a yes.** Never start several generations in a loop without asking. Check `kling_ai_query_membership_and_credits` before a batch.\n\n**Setup (about 2 minutes)**:\n1. Install the connector. There is nothing to paste: no API key, client id or secret.\n2. On the connector page click **Authorize with Provider**. AnythingMCP reads KLING's OAuth metadata, registers itself as a client (dynamic client registration) and sends you to the KLING sign-in.\n3. Sign in with your KLING Global account and approve access. Back in AnythingMCP the tools are listed again from the server.\n\n**Global accounts only**: this endpoint serves accounts created on kling.ai. Accounts, credits and tasks of the China service (klingai.com) are separate and do not work here.\n\n**Whose account it is**: the person who authorizes is the KLING user for every caller of this connector. Everything the AI generates is paid from that account's credits and appears in its KLING history. If several people share the connector, decide whose account it is before you authorize. To cut access, delete the connector or its authorization in AnythingMCP. When calls start failing with an authorization error after it worked, click **Authorize with Provider** again.\n\n**Working with it**: call `kling_ai_who_am_i` first: it says which models the account may use and what each accepts (resolutions, durations, input slots). Generations are asynchronous: a generation tool returns a task, and `kling_ai_query_tasks` returns the result links once it is done. Reference images and videos must be reachable by KLING (a public URL). Do not generate images or videos of real people without their consent, or content that breaks KLING's terms.",
+  "region": "intl",
+  "category": "publishing",
+  "icon": "kling-ai",
+  "docsUrl": "https://kling.ai/app/mcp/guide",
+  "requiredEnvVars": [],
+  "envVarMeta": {},
+  "prerequisites": "- A KLING AI Global account (kling.ai); connecting is free, while every generation uses the KLING credits of that account.\n- After saving, you click Authorize with Provider and sign in with KLING; whoever signs in is the KLING user (and credit balance) for everyone who uses this connector.",
+  "connector": {
+    "name": "KLING AI",
+    "type": "MCP",
+    "baseUrl": "https://kling.ai/mcp/plugin",
+    "authType": "OAUTH2",
+    "config": {
+      "mcpToolPrefix": "kling_ai_",
+      "mcpOAuth": {
+        "registration": "dcr"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "kling_ai_who_am_i",
+      "description": "Show the signed-in KLING account and what it may use: the image, video and other models available to it, each model's resolutions, durations and input slots. Free; call it first, before choosing a model or sending a generation. The argument schema comes from KLING's server once you have authorized.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "who_am_i",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_query_membership_and_credits",
+      "description": "Read the KLING membership tier and the remaining credit balance of the signed-in account. Free; check it before a generation or a batch. The argument schema comes from KLING's server once you have authorized.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query_membership_and_credits",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_query_tasks",
+      "description": "Check the status of KLING generation tasks and get the result links of finished ones. Free; generations run asynchronously, so call it with the task id a generation returned until the task is done. The argument schema comes from KLING's server once you have authorized.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query_tasks",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_text_to_image",
+      "description": "Generate images from a text prompt with a KLING image model available to the account (see kling_ai_who_am_i). Returns a task to follow with kling_ai_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration or number of images, resolution) and wait for a yes. The argument schema comes from KLING's server once you have authorized.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "text_to_image",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_image_to_image",
+      "description": "Generate new images from one or more reference images and a prompt with a KLING image model, for variations, restyling or a consistent character. Returns a task to follow with kling_ai_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration or number of images, resolution) and wait for a yes. The argument schema comes from KLING's server once you have authorized.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "image_to_image",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_text_to_video",
+      "description": "Generate a video from a text prompt with a KLING video model available to the account. Returns a task to follow with kling_ai_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration or number of images, resolution) and wait for a yes. Video costs more than images. The argument schema comes from KLING's server once you have authorized.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "text_to_video",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_image_to_video",
+      "description": "Animate a still image into a video with a KLING video model, optionally with a last frame or keyframes where the model allows it. Returns a task to follow with kling_ai_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration or number of images, resolution) and wait for a yes. The argument schema comes from KLING's server once you have authorized.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "image_to_video",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_omni_ref_video",
+      "description": "Generate a video guided by several references (images, videos, audio or saved Elements) with KLING's Omni Reference models. Returns a task to follow with kling_ai_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration or number of images, resolution) and wait for a yes. The argument schema comes from KLING's server once you have authorized.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "omni_ref_video",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_motion_control",
+      "description": "Transfer the motion of a reference video onto a character image with KLING Motion Control. Returns a task to follow with kling_ai_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration or number of images, resolution) and wait for a yes. The argument schema comes from KLING's server once you have authorized.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "motion_control",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}
