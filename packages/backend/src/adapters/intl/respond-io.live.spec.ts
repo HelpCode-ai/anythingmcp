@@ -170,7 +170,8 @@ const call = (name: string, params: Record<string, unknown> = {}) => {
 const sent = () => mockedAxios.mock.calls.at(-1)![0];
 const ok = (data: unknown = {}, status = 200) => mockedAxios.mockResolvedValueOnce({ status, data, headers: {} });
 // The contact identifier keeps its id:, email: or phone: prefix; the colon may be percent-encoded.
-const contactUrl = (rest: string) => new RegExp('^' + BASE.replace(/\./g, '\\.') + '/contact/id(:|%3A)123' + rest + '$');
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const contactUrl = (rest: string) => new RegExp('^' + escapeRegExp(BASE) + '/contact/id(:|%3A)123' + rest + '$');
 
 describe('respond-io adapter: static contract', () => {
   beforeEach(() => mockedAxios.mockReset());
