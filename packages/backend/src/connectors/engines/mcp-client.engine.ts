@@ -416,19 +416,22 @@ function explainHttpRefusal(err: unknown, message: string, mcpUrl: URL, authType
     (err as { code?: unknown } | null)?.code === 'CLIENT_HTTP_UNEXPECTED_CONTENT' ||
     /<!doctype html|<html/i.test(message);
 
+  // The address as the user may see it and as it may be logged: no userinfo
+  // (also inside the path), no query values.
+  const shownUrl = urlForLog(mcpUrl.toString());
   let advice: string | undefined;
   if (status === 401 || status === 403) {
     advice =
       authType === 'OAUTH2'
-        ? `The MCP server at ${mcpUrl} refused the sign-in (HTTP ${status}). Open the connector ` +
+        ? `The MCP server at ${shownUrl} refused the sign-in (HTTP ${status}). Open the connector ` +
           'and click Authorize with Provider again, then discover the tools again.'
-        : `The MCP server at ${mcpUrl} requires sign-in (HTTP ${status}), and this connector sends ` +
+        : `The MCP server at ${shownUrl} requires sign-in (HTTP ${status}), and this connector sends ` +
           'no credentials it accepts. Most hosted MCP servers use OAuth: set the connector\'s ' +
           'authentication to OAuth2 and click Authorize with Provider, then discover the tools ' +
           'again. If the server uses an API key or token instead, enter it under Authentication.';
   } else if (status === 404 || status === 405 || webPage) {
     advice =
-      `${mcpUrl} does not answer as an MCP server (${webPage ? 'it returned a web page' : `HTTP ${status}`}). ` +
+      `${shownUrl} does not answer as an MCP server (${webPage ? 'it returned a web page' : `HTTP ${status}`}). ` +
       'An MCP connector needs the address of an MCP endpoint, which usually ends in /mcp. ' +
       'For a website or a REST API, create a REST connector (or import its OpenAPI spec), ' +
       'or pick a ready connector from the catalog.';
