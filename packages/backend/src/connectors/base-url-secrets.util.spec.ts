@@ -14,7 +14,7 @@ const OPAQUE = 'q8ZtW3nRk2LxV9pMbH4cJs7YdF6gTe1A';
 
 describe('base URL secrets', () => {
   it('checks the HTTP connector types only', () => {
-    for (const type of ['REST', 'GRAPHQL', 'SOAP', 'MCP', 'ODATA']) expect(hasHttpBaseUrl(type)).toBe(true);
+    for (const type of ['REST', 'GRAPHQL', 'SOAP', 'GRPC', 'MCP', 'ODATA']) expect(hasHttpBaseUrl(type)).toBe(true);
     for (const type of ['DATABASE', 'EMAIL', 'FILE_SEARCH', 'WEBHOOK', undefined]) expect(hasHttpBaseUrl(type)).toBe(false);
   });
 

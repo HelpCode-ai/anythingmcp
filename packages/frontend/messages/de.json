@@ -1253,6 +1253,29 @@
     "assigning": "Wird zugewiesen...",
     "assign": "MCP-Server zuweisen"
   },
+  "grpc": {
+    "endpoint": "gRPC-Server-URL (nur HTTPS, ohne Pfad)",
+    "source": "gRPC-Methoden importieren",
+    "reflection": "Server-Reflection",
+    "file": ".proto-Datei hochladen",
+    "later": "Später importieren",
+    "chooseFile": ".proto-Datei auswählen (bis zu 1 MiB)",
+    "fileError": "Wählen Sie eine nicht leere .proto-Datei mit höchstens 1 MiB aus.",
+    "unary": "Jeder unäre RPC wird zu einem Tool. Streaming-Methoden werden übersprungen.",
+    "tls": "TLS-Zertifikate (PEM)",
+    "tlsHint": "Fügen Sie bei einer privaten Zertifizierungsstelle deren Zertifikat ein. Geben Sie für gegenseitige TLS-Authentifizierung auch das Client-Zertifikat und den privaten Schlüssel an.",
+    "replace": "Lassen Sie alle Felder leer, um die gespeicherten Zertifikate zu behalten. Geben Sie zum Ersetzen den vollständigen Satz ein.",
+    "remove": "Gespeicherte Zertifikate und privaten Schlüssel entfernen",
+    "ca": "CA-Zertifikat",
+    "cert": "Client-Zertifikat",
+    "key": "Privater Schlüssel des Clients",
+    "pairError": "Geben Sie das Client-Zertifikat und den privaten Schlüssel zusammen an.",
+    "metadata": "gRPC-Metadaten",
+    "metadataHint": "Text-Header werden bei jedem Aufruf mitgesendet. Verwenden Sie für vertrauliche Werte Variablen wie {variable}.",
+    "overrideHint": "Diese Header überschreiben die Konnektor-Metadaten für diese Methode. Verwenden Sie für vertrauliche Werte {variable}.",
+    "requestSchema": "Anfrageschema",
+    "schema": "Importieren Sie die Dienstdefinition erneut, um den RPC oder seine Anfragefelder zu ändern."
+  },
   "connectorNew": {
     "back": "Connectors",
     "title": "Neuer Connector",
@@ -1274,6 +1297,10 @@
       "GRAPHQL": {
         "name": "GraphQL",
         "description": "Verbindung zu GraphQL-APIs mit Schema-Introspection."
+      },
+      "GRPC": {
+        "name": "gRPC",
+        "description": "Importieren Sie unäre RPCs aus einer .proto-Datei oder per Server-Reflection über TLS."
       },
       "ODATA": {
         "name": "OData",

@@ -99,6 +99,14 @@ export interface SoapEndpointMapping {
   soapVersion?: '1.1' | '1.2';
 }
 
+export interface GrpcEndpointMapping {
+  method: string;
+  path: string; // /fully.qualified.Service/Method
+  grpc?: unknown; // validated by grpcCodec on every call
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+}
+
 export interface DatabaseEndpointMapping {
   method:
     | 'query'
@@ -120,6 +128,7 @@ export interface McpEndpointMapping {
 export type AnyEndpointMapping =
   | RestEndpointMapping
   | GraphqlEndpointMapping
+  | GrpcEndpointMapping
   | SoapEndpointMapping
   | DatabaseEndpointMapping
   | McpEndpointMapping;

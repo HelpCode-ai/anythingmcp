@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { AppSelect } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
+import { HeadersEditor, headerRowsToObject, objectToHeaderRows, type HeaderRow } from '@/components/headers-editor';
 import { ResponseMappingPanel } from './response-mapping-panel';
 import {
   EMPTY_MAPPING_STATE,
@@ -100,6 +101,8 @@ const PARAM_LABEL = 'block text-[10px] font-medium text-[var(--muted-foreground)
 const METHODS_BY_TYPE: Record<string, string[]> = {
   REST: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'static'],
   GRAPHQL: ['query', 'mutation', 'static'],
+  // Native gRPC calls require the service definition supplied by an import.
+  GRPC: ['static'],
   SOAP: ['SOAP', 'static'],
   DATABASE: ['query', 'static'],
   WEBHOOK: ['GET', 'POST', 'PUT', 'DELETE', 'static'],
@@ -164,7 +167,9 @@ export function ToolEditor({
   saving = false,
 }: ToolEditorProps) {
   const t = useTranslations('toolEditor');
+  const tg = useTranslations('grpc');
   const type = connectorType || 'REST';
+  const grpcTool = type === 'GRPC' && existingTool?.endpointMapping.method === 'grpc' ? existingTool : undefined;
   const targets = TARGET_OPTIONS[type] || TARGET_OPTIONS.REST;
   const methods = METHODS_BY_TYPE[type] || METHODS_BY_TYPE.REST;
 
@@ -175,6 +180,7 @@ export function ToolEditor({
   const [path, setPath] = useState('');
   const [params, setParams] = useState<ToolParam[]>([]);
   const [graphqlQuery, setGraphqlQuery] = useState('');
+  const [grpcHeaders, setGrpcHeaders] = useState<HeaderRow[]>([]);
   const [sqlTemplate, setSqlTemplate] = useState('');
   const [cacheTtl, setCacheTtl] = useState(0);
   const [bodyTemplate, setBodyTemplate] = useState('');
@@ -208,6 +214,9 @@ export function ToolEditor({
       setPath(form.path);
       setParams(form.params);
       setGraphqlQuery(form.graphqlQuery);
+      if (type === 'GRPC') {
+        setGrpcHeaders(objectToHeaderRows(loaded.endpointMapping.headers as Record<string, string>));
+      }
       setSqlTemplate(form.sqlTemplate);
       setCacheTtl(form.cacheTtl);
       setBodyTemplate(form.bodyTemplate);
@@ -331,7 +340,17 @@ export function ToolEditor({
       responseMappingExtra,
       preserved,
     };
-    return buildToolPayload(editorDataFromForm(form, type), type);
+    const payload = buildToolPayload(editorDataFromForm(form, type), type);
+    if (grpcTool) {
+      // The RPC path and schema come from the same descriptor. Keep them
+      // together, including nested message types the field editor cannot model.
+      payload.parameters = grpcTool.parameters;
+      payload.endpointMapping = { ...grpcTool.endpointMapping };
+      const headers = headerRowsToObject(grpcHeaders);
+      if (Object.keys(headers).length) payload.endpointMapping.headers = headers;
+      else delete payload.endpointMapping.headers;
+    }
+    return payload;
   };
 
   const handleSave = () => {
@@ -422,7 +441,7 @@ export function ToolEditor({
 
       {/* Endpoint Configuration - varies by connector type */}
       <div className="space-y-3">
-        {/* Tool Type selector — available for all connector types */}
+        {!grpcTool && (
         <div>
           <label className="block text-xs font-medium mb-1">{t('toolType')}</label>
           <AppSelect
@@ -439,14 +458,26 @@ export function ToolEditor({
             }}
             className="w-56 border border-[var(--input)] rounded-md px-3 py-2 text-sm bg-[var(--background)]"
             options={[
-              { value: 'native', label: t(`native.${nativeLabelKey(type)}`) },
+              ...(type === 'GRPC' ? [] : [{ value: 'native', label: t(`native.${nativeLabelKey(type)}`) }]),
               { value: 'static', label: t('staticText') },
               { value: 'code', label: t('codeText') },
             ]}
           />
         </div>
+        )}
 
-        {method === 'code' ? (
+        {grpcTool ? (
+          <>
+            <code className="block break-all text-xs">{path}</code>
+            <p className="text-xs text-[var(--text-3)]">{tg('schema')}</p>
+            <HeadersEditor
+              rows={grpcHeaders}
+              onChange={setGrpcHeaders}
+              label={tg('metadata')}
+              hint={tg('overrideHint', { variable: '{{TOKEN}}' })}
+            />
+          </>
+        ) : method === 'code' ? (
           /* Code tool — a program that orchestrates other tools via amcp.* */
           <div className="space-y-3">
             <div>
@@ -722,6 +753,7 @@ export function ToolEditor({
       )}
 
       {/* Parameters */}
+      {!grpcTool && (
       <div>
         <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
           <div className="min-w-[200px] flex-1">
@@ -922,6 +954,7 @@ export function ToolEditor({
           </div>
         )}
       </div>
+      )}
 
       {/* Response Caching */}
       <div>

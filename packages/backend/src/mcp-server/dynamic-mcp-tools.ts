@@ -14,6 +14,7 @@ import {
 import { deriveToolAnnotations } from './tool-annotations';
 import { RestEngine } from '../connectors/engines/rest.engine';
 import { GraphqlEngine } from '../connectors/engines/graphql.engine';
+import { GrpcEngine } from '../connectors/engines/grpc.engine';
 import { SoapEngine } from '../connectors/engines/soap.engine';
 import { McpClientEngine } from '../connectors/engines/mcp-client.engine';
 import { DatabaseEngine, assertSafeSqlIdentifierVars } from '../connectors/engines/database.engine';
@@ -254,6 +255,7 @@ export class DynamicMcpTools {
     @Inject(ToolRateLimitService) private readonly toolRateLimits?: ToolRateLimitService,
     @Optional() private readonly authStatus?: ConnectorAuthStatusService,
     @Optional() private readonly workspaceLimits?: WorkspaceCallLimiter,
+    private readonly grpcEngine?: GrpcEngine,
   ) {
     this.blockedCalls = new TrialBlockedCallRecorder(prisma, productEvents);
   }
@@ -875,12 +877,14 @@ export class DynamicMcpTools {
 
       // Inject env vars as parameter defaults (env var values fill in params
       // that match by name, so they don't need to be provided by the caller)
-      // A remote MCP server gets the variables as tool arguments, so only
+      // A remote MCP or gRPC server gets the variables as tool arguments, so only
       // those its schema names: every variable, credentials included, used
       // to be sent with every bridged tool call.
       const paramsWithEnv = this.injectEnvVars(
         params,
-        tool.connectorType === 'MCP' ? envVarsForMcpTool(envVars, tool.parameters) : envVars,
+        tool.connectorType === 'MCP' || tool.connectorType === 'GRPC'
+          ? envVarsForMcpTool(envVars, tool.parameters)
+          : envVars,
       );
 
       // Apply JSON Schema defaults for missing params
@@ -2314,6 +2318,8 @@ export class DynamicMcpTools {
         return {
           body: await this.soapEngine.execute(config, endpointMapping, params),
         };
+      case 'GRPC':
+        return { body: await this.grpcEngine!.execute(config, endpointMapping, params) };
       case 'MCP':
         return {
           body: await this.mcpClientEngine.execute(config, endpointMapping, params),

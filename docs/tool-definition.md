@@ -1487,6 +1487,7 @@ the server and returns the parsed content:
 | **OData** | HTTP method, or a built-in `odata_list_services` / `odata_describe_service` / `odata_describe_entity` / `odata_query` / `odata_get` (see [OData](connectors/odata.md)) | Service path + entity set, with `{param}` | OData options (`$filter`, `$select`…) | JSON body fields | HTTP headers |
 | **GraphQL** | `query` or `mutation` | The GraphQL query string | GraphQL variables (see [GraphQL variables](#graphql-variables)) | — (ignored) | HTTP headers |
 | **SOAP** | SOAP operation name | Port/binding path | — | SOAP parameters | HTTP headers |
+| **[gRPC](connectors/grpc.md)** | `grpc` | `/package.Service/Method` | — | Protobuf request fields from the imported schema | Per-call text metadata |
 | **Database** | `query` or `static` | SQL/MongoDB query with `$param` | — | — | — |
 | **MCP** | Remote tool name | — | — | Passed through | — |
 | **Email** | `static`, or a built-in `email_list_folders` / `email_search` / `email_get_message` / `email_get_attachment` / `email_set_flags` / `email_move` / `email_delete` / `email_save_draft` / `email_send` (see [Email](connectors/email.md)) | — | — | — (arguments are read directly) | — |
