@@ -113,7 +113,11 @@ export function decodeResponseBody(data: unknown, headers?: unknown, options?: D
   if (buf.length === 0) return '';
 
   const contentType = header(headers, 'content-type').split(';')[0].trim().toLowerCase();
-  if (TEXT_TYPE.test(contentType)) return parseText(lenientUtf8.decode(buf), options);
+  // A gzip file stays bytes even when the server labels it as text (a report
+  // served as text/tab-separated-values): decoding it would corrupt it. No
+  // text body starts with the gzip magic bytes.
+  const gzipped = buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+  if (!gzipped && TEXT_TYPE.test(contentType)) return parseText(lenientUtf8.decode(buf), options);
 
   // No content type, or a generic one: text when the bytes are valid UTF-8
   // without control characters a text body would not have.
