@@ -211,6 +211,10 @@ describe('sendpulse adapter: static contract', () => {
     expect(a.envVarMeta.SENDPULSE_CLIENT_SECRET).toMatchObject({ kind: 'credential', secret: true });
     expect(new RegExp(a.envVarMeta.SENDPULSE_CLIENT_ID.pattern!).test(ENV.SENDPULSE_CLIENT_ID)).toBe(true);
     expect(new RegExp(a.envVarMeta.SENDPULSE_CLIENT_SECRET.pattern!).test('has space 0123456789abcdef')).toBe(false);
+    // SendPulse now issues prefixed credentials (sp_id_...); both formats must pass.
+    expect(new RegExp(a.envVarMeta.SENDPULSE_CLIENT_ID.pattern!).test('sp_id_0123456789abcdef0123456789abcdef')).toBe(true);
+    expect(new RegExp(a.envVarMeta.SENDPULSE_CLIENT_SECRET.pattern!).test('sp_sk_fedcba9876543210-fedcba9876543210')).toBe(true);
+    expect(new RegExp(a.envVarMeta.SENDPULSE_CLIENT_SECRET.pattern!).test(ENV.SENDPULSE_CLIENT_SECRET)).toBe(true);
 
     ok({ currency: 'USD', balance_currency: 0 });
     await call('sendpulse_get_balance');
