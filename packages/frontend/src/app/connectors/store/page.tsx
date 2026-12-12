@@ -9,6 +9,7 @@ import { adapters, type SetupEffort, type SetupEffortKind } from '@/lib/api';
 import { AppShell } from '@/components/app-shell';
 import { Card } from '@/components/ui/card';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { adapterNeedsCredentials, cn } from '@/lib/utils';
 import { useAuthTypeLabel } from '@/lib/use-auth-type-label';
@@ -560,22 +561,19 @@ function AdapterStoreContent() {
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="rounded-[14px] border border-dashed border-[var(--border)] px-5 py-16 text-center">
-            {list.length === 0 ? (
-              <p className="text-[var(--text-3)]">{t('empty')}</p>
-            ) : (
-              <>
-                <p className="text-sm text-[var(--text-2)]">
-                  {t('noMatch.text', {
-                    search: search ? t('noMatch.search', { search }) : '',
-                    category: activeCategory ? t('noMatch.category', { category: categoryLabel(activeCategory) }) : '',
-                    effort: activeEffort ? t('noMatch.effort', { effort: tEffort(`inSentence.${activeEffort}`) }) : '',
-                  })}
-                </p>
-                <p className="mx-auto mt-1 max-w-[46ch] text-[13px] text-[var(--text-3)]">
-                  {t('noMatch.hint')}
-                </p>
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          list.length === 0 ? (
+            <EmptyState variant="page" title={t('empty')} />
+          ) : (
+            <EmptyState
+              variant="page"
+              title={t('noMatch.text', {
+                search: search ? t('noMatch.search', { search }) : '',
+                category: activeCategory ? t('noMatch.category', { category: categoryLabel(activeCategory) }) : '',
+                effort: activeEffort ? t('noMatch.effort', { effort: tEffort(`inSentence.${activeEffort}`) }) : '',
+              })}
+              description={t('noMatch.hint')}
+              actions={
+                <>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -590,10 +588,10 @@ function AdapterStoreContent() {
                   <Link href="/connectors/new" className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }))}>
                     {t('noMatch.custom')}
                   </Link>
-                </div>
-              </>
-            )}
-          </div>
+                </>
+              }
+            />
+          )
         ) : (
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((adapter) => {

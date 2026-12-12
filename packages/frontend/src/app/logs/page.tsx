@@ -8,6 +8,7 @@ import { AppSelect } from '@/components/ui/select';
 import { AppShell } from '@/components/app-shell';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { StatusPill, type Tone } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { copyText } from '@/lib/clipboard';
@@ -353,28 +354,33 @@ export default function LogsPage() {
             <p className="text-sm">{t('loading')}</p>
           </div>
         ) : logs.length === 0 ? (
-          <div className="px-5 py-14 text-center">
-            {page > 0 ? (
+          page > 0 ? (
+            <div className="px-5 py-14 text-center">
               <p className="text-sm text-[var(--text-3)]">{t('endOfLog')}</p>
-            ) : hasFilters ? (
-              <>
-                <p className="text-sm text-[var(--text-2)]">{t('noMatches')}</p>
+            </div>
+          ) : hasFilters ? (
+            <EmptyState
+              variant="inline"
+              className="py-12"
+              title={t('noMatches')}
+              actions={
                 <button
+                  type="button"
                   onClick={clearFilters}
-                  className="mt-2 text-[13px] font-medium text-[var(--brand)] hover:underline"
+                  className="text-[13px] font-medium text-[var(--brand)] hover:underline"
                 >
                   {t('clearFilters')}
                 </button>
-              </>
-            ) : (
-              <>
-                <p className="text-sm text-[var(--text-2)]">{t('emptyTitle')}</p>
-                <p className="mx-auto mt-1 max-w-[42ch] text-[13px] text-[var(--text-3)]">
-                  {t('emptyBody')}
-                </p>
-              </>
-            )}
-          </div>
+              }
+            />
+          ) : (
+            <EmptyState
+              variant="inline"
+              className="py-12"
+              title={t('emptyTitle')}
+              description={t('emptyBody')}
+            />
+          )
         ) : (
           logs.map((log) => {
             const tone = statusTone(log.status);

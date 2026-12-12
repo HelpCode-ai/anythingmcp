@@ -9,6 +9,7 @@ import { MemberRoleAssignments } from '@/components/member-role-assignments';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Badge } from '@/components/ui/badge';
 
 interface RoleItem {
@@ -233,9 +234,7 @@ export default function AdminRolesPage() {
 
               {/* Role List */}
               {roleList.length === 0 ? (
-                <p className="text-sm text-[var(--text-3)] text-center py-4">
-                  {t('empty')}
-                </p>
+                <EmptyState variant="inline" title={t('empty')} />
               ) : (
                 <div className="space-y-3">
                   {roleList.map((role) => (
