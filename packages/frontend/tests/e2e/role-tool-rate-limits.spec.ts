@@ -45,10 +45,19 @@ async function openRoles(page: Page) {
         { id: 'g1', roleId: 'r1', toolId: 't1', callsPerMinute: 10, callsPerHour: null, tool: { id: 't1', name: 'erp_query', connector: { id: 'c1', name: 'ERP' } } },
       ]);
     }
-    if (url.pathname === '/api/connectors/c1/tools') {
-      return json([{ id: 't1', name: 'erp_query' }, { id: 't2', name: 'erp_export' }]);
+    if (url.pathname === '/api/connectors') {
+      return json([
+        {
+          id: 'c1',
+          name: 'ERP',
+          type: 'REST',
+          tools: [
+            { id: 't1', name: 'erp_query', createdAt: '2026-01-02T00:00:00Z' },
+            { id: 't2', name: 'erp_export', createdAt: '2026-01-01T00:00:00Z' },
+          ],
+        },
+      ]);
     }
-    if (url.pathname === '/api/connectors') return json([{ id: 'c1', name: 'ERP', type: 'REST' }]);
     if (url.pathname === '/api/users') return json([]);
     if (url.pathname.startsWith('/api/users/me/onboarding-state')) return json({ onboardingCompletedAt: '2026-01-01T00:00:00Z' });
     if (url.pathname === '/api/users/me') return json(USER);

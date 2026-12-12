@@ -2537,6 +2537,7 @@
       "title": "Select tools this role can access",
       "body": "Only checked tools will be available to users with this role. If no tools are selected, the role has no MCP tool access.",
       "noTools": "No tools available. Create connectors and tools first.",
+      "loadFailed": "The tool list could not be loaded, so tools cannot be changed here right now. Reload the page and try again.",
       "selectAll": "Select all ({count})",
       "deselectAll": "Deselect all",
       "selected": "{selected}/{total} selected",

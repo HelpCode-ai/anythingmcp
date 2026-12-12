@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
-import { roles, connectors, tools as toolsApi } from '@/lib/api';
+import { roles, connectors } from '@/lib/api';
+import { roleToolOptions, type RoleToolOption } from '@/lib/role-tool-options';
 import { MemberRoleAssignments } from '@/components/member-role-assignments';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
@@ -19,11 +20,7 @@ interface RoleItem {
   _count: { users: number; toolAccess: number };
 }
 
-interface ToolItem {
-  id: string;
-  name: string;
-  connectorName: string;
-}
+type ToolItem = RoleToolOption;
 
 export default function AdminRolesPage() {
   const { token, user: currentUser } = useAuth();
@@ -31,6 +28,8 @@ export default function AdminRolesPage() {
   const ta = useTranslations('adminPages');
   const [roleList, setRoleList] = useState<RoleItem[]>([]);
   const [allTools, setAllTools] = useState<ToolItem[]>([]);
+  // The tool list could not be loaded: the picker says so instead of "no tools".
+  const [toolsLoadFailed, setToolsLoadFailed] = useState(false);
   // Bumped on every reload so the member table refetches with the roles.
   const [reloadKey, setReloadKey] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -54,22 +53,25 @@ export default function AdminRolesPage() {
   const loadData = async () => {
     if (!token) return;
     try {
-      const [roleData, connectorData] = await Promise.all([
+      const [roleResult, connectorResult] = await Promise.allSettled([
         roles.list(token),
         connectors.list(token),
       ]);
-      setRoleList(roleData);
+      if (roleResult.status === 'rejected') throw roleResult.reason;
+      setRoleList(roleResult.value);
       setReloadKey((k) => k + 1);
 
-      // Flatten all tools from connectors
-      const allToolsList: ToolItem[] = [];
-      for (const c of connectorData) {
-        const list = await toolsApi.list(c.id, token);
-        for (const tool of list) {
-          allToolsList.push({ id: tool.id, name: tool.name, connectorName: c.name });
-        }
+      // The connector list already carries each connector's tools: one request,
+      // not one per connector (that hit the API's rate limit on big workspaces).
+      // If it fails, the roles still show and the tool panel says so.
+      if (connectorResult.status === 'fulfilled') {
+        setAllTools(roleToolOptions(connectorResult.value));
+        setToolsLoadFailed(false);
+      } else {
+        setToolsLoadFailed(true);
+        const reason = connectorResult.reason as { message?: string } | undefined;
+        setMsg(t('error', { message: reason?.message ?? String(connectorResult.reason) }));
       }
-      setAllTools(allToolsList);
     } catch (err: any) {
       setMsg(t('error', { message: err.message }));
     } finally {
@@ -316,7 +318,11 @@ export default function AdminRolesPage() {
                           <p className="text-xs text-[var(--text-3)] mb-3">
                             {t('access.body')}
                           </p>
-                          {allTools.length === 0 ? (
+                          {toolsLoadFailed ? (
+                            <p className="text-xs text-[var(--danger)]" role="alert" data-testid="tools-load-failed">
+                              {t('access.loadFailed')}
+                            </p>
+                          ) : allTools.length === 0 ? (
                             <p className="text-xs text-[var(--text-3)]">{t('access.noTools')}</p>
                           ) : (
                             <>
@@ -355,7 +361,7 @@ export default function AdminRolesPage() {
                             <Button
                               size="sm"
                               onClick={handleSaveToolAccess}
-                              disabled={savingTools}
+                              disabled={savingTools || toolsLoadFailed}
                             >
                               {savingTools ? t('access.saving') : t('access.save', { count: selectedToolIds.length })}
                             </Button>
