@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Reapit connector">
+  <rect width="128" height="128" rx="24" fill="#262F69"/>
+  <path d="M38 100V28h31c16 0 26 9 26 22 0 10-6 17-15 20l18 30H82L66 73H52v27Zm14-39h16c8 0 12-4 12-11s-4-10-12-10H52Z" fill="#fff"/>
+</svg>

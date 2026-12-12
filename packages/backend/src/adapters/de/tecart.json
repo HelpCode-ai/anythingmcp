@@ -1,0 +1,2155 @@
+{
+  "slug": "tecart",
+  "name": "TecArt CRM",
+  "description": "TecArt CRM through its REST API v2: companies and persons, calendar appointments, tasks with comments, notes, the user mailbox and the document store. Search with TQL, create and update companies, persons, appointments, tasks and notes. Sign-in with a TecArt user and password.",
+  "instructions": "## TecArt CRM\nThis connector works with **TecArt CRM** through its REST API v2 (`https://<your TecArt>/rest_v2/index.php/5.4.295`). It reads and searches companies, persons, calendar appointments, tasks, notes, the signed-in user's mailbox and the document store, and it can create and update companies, persons, appointments, tasks and notes. It needs TecArt 5.4 or newer, on TecArt Cloud or your own server.\n\n**Setup (about 3 minutes)**\n1. Pick the TecArt user the connector works as. A dedicated user is best: everything the AI does shows up under that user, and TecArt applies that user's module and record rights.\n2. Put the address you open TecArt at into `TECART_URL`, e.g. `https://crm.example.de`, without a trailing slash and without `/rest_v2`.\n3. Put the user's login name into `TECART_USERNAME` and the password into `TECART_PASSWORD`. They are sent with every call (HTTP basic authentication), so the address must use HTTPS.\n4. The API documentation of your own instance is under Administrator, Systeminformationen, API Dokumentation.\n\n**Where to start**: `tecart_list_companies` with a `tql_condition` such as `company LIKE %Muller%` finds a company; `tecart_find_by_phone` finds companies and persons by phone number. `tecart_list_users` gives the user ids that appointments, tasks and notes refer to.\n\n**Companies and persons**: TecArt calls companies contacts. `tecart_list_companies`, `tecart_get_company`, `tecart_create_company`, `tecart_update_company`, `tecart_list_company_activities` (history of appointments, tasks, mails and calls) and `tecart_list_company_relations` (linked persons, projects, documents, orders). Persons: `tecart_list_persons`, `tecart_get_person`, `tecart_create_person`, `tecart_update_person`; `contact_id` links a person to a company. Search before creating, to avoid duplicates.\n\n**Calendar**: `tecart_list_appointments`, `tecart_get_appointment`, `tecart_create_appointment`, `tecart_update_appointment`. A date range is a TQL filter on `start`, e.g. `start >= 1767225600 AND start < 1767830400`. `tecart_update_appointment` needs `subject`, `start` and `stop` on every change, so read the appointment first.\n\n**Tasks and notes**: `tecart_list_tasks`, `tecart_get_task`, `tecart_create_task` (needs `subject` and at least one user in `user_id`), `tecart_update_task` (needs `subject` and `user_id` again), `tecart_add_task_comment`. Notes: `tecart_list_notes`, `tecart_get_note`, `tecart_create_note`.\n\n**Email** (the mailbox of the connector's user): `tecart_get_mail_folder` returns the id of the Inbox, Sent or another standard folder; `tecart_list_mail_folders` lists subfolders; `tecart_list_emails` lists the mails of a folder with `tree_id` (headers only); `tecart_get_email` reads one mail. The `text` and `html` bodies are base64-encoded; decode them before reading. The connector does not send, move or delete mail.\n\n**Documents**: `tecart_list_documents` searches the document store, `tecart_list_document_folder` browses a folder (module `common`, path `/` for the top), `tecart_get_document_info` reads the details of one file. File contents are not downloaded.\n\n**Searching with TQL**: `tql_condition` filters on the field names of the answer, e.g. `company LIKE %GmbH%`, `last_name LIKE %Muller%`, `subject LIKE %Angebot%`. `%` is the wildcard. Combine conditions with AND or OR.\n\n**Paging and fields**: lists take `count` (default 50, at most 1000) and `offset`; the answer has `pagination` with `total`. `fields` limits the answer to the comma-separated fields you name, which keeps large lists small. `last_change` returns only entries changed since a UNIX timestamp.\n\n**Formats**: times (`start`, `stop`, `last_change`, `change_time`) are UNIX timestamps in seconds; convert from and to the user's local time. Links to companies and persons are written as `company_id` or `company_id:person_id`, e.g. `35:1`. Answers are wrapped as `status_code`, `status_message` and `data`.\n\n**Limits**: there are no delete tools; deleting stays in TecArt. Passwords stored on company records are removed from the answers. A 403 means the user lacks rights for the module or the record.",
+  "aliases": [
+    "TecArt Business Software",
+    "TecArt CRM REST"
+  ],
+  "region": "de",
+  "category": "crm",
+  "icon": "tecart",
+  "docsUrl": "https://crm.tecart-system.de/anon/index.php?op=api",
+  "prerequisites": "A TecArt CRM 5.4 instance reachable over HTTPS (TecArt Cloud or your own server) and a TecArt user whose rights cover the modules you want to use. About 3 minutes.",
+  "requiredEnvVars": [
+    "TECART_URL",
+    "TECART_USERNAME",
+    "TECART_PASSWORD"
+  ],
+  "envVarMeta": {
+    "TECART_URL": {
+      "label": "TecArt address",
+      "kind": "address",
+      "help": "The address you open TecArt at, without a trailing slash and without /rest_v2, e.g. https://crm.example.de. On AnythingMCP Cloud it must be reachable from the internet.",
+      "example": "https://crm.example.de",
+      "pattern": "^https://[^\\s/]+(/[^\\s]*[^\\s/])?$",
+      "patternMessage": "Enter the full address starting with https://, without a trailing slash and without /rest_v2, e.g. https://crm.example.de."
+    },
+    "TECART_USERNAME": {
+      "label": "TecArt user name",
+      "kind": "credential",
+      "help": "The login name of the TecArt user the connector works as. A dedicated user with only the needed module rights is recommended.",
+      "link": "https://crm.tecart-system.de/anon/index.php?op=api",
+      "pattern": "^\\S.{0,199}$",
+      "patternMessage": "Enter the login name without leading spaces."
+    },
+    "TECART_PASSWORD": {
+      "label": "TecArt password",
+      "kind": "credential",
+      "secret": true,
+      "help": "The password of that TecArt user. It is sent with every request (HTTP basic authentication), so use HTTPS only.",
+      "link": "https://crm.tecart-system.de/anon/index.php?op=api",
+      "pattern": "^.{1,500}$",
+      "patternMessage": "Enter the password."
+    }
+  },
+  "verifyHints": {
+    "401": "TecArt refused the user name or password. Sign in to TecArt in the browser with the same login to check it.",
+    "403": "The TecArt user lacks the rights for this module or record. Give the user read or write rights in TecArt.",
+    "404": "TecArt found no record with that id, or the address is wrong. Check TECART_URL (no /rest_v2 at the end) and the id.",
+    "400": "TecArt rejected the request. If it says the requested version is not available, the instance is older than TecArt 5.4.",
+    "rate_limited": "TecArt or a proxy in front of it slowed down the requests. Wait a minute and ask for fewer, smaller pages."
+  },
+  "probe": {
+    "tool": "tecart_list_companies",
+    "params": {
+      "count": 1,
+      "fields": "id"
+    }
+  },
+  "connector": {
+    "name": "TecArt CRM REST API v2",
+    "type": "REST",
+    "baseUrl": "{{TECART_URL}}/rest_v2/index.php/5.4.295",
+    "authType": "BASIC_AUTH",
+    "authConfig": {
+      "username": "{{TECART_USERNAME}}",
+      "password": "{{TECART_PASSWORD}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "tecart_list_companies",
+      "description": "List or search companies (TecArt contacts): id, company, department, street, postcode, city, country, email, phone, website, category, branch, code, real_number, user_id (responsible user), ust_nr, active and change_time, with pagination (total, count, offset). Filter with a TQL condition such as company LIKE %GmbH%. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tql_condition": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "TecArt Query Language filter on the fields of the answer, e.g. `company LIKE %GmbH%`. Use % as wildcard with LIKE. Left out: no filter."
+          },
+          "last_change": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only entries changed at or after this moment (UNIX timestamp in seconds). Left out: all."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50,
+            "description": "Entries per page (default 50, TecArt allows up to 1000)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Entries to skip for paging. pagination.total in the answer gives the total."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return, e.g. `id,company,city`. Left out: all fields."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contacts/",
+        "queryParams": {
+          "tql_condition": "$tql_condition",
+          "last_change": "$last_change",
+          "count": "$count",
+          "offset": "$offset",
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "responseMapping": {
+        "transform": {
+          "exclude": [
+            "data[*].password",
+            "data[*].password_secure"
+          ]
+        }
+      }
+    },
+    {
+      "name": "tecart_get_company",
+      "description": "Read one company (TecArt contact) by id: name, department, address, emails, phone, fax, website, bank details, categories and branches, responsible user, VAT id, customer and supplier numbers and timestamps. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Company id (id of tecart_list_companies)."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return. Left out: all fields."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contact/{contact_id}/",
+        "queryParams": {
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "responseMapping": {
+        "transform": {
+          "exclude": [
+            "data.password",
+            "data.password_secure"
+          ]
+        }
+      }
+    },
+    {
+      "name": "tecart_find_by_phone",
+      "description": "Find companies and persons by a phone number, for example for an incoming call: phone_number, contact_matches and person_matches. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "phone_number": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 50,
+            "description": "Phone number to look up, e.g. +49 361 302624."
+          }
+        },
+        "required": [
+          "phone_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contacts/by_phone_number/",
+        "queryParams": {
+          "phone_number": "$phone_number"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_list_company_activities",
+      "description": "List the activity history of a company: type, object_id, subject, description, user_id, user_name, duration, costs, done and create_time of linked appointments, tasks, emails, calls and other entries. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Company id (id of tecart_list_companies)."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50,
+            "description": "Entries per page (default 50)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Entries to skip for paging."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contact/{contact_id}/activities/",
+        "queryParams": {
+          "count": "$count",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_list_company_relations",
+      "description": "List the objects linked to a company: module_from, object_id_from, module_to and object_id_to per link. Filter by module, for example 2 for persons, 3 for projects, 7 for documents or 20 for orders. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Company id (id of tecart_list_companies)."
+          },
+          "module": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              12,
+              13,
+              14,
+              15,
+              16,
+              18,
+              20,
+              21,
+              22,
+              23,
+              25,
+              26,
+              27,
+              28,
+              29,
+              30,
+              31,
+              33,
+              34,
+              35,
+              36,
+              38,
+              39
+            ],
+            "default": 0,
+            "description": "Module of the linked objects: 0 all (default), 1 contacts, 2 persons, 3 projects, 4 contracts, 5 offers, 6 tickets, 7 documents, 14 invoices, 20 orders."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50,
+            "description": "Entries per page (default 50)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Entries to skip for paging."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contact/{contact_id}/relations/",
+        "queryParams": {
+          "module_filter": "$module",
+          "count": "$count",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_create_company",
+      "description": "Create a company (TecArt contact) with name, address, emails, phone, website, categories, responsible user and VAT id. Returns the new id. Check with tecart_list_companies first to avoid duplicates.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Company name."
+          },
+          "department": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Department."
+          },
+          "street": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Street and number."
+          },
+          "postcode": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Postal code."
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "City."
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Country name."
+          },
+          "iso_country": {
+            "type": "string",
+            "maxLength": 3,
+            "description": "Country code from the CRM country list, e.g. de."
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Main email address."
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Phone number."
+          },
+          "fax": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Fax number."
+          },
+          "website": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Website, e.g. https://www.example.com/."
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories as configured in TecArt, e.g. Kunde or Lieferant."
+          },
+          "branch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Branches (industries) as configured in TecArt."
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Notes on the company."
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Contact type, e.g. business or private."
+          },
+          "user_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Responsible user (id of tecart_list_users)."
+          },
+          "ust_nr": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "VAT id (USt-IdNr)."
+          },
+          "external_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Id of the company in another system."
+          }
+        },
+        "required": [
+          "company"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/",
+        "bodyMapping": {
+          "data": {
+            "company": "$company",
+            "department": "$department",
+            "street": "$street",
+            "postcode": "$postcode",
+            "city": "$city",
+            "country": "$country",
+            "iso_country": "$iso_country",
+            "email": "$email",
+            "phone": "$phone",
+            "fax": "$fax",
+            "website": "$website",
+            "category": "$category",
+            "branch": "$branch",
+            "notes": "$notes",
+            "type": "$type",
+            "user_id": "$user_id",
+            "ust_nr": "$ust_nr",
+            "external_id": "$external_id"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_update_company",
+      "description": "Change fields of a company (TecArt contact): name, address, emails, phone, website, categories, notes, responsible user or VAT id. Pass only the fields to change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Company id (id of tecart_list_companies)."
+          },
+          "company": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Company name."
+          },
+          "department": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Department."
+          },
+          "street": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Street and number."
+          },
+          "postcode": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Postal code."
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "City."
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Country name."
+          },
+          "iso_country": {
+            "type": "string",
+            "maxLength": 3,
+            "description": "Country code from the CRM country list, e.g. de."
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Main email address."
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Phone number."
+          },
+          "fax": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Fax number."
+          },
+          "website": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Website, e.g. https://www.example.com/."
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories as configured in TecArt, e.g. Kunde or Lieferant."
+          },
+          "branch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Branches (industries) as configured in TecArt."
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Notes on the company."
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Contact type, e.g. business or private."
+          },
+          "user_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Responsible user (id of tecart_list_users)."
+          },
+          "ust_nr": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "VAT id (USt-IdNr)."
+          },
+          "external_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Id of the company in another system."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/contact/{contact_id}/",
+        "bodyMapping": {
+          "data": {
+            "company": "$company",
+            "department": "$department",
+            "street": "$street",
+            "postcode": "$postcode",
+            "city": "$city",
+            "country": "$country",
+            "iso_country": "$iso_country",
+            "email": "$email",
+            "phone": "$phone",
+            "fax": "$fax",
+            "website": "$website",
+            "category": "$category",
+            "branch": "$branch",
+            "notes": "$notes",
+            "type": "$type",
+            "user_id": "$user_id",
+            "ust_nr": "$ust_nr",
+            "external_id": "$external_id"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_list_persons",
+      "description": "List or search persons (contact people): id, contact_id (their company), salutation, first_name, last_name, position, street, postcode, city, email, phone, mobile, active and change_time, with pagination. Filter with a TQL condition such as last_name LIKE %Muller%. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tql_condition": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "TecArt Query Language filter on the fields of the answer, e.g. `last_name LIKE %Muller%`. Use % as wildcard with LIKE. Left out: no filter."
+          },
+          "last_change": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only entries changed at or after this moment (UNIX timestamp in seconds). Left out: all."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50,
+            "description": "Entries per page (default 50, TecArt allows up to 1000)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Entries to skip for paging. pagination.total in the answer gives the total."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return, e.g. `id,company,city`. Left out: all fields."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/persons/",
+        "queryParams": {
+          "tql_condition": "$tql_condition",
+          "last_change": "$last_change",
+          "count": "$count",
+          "offset": "$offset",
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_get_person",
+      "description": "Read one person (contact person) by id: company (contact_id), salutation, names, position, birthday, address, emails, phone, mobile, fax, notes and timestamps. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "person_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Person id (id of tecart_list_persons)."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return. Left out: all fields."
+          }
+        },
+        "required": [
+          "person_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/person/{person_id}/",
+        "queryParams": {
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_create_person",
+      "description": "Create a person (contact person), optionally linked to a company with contact_id: salutation, names, position, emails, phones, address and notes. Returns the new id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Company the person belongs to (id of tecart_list_companies)."
+          },
+          "salutation": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Salutation, e.g. Herr or Frau."
+          },
+          "first_name": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Last name."
+          },
+          "position": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Job title or position."
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Main email address."
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Phone number."
+          },
+          "mobile": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Mobile number."
+          },
+          "street": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Street and number."
+          },
+          "postcode": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Postal code."
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "City."
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Country name."
+          },
+          "birthday": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Birthday as UNIX timestamp in seconds."
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Notes on the person."
+          }
+        },
+        "required": [
+          "last_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/person/",
+        "bodyMapping": {
+          "data": {
+            "contact_id": "$contact_id",
+            "salutation": "$salutation",
+            "first_name": "$first_name",
+            "last_name": "$last_name",
+            "position": "$position",
+            "email": "$email",
+            "phone": "$phone",
+            "mobile": "$mobile",
+            "street": "$street",
+            "postcode": "$postcode",
+            "city": "$city",
+            "country": "$country",
+            "birthday": "$birthday",
+            "notes": "$notes"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_update_person",
+      "description": "Change fields of a person (contact person): company link, names, position, emails, phones, address or notes. Pass only the fields to change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "person_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Person id (id of tecart_list_persons)."
+          },
+          "contact_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Company the person belongs to (id of tecart_list_companies)."
+          },
+          "salutation": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Salutation, e.g. Herr or Frau."
+          },
+          "first_name": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Last name."
+          },
+          "position": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Job title or position."
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Main email address."
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Phone number."
+          },
+          "mobile": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Mobile number."
+          },
+          "street": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Street and number."
+          },
+          "postcode": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Postal code."
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "City."
+          },
+          "country": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Country name."
+          },
+          "birthday": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Birthday as UNIX timestamp in seconds."
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Notes on the person."
+          }
+        },
+        "required": [
+          "person_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/person/{person_id}/",
+        "bodyMapping": {
+          "data": {
+            "contact_id": "$contact_id",
+            "salutation": "$salutation",
+            "first_name": "$first_name",
+            "last_name": "$last_name",
+            "position": "$position",
+            "email": "$email",
+            "phone": "$phone",
+            "mobile": "$mobile",
+            "street": "$street",
+            "postcode": "$postcode",
+            "city": "$city",
+            "country": "$country",
+            "birthday": "$birthday",
+            "notes": "$notes"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_list_appointments",
+      "description": "List or search calendar appointments: id, subject, start, stop (UNIX timestamps), user_id (participants), body, location, category, contacts (contact_id:person_id), project_id, full_day, status, done and private, with pagination. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tql_condition": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "TecArt Query Language filter on the fields of the answer, e.g. `subject LIKE %Meeting%`. Use % as wildcard with LIKE. Left out: no filter."
+          },
+          "last_change": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only entries changed at or after this moment (UNIX timestamp in seconds). Left out: all."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50,
+            "description": "Entries per page (default 50, TecArt allows up to 1000)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Entries to skip for paging. pagination.total in the answer gives the total."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return, e.g. `id,company,city`. Left out: all fields."
+          },
+          "include_series": {
+            "type": "boolean",
+            "description": "true: also return the single dates of recurring appointments."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/appointments/",
+        "queryParams": {
+          "tql_condition": "$tql_condition",
+          "last_change": "$last_change",
+          "count": "$count",
+          "offset": "$offset",
+          "response_field_filter": "$fields",
+          "return_series_elements": "$include_series"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_get_appointment",
+      "description": "Read one calendar appointment: subject, start, stop, participants, body, location, categories, linked contacts, project, ticket and order, reminder, status and series data. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "appointment_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Appointment id (id of tecart_list_appointments)."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return. Left out: all fields."
+          }
+        },
+        "required": [
+          "appointment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/appointment/{appointment_id}/",
+        "queryParams": {
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_create_appointment",
+      "description": "Create a calendar appointment with subject, start and stop (UNIX timestamps), participants, location, description, categories and linked companies or persons. Returns the new id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Subject of the appointment."
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Start as UNIX timestamp in seconds."
+          },
+          "stop": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "End as UNIX timestamp in seconds, after start."
+          },
+          "user_id": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Participating users (ids of tecart_list_users). Left out: the API user."
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Description text."
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Meeting place."
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories as configured in TecArt."
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]+(:[0-9]+)?$"
+            },
+            "description": "Linked companies and persons as company id or company_id:person_id, e.g. 35:1."
+          },
+          "project_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Linked project id."
+          },
+          "full_day": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 for an all-day appointment."
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "description": "Calendar status: 0 free, 1 tentative, 2 busy, 3 away."
+          },
+          "private": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 to mark the appointment private."
+          },
+          "done": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 when the appointment is done."
+          },
+          "do_remember": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 to get a reminder."
+          },
+          "remember_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Reminder lead time in seconds, e.g. 900."
+          }
+        },
+        "required": [
+          "subject",
+          "start",
+          "stop"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/appointment/",
+        "bodyMapping": {
+          "data": {
+            "subject": "$subject",
+            "start": "$start",
+            "stop": "$stop",
+            "user_id": "$user_id",
+            "body": "$body",
+            "location": "$location",
+            "category": "$category",
+            "contacts": "$contacts",
+            "project_id": "$project_id",
+            "full_day": "$full_day",
+            "status": "$status",
+            "private": "$private",
+            "done": "$done",
+            "do_remember": "$do_remember",
+            "remember_seconds": "$remember_seconds"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_update_appointment",
+      "description": "Change a calendar appointment: move it, rename it, change participants, location, text, status or mark it done. TecArt needs subject, start and stop on every change; read them with tecart_get_appointment.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "appointment_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Appointment id (id of tecart_list_appointments)."
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Subject of the appointment."
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Start as UNIX timestamp in seconds."
+          },
+          "stop": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "End as UNIX timestamp in seconds, after start."
+          },
+          "user_id": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Participating users (ids of tecart_list_users). Left out: the API user."
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Description text."
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Meeting place."
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories as configured in TecArt."
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]+(:[0-9]+)?$"
+            },
+            "description": "Linked companies and persons as company id or company_id:person_id, e.g. 35:1."
+          },
+          "project_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Linked project id."
+          },
+          "full_day": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 for an all-day appointment."
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "description": "Calendar status: 0 free, 1 tentative, 2 busy, 3 away."
+          },
+          "private": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 to mark the appointment private."
+          },
+          "done": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 when the appointment is done."
+          },
+          "do_remember": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 to get a reminder."
+          },
+          "remember_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Reminder lead time in seconds, e.g. 900."
+          }
+        },
+        "required": [
+          "appointment_id",
+          "subject",
+          "start",
+          "stop"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/appointment/{appointment_id}/",
+        "bodyMapping": {
+          "data": {
+            "subject": "$subject",
+            "start": "$start",
+            "stop": "$stop",
+            "user_id": "$user_id",
+            "body": "$body",
+            "location": "$location",
+            "category": "$category",
+            "contacts": "$contacts",
+            "project_id": "$project_id",
+            "full_day": "$full_day",
+            "status": "$status",
+            "private": "$private",
+            "done": "$done",
+            "do_remember": "$do_remember",
+            "remember_seconds": "$remember_seconds"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_list_tasks",
+      "description": "List or search tasks: id, subject, body, start, stop (UNIX timestamps), user_id (assigned users), responsible user, priority, status, done (percent), project, contacts, category and planned or achieved hours, with pagination. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tql_condition": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "TecArt Query Language filter on the fields of the answer, e.g. `subject LIKE %Angebot%`. Use % as wildcard with LIKE. Left out: no filter."
+          },
+          "last_change": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only entries changed at or after this moment (UNIX timestamp in seconds). Left out: all."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50,
+            "description": "Entries per page (default 50, TecArt allows up to 1000)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Entries to skip for paging. pagination.total in the answer gives the total."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return, e.g. `id,company,city`. Left out: all fields."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tasks/",
+        "queryParams": {
+          "tql_condition": "$tql_condition",
+          "last_change": "$last_change",
+          "count": "$count",
+          "offset": "$offset",
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_get_task",
+      "description": "Read one task: subject, body, start, stop, assigned and responsible users, priority, status, done percent, contacts, project, categories, planned and achieved hours, per-user status and the user log. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Task id (id of tecart_list_tasks)."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return. Left out: all fields."
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/task/{task_id}/",
+        "queryParams": {
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_create_task",
+      "description": "Create a task with subject and assigned users, plus description, start and due date (UNIX timestamps), priority, status, linked companies or persons, project and planned hours. Returns the new id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Subject of the task."
+          },
+          "user_id": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer"
+            },
+            "description": "Assigned users (ids of tecart_list_users)."
+          },
+          "responsible_user_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Responsible user."
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Description shared with all assigned users."
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Start as UNIX timestamp in seconds."
+          },
+          "stop": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Due date as UNIX timestamp in seconds."
+          },
+          "priority": {
+            "type": "integer",
+            "enum": [
+              -1,
+              0,
+              1
+            ],
+            "description": "Priority: -1 low, 0 normal, 1 high."
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "description": "Status: 1 not started, 2 in progress, 3 done, 4 waiting for someone, 5 postponed."
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Percent complete, 0 to 100."
+          },
+          "contact_id": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]+(:[0-9]+)?$"
+            },
+            "description": "Linked companies and persons as company id or company_id:person_id, e.g. 1:5."
+          },
+          "project_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Linked project id."
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories as configured in TecArt."
+          },
+          "planned": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Planned work hours."
+          },
+          "private": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 to mark the task private."
+          }
+        },
+        "required": [
+          "subject",
+          "user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/task/",
+        "bodyMapping": {
+          "data": {
+            "subject": "$subject",
+            "user_id": "$user_id",
+            "responsible_user_id": "$responsible_user_id",
+            "body": "$body",
+            "start": "$start",
+            "stop": "$stop",
+            "priority": "$priority",
+            "status": "$status",
+            "done": "$done",
+            "contact_id": "$contact_id",
+            "project_id": "$project_id",
+            "category": "$category",
+            "planned": "$planned",
+            "private": "$private"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_update_task",
+      "description": "Change a task: status, percent done, priority, due date, assigned users or text. TecArt needs subject and user_id on every change; read them with tecart_get_task.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Task id (id of tecart_list_tasks)."
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Subject of the task."
+          },
+          "user_id": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer"
+            },
+            "description": "Assigned users (ids of tecart_list_users)."
+          },
+          "responsible_user_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Responsible user."
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "Description shared with all assigned users."
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Start as UNIX timestamp in seconds."
+          },
+          "stop": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Due date as UNIX timestamp in seconds."
+          },
+          "priority": {
+            "type": "integer",
+            "enum": [
+              -1,
+              0,
+              1
+            ],
+            "description": "Priority: -1 low, 0 normal, 1 high."
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "description": "Status: 1 not started, 2 in progress, 3 done, 4 waiting for someone, 5 postponed."
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Percent complete, 0 to 100."
+          },
+          "contact_id": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]+(:[0-9]+)?$"
+            },
+            "description": "Linked companies and persons as company id or company_id:person_id, e.g. 1:5."
+          },
+          "project_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Linked project id."
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories as configured in TecArt."
+          },
+          "planned": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Planned work hours."
+          },
+          "private": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 to mark the task private."
+          }
+        },
+        "required": [
+          "task_id",
+          "subject",
+          "user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/task/{task_id}/",
+        "bodyMapping": {
+          "data": {
+            "subject": "$subject",
+            "user_id": "$user_id",
+            "responsible_user_id": "$responsible_user_id",
+            "body": "$body",
+            "start": "$start",
+            "stop": "$stop",
+            "priority": "$priority",
+            "status": "$status",
+            "done": "$done",
+            "contact_id": "$contact_id",
+            "project_id": "$project_id",
+            "category": "$category",
+            "planned": "$planned",
+            "private": "$private"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_add_task_comment",
+      "description": "Add a comment to a task, shown in its comment history with the API user as author.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Task id (id of tecart_list_tasks)."
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000,
+            "description": "Comment text."
+          }
+        },
+        "required": [
+          "task_id",
+          "comment"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/task/{task_id}/usercomment/",
+        "bodyMapping": {
+          "data": {
+            "comment": "$comment"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_list_notes",
+      "description": "List or search notes: id, subject, note_text, date, contact_id (company_id:person_id), project_id, user_id, category and private, with pagination. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tql_condition": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "TecArt Query Language filter on the fields of the answer, e.g. `subject LIKE %Telefonat%`. Use % as wildcard with LIKE. Left out: no filter."
+          },
+          "last_change": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only entries changed at or after this moment (UNIX timestamp in seconds). Left out: all."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50,
+            "description": "Entries per page (default 50, TecArt allows up to 1000)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Entries to skip for paging. pagination.total in the answer gives the total."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return, e.g. `id,company,city`. Left out: all fields."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/notes/",
+        "queryParams": {
+          "tql_condition": "$tql_condition",
+          "last_change": "$last_change",
+          "count": "$count",
+          "offset": "$offset",
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_get_note",
+      "description": "Read one note: subject, note_text, date, linked companies and persons, project, ticket and order, users, categories and reminder. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "note_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Note id (id of tecart_list_notes)."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return. Left out: all fields."
+          }
+        },
+        "required": [
+          "note_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/note/{note_id}/",
+        "queryParams": {
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_create_note",
+      "description": "Create a note, for example a call summary, linked to companies or persons and optionally a project. Returns the new id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Subject of the note."
+          },
+          "note_text": {
+            "type": "string",
+            "maxLength": 20000,
+            "description": "Text of the note."
+          },
+          "contact_id": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]+(:[0-9]+)?$"
+            },
+            "description": "Linked companies and persons as company id or company_id:person_id, e.g. 1:5."
+          },
+          "project_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Linked project id."
+          },
+          "user_id": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Users the note belongs to (ids of tecart_list_users)."
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Categories as configured in TecArt."
+          },
+          "date": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Date of the note as UNIX timestamp in seconds. Left out: now."
+          },
+          "private": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "1 to mark the note private."
+          }
+        },
+        "required": [
+          "subject"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/note/",
+        "bodyMapping": {
+          "data": {
+            "subject": "$subject",
+            "note_text": "$note_text",
+            "contact_id": "$contact_id",
+            "project_id": "$project_id",
+            "user_id": "$user_id",
+            "category": "$category",
+            "date": "$date",
+            "private": "$private"
+          }
+        }
+      }
+    },
+    {
+      "name": "tecart_get_mail_folder",
+      "description": "Get the id of one of your own mail folders: Inbox, Drafts, Sent, Junk, Trash or the root folder. Use the id as tree_id in tecart_list_emails. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "default": 1,
+            "description": "Folder: 1 Inbox (default), 2 Drafts, 3 Sent, 4 Junk, 5 Trash, 6 root."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/email_tree/folder_user/",
+        "queryParams": {
+          "email_foldertype": "$folder"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_list_mail_folders",
+      "description": "List the subfolders of a mail folder: id, parent_id, name, unread_count, is_imap, module_id and object_id. Use 0 for the top level. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "folder_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Folder id from tecart_get_mail_folder, or 0 for the top level."
+          }
+        },
+        "required": [
+          "folder_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/email_tree/{folder_id}/"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_list_emails",
+      "description": "List the emails in a mail folder: id, subject, from, to, cc, date, received, was_read, priority, flag, done and size, with pagination. Bodies and attachments are left out; read one email with tecart_get_email. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tree_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Mail folder id (from tecart_get_mail_folder or tecart_list_mail_folders)."
+          },
+          "include_subfolders": {
+            "type": "boolean",
+            "description": "true: also list emails in subfolders."
+          },
+          "last_change": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only emails changed at or after this moment (UNIX timestamp in seconds)."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 25,
+            "description": "Emails per page (default 25)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Emails to skip for paging."
+          }
+        },
+        "required": [
+          "tree_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/emails/",
+        "queryParams": {
+          "tree_id": "$tree_id",
+          "recursive": "$include_subfolders",
+          "last_change": "$last_change",
+          "count": "$count",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "responseMapping": {
+        "transform": {
+          "exclude": [
+            "data[*].source",
+            "data[*].html",
+            "data[*].text",
+            "data[*].attachments"
+          ]
+        }
+      }
+    },
+    {
+      "name": "tecart_get_email",
+      "description": "Read one email: subject, from, to, cc, bcc, date, read status, the text and HTML body (base64-encoded, decode before reading) and attachment names, types and sizes. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "email_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Email id (id of tecart_list_emails)."
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "true for an email in a shared (common) folder."
+          },
+          "attachment_metadata_only": {
+            "type": "boolean",
+            "default": true,
+            "description": "true (default): attachments without their content."
+          }
+        },
+        "required": [
+          "email_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/email/{email_id}/",
+        "queryParams": {
+          "common": "$shared",
+          "only_attachment_metadata": "$attachment_metadata_only"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "responseMapping": {
+        "transform": {
+          "exclude": [
+            "data.source"
+          ]
+        }
+      }
+    },
+    {
+      "name": "tecart_list_documents",
+      "description": "List or search documents in the TecArt document store: path, title, keywords, description and category, with pagination. Filter with a TQL condition such as filename LIKE %pdf%. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tql_condition": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "TecArt Query Language filter on the fields of the answer, e.g. `filename LIKE %pdf%`. Use % as wildcard with LIKE. Left out: no filter."
+          },
+          "last_change": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only entries changed at or after this moment (UNIX timestamp in seconds). Left out: all."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50,
+            "description": "Entries per page (default 50, TecArt allows up to 1000)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Entries to skip for paging. pagination.total in the answer gives the total."
+          },
+          "fields": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Comma-separated fields to return, e.g. `id,company,city`. Left out: all fields."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/documents/",
+        "queryParams": {
+          "tql_condition": "$tql_condition",
+          "last_change": "$last_change",
+          "count": "$count",
+          "offset": "$offset",
+          "response_field_filter": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_get_document_info",
+      "description": "Read the details of one document or folder by path: filename, mime_type, file_size, version, title, keywords, description, category, contact_id, project_id, is_directory and change times. Metadata only. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Path of the document, as returned by tecart_list_documents or tecart_list_document_folder."
+          },
+          "module": {
+            "type": "string",
+            "maxLength": 50,
+            "default": "common",
+            "description": "Module the document belongs to; common (default) for the general document store."
+          },
+          "object_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Object id when the document is filed on a record, e.g. a company id."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/document/",
+        "queryParams": {
+          "path": "$path",
+          "module": "$module",
+          "oid": "$object_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_list_document_folder",
+      "description": "List the files and subfolders below a folder of the document store. Use module common and path / for the top level. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "default": "/",
+            "description": "Folder path, / for the top level."
+          },
+          "module": {
+            "type": "string",
+            "maxLength": 50,
+            "default": "common",
+            "description": "Module of the folder tree; common (default) for the general document store."
+          },
+          "object_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Object id when the folder belongs to a record, e.g. a company id."
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "true: include all levels below. Can be large."
+          }
+        },
+        "required": [
+          "path",
+          "module"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/document/tree/",
+        "queryParams": {
+          "module": "$module",
+          "path": "$path",
+          "object_id": "$object_id",
+          "recursive": "$recursive"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tecart_list_users",
+      "description": "List the TecArt users: id and name. Their ids are the user_id values of appointments, tasks, notes and companies. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "only_active": {
+            "type": "boolean",
+            "default": true,
+            "description": "true (default): only active users."
+          },
+          "include_hidden": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: also system users."
+          },
+          "include_externals": {
+            "type": "boolean",
+            "description": "false: leave out external users. TecArt default: included."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 200,
+            "description": "Users per page (default 200)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Users to skip for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/users/",
+        "queryParams": {
+          "only_active": "$only_active",
+          "include_hidden": "$include_hidden",
+          "include_externals": "$include_externals",
+          "count": "$count",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

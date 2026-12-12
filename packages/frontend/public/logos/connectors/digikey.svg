@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="DigiKey connector">
+  <rect width="128" height="128" rx="24" fill="#CC0000"/>
+  <path fill="#fff" fill-rule="evenodd" d="M20 36h18c16 0 26 11 26 28s-10 28-26 28H20Zm12 11v34h5c9 0 15-6 15-17s-6-17-15-17Z"/>
+  <path fill="#fff" d="M70 36h12v23l18-23h14L93 62l22 30h-14L82 66v26H70Z"/>
+</svg>

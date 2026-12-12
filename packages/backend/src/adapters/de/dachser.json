@@ -1,0 +1,672 @@
+{
+  "slug": "dachser",
+  "name": "DACHSER",
+  "aliases": [
+    "DACHSER API",
+    "Dachser Track and Trace",
+    "DACHSER eLogistics"
+  ],
+  "description": "DACHSER Business Integration APIs for shippers: shipment status and full status history (Track and Trace), proof of delivery documents, invoiced freight costs, freight quotations, routing codes, and for contract logistics customers warehouse order status, delivery notes, inbound documents and stock. Lists forwarding orders and transfer lists. API key.",
+  "instructions": "## DACHSER\nThis connector calls the **DACHSER Business Integration APIs** (`https://api-gateway.dachser.com/rest/v2`) of the logistics provider DACHSER: Track and Trace for road shipments (current status and full history), digitised proofs of delivery, invoiced freight costs, freight quotations, routing codes, and for contract logistics (warehouse) customers the status of delivery orders, delivery notes, inbound documents and stock. It also lists forwarding orders created through the transportorder API and their transfer lists.\n\n**Setup (DACHSER customer, about 5 minutes for a test token)**\n1. Open the DACHSER API Portal at https://api-portal.dachser.com and sign in with your DACHSER (eLogistics) customer login.\n2. For a first test, open **Getting started** and generate a **test token** in the token generator. For production use, click **Request APIs**, pick the APIs you need (for example shipmentstatus, shipmenthistory, pod, freightcosts) and send the subscription request; DACHSER approves it and sends the token by e-mail. The POD API has a free plan and a full plan (the full plan needs an agreement with your DACHSER branch); transportorder needs a subscription request even for testing.\n3. Paste the token into `DACHSER_API_KEY`. It is sent as the `X-API-Key` header.\n4. Install the connector and look up a real shipment with `dachser_get_shipment_status`. The setup check calls it with a test number that matches no shipment: DACHSER then answers 422 (nothing found), which means the token was accepted; 401 means it was refused.\n\n**One token, several APIs**: every API is subscribed separately. A call to an API the token is not subscribed to answers 401 although the token works for others. Warehouse tools (`dachser_get_delivery_order_status`, `dachser_get_delivery_notes`, `dachser_get_incoming_goods_documents`, `dachser_get_stock`) are only for contract logistics customers; `dachser_get_routing` only for customers with an EDI connection.\n\n**Where to start**\n- Where is my shipment: `dachser_get_shipment_status` with any number you have: the DACHSER consignment number, your order number, a delivery note or purchase order number, an SSCC from the pallet label, a house bill of lading or air waybill, a container, invoice, batch or packing list number. `customer_id` narrows the search when your token covers several DACHSER customer numbers.\n- What happened: `dachser_get_shipment_history` returns every event; `statusSequence` 1 is the current one, higher numbers are older.\n- Delivered, with signature: `dachser_get_proof_of_delivery` returns the scanned POD documents as Base64 (`fileContentBase64`, usually PDF). The free POD plan allows only 30 calls a day: call it only when the user wants the document.\n- Costs: `dachser_get_freight_costs` for what DACHSER invoiced for a consignment (net, excluding VAT); `dachser_calculate_quotation` to price a planned road transport before booking. The quotation is calculated, not booked or saved.\n- Warehouse: `dachser_get_delivery_order_status` (current status of outbound orders, last 90 days), `dachser_get_delivery_notes` and `dachser_get_incoming_goods_documents` (documents as Base64 PDF), `dachser_get_stock` (available, reserved and blocked quantities per article).\n- Forwarding orders: `dachser_list_transport_orders`, `dachser_list_transport_orders_by_basket` (imported, labelled or sent) and `dachser_get_transfer_lists` for the handover lists of a transport date.\n- Routing code for labels: `dachser_get_routing`.\n\n**Reading the data**\n- Shipment answers hold `shipments`: each with `id` (DACHSER shipment id), `shipmentDate`, `consignor`, `consignee`, `shipmentWeight` (KG), `ssccs`, `references` (each with a code from the DACHSER code list, e.g. 100 customer order number, and its value), `status` events and `deliveryDate`. Partial deliveries are listed in `addonShipments`.\n- A status event has `event.code` (e.g. Z delivered), `event.extendedCode`, `event.description`, `reason` (code and text, e.g. why a delivery failed), `statusDate` (local time of the event, without time zone), `eventSetter` (the DACHSER branch, 3 digits, or partner), `texts` and `signorOfTheProofOfDelivery`. `language` translates the descriptions (en-US, de-DE, fr-FR and others).\n- Tracking and POD cover the last 180 days, freight costs 365 days, delivery order status 90 days, delivery notes 400 days. At most 50 shipments match one tracking number; the answer then has HTTP 206 and only the first 50.\n- Codes for events, reasons, references, products, terms and packaging are in the DACHSER API code list (Excel), linked from the API Library: https://api-portal.dachser.com/bi.b2b.portal/api/library\n- Collection orders are not covered by tracking.\n\n**Limits and errors**: each API has its own per-token limits, for example tracking 5 calls per second and 2,000 per day, freight costs 1,000 per day, quotation 500 per day, warehouse APIs 1 call per second and 1,000 per day, POD 3 per minute and 30 per day on the free plan. Over the limit DACHSER answers 429. 401 means a wrong token or no subscription to that API. 422 means nothing was found for the search. 400 names a wrong parameter in `message` and `details`. 500 is a DACHSER-side problem: contact your DACHSER branch if it persists.\n\n**Not covered**: creating, sending or deleting forwarding orders, label printing and SSCC number ranges (EDI add-ons). These change real orders or consume numbers and stay in your ERP, EDI or eLogistics.\n",
+  "region": "de",
+  "category": "logistics",
+  "icon": "dachser",
+  "docsUrl": "https://api-portal.dachser.com/bi.b2b.portal/api/library",
+  "prerequisites": "A DACHSER customer account and an API token from the DACHSER API Portal (api-portal.dachser.com): a test token from the token generator, or a production token after DACHSER approves your subscription request. Each API (shipmentstatus, shipmenthistory, pod and so on) must be subscribed for the token; warehouse APIs are for contract logistics customers, routing for EDI customers.",
+  "requiredEnvVars": [
+    "DACHSER_API_KEY"
+  ],
+  "envVarMeta": {
+    "DACHSER_API_KEY": {
+      "label": "API token",
+      "kind": "credential",
+      "secret": true,
+      "help": "DACHSER API Portal, Getting started: generate a test token, or Request APIs for a production subscription; DACHSER sends the token by e-mail after approval. It is sent as the X-API-Key header.",
+      "link": "https://api-portal.dachser.com/bi.b2b.portal/api/getting-started",
+      "pattern": "^\\S{16,200}$",
+      "patternMessage": "Paste the API token without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "DACHSER refused the API token for this API: the token is wrong or expired, or it is not subscribed to this API (each API needs its own subscription). Check the token and your subscriptions in the DACHSER API Portal.",
+    "400": "DACHSER refused the parameters: a value or a combination does not match the API (for example a date not written YYYY-MM-DD). The answer names the problem in message and details.",
+    "422": "The token works, but DACHSER found nothing for this search: no shipment or document for that number in the period the API covers (180 days for tracking and POD, 365 for freight costs).",
+    "rate_limited": "The per-token rate or daily limit of this DACHSER API is used up (for example 5 calls per second and 2,000 per day for tracking, 30 per day for POD on the free plan). The X-Rate-Limit headers tell when it resets; wait and try again."
+  },
+  "probe": {
+    "tool": "dachser_get_shipment_status",
+    "params": {
+      "tracking_number": "0000000000"
+    },
+    "passStatuses": [422]
+  },
+  "connector": {
+    "name": "DACHSER Business Integration APIs",
+    "type": "REST",
+    "baseUrl": "https://api-gateway.dachser.com",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "X-API-Key",
+      "apiKey": "{{DACHSER_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    }
+  },
+  "tools": [
+    {
+      "name": "dachser_get_shipment_status",
+      "description": "Get the current transport status of DACHSER road shipments (Track and Trace): per shipment the DACHSER id, shipment date, consignor, consignee, weight, SSCCs, references, the latest status event (code, description, date, branch, reason, proof-of-delivery signer) and the delivery date. Up to 50 shipments match one number; shipments of the last 180 days. Limits per token: 5 calls per second, 2,000 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_number": {
+            "type": "string",
+            "description": "What to search by: the DACHSER consignment number, your customer order number, delivery note number, purchase order number, an SSCC (barcode), house bill of lading, house air waybill, container, invoice, batch or packing list number."
+          },
+          "customer_id": {
+            "type": "string",
+            "description": "Only shipments of these DACHSER customer numbers (8 digits), comma-separated. Leave out to search all customer numbers of the token."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the status and service descriptions, e.g. en-US, de-DE or fr-FR. Default English.",
+            "default": "en-US"
+          }
+        },
+        "required": [
+          "tracking_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/shipmentstatus",
+        "queryParams": {
+          "tracking-number": "$tracking_number",
+          "customer-id": "$customer_id"
+        },
+        "headers": {
+          "Accept-Language": "${language}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_get_shipment_history",
+      "description": "Get every status event of DACHSER road shipments, newest first (statusSequence 1 is the current one): event code and description, extended code, reason, date and time, the branch or partner that set it, texts, POD signer and the SSCCs concerned, plus add-on shipments of a partial delivery. Same search numbers as the status; up to 50 shipments, last 180 days. Limits per token: 5 calls per second, 2,000 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_number": {
+            "type": "string",
+            "description": "What to search by: the DACHSER consignment number, your customer order number, delivery note number, purchase order number, an SSCC (barcode), house bill of lading, house air waybill, container, invoice, batch or packing list number."
+          },
+          "customer_id": {
+            "type": "string",
+            "description": "Only shipments of these DACHSER customer numbers (8 digits), comma-separated. Leave out to search all customer numbers of the token."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the status and service descriptions, e.g. en-US, de-DE or fr-FR. Default English.",
+            "default": "en-US"
+          }
+        },
+        "required": [
+          "tracking_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/shipmenthistory",
+        "queryParams": {
+          "tracking-number": "$tracking_number",
+          "customer-id": "$customer_id"
+        },
+        "headers": {
+          "Accept-Language": "${language}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_get_proof_of_delivery",
+      "description": "Get the digitised proof of delivery of a delivered shipment: per shipment the DACHSER id, date, references and the documents (fileName, contentType, timestamp and the file as Base64 in fileContentBase64, usually a PDF or image of the signed delivery note). Search by consignment, customer order, delivery note or purchase order number or SSCC; last 180 days. The free plan allows only 3 calls per minute and 30 per day; the full plan 1 per second and 1,000 per day. The answer can be large: call it when the user wants the document.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_number": {
+            "type": "string",
+            "description": "Consignment number, customer order number, delivery note number, purchase order number or SSCC of the shipment."
+          }
+        },
+        "required": [
+          "tracking_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/pods",
+        "queryParams": {
+          "tracking-number": "$tracking_number"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_get_freight_costs",
+      "description": "Get the net freight costs DACHSER invoiced for one consignment: invoice number, position and date, chargeable weight, total amount (excluding VAT, with currency) and the costs per service type, plus the shipment's weight, volume, loading metres, consignor, consignee and references. Shipments of the last 365 days; no result when a consignment is split over several invoices. Limits per token: 5 calls per second, 1,000 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_number": {
+            "type": "string",
+            "description": "Consignment number, customer order number, delivery note number or purchase order number."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the status and service descriptions, e.g. en-US, de-DE or fr-FR. Default English.",
+            "default": "en-US"
+          }
+        },
+        "required": [
+          "tracking_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/freightcosts",
+        "queryParams": {
+          "tracking-number": "$tracking_number"
+        },
+        "headers": {
+          "Accept-Language": "${language}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_calculate_quotation",
+      "description": "Calculate the freight costs of a planned DACHSER road transport order before booking it, from your tariff (or DACHSER standard conditions): total amount and costs per service type, excluding VAT, with remarks. Nothing is booked and the quotation is not saved. The final invoice can differ when the real shipment differs (weight, measures). Limits per token: 3 calls per second, 500 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "transport_order": {
+            "type": "object",
+            "description": "The transport order to price, in DACHSER's field names. Required: transportDate (YYYY-MM-DD pick-up date), division (T European Logistics, F Food Logistics), product (e.g. Y), term (incoterm code, e.g. 031), consignee with addressInformation (postalCode, countryCode, optional city and streets). Usually also consignor.id (your DACHSER customer number) and transportOrderLines: quantity, packaging (e.g. EU for euro pallet), weight (weight, unit KG), loadingMetre, measure (length, width, height, unit CM). Optional transportOptions (deliveryTailLift, selfCollector, frostProtected, fixedDate), goodsValueInsurance (amount, currency), references (code, value), dangerousGoodsCode (D, E or L). Codes are in the DACHSER API code list.",
+            "properties": {
+              "transportDate": {
+                "type": "string",
+                "description": "Pick-up date, YYYY-MM-DD."
+              },
+              "division": {
+                "type": "string",
+                "enum": [
+                  "T",
+                  "F"
+                ],
+                "description": "T European Logistics (general cargo), F Food Logistics."
+              },
+              "product": {
+                "type": "string",
+                "description": "DACHSER product code, e.g. Y."
+              },
+              "term": {
+                "type": "string",
+                "description": "Term of delivery code, e.g. 031."
+              },
+              "consignee": {
+                "type": "object",
+                "description": "Receiver: addressInformation with postalCode and countryCode (ISO 2 letters), optional names, city and streets."
+              }
+            },
+            "required": [
+              "transportDate",
+              "division",
+              "product",
+              "term",
+              "consignee"
+            ]
+          },
+          "logistics_type": {
+            "type": "string",
+            "description": "D distribution (you ship to the consignee, default) or P procurement (collection from a supplier).",
+            "enum": [
+              "D",
+              "P"
+            ],
+            "default": "D"
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the status and service descriptions, e.g. en-US, de-DE or fr-FR. Default English.",
+            "default": "en-US"
+          }
+        },
+        "required": [
+          "transport_order"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/rest/v2/quotations",
+        "bodyMapping": {
+          "logisticsType": "$logistics_type",
+          "transportOrder": "$transport_order"
+        },
+        "headers": {
+          "Accept-Language": "${language}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "dachser_get_delivery_order_status",
+      "description": "For contract logistics (warehouse) customers: the current status of warehouse delivery orders, by reference, purchase order number, order date or date and status: DACHSER order id, order and delivery dates, warehouse, principal, consignee, references and the current status event. Only the current status, orders of the last 90 days, at most 500 per answer. Give at least one search value. Limits per token: 5 calls per second, 1,000 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reference_number1": {
+            "type": "string",
+            "description": "First order reference (usually your order number)."
+          },
+          "reference_number2": {
+            "type": "string",
+            "description": "Second order reference."
+          },
+          "reference_number3": {
+            "type": "string",
+            "description": "Third order reference."
+          },
+          "purchase_order_number": {
+            "type": "string",
+            "description": "Purchase order number."
+          },
+          "delivery_order_date": {
+            "type": "string",
+            "description": "Order date, YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "event_code": {
+            "type": "string",
+            "description": "Only orders whose current status has this event code (DACHSER API code list); combine with delivery_order_date."
+          },
+          "customer_id": {
+            "type": "string",
+            "description": "Your DACHSER customer number (8 digits), when the token covers several."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the status and service descriptions, e.g. en-US, de-DE or fr-FR. Default English.",
+            "default": "en-US"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/deliveryorderstatus",
+        "queryParams": {
+          "reference-number1": "$reference_number1",
+          "reference-number2": "$reference_number2",
+          "reference-number3": "$reference_number3",
+          "purchase-order-number": "$purchase_order_number",
+          "delivery-order-date": "$delivery_order_date",
+          "event-code": "$event_code",
+          "customer-id": "$customer_id"
+        },
+        "headers": {
+          "Accept-Language": "${language}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_get_delivery_notes",
+      "description": "For contract logistics customers: the digitised delivery notes DACHSER's warehouse system printed for delivery orders, by reference, purchase order number or order date. Per order the DACHSER id, references and documents (fileName, timestamp, the PDF as Base64 in fileContentBase64). First 50 documents, last 400 days. Give at least one search value. Limits per token: 1 call per second, 1,000 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reference_number1": {
+            "type": "string",
+            "description": "First order reference."
+          },
+          "reference_number2": {
+            "type": "string",
+            "description": "Second order reference."
+          },
+          "reference_number3": {
+            "type": "string",
+            "description": "Third order reference."
+          },
+          "purchase_order_number": {
+            "type": "string",
+            "description": "Purchase order number."
+          },
+          "delivery_order_date": {
+            "type": "string",
+            "description": "Order date, YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the status and service descriptions, e.g. en-US, de-DE or fr-FR. Default English.",
+            "default": "en-US"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/deliverynotes",
+        "queryParams": {
+          "reference-number1": "$reference_number1",
+          "reference-number2": "$reference_number2",
+          "reference-number3": "$reference_number3",
+          "purchase-order-number": "$purchase_order_number",
+          "delivery-order-date": "$delivery_order_date"
+        },
+        "headers": {
+          "Accept-Language": "${language}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_get_incoming_goods_documents",
+      "description": "For contract logistics customers: the digitised documents of a warehouse inbound (supplier delivery notes and related papers), by incoming goods number, order number, supplier, supplier reference, branch or date. Per inbound the DACHSER id, references and documents (fileName, contentType, timestamp, the file as Base64 in fileContentBase64). First 100 documents, last 180 days. Limits per token: 1 call per second, 1,000 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "incoming_goods_number": {
+            "type": "string",
+            "description": "DACHSER incoming goods number."
+          },
+          "order_number": {
+            "type": "string",
+            "description": "Your purchase order number of the inbound."
+          },
+          "supplier_number": {
+            "type": "string",
+            "description": "Supplier number."
+          },
+          "supplier_reference_number1": {
+            "type": "string",
+            "description": "First supplier reference (e.g. the supplier's delivery note number)."
+          },
+          "supplier_reference_number2": {
+            "type": "string",
+            "description": "Second supplier reference."
+          },
+          "branch_number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999,
+            "description": "DACHSER warehouse branch number (3 digits)."
+          },
+          "date": {
+            "type": "string",
+            "description": "Date of the inbound, YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/incominggoodsdocuments",
+        "queryParams": {
+          "incoming-goods-number": "$incoming_goods_number",
+          "order-number": "$order_number",
+          "supplier-number": "$supplier_number",
+          "supplier-reference-number1": "$supplier_reference_number1",
+          "supplier-reference-number2": "$supplier_reference_number2",
+          "branch-number": "$branch_number",
+          "date": "$date"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_get_stock",
+      "description": "For contract logistics customers: current warehouse stock per article at the moment of the call: warehouse, storage customer, article number and variant, and inventories with unit type, total, available, reserved and blocked quantity, plus specific stocks by lot, blocking reason, classification, best-before date and SSCC. Filter by article, variant, lot, classification, blocking reason, best-before date, customer or warehouse. Limits per token: 1 call per second, 1,000 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "article_number": {
+            "type": "string",
+            "description": "Article number (up to 18 characters)."
+          },
+          "product_variant": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999,
+            "description": "Product variant (3 digits)."
+          },
+          "lot": {
+            "type": "string",
+            "description": "Lot number (up to 20 characters)."
+          },
+          "variable_classification": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999,
+            "description": "Variable classification (3 digits)."
+          },
+          "blocking_reason": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999,
+            "description": "Blocking reason (3 digits)."
+          },
+          "best_before_date": {
+            "type": "string",
+            "description": "Best-before date, YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "customer_id": {
+            "type": "string",
+            "description": "Your DACHSER customer number (8 digits)."
+          },
+          "branch_id": {
+            "type": "string",
+            "description": "DACHSER warehouse number (3 digits)."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the status and service descriptions, e.g. en-US, de-DE or fr-FR. Default English.",
+            "default": "en-US"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/stocks",
+        "queryParams": {
+          "article-number": "$article_number",
+          "product-variant": "$product_variant",
+          "lot": "$lot",
+          "variable-classification": "$variable_classification",
+          "blocking-reason": "$blocking_reason",
+          "best-before-date": "$best_before_date",
+          "customer-id": "$customer_id",
+          "branch-id": "$branch_id"
+        },
+        "headers": {
+          "Accept-Language": "${language}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_get_routing",
+      "description": "Get the DACHSER routing for a consignee address: the four-digit long-distance relation code (LDR) and consignee country code, which go on the label of pallets sent through the DACHSER Eurohubs. Needs the dispatch branch, the consignee country and postcode. Only for customers with an EDI connection to DACHSER. Limits per token: 3 calls per second, 1,000 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999,
+            "description": "DACHSER dispatch branch number (up to 3 digits)."
+          },
+          "country_code": {
+            "type": "string",
+            "description": "Consignee country, ISO 3166 two letters, e.g. DE.",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "postal_code": {
+            "type": "string",
+            "description": "Consignee postcode."
+          },
+          "division": {
+            "type": "string",
+            "description": "T industrial goods (default) or F food.",
+            "enum": [
+              "T",
+              "F"
+            ]
+          }
+        },
+        "required": [
+          "branch_id",
+          "country_code",
+          "postal_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/routings",
+        "queryParams": {
+          "branch-id": "$branch_id",
+          "country-code": "$country_code",
+          "postal-code": "$postal_code",
+          "division": "$division"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_list_transport_orders",
+      "description": "List the forwarding orders created through the DACHSER transportorder API: id, state (imported, labelled or sent), transport date, weight, forwarder, consignor, consignee, references, label quantity and links. Optional transport date window. Needs a transportorder subscription. Limits per token: 5 calls per second, 1,000 per day.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "description": "Only orders from this transport date, YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Only orders up to this transport date, YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/transportorders",
+        "queryParams": {
+          "date-from": "$date_from",
+          "date-to": "$date_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_list_transport_orders_by_basket",
+      "description": "List the forwarding orders in one state (basket): imported (editable in eLogistics, no labels yet), labelled (labels printed) or sent (handed to DACHSER). Same fields as dachser_list_transport_orders, with an optional transport date window.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "basket": {
+            "type": "string",
+            "description": "imported, labelled or sent.",
+            "enum": [
+              "imported",
+              "labelled",
+              "sent"
+            ]
+          },
+          "date_from": {
+            "type": "string",
+            "description": "Only orders from this transport date, YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Only orders up to this transport date, YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "basket"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/transportorders/{basket}",
+        "queryParams": {
+          "date-from": "$date_from",
+          "date-to": "$date_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dachser_get_transfer_lists",
+      "description": "Get the transfer lists (handover lists of the shipments for the driver) of one transport date, per consolidator: the consolidator and the list documents as Base64 PDF. Needs a transportorder subscription. Large answer: call it when the user wants the document.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_date": {
+            "type": "string",
+            "description": "Transport date of the orders, YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the status and service descriptions, e.g. en-US, de-DE or fr-FR. Default English.",
+            "default": "en-US"
+          }
+        },
+        "required": [
+          "order_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rest/v2/transferlists/{order_date}",
+        "headers": {
+          "Accept-Language": "${language}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

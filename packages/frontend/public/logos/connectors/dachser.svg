@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="DACHSER connector">
+  <rect width="128" height="128" rx="24" fill="#00559F"/>
+  <path d="M36 28h27c22 0 37 14 37 36s-15 36-37 36H36Zm15 13v46h11c14 0 22-9 22-23s-8-23-22-23Z" fill="#fff"/>
+  <rect x="36" y="106" width="56" height="6" rx="3" fill="#FFD500"/>
+</svg>

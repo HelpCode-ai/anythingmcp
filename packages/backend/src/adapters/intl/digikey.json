@@ -1,0 +1,891 @@
+{
+  "slug": "digikey",
+  "name": "DigiKey",
+  "aliases": [
+    "Digi-Key",
+    "DigiKey Electronics",
+    "Digi-Key Electronics"
+  ],
+  "description": "DigiKey Product Information API v4 for electronic components: keyword and part number search, product details with specs, stock, price breaks and MyPricing, price for a quantity, Digi-Reel pricing, substitutes, recommended and associated products, alternate packaging, datasheets and media, categories and manufacturers. Read-only, client ID and secret.",
+  "instructions": "## DigiKey\nThis connector calls the **DigiKey Product Information API v4** (`https://api.digikey.com/products/v4`) of DigiKey, the electronic components distributor: keyword and part number search, full product details with technical parameters, stock, price breaks and your contract prices (MyPricing), the price of a given quantity, Digi-Reel pricing, substitutes, recommended and associated products, alternate packaging, datasheets and other media, categories and manufacturers. It only reads the catalog: ordering, quotes and order status are not part of it.\n\n**Setup (about 5 minutes)**\n1. Sign in at https://developer.digikey.com (register a free developer account if needed). Create an **Organization** or ask to be added to your company's; production apps belong to an organization.\n2. Click **Organizations** in the top bar, then under **Operations** choose **Production Apps** and **Create Production App**. Give it a name (e.g. AnythingMCP), tick the product **Product Information V4** and click **Add production app**. If the form asks for an OAuth callback URL, any `https://` address works (for example `https://localhost`): this connector does not use it.\n3. Click the app name and copy the **Client ID** into `DIGIKEY_CLIENT_ID` and the **Client Secret** into `DIGIKEY_CLIENT_SECRET`.\n4. Optional: `DIGIKEY_LOCALE_SITE` (e.g. DE, UK, US), `DIGIKEY_LOCALE_CURRENCY` (e.g. EUR) and `DIGIKEY_LOCALE_LANGUAGE` set the DigiKey site, currency and language for every call. Without them DigiKey answers for the US site in USD and English.\n5. Optional: `DIGIKEY_ACCOUNT_ID` (your DigiKey customer account number, shown under My Account on digikey.com) makes the pricing tools return your MyPricing contract prices next to the list prices.\n\n**Authentication**: OAuth 2.0 client credentials (DigiKey calls it 2-legged). The connector exchanges the client ID and secret for a bearer token at `https://api.digikey.com/v1/oauth2/token`, renews it on its own (tokens last about 10 minutes) and sends the client ID in the `X-DIGIKEY-Client-Id` header on every call. A sandbox app (`sandbox-api.digikey.com`) does not work here; create a Production App.\n\n**Where to start**\n- Find a part: `digikey_search_products` with keywords or a part number, then `digikey_get_product` with the DigiKey product number of the match for specs, stock and every price break.\n- Price questions: `digikey_get_price_for_quantity` (price of N pieces for each packaging), `digikey_get_product_pricing` (price breaks and stock, also for partial part numbers), `digikey_get_digireel_pricing` (custom reels, with the reeling fee).\n- Obsolete or out of stock: `digikey_list_substitutions`, then `digikey_list_alternate_packaging` for other packagings of the same part.\n- Related parts and documents: `digikey_list_recommended_products`, `digikey_list_associations`, `digikey_list_product_media` (datasheet and CAD links).\n- Narrow a search: `digikey_list_categories` and `digikey_get_category` give category ids, `digikey_list_manufacturers` manufacturer ids, for the filters of `digikey_search_products`.\n\n**Reading the data**\n- A DigiKey product number (e.g. 296-1395-1-ND) names one part in one packaging; the manufacturer part number (e.g. LM358DR) can match several packagings or manufacturers. Prefer the DigiKey number for details and pricing.\n- `StandardPricing` lists price breaks as BreakQuantity, UnitPrice and TotalPrice in the currency shown in `SearchLocaleUsed`. `MyPricing` appears only for an account with contract prices and needs `DIGIKEY_ACCOUNT_ID`.\n- `QuantityAvailable` is DigiKey's own stock; `ManufacturerPublicQuantity` and `ManufacturerLeadWeeks` describe factory stock and lead time. Marketplace products ship from third-party suppliers and may carry their own shipping fee.\n- `site` and `currency` on a tool override the connector's defaults for one call; a currency the site does not support falls back to the site's main currency.\n\n**Limits and errors**: DigiKey allows about 120 calls a minute and 1,000 calls a day per app for Product Information (higher limits on request); the 1001st call of the day answers `429` until midnight Central Time. Keyword search returns at most 50 products per call. `401` means a wrong or revoked client ID or secret, `403` an app without the Product Information V4 product, `404` a product number DigiKey does not know.\n",
+  "region": "intl",
+  "category": "e-commerce",
+  "icon": "digikey",
+  "docsUrl": "https://developer.digikey.com/products/product-information-v4/productsearch",
+  "prerequisites": "A free DigiKey account and a Production App on developer.digikey.com (Organizations, Production Apps) with the Product Information V4 product, for its Client ID and Client Secret. About 5 minutes.",
+  "requiredEnvVars": [
+    "DIGIKEY_CLIENT_ID",
+    "DIGIKEY_CLIENT_SECRET"
+  ],
+  "optionalEnvVars": [
+    "DIGIKEY_LOCALE_SITE",
+    "DIGIKEY_LOCALE_CURRENCY",
+    "DIGIKEY_LOCALE_LANGUAGE",
+    "DIGIKEY_ACCOUNT_ID"
+  ],
+  "envVarMeta": {
+    "DIGIKEY_CLIENT_ID": {
+      "label": "Client ID",
+      "kind": "credential",
+      "help": "developer.digikey.com, Organizations, Operations, Production Apps: open the app with the Product Information V4 product and copy the Client ID.",
+      "link": "https://developer.digikey.com/documentation",
+      "pattern": "^[A-Za-z0-9]{16,64}$",
+      "patternMessage": "Paste the Client ID only, letters and digits without spaces."
+    },
+    "DIGIKEY_CLIENT_SECRET": {
+      "label": "Client secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "Shown next to the Client ID in the same Production App.",
+      "link": "https://developer.digikey.com/documentation",
+      "pattern": "^\\S{8,128}$",
+      "patternMessage": "Paste the client secret without spaces."
+    },
+    "DIGIKEY_LOCALE_SITE": {
+      "label": "DigiKey site (optional)",
+      "kind": "setting",
+      "help": "Two-letter DigiKey site whose stock rules and prices to use, e.g. US, CA, UK, DE, FR, IT, NL, CH, AT, AU, JP. Empty: US.",
+      "example": "DE",
+      "pattern": "^[A-Za-z]{2}$",
+      "patternMessage": "Write the two-letter site code, e.g. DE or UK."
+    },
+    "DIGIKEY_LOCALE_CURRENCY": {
+      "label": "Currency (optional)",
+      "kind": "setting",
+      "help": "Three-letter currency for prices, e.g. USD, EUR, GBP, CHF, CAD. It must be one the site supports. Empty: the site's main currency.",
+      "example": "EUR",
+      "pattern": "^[A-Za-z]{3}$",
+      "patternMessage": "Write the three-letter currency code, e.g. EUR."
+    },
+    "DIGIKEY_LOCALE_LANGUAGE": {
+      "label": "Language (optional)",
+      "kind": "setting",
+      "help": "Language of descriptions and links. It must be one the site supports. Empty: English.",
+      "options": [
+        {
+          "value": "en",
+          "label": "English"
+        },
+        {
+          "value": "de",
+          "label": "German"
+        },
+        {
+          "value": "fr",
+          "label": "French"
+        },
+        {
+          "value": "it",
+          "label": "Italian"
+        },
+        {
+          "value": "es",
+          "label": "Spanish"
+        },
+        {
+          "value": "nl",
+          "label": "Dutch"
+        },
+        {
+          "value": "sv",
+          "label": "Swedish"
+        },
+        {
+          "value": "da",
+          "label": "Danish"
+        },
+        {
+          "value": "no",
+          "label": "Norwegian"
+        },
+        {
+          "value": "fi",
+          "label": "Finnish"
+        },
+        {
+          "value": "pl",
+          "label": "Polish"
+        },
+        {
+          "value": "he",
+          "label": "Hebrew"
+        },
+        {
+          "value": "ja",
+          "label": "Japanese"
+        },
+        {
+          "value": "ko",
+          "label": "Korean"
+        },
+        {
+          "value": "zhs",
+          "label": "Chinese (Simplified)"
+        },
+        {
+          "value": "zht",
+          "label": "Chinese (Traditional)"
+        }
+      ]
+    },
+    "DIGIKEY_ACCOUNT_ID": {
+      "label": "Account number (optional)",
+      "kind": "setting",
+      "help": "Your DigiKey customer account number (digikey.com, My Account). With it the pricing tools also return your MyPricing contract prices.",
+      "pattern": "^[0-9]{3,12}$",
+      "patternMessage": "Write the account number in digits only."
+    }
+  },
+  "verifyHints": {
+    "401": "DigiKey did not issue a token or refused it. Copy the Client ID and Client Secret again from the Production App on developer.digikey.com; a sandbox app does not work against api.digikey.com.",
+    "403": "The app is not allowed to call this API. Open the Production App on developer.digikey.com and make sure the product Product Information V4 is ticked.",
+    "404": "DigiKey found no product with this number. Search with digikey_search_products and use the DigiKey product number of a match.",
+    "rate_limited": "The app reached DigiKey's limit (about 120 calls a minute and 1,000 a day). Wait for the minute to pass, or until midnight Central Time for the daily limit."
+  },
+  "probe": {
+    "tool": "digikey_search_products",
+    "params": {
+      "keywords": "resistor",
+      "limit": 1,
+      "sort_field": "None",
+      "sort_order": "Ascending"
+    }
+  },
+  "connector": {
+    "name": "DigiKey Product Information API v4",
+    "type": "REST",
+    "baseUrl": "https://api.digikey.com",
+    "authType": "OAUTH2",
+    "authConfig": {
+      "grant": "client_credentials",
+      "clientId": "{{DIGIKEY_CLIENT_ID}}",
+      "clientSecret": "{{DIGIKEY_CLIENT_SECRET}}",
+      "tokenUrl": "https://api.digikey.com/v1/oauth2/token",
+      "tokenAuthMethod": "client_secret_post"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "X-DIGIKEY-Client-Id": "{{DIGIKEY_CLIENT_ID}}"
+    }
+  },
+  "tools": [
+    {
+      "name": "digikey_search_products",
+      "description": "Search the DigiKey catalog by keyword, part number or description, with optional manufacturer, category and stock filters. Returns ProductsCount (total matches), ExactMatches and Products, each with Description, Manufacturer, ManufacturerProductNumber, UnitPrice, QuantityAvailable, ProductStatus, DatasheetUrl, ProductUrl, Category, Parameters and ProductVariations (one per packaging, with DigiKeyProductNumber, StandardPricing price breaks and MinimumOrderQuantity), plus FilterOptions to narrow the search. Standard prices only (no MyPricing). Up to 50 products per call; page with offset.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "keywords": {
+            "type": "string",
+            "maxLength": 250,
+            "description": "Search text: a part number, a manufacturer part number or words such as \"10k resistor 0603\" (at most 250 characters)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Products to return, 1 to 50. Default 10."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Index of the first product to return, for paging (0 for the first page)."
+          },
+          "manufacturer_filter": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "Id": {
+                  "type": "string",
+                  "description": "Manufacturer id."
+                }
+              },
+              "required": [
+                "Id"
+              ]
+            },
+            "description": "Only these manufacturers, as objects with an Id from digikey_list_manufacturers or from FilterOptions of an earlier search, e.g. `[{\"Id\": \"296\"}]`."
+          },
+          "category_filter": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "Id": {
+                  "type": "string",
+                  "description": "Category id."
+                }
+              },
+              "required": [
+                "Id"
+              ]
+            },
+            "description": "Only these categories, as objects with an Id from digikey_list_categories, e.g. `[{\"Id\": \"52\"}]`."
+          },
+          "search_options": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ChipOutpost",
+                "Has3DModel",
+                "HasCadModel",
+                "HasDatasheet",
+                "HasProductPhoto",
+                "InStock",
+                "NewProduct",
+                "NonRohsCompliant",
+                "NormallyStocking",
+                "RohsCompliant"
+              ]
+            },
+            "description": "Extra conditions, e.g. [\"InStock\", \"RohsCompliant\"]."
+          },
+          "marketplace_filter": {
+            "type": "string",
+            "enum": [
+              "NoFilter",
+              "ExcludeMarketPlace",
+              "MarketPlaceOnly"
+            ],
+            "description": "ExcludeMarketPlace keeps only products DigiKey ships itself; MarketPlaceOnly the opposite. Default NoFilter."
+          },
+          "minimum_quantity_available": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only products with at least this many units in stock."
+          },
+          "parameter_filter_request": {
+            "type": "object",
+            "description": "Advanced parametric filter as DigiKey defines it: `CategoryFilter` (an object with Id) and `ParameterFilters` (a list of ParameterId with FilterValues). Take the ids from FilterOptions of an earlier search in the same category."
+          },
+          "sort_field": {
+            "type": "string",
+            "enum": [
+              "None",
+              "Packaging",
+              "ProductStatus",
+              "DigiKeyProductNumber",
+              "ManufacturerProductNumber",
+              "Manufacturer",
+              "MinimumQuantity",
+              "QuantityAvailable",
+              "Price",
+              "Supplier",
+              "PriceManufacturerStandardPackage"
+            ],
+            "default": "None",
+            "description": "Field to sort by. Default None (relevance)."
+          },
+          "sort_order": {
+            "type": "string",
+            "enum": [
+              "Ascending",
+              "Descending"
+            ],
+            "default": "Ascending",
+            "description": "Sort direction. Default Ascending."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products/v4/search/keyword",
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        },
+        "bodyMapping": {
+          "Keywords": "$keywords",
+          "Limit": "$limit",
+          "Offset": "$offset",
+          "FilterOptionsRequest": {
+            "ManufacturerFilter": "$manufacturer_filter",
+            "CategoryFilter": "$category_filter",
+            "SearchOptions": "$search_options",
+            "MarketPlaceFilter": "$marketplace_filter",
+            "MinimumQuantityAvailable": "$minimum_quantity_available",
+            "ParameterFilterRequest": "$parameter_filter_request"
+          },
+          "SortOptions": {
+            "Field": "$sort_field",
+            "SortOrder": "$sort_order"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_get_product",
+      "description": "Full details of one product: Description, Manufacturer, ManufacturerProductNumber, UnitPrice, QuantityAvailable, ProductStatus, Discontinued, EndOfLife, DateLastBuyChance, ManufacturerLeadWeeks, NormallyStocking, DatasheetUrl, PhotoUrl, ProductUrl, Category, Series, Parameters (the technical specs), Classifications (RoHS, REACH, moisture sensitivity, export and HTS codes), OtherNames and ProductVariations (per packaging: DigiKeyProductNumber, PackageType, StandardPricing and MyPricing price breaks, QuantityAvailableforPackageType, MinimumOrderQuantity). Works best with a DigiKey product number. SearchLocaleUsed shows the site and currency applied.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "description": "DigiKey product number (e.g. 296-1395-1-ND, best) or manufacturer part number (e.g. LM358DR)."
+          },
+          "manufacturer_id": {
+            "type": "string",
+            "description": "Manufacturer id, when a manufacturer part number such as CR2032 matches several manufacturers."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        },
+        "required": [
+          "product_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/{product_number}/productdetails",
+        "encodePathParams": true,
+        "queryParams": {
+          "manufacturerId": "$manufacturer_id"
+        },
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency",
+          "X-DIGIKEY-Account-Id": "${DIGIKEY_ACCOUNT_ID}"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_get_product_pricing",
+      "description": "Prices and stock for a product number, also a partial one: for each matching product ManufacturerProductNumber, Manufacturer, Description, QuantityAvailable, ManufacturerLeadWeeks, ManufacturerPublicQuantity (factory stock), IsDiscontinued, IsObsolete, IsEndOfLife, StandardPackage, HtsusCode, ExportControlClassNumber and ProductVariations with StandardPricing and MyPricing price breaks per packaging. Up to 10 matches per call; page with offset.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "description": "DigiKey or manufacturer part number, complete or partial."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 5,
+            "description": "Matching products to return, at most 10. Default 5."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Index of the first match to return, for paging."
+          },
+          "in_stock": {
+            "type": "boolean",
+            "description": "true: only products in stock."
+          },
+          "exclude_marketplace": {
+            "type": "boolean",
+            "description": "true: leave out Marketplace products that ship from third-party suppliers."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        },
+        "required": [
+          "product_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/{product_number}/pricing",
+        "encodePathParams": true,
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset",
+          "inStock": "$in_stock",
+          "excludeMarketplace": "$exclude_marketplace"
+        },
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency",
+          "X-DIGIKEY-Account-Id": "${DIGIKEY_ACCOUNT_ID}"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_get_price_for_quantity",
+      "description": "The price of a given quantity of one product, for every packaging option: per option DigiKeyProductNumber, PackageType, QuantityPriced, MinimumOrderQuantity, UnitPrice, ExtendedPrice (the total), Marketplace and TariffInformation. Use it to answer \"what do 2,500 pieces cost\" and to compare cut tape, tape and reel and Digi-Reel. MyPricing is applied when the account has it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "description": "DigiKey product number (e.g. 296-1395-1-ND, best) or manufacturer part number (e.g. LM358DR)."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of units to price."
+          },
+          "manufacturer_id": {
+            "type": "string",
+            "description": "Manufacturer id, when a manufacturer part number matches several manufacturers."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        },
+        "required": [
+          "product_number",
+          "quantity"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/{product_number}/pricingbyquantity/{quantity}",
+        "encodePathParams": true,
+        "queryParams": {
+          "manufacturerId": "$manufacturer_id"
+        },
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency",
+          "X-DIGIKEY-Account-Id": "${DIGIKEY_ACCOUNT_ID}"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_get_digireel_pricing",
+      "description": "Price of a Digi-Reel (a custom reel cut to the requested quantity) for one product: UnitPrice, ReelingFee per reel, ExtendedPrice (reels plus reeling fee) and RequestedQuantity. Needs the DigiKey product number of the Digi-Reel packaging (usually ending in -6-ND); find it in ProductVariations of digikey_get_product.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "description": "DigiKey product number of the Digi-Reel variant, e.g. 296-1395-6-ND."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of units on the reel."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        },
+        "required": [
+          "product_number",
+          "quantity"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/{product_number}/digireelpricing",
+        "encodePathParams": true,
+        "queryParams": {
+          "requestedQuantity": "$quantity"
+        },
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency",
+          "X-DIGIKEY-Account-Id": "${DIGIKEY_ACCOUNT_ID}"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_list_substitutions",
+      "description": "Substitutes DigiKey lists for a product (direct, similar or upgrade replacements, useful for obsolete or out-of-stock parts): per substitute SubstituteType, DigiKeyProductNumber, ManufacturerProductNumber, Manufacturer, Description, UnitPrice, QuantityAvailable and ProductUrl.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "description": "DigiKey product number (e.g. 296-1395-1-ND, best) or manufacturer part number (e.g. LM358DR)."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        },
+        "required": [
+          "product_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/{product_number}/substitutions",
+        "encodePathParams": true,
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_list_recommended_products",
+      "description": "Products DigiKey recommends together with a product (accessories, mating parts, often bought together): Recommendations with DigiKeyProductNumber, ManufacturerProductNumber, Manufacturer, Description, UnitPrice, QuantityAvailable, PrimaryPhoto and ProductUrl.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "description": "DigiKey product number (e.g. 296-1395-1-ND, best) or manufacturer part number (e.g. LM358DR)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Recommendations to return. Default 10."
+          },
+          "search_option_list": {
+            "type": "string",
+            "description": "Comma-separated filters: LeadFree, CollapsePackingTypes, ExcludeNonStock, Has3DModel, InStock, ManufacturerPartSearch, NewProductsOnly, RoHSCompliant. E.g. \"InStock,RoHSCompliant\"."
+          },
+          "exclude_marketplace": {
+            "type": "boolean",
+            "description": "true: leave out Marketplace products."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        },
+        "required": [
+          "product_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/{product_number}/recommendedproducts",
+        "encodePathParams": true,
+        "queryParams": {
+          "limit": "$limit",
+          "searchOptionList": "$search_option_list",
+          "excludeMarketPlaceProducts": "$exclude_marketplace"
+        },
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_list_associations",
+      "description": "Products associated with a product: kits and assemblies it belongs to (ParentProducts), parts it contains (ChildProducts) and mating products, each with DigiKeyProductNumber, ManufacturerProductNumber, Manufacturer, Description, UnitPrice and QuantityAvailable.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "description": "DigiKey product number (e.g. 296-1395-1-ND, best) or manufacturer part number (e.g. LM358DR)."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        },
+        "required": [
+          "product_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/{product_number}/associations",
+        "encodePathParams": true,
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_list_alternate_packaging",
+      "description": "Other packagings of the same part (cut tape, tape and reel, tube, tray, bulk, Digi-Reel), each with its DigiKeyProductNumber, packaging, UnitPrice, QuantityAvailable and MinimumOrderQuantity.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "description": "DigiKey product number (e.g. 296-1395-1-ND, best) or manufacturer part number (e.g. LM358DR)."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        },
+        "required": [
+          "product_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/{product_number}/alternatepackaging",
+        "encodePathParams": true,
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_list_product_media",
+      "description": "Media of a product: MediaLinks with MediaType (Datasheets, Product Photos, Videos, Featured Product, CAD models, environmental and other documents), Title and Url. Use it to find the datasheet PDF and drawings.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_number": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "description": "DigiKey product number (e.g. 296-1395-1-ND, best) or manufacturer part number (e.g. LM358DR)."
+          },
+          "site": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "DigiKey site whose stock and prices to use, two letters: US, CA, UK, DE, FR, IT, NL, CH, AU, JP and so on. Leave out to use DIGIKEY_LOCALE_SITE, or US when that is not set."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency for prices, three letters (USD, EUR, GBP, CHF, CAD, JPY and so on); it must be one the site supports, otherwise DigiKey uses the site's main currency. Leave out to use DIGIKEY_LOCALE_CURRENCY."
+          }
+        },
+        "required": [
+          "product_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/{product_number}/media",
+        "encodePathParams": true,
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "$site",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "$currency"
+        },
+        "envDefaults": {
+          "site": "DIGIKEY_LOCALE_SITE",
+          "currency": "DIGIKEY_LOCALE_CURRENCY"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_list_categories",
+      "description": "The DigiKey product category tree: CategoryId, Name, ProductCount, NewProductCount, ParentId and Children. A CategoryId restricts digikey_search_products through category_filter. The answer is large; prefer digikey_get_category for one branch.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/categories",
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "${DIGIKEY_LOCALE_SITE}",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "${DIGIKEY_LOCALE_CURRENCY}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_get_category",
+      "description": "One product category by id: Name, ProductCount, ParentId and its Children with their ids and product counts.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "CategoryId from digikey_list_categories or a product's Category."
+          }
+        },
+        "required": [
+          "category_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/categories/{category_id}",
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "${DIGIKEY_LOCALE_SITE}",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "${DIGIKEY_LOCALE_CURRENCY}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "digikey_list_manufacturers",
+      "description": "Every manufacturer DigiKey sells: Id, Name. An Id restricts digikey_search_products through manufacturer_filter or tells digikey_get_product which manufacturer is meant. The list has thousands of entries; call it once and reuse the ids.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/v4/search/manufacturers",
+        "headers": {
+          "X-DIGIKEY-Locale-Site": "${DIGIKEY_LOCALE_SITE}",
+          "X-DIGIKEY-Locale-Language": "${DIGIKEY_LOCALE_LANGUAGE}",
+          "X-DIGIKEY-Locale-Currency": "${DIGIKEY_LOCALE_CURRENCY}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}
