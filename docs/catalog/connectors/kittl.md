@@ -2,7 +2,7 @@
 
 # Kittl MCP connector
 
-Create designs in Kittl from Claude, ChatGPT or Copilot through Kittl's official MCP server: generate images and videos, run Kittl AI workflows for ads, product shots and packaging, build brand kits … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 8 MCP tools for Kittl: 1 read and 7 can change data.
+Create designs in Kittl from Claude, ChatGPT or Copilot: generate images and videos, run Kittl AI workflows for ads, product shots and packaging, build brand kits … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 8 MCP tools for Kittl: 1 read and 7 can change data.
 
 [![Open Kittl in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dkittl&utm_source=github&utm_medium=catalog&utm_campaign=kittl)
 

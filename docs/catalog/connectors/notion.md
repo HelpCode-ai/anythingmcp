@@ -2,7 +2,7 @@
 
 # Notion MCP connector
 
-Search, read and update your Notion workspace from Claude, ChatGPT or Copilot through Notion's official MCP server: find pages and databases, create and edit pages, query databases with SQL, read … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 36 MCP tools for Notion: 20 read and 16 can change data.
+Search, read and update your Notion workspace from Claude, ChatGPT or Copilot: find pages and databases, create and edit pages, query databases with SQL, read … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 36 MCP tools for Notion: 20 read and 16 can change data.
 
 [![Open Notion in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dnotion&utm_source=github&utm_medium=catalog&utm_campaign=notion)
 

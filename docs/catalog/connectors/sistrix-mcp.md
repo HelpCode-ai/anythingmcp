@@ -2,7 +2,7 @@
 
 # SISTRIX (MCP server) MCP connector
 
-Connect Claude, ChatGPT or Copilot to SISTRIX through SISTRIX's official MCP server: Visibility Index and history, ranking keywords and URLs, competitors, keyword data and SERPs, backlinks, AI … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 11 MCP tools for SISTRIX (MCP server), all read-only.
+Connect Claude, ChatGPT or Copilot to SISTRIX: Visibility Index and history, ranking keywords and URLs, competitors, keyword data and SERPs, backlinks, AI … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 11 MCP tools for SISTRIX (MCP server), all read-only.
 
 [![Open SISTRIX (MCP server) in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dsistrix-mcp&utm_source=github&utm_medium=catalog&utm_campaign=sistrix-mcp)
 

@@ -400,7 +400,7 @@ Dividend data: ex-dates, amount, yield and payment date. Either per symbol (symb
 
 ### `tradingview_create_alert`
 
-Create a TradingView price alert on a symbol (price plus cross, cross_up, cross_down, greater or less). Multi-condition and indicator alerts are rejected, and webhook alerts cannot be created over MCP. Returns alert_id and status "starting": TradingView starts the alert asynchronously, so check it with tradingview_list_alerts.
+Create a TradingView price alert on a symbol (price plus cross, cross_up, cross_down, greater or less). Multi-condition and indicator alerts are rejected, and webhook alerts cannot be created here. Returns alert_id and status "starting": TradingView starts the alert asynchronously, so check it with tradingview_list_alerts.
 
 **Access:** write · **Call:** `create_alert /mcp`
 

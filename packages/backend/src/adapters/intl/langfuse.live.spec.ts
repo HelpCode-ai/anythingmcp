@@ -148,7 +148,7 @@ describe('langfuse adapter: static spec conformance', () => {
       expect(t.endpointMapping.path).not.toMatch(/^\/(traces|sessions|observations|metrics)(\/|$)/);
       expect(t.endpointMapping.path).not.toMatch(/^\/v2\/scores/);
     }
-    expect(a.instructions).toContain('/api/public/mcp');
+    expect(a.instructions).not.toContain('/api/public/mcp');
   });
 
   it('reads a trace and a session through Observations API v2 with camelCase filters', async () => {

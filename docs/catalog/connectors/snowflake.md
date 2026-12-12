@@ -2,7 +2,7 @@
 
 # Snowflake MCP connector
 
-Ask your Snowflake data questions from Claude, ChatGPT or Copilot through Snowflake's official managed MCP server: Cortex Agents, Cortex Analyst semantic views, Cortex Search and your own functions, … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 5 MCP tools for Snowflake: 3 read and 2 can change data.
+Ask your Snowflake data questions from Claude, ChatGPT or Copilot: Cortex Agents, Cortex Analyst semantic views, Cortex Search and your own functions, … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 5 MCP tools for Snowflake: 3 read and 2 can change data.
 
 [![Open Snowflake in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dsnowflake&utm_source=github&utm_medium=catalog&utm_campaign=snowflake)
 
