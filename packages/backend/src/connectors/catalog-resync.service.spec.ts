@@ -385,10 +385,10 @@ describe('CatalogResyncService.resync — baseUrl is never applied unasked', () 
         '(was postgresql://db.old.example:5432/nina)',
       ],
       [
-        // `new URL` cannot read it: the password is masked, the hosts stay.
+        // `new URL` cannot read it: the userinfo is masked, the hosts stay.
         'a multi-host connection string',
         'mongodb://ops:s3cret-pw@m1.old.example:27017,m2.old.example:27017/nina',
-        '(was mongodb://ops:********@m1.old.example:27017,m2.old.example:27017/nina)',
+        '(was mongodb://***@m1.old.example:27017,m2.old.example:27017/nina)',
       ],
     ])('leaves out the password of the URL it replaces: %s', async (_label, stored, shown) => {
       const { service } = setup(stored);

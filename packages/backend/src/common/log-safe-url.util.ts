@@ -109,13 +109,25 @@ export function urlForLog(url: unknown, opts: UrlForLogOptions = {}): string {
   }
   // A secret that only matches once decoded (the URL parser normalises
   // some escapes), then the generic secret shapes.
-  base = redactSecretLiterals(maskValues(base, secrets), [], { marker: LOG_MASK });
+  base = redactSecretLiterals(maskUrlUserinfo(maskValues(base, secrets)), [], { marker: LOG_MASK });
 
   const names = [...new Set([...keys, ...paramKeys(opts.params)])].map(
     (k) => `${maskValues(k, secrets).slice(0, 64)}=${LOG_MASK}`,
   );
   const line = names.length ? `${base}?${names.join('&')}` : base;
   return line.length > MAX_LOG_URL_LENGTH ? `${line.slice(0, MAX_LOG_URL_LENGTH)}…` : line;
+}
+
+/**
+ * `scheme://user:password@` anywhere in a text, also inside another URL's
+ * path (a proxy address typed as `https://proxy/https://user:pass@host/mcp`),
+ * with the userinfo replaced by `***`. The URL parser only drops the userinfo
+ * of the outer URL, and secret-literal scanning reads one URL per match, so
+ * a nested one kept its password in error messages and log lines.
+ */
+export function maskUrlUserinfo(text: string): string {
+  if (typeof text !== 'string' || !text.includes('@')) return text;
+  return text.replace(/([A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/)[^\s/?#@"'<>`]+@/g, `$1${LOG_MASK}@`);
 }
 
 /** authConfig fields that hold a credential, whatever the auth type. */
