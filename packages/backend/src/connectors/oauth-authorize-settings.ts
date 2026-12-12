@@ -161,7 +161,12 @@ export function resolveRestAuthorizeSettings(
   // mixing its endpoints with the catalog's would be a guess.
   if (!str(cfg.authorizationUrl) && catalogAuthConfig) {
     for (const key of ADOPTABLE) {
-      const fromCatalog = str(catalogAuthConfig[key]);
+      // Scopes may name an optional variable (eBay's EBAY_FINANCES_SCOPE):
+      // resolved here, an unset one left out (resolveScopeList).
+      const fromCatalog =
+        key === 'scopes'
+          ? str(resolveScopeList(catalogAuthConfig[key], envVars))
+          : str(catalogAuthConfig[key]);
       // A catalog value with a placeholder (a tenant in the host, say) would
       // need the install-time credentials to resolve; leave those alone.
       if (
@@ -188,7 +193,7 @@ export function resolveRestAuthorizeSettings(
   //    to whatever `scope` names) clears the old set, adopted as an empty
   //    string, so the request carries no scope parameter and the row stores
   //    the empty value once the authorization succeeds.
-  const updated = updatedScopes(str(cfg.scopes), catalogAuthConfig, previousScopes);
+  const updated = updatedScopes(str(cfg.scopes), catalogAuthConfig, previousScopes, envVars);
   if (updated !== undefined && adopted.scopes === undefined) adopted.scopes = updated;
 
   // 4. A redirect value the provider wants instead of the callback URL
@@ -216,7 +221,10 @@ export function resolveRestAuthorizeSettings(
     clientSecret,
     authorizationUrl: str(merged.authorizationUrl) ?? '',
     tokenUrl,
-    scope: str(merged.scopes),
+    // An install that left an optional scope variable empty stored
+    // "… sell.marketing " (trailing space); one without the variable at all
+    // still holds its placeholder. Neither reaches the provider as such.
+    scope: str(resolveScopeList(merged.scopes, envVars)),
     tokenAuthMethod,
     clientAssertion,
     pkce: resolvePkce(cfg, catalogAuthConfig),
@@ -249,11 +257,49 @@ function updatedScopes(
   row: string | undefined,
   catalogAuthConfig: Record<string, unknown> | null | undefined,
   previous: readonly string[] | undefined,
+  envVars: Record<string, string> | null | undefined,
 ): string | undefined {
   if (!row || !catalogAuthConfig || !previous?.length) return undefined;
-  const catalog = str(catalogAuthConfig.scopes) ?? '';
+  // The catalog's list as this connector would ask for it: an optional scope
+  // variable resolved from its env vars, or left out while unset.
+  const catalog = resolveScopeList(catalogAuthConfig.scopes, envVars) ?? '';
   if (findUnresolvedPlaceholders(catalog).length > 0) return undefined;
   const key = (v: string) => v.split(/[\s,]+/).filter(Boolean).sort().join(' ');
   if (key(row) === key(catalog)) return undefined;
   return previous.some((p) => key(p) === key(row)) ? catalog : undefined;
+}
+
+const PLACEHOLDER = /\{\{[^{}]+\}\}/g;
+
+/**
+ * A scope list as the provider is sent it.
+ *
+ * An adapter may add a scope that only some connectors can be granted through
+ * an optional variable. eBay grants `sell.finances` per keyset, and a keyset
+ * without it fails the whole sign-in (invalid_scope), so the eBay adapter's
+ * `authConfig.scopes` ends in `{{EBAY_FINANCES_SCOPE}}` and only a connector
+ * that sets that variable asks for it.
+ *
+ * Placeholders are resolved from the env vars; one whose variable is unset is
+ * left out (no provider has a scope called `{{EBAY_FINANCES_SCOPE}}`), and the
+ * gap an unset or empty variable leaves is closed: the provider gets "a b c",
+ * never "a b c " or "a  b", and "x,y", never "x,y,". A list that needs none of
+ * this comes back unchanged. Undefined for anything that is not a string.
+ */
+export function resolveScopeList(
+  raw: unknown,
+  envVars: Record<string, string> | null | undefined,
+): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const collapsed = interpolateString(raw, envVars ?? {})
+    .replace(PLACEHOLDER, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!collapsed.includes(',')) return collapsed;
+  const entries = collapsed.split(',');
+  if (entries.every((e) => e.trim() !== '')) return collapsed;
+  return entries
+    .map((e) => e.trim())
+    .filter(Boolean)
+    .join(',');
 }
