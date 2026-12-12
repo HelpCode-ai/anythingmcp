@@ -2537,6 +2537,7 @@
       "title": "Tools auswählen, auf die diese Rolle zugreifen kann",
       "body": "Nur die markierten Tools stehen Benutzern mit dieser Rolle zur Verfügung. Ist kein Tool ausgewählt, hat die Rolle keinen Zugriff auf MCP-Tools.",
       "noTools": "Keine Tools verfügbar. Legen Sie zuerst Connectors und Tools an.",
+      "loadFailed": "Die Liste der Tools konnte nicht geladen werden, daher lassen sich die Tools hier gerade nicht ändern. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
       "selectAll": "Alle auswählen ({count})",
       "deselectAll": "Auswahl aufheben",
       "selected": "{selected}/{total} ausgewählt",

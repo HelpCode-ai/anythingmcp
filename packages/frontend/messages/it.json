@@ -2537,6 +2537,7 @@
       "title": "Scegli gli strumenti a cui questo ruolo può accedere",
       "body": "Solo gli strumenti selezionati saranno disponibili per gli utenti con questo ruolo. Se non selezioni nessuno strumento, il ruolo non ha accesso agli strumenti MCP.",
       "noTools": "Nessuno strumento disponibile. Crea prima connettori e strumenti.",
+      "loadFailed": "Non è stato possibile caricare l'elenco degli strumenti, quindi al momento non si possono modificare qui. Ricarica la pagina e riprova.",
       "selectAll": "Seleziona tutti ({count})",
       "deselectAll": "Deseleziona tutti",
       "selected": "{selected}/{total} selezionati",
