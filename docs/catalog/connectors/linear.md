@@ -2,7 +2,7 @@
 
 # Linear MCP connector
 
-Work with Linear from Claude, ChatGPT or Copilot through Linear's official MCP server: find and update issues, plan projects, cycles and milestones, write comments and documents, and post status updates. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 76 MCP tools for Linear: 41 read and 35 can change data.
+Work with Linear from Claude, ChatGPT or Copilot: find and update issues, plan projects, cycles and milestones, write comments and documents, and post status updates. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 76 MCP tools for Linear: 41 read and 35 can change data.
 
 [![Open Linear in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dlinear&utm_source=github&utm_medium=catalog&utm_campaign=linear)
 

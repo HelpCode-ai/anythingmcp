@@ -395,7 +395,7 @@ describe("sistrix adapter: static spec conformance", () => {
     },
   );
 
-  it("only points the model at tools that exist, documents setup, credits and the official MCP server, and writes no em dashes", () => {
+  it("only points the model at tools that exist, documents setup and credits, points at no other MCP server, and writes no em dashes", () => {
     const names = new Set(a.tools.map((t) => t.name));
     const mentioned = [
       ...a.instructions.matchAll(/\bsistrix_[a-z_]+/g),
@@ -407,7 +407,7 @@ describe("sistrix adapter: static spec conformance", () => {
     for (const name of names) expect(a.instructions).toContain(`\`${name}\``);
     expect(a.instructions).toContain("https://app.sistrix.com/account/api");
     expect(a.instructions).toMatch(/Every call spends SISTRIX API credits/);
-    expect(a.instructions).toContain("https://api.sistrix.com/mcp/");
+    expect(a.instructions).not.toContain("https://api.sistrix.com/mcp/");
     expect(a.instructions).toMatch(/Out of scope/);
     for (const t of a.tools) {
       expect(t.description.length).toBeGreaterThanOrEqual(60);

@@ -2,7 +2,7 @@
 
 # Odoo (MCP server) MCP connector
 
-Connect Claude, ChatGPT or Copilot to Odoo through Odoo's own MCP server (Odoo AI, Odoo Online saas-19.4 and Odoo 20): search any model, group and total records, list models and fields, and, when … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 7 MCP tools for Odoo (MCP server): 5 read and 2 can change data.
+Connect Claude, ChatGPT or Copilot to Odoo AI (Odoo Online saas-19.4 and Odoo 20): search any model, group and total records, list models and fields, and, when … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 7 MCP tools for Odoo (MCP server): 5 read and 2 can change data.
 
 [![Open Odoo (MCP server) in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dodoo-mcp&utm_source=github&utm_medium=catalog&utm_campaign=odoo-mcp)
 

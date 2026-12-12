@@ -2,7 +2,7 @@
 
 # Firecrawl MCP connector
 
-Search the web, scrape any page into clean text or structured data, crawl whole sites and run multi-source web research from Claude, ChatGPT or Copilot through Firecrawl's official MCP server. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 27 MCP tools for Firecrawl: 17 read and 10 can change data.
+Search the web, scrape any page into clean text or structured data, crawl whole sites and run multi-source web research from Claude, ChatGPT or Copilot. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 27 MCP tools for Firecrawl: 17 read and 10 can change data.
 
 [![Open Firecrawl in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dfirecrawl&utm_source=github&utm_medium=catalog&utm_campaign=firecrawl)
 
@@ -134,7 +134,7 @@ Search web, news, or image sources and return ranked results with query-relevant
 
 ### `firecrawl_parse`
 
-Parse one supported document into markdown, HTML, links, summary, targeted answers, or JSON matching a schema. Supported inputs include common HTML, PDF, Word, RTF, OpenDocument, and spreadsheet files; PDF parsing can be bounded with `pdfOptions.maxPages`. Local MCP reads `filePath` from the server filesystem. Hosted MCP uses two calls: first provide `filePath` to receive upload instructions, upload locally, then call again with the returned `uploadRef`; do not send both fields together. Remote web URLs belong in `firecrawl_scrape`. Set `redactPII` to request redaction of personally identifiable information in the returned content. `zeroDataRetention` requires an eligible authenticated account; omit it for anonymous keyless use. Returns upload instructions for hosted phase one or parsed document content for the final call. Authenticated final responses can include a `data.metadata.scrapeId` for optional parse feedback.
+Parse one supported document into markdown, HTML, links, summary, targeted answers, or JSON matching a schema. Supported inputs include common HTML, PDF, Word, RTF, OpenDocument, and spreadsheet files; PDF parsing can be bounded with `pdfOptions.maxPages`. A local file takes two calls: first provide `filePath` to receive upload instructions, upload locally, then call again with the returned `uploadRef`; do not send both fields together. Remote web URLs belong in `firecrawl_scrape`. Set `redactPII` to request redaction of personally identifiable information in the returned content. `zeroDataRetention` requires an eligible authenticated account; omit it for anonymous keyless use. Returns upload instructions for hosted phase one or parsed document content for the final call. Authenticated final responses can include a `data.metadata.scrapeId` for optional parse feedback.
 
 **Access:** read · **Call:** `firecrawl_parse /mcp`
 

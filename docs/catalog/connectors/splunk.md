@@ -2,7 +2,7 @@
 
 # Splunk MCP connector
 
-Search Splunk logs and metrics from Claude, ChatGPT or Copilot through Splunk's official MCP Server: run SPL and saved searches, list indexes, hosts and sources, read knowledge objects, and draft SPL … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 16 MCP tools for Splunk: 12 read and 4 can change data.
+Search Splunk logs and metrics from Claude, ChatGPT or Copilot: run SPL and saved searches, list indexes, hosts and sources, read knowledge objects, and draft SPL … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 16 MCP tools for Splunk: 12 read and 4 can change data.
 
 [![Open Splunk in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dsplunk&utm_source=github&utm_medium=catalog&utm_campaign=splunk)
 

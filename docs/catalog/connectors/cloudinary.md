@@ -2,7 +2,7 @@
 
 # Cloudinary MCP connector
 
-Upload images and videos to Cloudinary and get a public URL, search and organize your media library, generate AI images and build transformations from Claude, ChatGPT or Copilot through Cloudinary's official MCP server. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 30 MCP tools for Cloudinary: 13 read and 17 can change data.
+Upload images and videos to Cloudinary and get a public URL, search and organize your media library, generate AI images and build transformations from Claude, ChatGPT or Copilot. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 30 MCP tools for Cloudinary: 13 read and 17 can change data.
 
 [![Open Cloudinary in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dcloudinary&utm_source=github&utm_medium=catalog&utm_campaign=cloudinary)
 

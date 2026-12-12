@@ -296,14 +296,14 @@ describe('google-maps adapter: static spec conformance', () => {
     expect(sent().data).toEqual({ origins: [{ waypoint: WAYPOINT_A }], destinations: [{ waypoint: WAYPOINT_B }], travelMode: 'WALK' });
   });
 
-  it('explains billing per SKU, the setup and the alternative MCP server', () => {
+  it('explains billing per SKU and the setup, and points at no other MCP server', () => {
     expect(a.instructions).toMatch(/Field masks decide the price/);
     for (const sku of ['IDs only', 'Essentials', 'Pro', 'Enterprise + Atmosphere', 'Place Details Photos', 'Geocoding', 'Compute Routes Essentials']) {
       expect(a.instructions).toContain(sku);
     }
     expect(a.instructions).toMatch(/Places API \(New\)/);
     expect(a.instructions).toMatch(/billing/);
-    expect(a.instructions).toContain('mapstools.googleapis.com/mcp');
+    expect(a.instructions).not.toMatch(/Grounding Lite|mapstools/);
     expect(a.instructions).toContain('googleMapsUri');
   });
 
