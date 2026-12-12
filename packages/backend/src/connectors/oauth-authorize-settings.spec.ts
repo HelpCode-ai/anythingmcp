@@ -1,4 +1,8 @@
-import { resolveProviderRedirectUri, resolveRestAuthorizeSettings } from './oauth-authorize-settings';
+import {
+  resolveProviderRedirectUri,
+  resolveRestAuthorizeSettings,
+  resolveScopeList,
+} from './oauth-authorize-settings';
 import { getAdapter } from '../adapters/catalog';
 
 const etsyCatalog = getAdapter('etsy')!.connector.authConfig!;
@@ -287,6 +291,41 @@ describe('resolveRestAuthorizeSettings', () => {
   });
 });
 
+
+describe('resolveScopeList (optional scope variables)', () => {
+  it('returns a list without placeholders or stray separators unchanged', () => {
+    for (const list of ['a b c', 'boards:read,boards:write', 'talk_message,profile_nickname', 'openid']) {
+      expect(resolveScopeList(list, {})).toBe(list);
+    }
+    expect(resolveScopeList(undefined, {})).toBeUndefined();
+    expect(resolveScopeList(42, {})).toBeUndefined();
+  });
+
+  it('resolves a variable and leaves out one that is unset or empty, without stray spaces', () => {
+    expect(resolveScopeList('a b {{EXTRA}}', { EXTRA: 'c' })).toBe('a b c');
+    expect(resolveScopeList('a b {{EXTRA}}', {})).toBe('a b');
+    expect(resolveScopeList('a b {{EXTRA}}', null)).toBe('a b');
+    expect(resolveScopeList('a b {{EXTRA}}', { EXTRA: '' })).toBe('a b');
+    expect(resolveScopeList('a {{EXTRA}} b', { EXTRA: '  ' })).toBe('a b');
+    // What an install stores for an empty option.
+    expect(resolveScopeList('a b ', {})).toBe('a b');
+  });
+
+  it('keeps a comma-separated list comma-separated', () => {
+    expect(resolveScopeList('{{KAKAO_SCOPES}}', { KAKAO_SCOPES: 'talk_message,friends' })).toBe('talk_message,friends');
+    expect(resolveScopeList('x,y,{{EXTRA}}', {})).toBe('x,y');
+    expect(resolveScopeList('x,{{EXTRA}},y', { EXTRA: '' })).toBe('x,y');
+  });
+
+  it('is empty when nothing is left, so no scope is sent', () => {
+    expect(resolveScopeList('{{EXTRA}}', {})).toBe('');
+    const settings = resolveRestAuthorizeSettings(
+      { clientId: 'cid', authorizationUrl: 'https://x.example/auth', tokenUrl: 'https://x.example/token', scopes: '{{EXTRA}}' },
+      {},
+    );
+    expect(settings.scope).toBeUndefined();
+  });
+});
 
 describe('providerRedirectUri (eBay RuName)', () => {
   const own = {

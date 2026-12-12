@@ -284,8 +284,9 @@ export class RestEngine {
       timeoutMs?: unknown;
       maxResponseBytes?: unknown;
       // The API answers with a link to the data (Amazon report documents):
-      // fetch it on the server, decompress and page it. See
-      // download-follow.util.ts.
+      // fetch it on the server, decompress and page it. Or, with
+      // `source: "body"`, the answer is the file (eBay ad reports): decompress
+      // and page that. See download-follow.util.ts.
       download?: unknown;
       // JSON body fields, by path (`infoList[].goodsId`), whose digit-string
       // values go out as number literals with exactly those digits: for an

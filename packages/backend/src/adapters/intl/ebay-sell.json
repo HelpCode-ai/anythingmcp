@@ -1,12 +1,12 @@
 {
   "slug": "ebay-sell",
   "name": "eBay Sell",
-  "description": "eBay's Sell APIs for merchants: inventory items, item groups and offers (create, publish, withdraw), orders and fulfilment, payment disputes, account policies, Promoted Listings campaigns, category suggestions and item specifics, and live listing lookups through the Browse API. OAuth 2.0 user token against the production marketplace.",
+  "description": "eBay's Sell APIs for merchants: inventory items, item groups and offers (create, publish, withdraw), orders and fulfilment, payment disputes, account policies, Promoted Listings campaigns and performance reports (ad spend, impressions, clicks, sales), payouts, transactions and fees through the Finances API (opt-in), category suggestions and item specifics, and live listing lookups through the Browse API. OAuth 2.0 user token against the production marketplace.",
   "region": "intl",
   "category": "e-commerce",
   "icon": "ebay-sell",
   "docsUrl": "https://developer.ebay.com/api-docs/sell/static/overview.html",
-  "instructions": "This connector uses eBay's Sell APIs (production) with a **User access token** for the seller's own account. You sign in to eBay once, in AnythingMCP; from then on the access token (2 hours) is renewed automatically from the refresh token eBay issues with it (valid about 18 months).\n\n**Setup**:\n1. At https://developer.ebay.com/my/keys (Application Keys) create a **Production** keyset. Before a new production keyset works, eBay asks you to subscribe to or opt out of marketplace account deletion notifications: if the keyset says *Your Keyset is currently disabled*, click the link in that message.\n2. Next to the production App ID, click **User Tokens**, open **Get a Token from eBay via Your Application** and create an **RuName** (eBay's name for a redirect address). Set its **Auth Accepted URL** (and **Auth Declined URL**) to `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself (eBay requires https), and save.\n3. Enter the **App ID (Client ID)** as `EBAY_CLIENT_ID`, the **Cert ID (Client Secret)** as `EBAY_CLIENT_SECRET`, the RuName as `EBAY_RUNAME` and your marketplace as `EBAY_MARKETPLACE_ID`; leave `EBAY_REFRESH_TOKEN` empty.\n4. Click **Authorize with Provider** (the setup page does it for you): sign in with your eBay **seller** account and agree. eBay sends you back to AnythingMCP with the tools ready. eBay's `redirect_uri` is the RuName, not a URL: AnythingMCP sends it in the sign-in and in the code exchange, and the RuName's accepted URL brings the browser back.\n\n**Scopes**: the sign-in asks for the base scope `api_scope` (Browse and Taxonomy: public listings, categories and item specifics), `sell.inventory` (inventory items, item groups, offers, locations), `sell.fulfillment` (orders), `sell.account` (policies), `sell.payment.dispute` (disputes), and `sell.marketing` (Promoted Listings campaigns and ads). A connector authorized before the base and marketing scopes were added holds a token without them, and the campaign, Browse and Taxonomy tools answer 403 or *insufficient permissions* there: click **Authorize with Provider** again and the sign-in asks for the current list.\n\n**Already have a refresh token?** Connectors set up earlier with a refresh token pasted into `EBAY_REFRESH_TOKEN` keep working as they are. To switch to the sign-in, add `EBAY_RUNAME` under Environment Variables and click **Authorize with Provider**: the new token replaces the old one.\n\n**Marketplace**: set `EBAY_MARKETPLACE_ID` to the marketplace the seller trades on, e.g. `EBAY_DE`, `EBAY_US`, `EBAY_GB`. eBay reads it from the `X-EBAY-C-MARKETPLACE-ID` header and answers differently per marketplace.\n\n**Sandbox is a separate host.** This adapter points at `api.ebay.com` (production). The sandbox lives at `api.sandbox.ebay.com` with its own keyset, RuName and tokens; sandbox values fail here with a confusing 401.\n\n**Inventory vs Trading.** The Sell Inventory API only sees listings created through it or migrated into it. A long-established seller whose listings were created with the legacy Trading API may find `ebay_sell_list_inventory_items` almost empty while their eBay shop is full — that is expected, and the migration is a one-time API call eBay documents.\n\n**Business Policies.** `ebay_sell_list_fulfillment_policies` and `ebay_sell_list_return_policies` only work for sellers who use eBay Business Policies. For other accounts eBay answers error 20403 *User is not eligible for Business Policy*: the connection is fine, and orders, inventory, offers and disputes keep working. To use the policy tools, opt in to Business Policies in My eBay under Account.\n\n**Limits**: most Sell endpoints allow a few thousand calls a day per application. Pace bulk work.\n\n**Payment disputes live on another host.** eBay serves them from `apiz.ebay.com`, not `api.ebay.com`; `ebay_sell_list_payment_disputes` calls that host directly (the same token works).\n\n**Paging differs per API.** In the Fulfillment API (`ebay_sell_list_orders`) `offset` is the number of orders to skip. In the Inventory API (`ebay_sell_list_inventory_items`, `ebay_sell_list_offers`) `offset` is the 0-based *page* number.\n\n**Writes and Content-Language.** `ebay_sell_upsert_inventory_item`, `ebay_sell_upsert_inventory_item_group`, `ebay_sell_create_offer`, `ebay_sell_update_offer` and the bulk create tools take a `content_language` (e.g. `de-DE`): eBay requires the language of the listing text in a header. The upsert and update tools **replace** the whole record: read it first and send it back complete, or the fields you leave out are cleared. The usual order for a new listing: inventory item(s), then an item group for variations, then offer(s), then publish (`ebay_sell_publish_offer`, or `ebay_sell_publish_offers_by_item_group` for a multi-variation listing). Deleting items, groups or offers, migrating listings, ending a campaign and sending a message are installed switched off; turn them on under the connector's tools when you want them.\n\n**Browse API**: `ebay_sell_search_items`, `ebay_sell_get_item`, `ebay_sell_get_item_by_legacy_id` and `ebay_sell_get_items_by_item_group` read the public view of live listings on the connector's marketplace, other sellers' listings included (e.g. to compare prices).\n\n**Price-only updates**: `ebay_sell_update_offer_price` changes a live listing's price, which buyers see immediately. It uses eBay's `bulk_update_price_quantity` call, which answers 200 or 207 Multi-Status: a success code does not mean the offer changed, so read the per-offer `statusCode` and `errors` in the response. eBay allows 250 revisions per listing per calendar day.",
+  "instructions": "This connector uses eBay's Sell APIs (production) with a **User access token** for the seller's own account. You sign in to eBay once, in AnythingMCP; from then on the access token (2 hours) is renewed automatically from the refresh token eBay issues with it (valid about 18 months).\n\n**Setup**:\n1. At https://developer.ebay.com/my/keys (Application Keys) create a **Production** keyset. Before a new production keyset works, eBay asks you to subscribe to or opt out of marketplace account deletion notifications: if the keyset says *Your Keyset is currently disabled*, click the link in that message.\n2. Next to the production App ID, click **User Tokens**, open **Get a Token from eBay via Your Application** and create an **RuName** (eBay's name for a redirect address). Set its **Auth Accepted URL** (and **Auth Declined URL**) to `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself (eBay requires https), and save.\n3. Enter the **App ID (Client ID)** as `EBAY_CLIENT_ID`, the **Cert ID (Client Secret)** as `EBAY_CLIENT_SECRET`, the RuName as `EBAY_RUNAME` and your marketplace as `EBAY_MARKETPLACE_ID`; leave `EBAY_REFRESH_TOKEN` empty.\n4. Click **Authorize with Provider** (the setup page does it for you): sign in with your eBay **seller** account and agree. eBay sends you back to AnythingMCP with the tools ready. eBay's `redirect_uri` is the RuName, not a URL: AnythingMCP sends it in the sign-in and in the code exchange, and the RuName's accepted URL brings the browser back.\n\n**Scopes**: the sign-in asks for the base scope `api_scope` (Browse and Taxonomy: public listings, categories and item specifics), `sell.inventory` (inventory items, item groups, offers, locations), `sell.fulfillment` (orders), `sell.account` (policies), `sell.payment.dispute` (disputes), and `sell.marketing` (Promoted Listings campaigns, ads and performance reports); `sell.finances` only when you opt in (see **Finances API** below). A connector authorized before the base and marketing scopes were added holds a token without them, and the campaign, Browse and Taxonomy tools answer 403 or *insufficient permissions* there: click **Authorize with Provider** again and the sign-in asks for the current list.\n\n**Already have a refresh token?** Connectors set up earlier with a refresh token pasted into `EBAY_REFRESH_TOKEN` keep working as they are. To switch to the sign-in, add `EBAY_RUNAME` under Environment Variables and click **Authorize with Provider**: the new token replaces the old one.\n\n**Marketplace**: set `EBAY_MARKETPLACE_ID` to the marketplace the seller trades on, e.g. `EBAY_DE`, `EBAY_US`, `EBAY_GB`. eBay reads it from the `X-EBAY-C-MARKETPLACE-ID` header and answers differently per marketplace.\n\n**Sandbox is a separate host.** This adapter points at `api.ebay.com` (production). The sandbox lives at `api.sandbox.ebay.com` with its own keyset, RuName and tokens; sandbox values fail here with a confusing 401.\n\n**Inventory vs Trading.** The Sell Inventory API only sees listings created through it or migrated into it. A long-established seller whose listings were created with the legacy Trading API may find `ebay_sell_list_inventory_items` almost empty while their eBay shop is full — that is expected, and the migration is a one-time API call eBay documents.\n\n**Business Policies.** `ebay_sell_list_fulfillment_policies` and `ebay_sell_list_return_policies` only work for sellers who use eBay Business Policies. For other accounts eBay answers error 20403 *User is not eligible for Business Policy*: the connection is fine, and orders, inventory, offers and disputes keep working. To use the policy tools, opt in to Business Policies in My eBay under Account.\n\n**Limits**: most Sell endpoints allow a few thousand calls a day per application. Pace bulk work.\n\n**Payment disputes live on another host.** eBay serves them from `apiz.ebay.com`, not `api.ebay.com`; `ebay_sell_list_payment_disputes` calls that host directly (the same token works).\n\n**Paging differs per API.** In the Fulfillment API (`ebay_sell_list_orders`) `offset` is the number of orders to skip. In the Inventory API (`ebay_sell_list_inventory_items`, `ebay_sell_list_offers`) `offset` is the 0-based *page* number.\n\n**Writes and Content-Language.** `ebay_sell_upsert_inventory_item`, `ebay_sell_upsert_inventory_item_group`, `ebay_sell_create_offer`, `ebay_sell_update_offer` and the bulk create tools take a `content_language` (e.g. `de-DE`): eBay requires the language of the listing text in a header. The upsert and update tools **replace** the whole record: read it first and send it back complete, or the fields you leave out are cleared. The usual order for a new listing: inventory item(s), then an item group for variations, then offer(s), then publish (`ebay_sell_publish_offer`, or `ebay_sell_publish_offers_by_item_group` for a multi-variation listing). Deleting items, groups or offers, migrating listings, ending a campaign and sending a message are installed switched off; turn them on under the connector's tools when you want them.\n\n**Browse API**: `ebay_sell_search_items`, `ebay_sell_get_item`, `ebay_sell_get_item_by_legacy_id` and `ebay_sell_get_items_by_item_group` read the public view of live listings on the connector's marketplace, other sellers' listings included (e.g. to compare prices).\n\n**Price-only updates**: `ebay_sell_update_offer_price` changes a live listing's price, which buyers see immediately. It uses eBay's `bulk_update_price_quantity` call, which answers 200 or 207 Multi-Status: a success code does not mean the offer changed, so read the per-offer `statusCode` and `errors` in the response. eBay allows 250 revisions per listing per calendar day.\n\n**Finances API (opt-in)**: `ebay_sell_list_transactions`, `ebay_sell_get_transaction_summary`, `ebay_sell_list_payouts`, `ebay_sell_get_payout`, `ebay_sell_get_payout_summary` and `ebay_sell_get_seller_funds_summary` read the seller's money: sales, refunds, fees, payouts and funds on hold. They need the `sell.finances` scope, which eBay restricts: it is granted per keyset after you request the Finances API through eBay's **Application Growth Check** (https://developer.ebay.com/grow/application-growth-check). Asking for a scope the keyset is not granted makes eBay refuse the whole sign-in, so the connector does not ask for it by default. Once eBay has granted it, set `EBAY_FINANCES_SCOPE` to `https://api.ebay.com/oauth/api_scope/sell.finances` (under the connector's environment variables) and click **Authorize with Provider** again; until then these six tools answer 403 / insufficient permissions and every other tool keeps working. eBay serves the Finances API from `apiz.ebay.com`; the tools call that host directly.\n- **Fees**: every transaction carries its fees. Final value fees are in the `orderLineItems[].marketplaceFees` of a `SALE`, or, when eBay bills them to the account instead of deducting them from the payout, in separate `NON_SALE_CHARGE` transactions with a `feeType` such as `FINAL_VALUE_FEE`. Promoted Listings ad fees are `NON_SALE_CHARGE` transactions too (fee type `AD_FEE`). To see every charge of one order, filter on `orderId:{...}` without a type.\n- **Filters** use eBay's syntax: `transactionDate:[2026-12-01T00:00:00.000Z..2026-12-12T00:00:00.000Z]` (UTC, at most 36 months, at most five years back), `transactionType:{SALE}` (also `REFUND`, `CREDIT`, `DISPUTE`, `NON_SALE_CHARGE`, `SHIPPING_LABEL`, `TRANSFER`, `ADJUSTMENT`, `WITHDRAWAL`, `LOAN_REPAYMENT`, `PURCHASE`), `transactionStatus:{PAYOUT}`, `orderId:{...}`, `payoutId:{...}`, `buyerUsername:{...}`; combine several with commas. `ebay_sell_get_transaction_summary` requires a `transactionStatus` filter.\n- **EU and UK sellers**: eBay requires a digital signature (an HTTP message signature made with a signing key from eBay's Key Management API) on every Finances API call made for a seller registered in the EU or the UK. AnythingMCP does not sign eBay requests yet, so for those sellers the Finances tools are refused by eBay; sellers elsewhere (for example on EBAY_US) are not affected. The Promoted Listings report tools need no signature.\n- The Finances API does not support eBay Team Access: it only returns the money of the account that signed in.\n\n**Promoted Listings performance reports** (scope `sell.marketing`, already part of the sign-in): eBay builds these reports in the background.\n1. `ebay_sell_get_ad_report_metadata` (or `ebay_sell_get_ad_report_metadata_for_type` with a report type) lists the dimensions and metrics each report type accepts, per funding model (`COST_PER_SALE`, `COST_PER_CLICK`).\n2. `ebay_sell_create_ad_report_task` starts a report: a `report_type` such as `CAMPAIGN_PERFORMANCE_REPORT` or `LISTING_PERFORMANCE_REPORT`, `date_from` / `date_to`, the `dimensions` and `metric_keys` from step 1, and the campaigns or listings to include. eBay answers 202 with the task's address in the `location` header (returned under `_headers`); the last part of it is the report task id.\n3. Poll `ebay_sell_get_ad_report_task` about once a minute until `reportTaskStatus` is `SUCCESS` (or `FAILED`). It then carries `reportId` and `reportHref`.\n4. `ebay_sell_read_ad_report` with that `reportId` downloads the report (a gzipped tab-separated file) on the server and returns it as rows, 50 per call by default and at most 500, with `nextOffset` for the next page; `columns` and `filter_column` / `filter_value` cut it down.\nMetrics include ad fees / ad spend, impressions, clicks, click-through rate, sold quantity and sales, per campaign or listing, depending on the report type and dimensions. Sales and ad fees can still change for up to 72 hours (eBay's reconciliation period). eBay allows 200 report calls per hour per seller, reports stay downloadable for 30 days, and `ebay_sell_list_ad_report_tasks` lists earlier ones. `ebay_sell_create_ad_report_task` only starts a report; it changes no campaign or listing.",
   "requiredEnvVars": [
     "EBAY_CLIENT_ID",
     "EBAY_CLIENT_SECRET",
@@ -14,10 +14,12 @@
     "EBAY_MARKETPLACE_ID"
   ],
   "optionalEnvVars": [
-    "EBAY_REFRESH_TOKEN"
+    "EBAY_REFRESH_TOKEN",
+    "EBAY_FINANCES_SCOPE"
   ],
   "previousOAuthScopes": [
-    "https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute"
+    "https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute",
+    "https://api.ebay.com/oauth/api_scope https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute https://api.ebay.com/oauth/api_scope/sell.marketing"
   ],
   "appRegistrationUrl": "https://developer.ebay.com/my/keys",
   "envVarMeta": {
@@ -53,11 +55,22 @@
       "label": "Refresh token",
       "help": "Leave empty: the sign-in with eBay fills it in.",
       "advanced": true
+    },
+    "EBAY_FINANCES_SCOPE": {
+      "label": "Finances API (payouts, transactions, fees)",
+      "kind": "setting",
+      "help": "Leave empty unless eBay has granted your keyset the Finances API (a restricted scope, requested through eBay's Application Growth Check). Then enter https://api.ebay.com/oauth/api_scope/sell.finances and click Authorize with Provider again. Asking a keyset without that grant makes eBay refuse the whole sign-in (invalid_scope).",
+      "example": "https://api.ebay.com/oauth/api_scope/sell.finances",
+      "pattern": "^https://api\\.ebay\\.com/oauth/api_scope/sell\\.finances$",
+      "patternMessage": "Enter https://api.ebay.com/oauth/api_scope/sell.finances exactly, or leave it empty.",
+      "link": "https://developer.ebay.com/grow/application-growth-check",
+      "advanced": true
     }
   },
   "prerequisites": "A Production keyset of your own at the eBay Developers Program ([Application Keys](https://developer.ebay.com/my/keys)), and an **RuName** for it whose **Auth Accepted URL** is `https://cloud.anythingmcp.com/api/mcp-oauth/callback` (or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself). Then sign in with your eBay seller account: no token to copy.",
   "verifyHints": {
-    "auth_failed": "eBay refused this connector's access. If you just entered them, copy the App ID and the Cert ID again from the same Production keyset. Otherwise the sign-in has ended (after about 18 months, or when the seller changes their eBay password or user name): click Authorize with Provider and sign in to eBay again."
+    "auth_failed": "eBay refused this connector's access. If you just entered them, copy the App ID and the Cert ID again from the same Production keyset. Otherwise the sign-in has ended (after about 18 months, or when the seller changes their eBay password or user name): click Authorize with Provider and sign in to eBay again.",
+    "invalid_scope": "eBay refused a scope your keyset is not granted. If you set EBAY_FINANCES_SCOPE, eBay has not granted it to this keyset yet: request it through eBay's Application Growth Check, or clear EBAY_FINANCES_SCOPE, and click Authorize with Provider again."
   },
   "setupGuide": {
     "effort": "own_app",
@@ -66,7 +79,8 @@
       "Which eBay orders haven't shipped yet?",
       "Show my open payment disputes",
       "List my active offers with their prices",
-      "Set the price of SKU MUG-01 to 24.90"
+      "Set the price of SKU MUG-01 to 24.90",
+      "How much did my Promoted Listings cost last month, per campaign?"
     ],
     "needs": [
       "Your eBay seller account",
@@ -185,7 +199,7 @@
       "tokenUrl": "https://api.ebay.com/identity/v1/oauth2/token",
       "tokenAuthMethod": "basic",
       "pkce": false,
-      "scopes": "https://api.ebay.com/oauth/api_scope https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute https://api.ebay.com/oauth/api_scope/sell.marketing",
+      "scopes": "https://api.ebay.com/oauth/api_scope https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute https://api.ebay.com/oauth/api_scope/sell.marketing {{EBAY_FINANCES_SCOPE}}",
       "providerRedirectUri": "{{EBAY_RUNAME}}",
       "clientId": "{{EBAY_CLIENT_ID}}",
       "clientSecret": "{{EBAY_CLIENT_SECRET}}",
@@ -1556,6 +1570,486 @@
         "path": "/commerce/taxonomy/v1/category_tree/{category_tree_id}/get_item_aspects_for_category",
         "queryParams": {
           "category_id": "$category_id"
+        }
+      }
+    },
+    {
+      "name": "ebay_sell_list_transactions",
+      "description": "List the seller's monetary transactions (Finances API getTransactions): sales, refunds, credits, disputes, shipping labels, transfers and non-sale charges, each with amount, booking entry (CREDIT or DEBIT), order id, payout id, status and fees. Final value fees appear in a SALE's orderLineItems[].marketplaceFees, or as separate NON_SALE_CHARGE transactions when eBay bills them to the account; Promoted Listings ad fees are NON_SALE_CHARGE transactions (fee type AD_FEE). Newest first. Needs the opt-in `sell.finances` scope (EBAY_FINANCES_SCOPE, granted by eBay after its Application Growth Check); EU and UK sellers also need eBay's digital signatures, which this connector does not send yet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "eBay filter, several separated by commas, e.g. transactionDate:[2026-12-01T00:00:00.000Z..2026-12-12T00:00:00.000Z],transactionType:{SALE}. Fields: transactionDate (UTC range, at most 36 months), transactionType (SALE, REFUND, CREDIT, DISPUTE, NON_SALE_CHARGE, SHIPPING_LABEL, TRANSFER, ADJUSTMENT, WITHDRAWAL, LOAN_REPAYMENT, PURCHASE), transactionStatus (e.g. PAYOUT, FUNDS_ON_HOLD, FUNDS_AVAILABLE_FOR_PAYOUT), orderId:{...} (every charge of one order), payoutId:{...}, buyerUsername:{...}, transactionId:{...} (only together with transactionType). Without a filter: the last five years."
+          },
+          "sort": {
+            "type": "string",
+            "description": "transactionDate for oldest first; leave out for newest first.",
+            "enum": [
+              "transactionDate"
+            ]
+          },
+          "limit": {
+            "type": "number",
+            "description": "Rows per page, 1-1000 (default 20)."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Rows to skip, for paging (keep it under 5000)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://apiz.ebay.com/sell/finances/v1/transaction",
+        "queryParams": {
+          "filter": "$filter",
+          "sort": "$sort",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "ebay_sell_get_transaction_summary",
+      "description": "Totals of the seller's transactions per type (Finances API getTransactionSummary): count and amount of sales (credits), refunds, disputes, shipping labels, transfers, non-sale charges (fees billed to the account, ad fees among them), on-hold funds and adjustments. The filter must include a transactionStatus. Needs the opt-in `sell.finances` scope (EBAY_FINANCES_SCOPE, granted by eBay after its Application Growth Check); EU and UK sellers also need eBay's digital signatures, which this connector does not send yet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "eBay filter with a transactionStatus, several separated by commas, e.g. transactionStatus:{PAYOUT},transactionDate:[2026-11-01T00:00:00.000Z..2026-12-01T00:00:00.000Z]. Also transactionType, orderId, payoutId, buyerUsername, as in ebay_sell_list_transactions."
+          }
+        },
+        "required": [
+          "filter"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://apiz.ebay.com/sell/finances/v1/transaction_summary",
+        "queryParams": {
+          "filter": "$filter"
+        }
+      }
+    },
+    {
+      "name": "ebay_sell_list_payouts",
+      "description": "List the seller's payouts to their bank account (Finances API getPayouts): payout id, date, amount, status, the bank account (masked) and how many transactions each payout covers. Newest first. Needs the opt-in `sell.finances` scope (EBAY_FINANCES_SCOPE, granted by eBay after its Application Growth Check); EU and UK sellers also need eBay's digital signatures, which this connector does not send yet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "eBay filter, several separated by commas, e.g. payoutDate:[2026-11-01T00:00:00.000Z..2026-12-01T00:00:00.000Z],payoutStatus:{SUCCEEDED}. payoutStatus takes one of INITIATED, SUCCEEDED, RETRYABLE_FAILED, TERMINAL_FAILED, REVERSED; lastAttemptedPayoutDate only with payoutStatus:{RETRYABLE_FAILED}. Without a filter: the last five years."
+          },
+          "sort": {
+            "type": "string",
+            "description": "payoutDate (or lastAttemptedPayoutDate for failed payouts) for oldest first; leave out for newest first.",
+            "enum": [
+              "payoutDate",
+              "lastAttemptedPayoutDate"
+            ]
+          },
+          "limit": {
+            "type": "number",
+            "description": "Payouts per page, 1-200 (default 20)."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Payouts to skip, for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://apiz.ebay.com/sell/finances/v1/payout",
+        "queryParams": {
+          "filter": "$filter",
+          "sort": "$sort",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "ebay_sell_get_payout",
+      "description": "One payout (Finances API getPayout): amount, status, payout date, bank account (masked) and the number of transactions in it. To list those transactions, call ebay_sell_list_transactions with filter payoutId:{<payout id>}. Needs the opt-in `sell.finances` scope (EBAY_FINANCES_SCOPE, granted by eBay after its Application Growth Check); EU and UK sellers also need eBay's digital signatures, which this connector does not send yet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "payout_id": {
+            "type": "string",
+            "description": "Payout id from ebay_sell_list_payouts."
+          }
+        },
+        "required": [
+          "payout_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://apiz.ebay.com/sell/finances/v1/payout/{payout_id}"
+      }
+    },
+    {
+      "name": "ebay_sell_get_payout_summary",
+      "description": "Total count and amount of the seller's payouts, and the number of transactions they cover (Finances API getPayoutSummary), optionally for a date range or one payout status. Needs the opt-in `sell.finances` scope (EBAY_FINANCES_SCOPE, granted by eBay after its Application Growth Check); EU and UK sellers also need eBay's digital signatures, which this connector does not send yet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "eBay filter, e.g. payoutDate:[2026-01-01T00:00:00.000Z..2026-12-01T00:00:00.000Z],payoutStatus:{SUCCEEDED}. Without a filter: every payout of the last five years."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://apiz.ebay.com/sell/finances/v1/payout_summary",
+        "queryParams": {
+          "filter": "$filter"
+        }
+      }
+    },
+    {
+      "name": "ebay_sell_get_seller_funds_summary",
+      "description": "Funds not paid out yet (Finances API getSellerFundsSummary): available for payout, being processed, on hold, and their total. eBay answers 204 with no body when there are none. Needs the opt-in `sell.finances` scope (EBAY_FINANCES_SCOPE, granted by eBay after its Application Growth Check); EU and UK sellers also need eBay's digital signatures, which this connector does not send yet.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://apiz.ebay.com/sell/finances/v1/seller_funds_summary"
+      }
+    },
+    {
+      "name": "ebay_sell_get_ad_report_metadata",
+      "description": "Promoted Listings report metadata for every report type (Marketing API getReportMetadata): the dimensions (with their annotation keys), the metrics each type accepts, which are on by default, and the date range limits. Read it before ebay_sell_create_ad_report_task.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "funding_model": {
+            "type": "string",
+            "description": "Only this funding model.",
+            "enum": [
+              "COST_PER_SALE",
+              "COST_PER_CLICK"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "description": "Only this channel; for COST_PER_CLICK only.",
+            "enum": [
+              "ON_SITE",
+              "OFF_SITE"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sell/marketing/v1/ad_report_metadata",
+        "queryParams": {
+          "funding_model": "$funding_model",
+          "channel": "$channel"
+        }
+      }
+    },
+    {
+      "name": "ebay_sell_get_ad_report_metadata_for_type",
+      "description": "Promoted Listings report metadata for one report type (Marketing API getReportMetadataForReportType): its dimensions, metrics (ad fees, impressions, clicks, sales and more) and limits.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "report_type": {
+            "type": "string",
+            "description": "Report type, e.g. ACCOUNT_PERFORMANCE_REPORT, CAMPAIGN_PERFORMANCE_REPORT, CAMPAIGN_PERFORMANCE_SUMMARY_REPORT, LISTING_PERFORMANCE_REPORT, KEYWORD_PERFORMANCE_REPORT, SEARCH_QUERY_PERFORMANCE_REPORT."
+          },
+          "funding_model": {
+            "type": "string",
+            "description": "The funding model, compatible with the report type.",
+            "enum": [
+              "COST_PER_SALE",
+              "COST_PER_CLICK"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "description": "The channel; for COST_PER_CLICK only.",
+            "enum": [
+              "ON_SITE",
+              "OFF_SITE"
+            ]
+          }
+        },
+        "required": [
+          "report_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sell/marketing/v1/ad_report_metadata/{report_type}",
+        "queryParams": {
+          "funding_model": "$funding_model",
+          "channel": "$channel"
+        }
+      }
+    },
+    {
+      "name": "ebay_sell_create_ad_report_task",
+      "description": "Start a Promoted Listings performance report (Marketing API createReportTask): ad fees / ad spend, impressions, clicks, sales and more for a date range, per campaign, listing or day. Only starts the report; it changes no campaign or listing. eBay answers 202 with the task address in the location header (under _headers): its last path segment is the report task id. Then poll ebay_sell_get_ad_report_task about once a minute until reportTaskStatus is SUCCESS, and read the rows with ebay_sell_read_ad_report. Take the dimensions and metric keys from ebay_sell_get_ad_report_metadata. At most 200 report calls per hour per seller.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "report_type": {
+            "type": "string",
+            "description": "e.g. CAMPAIGN_PERFORMANCE_REPORT, CAMPAIGN_PERFORMANCE_SUMMARY_REPORT, LISTING_PERFORMANCE_REPORT, ACCOUNT_PERFORMANCE_REPORT, KEYWORD_PERFORMANCE_REPORT."
+          },
+          "date_from": {
+            "type": "string",
+            "description": "Start of the period, ISO 8601, e.g. 2026-11-01T00:00:00.000Z. Not in the future."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "End of the period, ISO 8601, later than date_from and not in the future."
+          },
+          "dimensions": {
+            "type": "array",
+            "description": "The dimension the rows are per, as the report metadata lists it, e.g. [{\"dimensionKey\": \"campaign_id\", \"annotationKeys\": [\"campaign_name\"]}] or [{\"dimensionKey\": \"listing_id\"}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "dimensionKey": {
+                  "type": "string",
+                  "description": "Dimension, from the report metadata."
+                },
+                "annotationKeys": {
+                  "type": "array",
+                  "description": "Extra columns for the dimension, e.g. campaign_name.",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "dimensionKey"
+              ]
+            }
+          },
+          "metric_keys": {
+            "type": "array",
+            "description": "At least one metric key, exactly as ebay_sell_get_ad_report_metadata lists it for this report type and funding model (ad fees, impressions, clicks, click-through rate, sold quantity, sales and more); the keys differ between cost per sale and cost per click.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "campaign_ids": {
+            "type": "array",
+            "description": "Campaign ids from ebay_sell_list_campaigns. Required for CAMPAIGN_PERFORMANCE_REPORT on general (cost per sale) campaigns.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "listing_ids": {
+            "type": "array",
+            "description": "eBay listing ids; required for LISTING_PERFORMANCE_REPORT on general campaigns. Not together with inventory_references.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "inventory_references": {
+            "type": "array",
+            "description": "Inventory API items instead of listing ids, up to 500.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "inventoryReferenceId": {
+                  "type": "string",
+                  "description": "SKU or inventory item group key."
+                },
+                "inventoryReferenceType": {
+                  "type": "string",
+                  "description": "INVENTORY_ITEM or INVENTORY_ITEM_GROUP.",
+                  "enum": [
+                    "INVENTORY_ITEM",
+                    "INVENTORY_ITEM_GROUP"
+                  ]
+                }
+              },
+              "required": [
+                "inventoryReferenceId",
+                "inventoryReferenceType"
+              ]
+            }
+          },
+          "funding_models": {
+            "type": "array",
+            "description": "One funding model: [\"COST_PER_SALE\"] (eBay's default) or [\"COST_PER_CLICK\"], required for cost-per-click campaigns.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "COST_PER_SALE",
+                "COST_PER_CLICK"
+              ]
+            }
+          },
+          "channels": {
+            "type": "array",
+            "description": "Cost per click only: [\"ON_SITE\"] (default) or [\"OFF_SITE\"] for Offsite Ads.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ON_SITE",
+                "OFF_SITE"
+              ]
+            }
+          },
+          "additional_records": {
+            "type": "array",
+            "description": "Cost-per-click priority campaigns only: [\"NON_PERFORMING_DATA\"] adds rows without activity.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "marketplace_id": {
+            "type": "string",
+            "description": "Marketplace of the report, e.g. EBAY_DE. Leave out for the connector's marketplace."
+          }
+        },
+        "required": [
+          "report_type",
+          "date_from",
+          "date_to",
+          "dimensions",
+          "metric_keys"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/sell/marketing/v1/ad_report_task",
+        "bodyMapping": {
+          "reportType": "$report_type",
+          "reportFormat": "TSV_GZIP",
+          "dateFrom": "$date_from",
+          "dateTo": "$date_to",
+          "dimensions": "$dimensions",
+          "metricKeys": "$metric_keys",
+          "campaignIds": "$campaign_ids",
+          "listingIds": "$listing_ids",
+          "inventoryReferences": "$inventory_references",
+          "fundingModels": "$funding_models",
+          "channels": "$channels",
+          "additionalRecords": "$additional_records",
+          "marketplaceId": "$marketplace_id"
+        },
+        "envDefaults": {
+          "marketplace_id": "EBAY_MARKETPLACE_ID"
+        },
+        "exposeHeaders": [
+          "location"
+        ]
+      }
+    },
+    {
+      "name": "ebay_sell_get_ad_report_task",
+      "description": "One Promoted Listings report task (Marketing API getReportTask): reportTaskStatus (PENDING, IN_PROGRESS, SUCCESS, FAILED), the expected completion time, and once it succeeded the reportId and reportHref to pass to ebay_sell_read_ad_report. Poll about once a minute.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "report_task_id": {
+            "type": "string",
+            "description": "Report task id: the last part of the location header from ebay_sell_create_ad_report_task, or from ebay_sell_list_ad_report_tasks."
+          }
+        },
+        "required": [
+          "report_task_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sell/marketing/v1/ad_report_task/{report_task_id}"
+      }
+    },
+    {
+      "name": "ebay_sell_list_ad_report_tasks",
+      "description": "List the seller's Promoted Listings report tasks (Marketing API getReportTasks), with their status, report type, period, reportId and expiry date (reports stay available for 30 days).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "report_task_statuses": {
+            "type": "string",
+            "description": "Comma-separated statuses: PENDING, IN_PROGRESS, SUCCESS, FAILED."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Tasks per page, 1-500 (default 10)."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Tasks to skip, for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sell/marketing/v1/ad_report_task",
+        "queryParams": {
+          "report_task_statuses": "$report_task_statuses",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "ebay_sell_read_ad_report",
+      "description": "Download a finished Promoted Listings report (Marketing API getReport) and return its rows: the gzipped tab-separated file is unpacked on the server and the first line taken as the column names. Returns columns, totalRows, one page of rows (default 50, at most 500) and nextOffset; pass columns or filter_column / filter_value to cut it down. Metrics such as ad fees, impressions, clicks and sales are strings as eBay wrote them.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "description": "reportId from ebay_sell_get_ad_report_task once its status is SUCCESS (also the last part of reportHref)."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Rows to skip (default 0); use nextOffset from the previous page."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Rows to return, 1-500 (default 50)."
+          },
+          "columns": {
+            "type": "string",
+            "description": "Comma-separated column names to keep; leave out for all."
+          },
+          "filter_column": {
+            "type": "string",
+            "description": "Keep only rows whose value in this column matches filter_value."
+          },
+          "filter_value": {
+            "type": "string",
+            "description": "Value(s) for filter_column, comma-separated, case-insensitive."
+          }
+        },
+        "required": [
+          "report_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sell/marketing/v1/ad_report/{report_id}",
+        "maxResponseBytes": 26214400,
+        "download": {
+          "source": "body",
+          "format": "tsv",
+          "offset": "$offset",
+          "limit": "$limit",
+          "columns": "$columns",
+          "filterColumn": "$filter_column",
+          "filterValue": "$filter_value"
         }
       }
     }
