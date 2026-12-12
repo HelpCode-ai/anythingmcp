@@ -1,4 +1,4 @@
-import { probeResultFailure, probeResultText } from './probe.util';
+import { probePassesOnStatus, probeResultFailure, probeResultText } from './probe.util';
 
 describe('probe results that answered but cannot count', () => {
   const rules = {
@@ -42,5 +42,20 @@ describe('probe results that answered but cannot count', () => {
 
   it('skips a rule whose expression does not compile', () => {
     expect(probeResultFailure({ probe: { failWhen: [{ matches: '(', hint: 'x' }] } }, mcp('('))).toBeNull();
+  });
+});
+
+describe('probe statuses that prove the credential works', () => {
+  const dachser = { probe: { passStatuses: [422] } };
+
+  it('passes a listed status', () => {
+    expect(probePassesOnStatus(dachser, 422)).toBe(true);
+  });
+
+  it('fails any other status, a missing status and an adapter without the list', () => {
+    expect(probePassesOnStatus(dachser, 401)).toBe(false);
+    expect(probePassesOnStatus(dachser, undefined)).toBe(false);
+    expect(probePassesOnStatus(dachser, null)).toBe(false);
+    expect(probePassesOnStatus({}, 422)).toBe(false);
   });
 });

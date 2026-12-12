@@ -1,0 +1,290 @@
+{
+  "slug": "viva-wallet",
+  "name": "Viva Wallet",
+  "aliases": [
+    "Viva.com",
+    "Viva Payments",
+    "vivapayments"
+  ],
+  "description": "Viva (Viva Wallet) Payment API, read-only: card and online transactions by day, clearance date or payment order, one transaction in full, payment orders, account wallets with balances and linked bank accounts. Merchant ID and API key, live or demo. Never creates charges, refunds or transfers.",
+  "instructions": "## Viva Wallet\nThis connector reads the **Viva Payment API** (Viva, formerly Viva Wallet) with Basic Auth on `https://www.vivapayments.com` (live) or `https://demo.vivapayments.com` (demo): transactions by day, by clearance date or by payment order, one transaction in full, a payment order, the wallets (accounts) with their balances, and the linked bank accounts. It is read-only: it never creates payment orders, charges, refunds, cancellations or bank transfers.\n\n**Setup (about 2 minutes)**\n1. Sign in to Viva (live at https://www.viva.com, or your demo account) and select the merchant account.\n2. Open **Settings > API Access**. The **Access credentials** section at the top shows the **Merchant ID** and the **API Key**.\n3. Copy the Merchant ID into `VIVA_WALLET_MERCHANT_ID` and the API Key into `VIVA_WALLET_API_KEY`, choose Live or Demo in `VIVA_WALLET_API_URL` (demo credentials only work on demo), install and run `viva_wallet_list_transactions_by_date`.\n\n**Where to start**: `viva_wallet_list_transactions_by_date` with a day (YYYY-MM-DD) lists that day's transactions; `viva_wallet_get_transaction` reads one by its TransactionId. `viva_wallet_list_wallets` shows the balances.\n\n**Tools**: `viva_wallet_list_transactions_by_date` (optional `source_code` for one payment source), `viva_wallet_list_transactions_by_clearance_date` (transactions cleared, that is settled, on a day), `viva_wallet_list_order_transactions` (every attempt and refund for one payment order), `viva_wallet_get_transaction`, `viva_wallet_get_order` (amount, state and expiry of a payment order), `viva_wallet_list_wallets` (balance per wallet), `viva_wallet_list_bank_accounts` and `viva_wallet_get_bank_account` (beneficiary IBANs).\n\n**Reading transactions**: answers hold `Transactions`, `ErrorCode` (0 is fine), `ErrorText` and `Success`. `Amount` is in the currency's major unit (21.10 means 21.10). `StatusId`: F successful, E failed, A pending (pre-authorisation), R refunded, X cancelled, M and MA, MI, ML, MW, MS disputes. `TransactionType.Name` tells charges from refunds. `CurrencyCode` is the ISO 4217 number (978 EUR, 826 GBP, 985 PLN). `ClearanceDate` is empty until the transaction is cleared; `Commission` is the fee. Times carry the account's offset. Card numbers are masked.\n\n**Orders**: an order code has 16 digits and is returned as a string so no digit is lost. `StateId`: 0 pending, 1 expired, 2 cancelled, 3 paid. `RequestAmount` on an order is in cents (100 = 1.00).\n\n**Wallets**: `Amount` is the balance, `Available` what can be used now (it can be negative), `Overdraft` the agreed limit; `IsPrimary` marks the main wallet. The answer is a list, or one object for an account with a single wallet.\n\n**Good to know**: Viva marks these Basic Auth endpoints as its older API generation (\"OLD\" in the reference) next to newer OAuth2 endpoints on api.vivapayments.com; they are the ones that list transactions by day with a Merchant ID and API key, and they work on live and demo accounts. Viva answers 404 with an empty body when the Merchant ID does not exist in the chosen environment, and 401 when the API key does not match it. Viva publishes no fixed rate limit; keep to a few calls per second.",
+  "region": "intl",
+  "category": "payments",
+  "icon": "viva-wallet",
+  "docsUrl": "https://developer.viva.com/apis-for-payments/payment-api/",
+  "prerequisites": "A Viva (Viva Wallet) merchant account, live or demo, and access to Settings, API Access to copy the Merchant ID and API Key. About 2 minutes.",
+  "requiredEnvVars": [
+    "VIVA_WALLET_API_URL",
+    "VIVA_WALLET_MERCHANT_ID",
+    "VIVA_WALLET_API_KEY"
+  ],
+  "envVarMeta": {
+    "VIVA_WALLET_API_URL": {
+      "label": "Environment",
+      "kind": "address",
+      "help": "Live for your real Viva account; Demo for an account opened on demo.vivapayments.com. Credentials of one environment do not work on the other.",
+      "link": "https://developer.viva.com/integration-reference/test-cards-and-environments/",
+      "options": [
+        {
+          "value": "https://www.vivapayments.com",
+          "label": "Live (www.vivapayments.com)"
+        },
+        {
+          "value": "https://demo.vivapayments.com",
+          "label": "Demo (demo.vivapayments.com)"
+        }
+      ]
+    },
+    "VIVA_WALLET_MERCHANT_ID": {
+      "label": "Merchant ID",
+      "kind": "credential",
+      "help": "Viva, Settings, API Access, Access credentials: the Merchant ID (a GUID).",
+      "link": "https://developer.viva.com/getting-started/find-your-account-credentials/merchant-id-and-api-key/",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "patternMessage": "Paste the Merchant ID, a GUID like 1a2b3c4d-1111-2222-3333-444455556666."
+    },
+    "VIVA_WALLET_API_KEY": {
+      "label": "API Key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Viva, Settings, API Access, Access credentials: the API Key next to the Merchant ID.",
+      "link": "https://developer.viva.com/getting-started/find-your-account-credentials/merchant-id-and-api-key/",
+      "pattern": "^\\S{4,200}$",
+      "patternMessage": "Paste the API Key without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "Viva refused the API key for this Merchant ID. Copy both again from Settings, API Access, and check that they belong to the chosen environment (live or demo).",
+      "field": "VIVA_WALLET_API_KEY"
+    },
+    "403": "Viva refused the call for this account: the user behind the credentials has no role for it.",
+    "404": {
+      "hint": "Viva does not know this Merchant ID in the chosen environment, or found no transaction, order or bank account with that id. Demo credentials only work with Demo, live ones with Live.",
+      "field": "VIVA_WALLET_MERCHANT_ID"
+    },
+    "rate_limited": "Viva is throttling the calls. Wait a few seconds and try again."
+  },
+  "probe": {
+    "tool": "viva_wallet_list_transactions_by_date",
+    "params": {
+      "date": "2026-01-02"
+    }
+  },
+  "connector": {
+    "name": "Viva Payment API (Basic Auth)",
+    "type": "REST",
+    "baseUrl": "{{VIVA_WALLET_API_URL}}",
+    "authType": "BASIC_AUTH",
+    "authConfig": {
+      "username": "{{VIVA_WALLET_MERCHANT_ID}}",
+      "password": "{{VIVA_WALLET_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    },
+    "config": {
+      "largeIntegers": "string",
+      "errorWhen": {
+        "path": "Success",
+        "equals": false,
+        "messagePath": "ErrorText",
+        "status": 400
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "viva_wallet_list_transactions_by_date",
+      "description": "List the transactions created on one day: TransactionId, InsDate, Amount (major unit), CurrencyCode, StatusId (F successful, E failed, A pending, R refunded, X cancelled, M disputed), TransactionType, Commission, ClearanceDate, SourceCode, MerchantTrns, CustomerTrns, Order.OrderCode, payer email and name, masked card and card type. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "The day, YYYY-MM-DD, in the account's time zone."
+          },
+          "source_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$",
+            "description": "Only transactions of this payment source: its 4-digit code, or Default."
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/transactions/",
+        "queryParams": {
+          "date": "$date",
+          "sourceCode": "$source_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "viva_wallet_list_transactions_by_clearance_date",
+      "description": "List the transactions cleared (settled) on one day, with the same fields as viva_wallet_list_transactions_by_date, including Commission. Use it to reconcile a payout. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "clearance_date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "The clearance day, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "clearance_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/transactions/",
+        "queryParams": {
+          "clearancedate": "$clearance_date"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "viva_wallet_list_order_transactions",
+      "description": "List every transaction of one payment order: payment attempts, captures and refunds, with TransactionId, InsDate, Amount, StatusId, TransactionType and card details. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_code": {
+            "type": "string",
+            "pattern": "^[0-9]{6,19}$",
+            "description": "Payment order code, usually 16 digits (Order.OrderCode of a transaction)."
+          }
+        },
+        "required": [
+          "order_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/transactions/",
+        "queryParams": {
+          "ordercode": "$order_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "viva_wallet_get_transaction",
+      "description": "Read one transaction by its id: Amount, CurrencyCode, StatusId, TransactionType, InsDate, ClearanceDate, Commission, TipAmount, SourceCode, ParentId (the original charge of a refund), MerchantTrns, CustomerTrns, Order, Payment (email, phone, full name, installments) and CreditCard (masked number, country, issuing bank, card type). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "TransactionId, a GUID (from a transaction list or the Viva dashboard)."
+          }
+        },
+        "required": [
+          "transaction_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/transactions/{transaction_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "viva_wallet_get_order",
+      "description": "Read one payment order: OrderCode, SourceCode, RequestAmount in cents, TipAmount, StateId (0 pending, 1 expired, 2 cancelled, 3 paid), ExpirationDate, MaxInstallments, MerchantTrns, CustomerTrns, Tags and RequestLang. Answers 404 for an unknown code. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_code": {
+            "type": "string",
+            "pattern": "^[0-9]{6,19}$",
+            "description": "Payment order code, usually 16 digits."
+          }
+        },
+        "required": [
+          "order_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/orders/{order_code}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "viva_wallet_list_wallets",
+      "description": "List the account's wallets with balances: WalletId, FriendlyName, Iban, IsPrimary, CurrencyCode (ISO 4217 number), Amount (balance), Available (usable now, can be negative) and Overdraft. A list, or one object for a single wallet. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/wallets"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "viva_wallet_list_bank_accounts",
+      "description": "List the external bank accounts (beneficiaries) linked to the account: BankAccountId, Iban, BankId, BeneficiaryName, FriendlyName, CurrencyCode, IsArchived and IdentificationState. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/bankaccounts"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "viva_wallet_get_bank_account",
+      "description": "Read one linked bank account: Iban, BankId, BeneficiaryName, FriendlyName, CurrencyCode, IsArchived, VerificationRetries and IdentificationState. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "bank_account_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "BankAccountId, a GUID (from viva_wallet_list_bank_accounts)."
+          }
+        },
+        "required": [
+          "bank_account_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/bankaccounts/{bank_account_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,1906 @@
+{
+  "slug": "zvoove",
+  "name": "zvoove One",
+  "description": "zvoove One (Personaldienstleistung, temporary staffing in Germany) through the zvoove API: employees, assignments, processed hours and overtime, time bookings, absences, customer invoices, customers, orders and order positions, wage types and departments. API key from the zvoove HUB.",
+  "instructions": "## zvoove One\nThis connector works with the **zvoove API** for zvoove One, the German temporary staffing software (Personaldienstleistung, formerly L1), at `https://api.zvoove.cloud` (paths `/temp-staffing-de/vN/...`). It reads employees, assignments, processed hours, overtime balances, time bookings, absences, customer invoices, customers, orders and wage types, and it can enter time bookings and pending absences. It works with SaaS and on-premises installations that are connected to the zvoove API.\n\n**Setup (about 3 minutes)**\n1. Sign in to the **zvoove HUB** (https://hub.zvoove.cloud) with an account that may manage services.\n2. Open **Kundenbereich, Services, API Schluessel** and create a new key. Give it a purpose such as \"AnythingMCP\", so you can revoke it later without touching other integrations.\n3. Paste the key into `ZVOOVE_API_KEY`. It already carries your tenant and all permissions, so keep it confidential.\n4. Only if zvoove answers 412 (a mandant is required): call `zvoove_get_current_tenant` or ask your zvoove contact for the mandantId and put it into `ZVOOVE_MANDANT_ID`. It is sent as the `X-MANDANT-ID` header.\n\n**Where to start**: `zvoove_get_current_tenant` shows the mandant and its departments (branch offices; their ids are the `officeId` values everywhere). `zvoove_list_employees` searches employees by name or number; `zvoove_match_employees` finds the right person for a name or personnel number from a timesheet, tolerant of typos.\n\n**Employees**: `zvoove_list_employees`, `zvoove_get_employee`, `zvoove_match_employees`, `zvoove_list_employee_changes` (changed since a date, for syncing; `from` is required), `zvoove_list_employee_documents` (file metadata only).\n\n**Hours and assignments**: `zvoove_list_assignments` shows who works for which customer order and when. `zvoove_get_employee_time_data` returns the processed hours per day (what payroll and invoicing use); `zvoove_get_employee_aggregated_hours` sums them per week, month or year; `zvoove_get_employee_overtime_balance` gives the working time account per month (`from` and `to` as YYYY-MM).\n\n**Time bookings** (clock stamps): `zvoove_list_bookings`, `zvoove_get_booking`, `zvoove_create_booking`, `zvoove_update_booking`. A booking is addressed by two numbers, `id` and `dbId`; pass both. A shift is a Come booking plus a Go booking; the employee needs an active assignment on that day, and a break goes only on the last Go of the shift. Bookings that are already processed (processingStatus ProcessedAndMovedToTimeData) cannot be changed. `zvoove_delete_booking` is installed switched off.\n\n**Absences**: `zvoove_list_absence_types` gives the type keys. `zvoove_get_employee_absences` merges posted, pending and full-day absences for a date range. `zvoove_list_pending_absences`, `zvoove_get_pending_absence`, `zvoove_create_pending_absence` and `zvoove_update_pending_absence` work on absences that are entered but not posted yet. An absence has one of three shapes: `date` plus `hours` with `whole_day` false, `date` with `whole_day` true, or `from` plus `to` (date and time) with `whole_day` false. `zvoove_delete_pending_absence` is installed switched off.\n\n**Invoices and customers**: `zvoove_list_invoices` (full details), `zvoove_list_invoice_overview` (short form), `zvoove_get_invoice` and `zvoove_list_invoice_employees` (who was billed with how many hours). Filter open items with `is_open` true. Customers: `zvoove_list_companies` (active customers by default; `name` searches at most 30 characters), `zvoove_get_company`, `zvoove_list_company_changes`, `zvoove_list_company_contacts` (contact history). The connector never creates, sends or cancels invoices.\n\n**Orders and master data**: `zvoove_list_orders`, `zvoove_get_order`, `zvoove_list_order_positions` (open demand per position), `zvoove_list_wage_types`, `zvoove_list_departments`.\n\n**Paging**: lists take `page_number` from 1 and `page_size` (default 20) and answer with `metadata` (pageNumber, pageSize, totalPages, totalRecords) next to `data`. Some lists accept fewer rows per page; lower `page_size` if zvoove answers 400.\n\n**Formats**: ids are integers. Dates are `YYYY-MM-DD`; booking times and change filters are ISO 8601 date-times (`2026-12-01T07:30:00+01:00`). Absence types are short codes from `zvoove_list_absence_types`.\n\n**Limits and errors**: zvoove allows 300 requests per minute per customer for these endpoints; a 429 carries Retry-After in seconds. Errors come as `application/problem+json` with `title`, `detail` and often a `suggestion`. A few fields exist only on SaaS installations (for example `urlPrefix`).",
+  "aliases": [
+    "zvoove PDL",
+    "zvoove Personaldienstleistung",
+    "L1 Personaldienstleistung"
+  ],
+  "region": "de",
+  "category": "hr",
+  "icon": "zvoove",
+  "docsUrl": "https://api.zvoove.cloud/openapi/",
+  "prerequisites": "A zvoove One (PDL) installation, SaaS or on-premises with the zvoove API, and access to the customer area of the zvoove HUB to create an API key. About 3 minutes.",
+  "requiredEnvVars": [
+    "ZVOOVE_API_KEY"
+  ],
+  "optionalEnvVars": [
+    "ZVOOVE_MANDANT_ID"
+  ],
+  "envVarMeta": {
+    "ZVOOVE_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "zvoove HUB, Kundenbereich, Services, API Schluessel: create a key with a purpose such as AnythingMCP and copy it. It carries the tenant and all permissions.",
+      "link": "https://hub.zvoove.cloud/",
+      "pattern": "^(?!Bearer\\s)\\S{20,}$",
+      "patternMessage": "Paste only the key, without Bearer in front and without spaces."
+    },
+    "ZVOOVE_MANDANT_ID": {
+      "label": "Mandant ID (optional)",
+      "kind": "setting",
+      "help": "Only for installations with several mandants where zvoove asks for one: the mandantId that zvoove_get_current_tenant returns. Sent as the X-MANDANT-ID header. Leave empty otherwise.",
+      "link": "https://api.zvoove.cloud/getting-started",
+      "pattern": "^[A-Za-z0-9._:-]{1,100}$",
+      "patternMessage": "Enter the mandantId only, without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "zvoove refused the API key. Create a new key in the zvoove HUB under Kundenbereich, Services, API Schluessel and paste it without Bearer in front.",
+    "403": "The key may not use this part of the API, or the module is not booked for your installation.",
+    "404": "zvoove found no employee, booking, invoice or company with that id. Check the id with the matching list tool.",
+    "412": "zvoove needs to know the mandant. Set ZVOOVE_MANDANT_ID to the mandantId of your tenant.",
+    "rate_limited": "zvoove allows 300 requests per minute per customer. Wait for the seconds in Retry-After and ask for fewer, filtered pages."
+  },
+  "probe": {
+    "tool": "zvoove_get_current_tenant"
+  },
+  "connector": {
+    "name": "zvoove API (Temp Staffing Germany)",
+    "type": "REST",
+    "baseUrl": "https://api.zvoove.cloud",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{ZVOOVE_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "zvoove_get_current_tenant",
+      "description": "Read the zvoove One mandant (tenant) the API key belongs to: mandantId, mandantNumber, mandantName, location, customerType (OnPrem or OnSaaS), urlPrefix (SaaS only) and all departments (branch offices) with id, name and active flag. The quickest check of the key. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v1/tenants/current",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_employees",
+      "description": "List employees (temporary workers and internal staff): id, firstName, lastName, status, officeId, entryDate, exitDate, birthDate, costCenter and isInternal, with metadata (pageNumber, pageSize, totalPages, totalRecords). Active employees by default. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Case-insensitive search in first name, last name and employee id. Several words (at most 8) must each match one of them, so a full name works."
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "Employee",
+                "FormerEmployee",
+                "DormantEmployeeWithoutPayroll",
+                "DormantEmployeeWithPayroll",
+                "Freelancer",
+                "FormerFreelancer"
+              ]
+            },
+            "description": "Only these statuses. Left out: active employees (Employee, including future entries)."
+          },
+          "office_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only employees of these branch offices (department ids of zvoove_list_departments)."
+          },
+          "exited_on_or_after": {
+            "type": "string",
+            "format": "date",
+            "description": "With FormerEmployee or FormerFreelancer: only people whose employment ended on or after this day (YYYY-MM-DD)."
+          },
+          "sort_by": {
+            "type": "string",
+            "enum": [
+              "Name"
+            ],
+            "description": "Name sorts by first name, last name, then id. Left out: by employee id."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v6/employees",
+        "queryParams": {
+          "SearchTerm": "$search",
+          "Statuses": "$statuses",
+          "OfficeIds": "$office_ids",
+          "ExitedOnOrAfter": "$exited_on_or_after",
+          "SortBy": "$sort_by",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_employee",
+      "description": "Read one employee: name, status, officeId, birth date and place, gender, address and phones, email, citizenship, job title (jobFullName), entryDate, exitDate, end of trial period, costCenter, dispatcherId, externalId, residence permit, IBAN and bank key. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "zvoove employee id (Personalnummer, id of zvoove_list_employees)."
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v5/employees/{employee_id}",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_match_employees",
+      "description": "Find employees by name or personnel number as printed on a timesheet, tolerant of spelling and OCR errors: candidates with id, firstName, lastName, score and flags, best first. Give first_name and last_name, or external_number, or both. Read-only (a search sent as POST).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Given name. Needed together with last_name unless external_number is given."
+          },
+          "last_name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Surname. Needed together with first_name unless external_number is given."
+          },
+          "external_number": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Personnel number as printed on the timesheet; digit runs are extracted (e.g. ID 3 becomes 3)."
+          },
+          "department_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only employees of these departments (branch offices)."
+          },
+          "max_candidates": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "description": "Most candidates to return, 1 to 25 (zvoove default 25)."
+          },
+          "exited_on_or_after": {
+            "type": "string",
+            "format": "date",
+            "description": "Also match former employees whose employment ended on or after this day, typically the first day of the timesheet period."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/temp-staffing-de/v5/employees/match",
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "externalNumber": "$external_number",
+          "departmentIds": "$department_ids",
+          "maxCandidates": "$max_candidates",
+          "exitedOnOrAfter": "$exited_on_or_after"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_employee_changes",
+      "description": "List which employees were created or changed in a period: employeeId, status and lastEditDate per change. For syncing employees into another system. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Oldest change to include (ISO 8601, e.g. 2026-12-01T00:00:00Z). Required by zvoove."
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Newest change to include (ISO 8601)."
+          },
+          "employee_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only changes of these employees."
+          },
+          "only_latest_per_employee": {
+            "type": "boolean",
+            "description": "true: only the latest change per employee."
+          },
+          "last_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Incremental sync: only entries with an id greater than this one."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        },
+        "required": [
+          "from"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v2/employees/changelog",
+        "queryParams": {
+          "From": "$from",
+          "To": "$to",
+          "EmployeeIds": "$employee_ids",
+          "OnlyLatestPerEmployee": "$only_latest_per_employee",
+          "LastId": "$last_id",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_employee_time_data",
+      "description": "Read the processed time data of an employee per day: date, totalHours, orderId, positionId, working hours (from, to) and pauses. These are the hours that go to payroll and invoicing. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "zvoove employee id (Personalnummer, id of zvoove_list_employees)."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "First day (YYYY-MM-DD)."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day (YYYY-MM-DD)."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v2/employees/{employee_id}/time-data",
+        "queryParams": {
+          "From": "$from",
+          "To": "$to",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_employee_aggregated_hours",
+      "description": "Sum the processed hours of an employee per week, month or year over a date range: periodStart, periodEnd, totalHours, year, month and week. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "zvoove employee id (Personalnummer, id of zvoove_list_employees)."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "First day of the range, inclusive (YYYY-MM-DD)."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day of the range, inclusive (YYYY-MM-DD)."
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "Week",
+              "Month",
+              "Year"
+            ],
+            "default": "Month",
+            "description": "Sum the hours per Week, Month (default) or Year."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        },
+        "required": [
+          "employee_id",
+          "from",
+          "to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v5/employees/{employee_id}/time-data/aggregated-hours",
+        "queryParams": {
+          "From": "$from",
+          "To": "$to",
+          "AggregationPeriod": "$period",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_employee_overtime_balance",
+      "description": "Read the overtime balance (Arbeitszeitkonto) of an employee per month: date and hours. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "zvoove employee id (Personalnummer, id of zvoove_list_employees)."
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}$",
+            "description": "First month, YYYY-MM."
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}$",
+            "description": "Last month, YYYY-MM."
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v1/bookings/employee/{employee_id}/overtime-balance",
+        "queryParams": {
+          "From": "$from",
+          "To": "$to"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_assignments",
+      "description": "List assignments (Einsaetze) of employees to customer orders: employeeId, orderId, positionId, assignmentId, customerId, workingHours, from, to, description, officeId, professionId and qualificationId. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "Only assignments ending on or after this day (open-ended ones are kept)."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "Only assignments starting on or before this day."
+          },
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this employee."
+          },
+          "customer_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this customer (company id)."
+          },
+          "order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this order."
+          },
+          "position_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only this order position."
+          },
+          "office_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only these branch offices."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v1/assignments",
+        "queryParams": {
+          "From": "$from",
+          "To": "$to",
+          "EmployeeId": "$employee_id",
+          "CustomerId": "$customer_id",
+          "OrderId": "$order_id",
+          "PositionId": "$position_id",
+          "OfficeIds": "$office_ids",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_bookings",
+      "description": "List time bookings (clock-in and clock-out stamps): id and dbId (both needed to address a booking), bookingType (Come, Go, Timestamp), employeeId, transponderId, bookingTimestamp, processingStatus, origin, orderId, positionId, projectNr, hours and breaks. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only bookings of these employees."
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of the range, inclusive (ISO 8601)."
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "End of the range, inclusive (ISO 8601)."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v4/bookings",
+        "queryParams": {
+          "EmployeeIds": "$employee_ids",
+          "From": "$from",
+          "To": "$to",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_booking",
+      "description": "Read one time booking: bookingType, employeeId, transponderId, bookingTimestamp, processingStatus, origin, projectNr, orderId, positionId, hours, breakHours and breakDescription. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "booking_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Booking id (id of zvoove_list_bookings)."
+          },
+          "booking_db_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Booking dbId (dbId of zvoove_list_bookings)."
+          }
+        },
+        "required": [
+          "booking_id",
+          "booking_db_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v4/bookings/{booking_id}/{booking_db_id}",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_create_booking",
+      "description": "Create a time booking (Come, Go or Timestamp) for an employee who has an active assignment on that day. Returns the new booking id and dbId. Book Come and Go as two calls.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "booking_type": {
+            "type": "string",
+            "enum": [
+              "Come",
+              "Go",
+              "Timestamp"
+            ],
+            "description": "Come (clock in), Go (clock out) or Timestamp."
+          },
+          "booking_timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Date and time of the stamp (ISO 8601, e.g. 2026-12-01T07:30:00+01:00). Seconds are cut off."
+          },
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Employee the booking belongs to."
+          },
+          "order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Order the booking belongs to."
+          },
+          "position_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Order position, when the booking is for a position."
+          },
+          "project_nr": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Project number, when the booking is for a project."
+          },
+          "transponder_id": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Transponder id, for a booking made with a transponder instead of an employee."
+          },
+          "break_hours": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Break in hours. Only with booking_type Go, and only on the last Go of a shift."
+          },
+          "break_description": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Break text. Only with booking_type Go."
+          }
+        },
+        "required": [
+          "booking_type",
+          "booking_timestamp"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/temp-staffing-de/v4/bookings",
+        "bodyMapping": {
+          "bookingType": "$booking_type",
+          "bookingTimestamp": "$booking_timestamp",
+          "employeeId": "$employee_id",
+          "orderId": "$order_id",
+          "positionId": "$position_id",
+          "projectNr": "$project_nr",
+          "transponderId": "$transponder_id",
+          "breakHours": "$break_hours",
+          "breakDescription": "$break_description"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      }
+    },
+    {
+      "name": "zvoove_update_booking",
+      "description": "Change a time booking that is not processed yet (processingStatus not ProcessedAndMovedToTimeData). Send the whole booking: booking_type, booking_timestamp and order_id are required. Answers 204 without a body.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "booking_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Booking id (id of zvoove_list_bookings)."
+          },
+          "booking_db_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Booking dbId (dbId of zvoove_list_bookings)."
+          },
+          "booking_type": {
+            "type": "string",
+            "enum": [
+              "Come",
+              "Go",
+              "Timestamp"
+            ],
+            "description": "Come (clock in), Go (clock out) or Timestamp."
+          },
+          "booking_timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Date and time of the stamp (ISO 8601, e.g. 2026-12-01T07:30:00+01:00). Seconds are cut off."
+          },
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Employee the booking belongs to."
+          },
+          "order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Order the booking belongs to."
+          },
+          "position_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Order position, when the booking is for a position."
+          },
+          "project_nr": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Project number, when the booking is for a project."
+          },
+          "transponder_id": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Transponder id, for a booking made with a transponder instead of an employee."
+          },
+          "break_hours": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Break in hours. Only with booking_type Go, and only on the last Go of a shift."
+          },
+          "break_description": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Break text. Only with booking_type Go."
+          }
+        },
+        "required": [
+          "booking_id",
+          "booking_db_id",
+          "order_id",
+          "booking_type",
+          "booking_timestamp"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/temp-staffing-de/v4/bookings/{booking_id}/{booking_db_id}",
+        "bodyMapping": {
+          "bookingType": "$booking_type",
+          "bookingTimestamp": "$booking_timestamp",
+          "employeeId": "$employee_id",
+          "orderId": "$order_id",
+          "positionId": "$position_id",
+          "projectNr": "$project_nr",
+          "transponderId": "$transponder_id",
+          "breakHours": "$break_hours",
+          "breakDescription": "$break_description"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      }
+    },
+    {
+      "name": "zvoove_delete_booking",
+      "description": "Delete a time booking that is not processed yet. Cannot be undone. Installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "booking_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Booking id (id of zvoove_list_bookings)."
+          },
+          "booking_db_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Booking dbId (dbId of zvoove_list_bookings)."
+          }
+        },
+        "required": [
+          "booking_id",
+          "booking_db_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/temp-staffing-de/v3/bookings/{booking_id}/{booking_db_id}",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_absence_types",
+      "description": "List the absence types of the tenant: key (the code to send as absence_type), name, color and isProductive. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v1/absences/types",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_employee_absences",
+      "description": "Read all absences of an employee in a date range, merged from posted hourly absences, pending absences and full-day absences: dateFrom, dateTo, absenceType (two-letter code), text, wholeDay, from, to, hours and source (Hourly, Pending, FullDay). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "zvoove employee id (Personalnummer, id of zvoove_list_employees)."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "First day, inclusive (YYYY-MM-DD)."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "Last day, inclusive (YYYY-MM-DD)."
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v6/employees/{employee_id}/absences",
+        "queryParams": {
+          "From": "$from",
+          "To": "$to"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_pending_absences",
+      "description": "List the pending absences of an employee (entered, not yet posted to payroll): id and dbId, from, to, text, absenceType, externalAbsenceType, hours, wholeDay, origin and processingStatus. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "zvoove employee id (Personalnummer, id of zvoove_list_employees)."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v3/employees/{employee_id}/pending-absences",
+        "queryParams": {
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_pending_absence",
+      "description": "Read one pending absence: from, to, text, absenceType, externalAbsenceType, hours, wholeDay, origin and processingStatus. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "absence_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Pending absence id (id of zvoove_list_pending_absences)."
+          },
+          "absence_db_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Pending absence dbId (dbId of zvoove_list_pending_absences)."
+          }
+        },
+        "required": [
+          "absence_id",
+          "absence_db_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v3/pending-absences/{absence_id}/{absence_db_id}",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_create_pending_absence",
+      "description": "Enter an absence for an employee as a pending absence. Three shapes: date plus hours with whole_day false (hourly), date with whole_day true (whole day), or from plus to with whole_day false (period). Returns the new id and dbId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "zvoove employee id (Personalnummer, id of zvoove_list_employees)."
+          },
+          "absence_type": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "Absence type key from zvoove_list_absence_types (e.g. the code for vacation or sick leave)."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Text or reason of the absence."
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Day of an hourly or whole-day absence (YYYY-MM-DD)."
+          },
+          "hours": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Hours of an hourly absence (with date and whole_day false)."
+          },
+          "whole_day": {
+            "type": "boolean",
+            "description": "true: the whole day of date. false: hourly (date and hours) or a period (from and to)."
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of a period absence with date and time (ISO 8601)."
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "End of a period absence with date and time (ISO 8601)."
+          },
+          "external_absence_type": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "External absence code for reporting or payroll, if used."
+          }
+        },
+        "required": [
+          "employee_id",
+          "absence_type",
+          "description"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/temp-staffing-de/v3/employees/{employee_id}/pending-absences",
+        "bodyMapping": {
+          "absenceType": "$absence_type",
+          "description": "$description",
+          "date": "$date",
+          "hours": "$hours",
+          "wholeDay": "$whole_day",
+          "from": "$from",
+          "to": "$to",
+          "externalAbsenceType": "$external_absence_type"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      }
+    },
+    {
+      "name": "zvoove_update_pending_absence",
+      "description": "Change a pending absence. Send the whole absence in one of the three shapes (hourly, whole day or period) with absence_type and description. Answers 204; 409 or 412 when it was posted or changed meanwhile.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "absence_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Pending absence id (id of zvoove_list_pending_absences)."
+          },
+          "absence_db_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Pending absence dbId (dbId of zvoove_list_pending_absences)."
+          },
+          "absence_type": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "Absence type key from zvoove_list_absence_types (e.g. the code for vacation or sick leave)."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Text or reason of the absence."
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Day of an hourly or whole-day absence (YYYY-MM-DD)."
+          },
+          "hours": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Hours of an hourly absence (with date and whole_day false)."
+          },
+          "whole_day": {
+            "type": "boolean",
+            "description": "true: the whole day of date. false: hourly (date and hours) or a period (from and to)."
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of a period absence with date and time (ISO 8601)."
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "End of a period absence with date and time (ISO 8601)."
+          },
+          "external_absence_type": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "External absence code for reporting or payroll, if used."
+          }
+        },
+        "required": [
+          "absence_id",
+          "absence_db_id",
+          "absence_type",
+          "description"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/temp-staffing-de/v3/pending-absences/{absence_id}/{absence_db_id}",
+        "bodyMapping": {
+          "absenceType": "$absence_type",
+          "description": "$description",
+          "date": "$date",
+          "hours": "$hours",
+          "wholeDay": "$whole_day",
+          "from": "$from",
+          "to": "$to",
+          "externalAbsenceType": "$external_absence_type"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      }
+    },
+    {
+      "name": "zvoove_delete_pending_absence",
+      "description": "Delete a pending absence. Cannot be undone. Installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "absence_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Pending absence id (id of zvoove_list_pending_absences)."
+          },
+          "absence_db_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Pending absence dbId (dbId of zvoove_list_pending_absences)."
+          }
+        },
+        "required": [
+          "absence_id",
+          "absence_db_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/temp-staffing-de/v3/pending-absences/{absence_id}/{absence_db_id}",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_invoices",
+      "description": "List customer invoices with details: invoiceId, invoiceType, referenceNumber, customerId and customerName, net, VAT and gross amount, invoiceDate, bookingDate, invoiced period (dateFrom, dateTo), invoiceText, order, customer, operation list and positions. Newest first. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only invoices of this customer (company id)."
+          },
+          "from_invoice_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Invoice date from (YYYY-MM-DD)."
+          },
+          "to_invoice_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Invoice date to (YYYY-MM-DD)."
+          },
+          "from_created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created from (ISO 8601)."
+          },
+          "to_created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created until (ISO 8601)."
+          },
+          "is_open": {
+            "type": "boolean",
+            "description": "true: only open (unpaid) invoices; false: only paid ones. Left out: all."
+          },
+          "oldest_first": {
+            "type": "boolean",
+            "description": "true: sort by invoice date ascending. Default newest first."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v5/invoices/list",
+        "queryParams": {
+          "CustomerId": "$customer_id",
+          "FromInvoiceDate": "$from_invoice_date",
+          "ToInvoiceDate": "$to_invoice_date",
+          "FromCreatedAtDate": "$from_created_at",
+          "ToCreatedAtDate": "$to_created_at",
+          "IsOpen": "$is_open",
+          "OrderByInvoiceDateAscending": "$oldest_first",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_invoice_overview",
+      "description": "List customer invoices in short form: invoiceId, guid, invoiceDate, bookingDate, grossAmount, invoiceText and customer. Lighter than zvoove_list_invoices for open-item checks. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Only invoices of this customer (company id)."
+          },
+          "from_invoice_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Invoice date from (YYYY-MM-DD)."
+          },
+          "to_invoice_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Invoice date to (YYYY-MM-DD)."
+          },
+          "from_created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created from (ISO 8601)."
+          },
+          "to_created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created until (ISO 8601)."
+          },
+          "is_open": {
+            "type": "boolean",
+            "description": "true: only open (unpaid) invoices; false: only paid ones. Left out: all."
+          },
+          "oldest_first": {
+            "type": "boolean",
+            "description": "true: sort by invoice date ascending. Default newest first."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v4/invoices/overview",
+        "queryParams": {
+          "CustomerId": "$customer_id",
+          "FromInvoiceDate": "$from_invoice_date",
+          "ToInvoiceDate": "$to_invoice_date",
+          "FromCreatedAtDate": "$from_created_at",
+          "ToCreatedAtDate": "$to_created_at",
+          "IsOpen": "$is_open",
+          "OrderByInvoiceDateAscending": "$oldest_first",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_invoice",
+      "description": "Read one invoice: guid, invoiceDate, bookingDate, net, VAT and gross amount, invoiced period, invoiceText, isOpen, order, customer with postal and invoice address, operation list, positions, and the file and timesheet attachments (contactId, contactDbId, fileName). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Invoice id (invoiceId of zvoove_list_invoices)."
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v5/invoices/{invoice_id}",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_invoice_employees",
+      "description": "List the employees and hours billed on an invoice: employeeId, name, profession, projectId, orderId, orderPositionId, from, to, hours, timeRange, calendarWeek and description. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Invoice id (invoiceId of zvoove_list_invoices)."
+          },
+          "project_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only employees of these projects."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v3/invoices/{invoice_id}/employees",
+        "queryParams": {
+          "ProjectIds": "$project_ids",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_companies",
+      "description": "List customer companies (Kunden) and suppliers: id, companyGuid, status, name, name2, name3, officeId, active, email and address. Active customers by default. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 30,
+            "description": "Part of the company name, case-insensitive (Tree finds Super Tree GmbH). At most 30 characters."
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "InterestedCustomer",
+                "ActiveCustomer",
+                "InactiveCustomer",
+                "CustomerBranch",
+                "CompletedInterestedCustomer",
+                "Supplier"
+              ]
+            },
+            "description": "Only these statuses. Left out: active customers."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "true: only active, false: only inactive companies. Left out: both."
+          },
+          "office_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only companies of these branch offices."
+          },
+          "sort_by": {
+            "type": "string",
+            "enum": [
+              "Name"
+            ],
+            "description": "Name sorts by company name. Left out: newest customer id first."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v3/companies",
+        "queryParams": {
+          "Name": "$name",
+          "Statuses": "$statuses",
+          "Active": "$active",
+          "OfficeIds": "$office_ids",
+          "SortBy": "$sort_by",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_company",
+      "description": "Read one customer company: status, name lines, officeId, debtor and creditor number, Handelsregister number, VAT number, address and invoice address, credit limit, sales representative, federal state, ABC ranking, employee count and annual revenue. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "company_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Company (customer) id from zvoove_list_companies."
+          }
+        },
+        "required": [
+          "company_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v3/companies/{company_id}",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_company_changes",
+      "description": "List which customer companies were created or changed: customerId, status and lastEditDate per change, filtered by period, customer ids or last seen id. For syncing customers into another system. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "from"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Oldest change to include (ISO 8601), e.g. 2026-12-01T00:00:00Z. Required: zvoove refuses the call without it."
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Newest change to include (ISO 8601)."
+          },
+          "customer_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only changes of these customers."
+          },
+          "only_latest_per_customer": {
+            "type": "boolean",
+            "description": "true: only the latest change per customer."
+          },
+          "last_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Incremental sync: only entries with an id greater than this one."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v2/companies/changelog",
+        "queryParams": {
+          "From": "$from",
+          "To": "$to",
+          "CustomerIds": "$customer_ids",
+          "OnlyLatestPerCustomer": "$only_latest_per_customer",
+          "LastId": "$last_id",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_company_contacts",
+      "description": "List the contact history (Kontakte: calls, letters, emails, notes) of a customer company: id, subject, createdAt and completed. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "company_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Company (customer) id from zvoove_list_companies."
+          }
+        },
+        "required": [
+          "company_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v2/companies/{company_id}/contacts",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_orders",
+      "description": "List customer orders (Auftraege), offers and inquiries: orderId, customerId, customerName, officeId, employeeIds, status, startDate and endDate. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Only orders running on or after this day (YYYY-MM-DD)."
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Only orders running on or before this day (YYYY-MM-DD)."
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "OfferActive",
+                "OrderActive",
+                "OrderFinished",
+                "OfferFinished",
+                "InquiryActive",
+                "InquiryFinished"
+              ]
+            },
+            "description": "Only these statuses, e.g. OrderActive."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v1/orders",
+        "queryParams": {
+          "StartDate": "$start_date",
+          "EndDate": "$end_date",
+          "Statuses": "$statuses",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_get_order",
+      "description": "Read one order: customerId, customerName, status, officeId, startDate, endDate, cost center and cost owner, VAT, createdDate, position ids and assigned employee ids. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Order id (orderId of zvoove_list_orders)."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v2/orders/{order_id}",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_order_positions",
+      "description": "List order positions across orders (personnel deployments by default): orderId, positionId, customer, description, projectNumber, profession, qualificationId, startDate, endDate, requestedEmployeeNumber, assignmentCount and assignedEmployeeIds. Shows open demand. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only positions of these orders."
+          },
+          "order_statuses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "OfferActive",
+                "OrderActive",
+                "OrderFinished",
+                "OfferFinished",
+                "InquiryActive",
+                "InquiryFinished"
+              ]
+            },
+            "description": "Only positions whose order has one of these statuses."
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "Only positions active on or after this day."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "Only positions active on or before this day."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v1/order-positions",
+        "queryParams": {
+          "OrderIds": "$order_ids",
+          "OrderStatuses": "$order_statuses",
+          "From": "$from",
+          "To": "$to",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_employee_documents",
+      "description": "List documents filed for employees (payslips, certificates and other files): contactId, contactDbId, fileName, employeeId, first and last name, billingMonth, billingYear, createdAt and document group. Metadata only. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "billing_from": {
+            "type": "string",
+            "format": "date",
+            "description": "Earliest billing month to include (YYYY-MM-DD)."
+          },
+          "billing_to": {
+            "type": "string",
+            "format": "date",
+            "description": "Latest billing month to include (YYYY-MM-DD)."
+          },
+          "created_from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created from (ISO 8601)."
+          },
+          "created_to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Created until (ISO 8601)."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v5/employees/documents",
+        "queryParams": {
+          "BillingFrom": "$billing_from",
+          "BillingTo": "$billing_to",
+          "CreatedFrom": "$created_from",
+          "CreatedTo": "$created_to",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_wage_types",
+      "description": "List the wage types (Lohnarten) of the tenant: id, invoiceDescription, wageDescription, shortName, active, application (wage, invoice or both), calculation method, wage type category, invoice and wage surcharge percentage and flexitime effect. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v1/payrolls/wage-types",
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zvoove_list_departments",
+      "description": "List the departments (branch offices, Niederlassungen) of the tenant: id, name, name2, description, active and address. Their ids are the officeId values elsewhere. Read-only, paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "true: only active, false: only inactive departments. Left out: all."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1. metadata.totalPages in the answer says how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "Rows per page (default 20). Some lists accept fewer; lower it if zvoove answers 400."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/temp-staffing-de/v5/departments",
+        "queryParams": {
+          "Active": "$active",
+          "PageNumber": "$page_number",
+          "PageSize": "$page_size"
+        },
+        "headers": {
+          "X-MANDANT-ID": "${ZVOOVE_MANDANT_ID}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

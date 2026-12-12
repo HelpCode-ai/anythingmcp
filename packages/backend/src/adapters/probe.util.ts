@@ -135,3 +135,15 @@ export function probeResultFailure(
   }
   return null;
 }
+
+/**
+ * Whether a probe call that failed with this HTTP status still proves the
+ * credential works (`probe.passStatuses`). Only an explicit status counts:
+ * an answer without one (a network error) never passes.
+ */
+export function probePassesOnStatus(
+  adapter: { probe?: { passStatuses?: number[] } },
+  status: number | null | undefined,
+): boolean {
+  return typeof status === 'number' && (adapter.probe?.passStatuses ?? []).includes(status);
+}

@@ -126,6 +126,20 @@ tool, the text of its result); the first match fails the check with its
 }
 ```
 
+An API with no call that answers without a real record id can still be
+probed with a made-up one: `probe.passStatuses` lists the 4xx statuses that
+only a working credential gets (DACHSER answers a made-up tracking number
+with 422 for a valid token and 401 for a wrong one), and the check passes on
+them. 401 and 403 are never allowed there.
+
+```json
+"probe": {
+  "tool": "dachser_get_shipment_status",
+  "params": { "tracking_number": "0000000000" },
+  "passStatuses": [422]
+}
+```
+
 `derivedEnvVars` declares settings the user should not have to look up,
 found at setup from a host they do know. Each entry names the variable that
 holds the host (`fromHost`, declared in `optionalEnvVars` or

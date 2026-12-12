@@ -1,0 +1,1282 @@
+{
+  "slug": "socketlabs",
+  "name": "SocketLabs",
+  "aliases": [
+    "SocketLabs Email"
+  ],
+  "description": "Ask your AI about your SocketLabs email delivery: delivered, bounced, complaint and engagement reports, search what happened to mail for one recipient with the full message timeline, StreamScore reputation, sending domains, the outbound queue, plan usage and the suppression list.",
+  "instructions": "## SocketLabs\nThis connector reads one **SocketLabs** server (a Simple Sender account) through the **SocketLabs API v2**: delivery, failure (bounce), complaint, engagement and inbound reports, recipient search with message timelines, StreamScore, the suppression list, sending domains, the outbound queue and the usage of the billing period. It does not send email.\n\n**Setup (about 3 minutes)**\n1. Sign in to SocketLabs and open **API Key Management** (https://portal.socketlabs.com/x/smtp-api/key-manager).\n2. Create a key and choose the API access option **SocketLabs Api** (not Injection Api, which only sends mail). Copy the key into `SOCKETLABS_API_KEY`. It is sent as `Authorization: Bearer ...` to `api.socketlabs.com` only.\n3. Copy the **Server ID** (the number shown next to the server name in the control panel and in its URL) into `SOCKETLABS_SERVER_ID`. One connector reads one server: for several servers, install the connector once per server and name each.\n\n**Where to start**\n- \"Did my email arrive?\": `socketlabs_search_recipient_messages`, then `socketlabs_get_message_timeline`.\n- Delivery health of a period: `socketlabs_get_delivered_overview`, `socketlabs_get_delivered_aggregates`, `socketlabs_list_delivered_messages`.\n- Bounces: `socketlabs_get_failures_overview`, `socketlabs_get_failures_aggregates`, `socketlabs_list_failed_messages`. Complaints: `socketlabs_get_complaints_overview`, `socketlabs_get_complaints_aggregates`, `socketlabs_list_complaint_messages`.\n- Opens, clicks and unsubscribes: `socketlabs_get_tracking_overview`, `socketlabs_get_tracking_aggregates`, `socketlabs_list_tracking_messages`. Inbound parse: `socketlabs_get_inbound_overview`, `socketlabs_list_inbound_messages`.\n- Reputation: `socketlabs_get_streamscore`, `socketlabs_get_domain_streamscores`, `socketlabs_get_sending_domain_streamscore` (the last two need StreamScore Pro), and `socketlabs_list_sending_domains`, `socketlabs_get_sending_domain` for DKIM, bounce and tracking set-up.\n- Suppression list: `socketlabs_list_suppressions`, `socketlabs_check_suppression`, `socketlabs_add_suppression`. `socketlabs_remove_suppression` is installed switched off: sending again to a bounced or complaining address hurts the reputation. Ask before adding an address.\n- Right now: `socketlabs_get_queue_status`, `socketlabs_get_queue_count`, `socketlabs_list_queued_domains`, `socketlabs_get_usage_summary`.\n\n**Dates, paging and filters**: report tools need `start_date` and `end_date` as yyyy-MM-dd (UTC); the furthest you can look back is your plan's Detailed Reporting History, and a longer range is refused. Lists page with `page_size` (up to 100) and a zero-based `page_number`; answers carry `data` and `total`. `filters` takes one condition as `field=predicate:value`, e.g. `toDomain=eq:gmail.com`. Percentages are fractions (0.0384 is 3.84 %). systemMessageId values in reports are 64-bit numbers and come back as text with their exact digits.\n\n**Rate limits and errors**: 100 calls per 60 seconds per account, and only 30 per 60 seconds for the report endpoints: answer several questions from one overview rather than many small calls. 401 means a wrong key; `InsufficientPermission` means the key was made for the Injection API instead of the SocketLabs Api option, or belongs to another server; 404 on a check means the address or domain is not there. Errors carry `errorType` and `message`.\n\n**Out of scope here**: sending mail (the Injection API is a separate service), Complex Sender (subaccount) accounts, API key, DKIM, bounce and tracking domain management, webhooks, pausing or purging the queue, and CSV downloads.",
+  "region": "intl",
+  "category": "email",
+  "icon": "socketlabs",
+  "docsUrl": "https://docs.socketlabs.com/",
+  "prerequisites": "A SocketLabs server (Simple Sender account), an API key created with the SocketLabs Api access option, and the server id. About 3 minutes.",
+  "requiredEnvVars": [
+    "SOCKETLABS_API_KEY",
+    "SOCKETLABS_SERVER_ID"
+  ],
+  "envVarMeta": {
+    "SOCKETLABS_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "SocketLabs, API Key Management: create a key with the API access option SocketLabs Api (not Injection Api) and paste it without the word Bearer.",
+      "link": "https://portal.socketlabs.com/x/smtp-api/key-manager",
+      "pattern": "^(?![Bb]earer)[A-Za-z0-9._~+/=-]{16,}$",
+      "patternMessage": "Paste the API key alone, without the word Bearer and without spaces."
+    },
+    "SOCKETLABS_SERVER_ID": {
+      "label": "Server ID",
+      "kind": "setting",
+      "help": "The number of the SocketLabs server to read, shown next to the server name in the control panel and in its address.",
+      "example": "12345",
+      "pattern": "^[0-9]{1,10}$",
+      "patternMessage": "The Server ID is a number, e.g. 12345."
+    }
+  },
+  "verifyHints": {
+    "401": "SocketLabs refused the API key (InsufficientPermission). Check the key, and that it was created under API Key Management with the API access option SocketLabs Api, not Injection Api. Paste it without the word Bearer.",
+    "403": {
+      "hint": "SocketLabs accepted the key but refused this server or this report: check that the key belongs to the account of this Server ID and that your plan includes the feature, e.g. StreamScore Pro.",
+      "field": "SOCKETLABS_SERVER_ID"
+    },
+    "404": {
+      "hint": "SocketLabs does not know this server. Check SOCKETLABS_SERVER_ID: the number of your server in the control panel.",
+      "field": "SOCKETLABS_SERVER_ID"
+    },
+    "429": "SocketLabs allows 100 calls per minute, and 30 per minute for reports. Wait a minute and try again."
+  },
+  "probe": {
+    "tool": "socketlabs_get_queue_status"
+  },
+  "connector": {
+    "name": "SocketLabs API v2",
+    "type": "REST",
+    "baseUrl": "https://api.socketlabs.com/v2",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{SOCKETLABS_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    },
+    "config": {
+      "largeIntegers": "string"
+    }
+  },
+  "tools": [
+    {
+      "name": "socketlabs_get_delivered_overview",
+      "description": "Delivered messages overview for a date range: per day queued, sent, delivered, unique and total opens and clicks, unsubscribes, hard and soft failures, complaints, suppressed and bytes used, with percentages, also split by mailbox provider (mxRecordProvider) with hourly rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/delivered/overview",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_delivered_aggregates",
+      "description": "Delivered messages totals for a date range grouped by a dimension (by default the sender domain): per group queued, sent, delivered, unique and total opens and clicks, unsubscribes, hard and soft failures, complaints, suppressed and bytes used, with percentages. Page with page_size and page_number. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "type": {
+            "type": "string",
+            "description": "What to group by. FromDomain (the sender domain) is the documented value; SocketLabs may accept other groupings shown in its Performance reports.",
+            "default": "FromDomain"
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. sent.",
+            "default": "sent"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/delivered/aggregate",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "type": "$type",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_list_delivered_messages",
+      "description": "Delivered messages: the messages of a date range, one row each with systemMessageId, queued and sent time, recipient and domain, sender and domain, mailingId, customMessageId, subject, opens, clicks and complaint times and counts. Filter with filters; page with page_size and page_number. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "filters": {
+            "type": "string",
+            "description": "Optional filter as field=predicate:value, e.g. `toDomain=eq:gmail.com`, `mailingId=start:spring` or `subject=like:invoice`. Predicates: eq, neq, like, nlike, start, end for text; eq, neq, gt, lt, gte, lte for numbers and dates."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. to.",
+            "default": "to"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/delivered/detail",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "filters": "$filters",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_failures_overview",
+      "description": "Failed messages (bounces) overview for a date range: per day queued, sent, delivered, hard, soft and total failures, complaints and suppressed, with percentages, also split by mailbox provider (mxRecordProvider) with hourly rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/failures/overview",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_failures_aggregates",
+      "description": "Failed messages (bounces) totals for a date range grouped by a dimension (by default the sender domain): per group queued, sent, delivered, hard, soft and total failures, complaints and suppressed, with percentages. Page with page_size and page_number. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "type": {
+            "type": "string",
+            "description": "What to group by. FromDomain (the sender domain) is the documented value; SocketLabs may accept other groupings shown in its Performance reports.",
+            "default": "FromDomain"
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. sent.",
+            "default": "sent"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/failures/aggregate",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "type": "$type",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_list_failed_messages",
+      "description": "Failed messages (bounces): the messages of a date range, one row each with systemMessageId, queued and sent time, recipient and domain, sender and domain, mailingId, customMessageId, subject, the failure type, reason and remote server response, remote IP and MX record. Filter with filters; page with page_size and page_number. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "filters": {
+            "type": "string",
+            "description": "Optional filter as field=predicate:value, e.g. `toDomain=eq:gmail.com`, `mailingId=start:spring` or `subject=like:invoice`. Predicates: eq, neq, like, nlike, start, end for text; eq, neq, gt, lt, gte, lte for numbers and dates."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. to.",
+            "default": "to"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/failures/detail",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "filters": "$filters",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_complaints_overview",
+      "description": "Spam complaints overview for a date range: per day queued, sent, complaints and the complaint rate, also split by mailbox provider (mxRecordProvider) with hourly rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/complaints/overview",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_complaints_aggregates",
+      "description": "Spam complaints totals for a date range grouped by a dimension (by default the sender domain): per group queued, sent, complaints and the complaint rate. Page with page_size and page_number. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "type": {
+            "type": "string",
+            "description": "What to group by. FromDomain (the sender domain) is the documented value; SocketLabs may accept other groupings shown in its Performance reports.",
+            "default": "FromDomain"
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. sent.",
+            "default": "sent"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/complaints/aggregate",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "type": "$type",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_list_complaint_messages",
+      "description": "Spam complaints: the messages of a date range, one row each with systemMessageId, queued and sent time, recipient and domain, sender and domain, mailingId, customMessageId, subject, first complaint time, remote IP, MX record and provider. Filter with filters; page with page_size and page_number. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "filters": {
+            "type": "string",
+            "description": "Optional filter as field=predicate:value, e.g. `toDomain=eq:gmail.com`, `mailingId=start:spring` or `subject=like:invoice`. Predicates: eq, neq, like, nlike, start, end for text; eq, neq, gt, lt, gte, lte for numbers and dates."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. to.",
+            "default": "to"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/complaints/detail",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "filters": "$filters",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_tracking_overview",
+      "description": "Engagement tracking (opens, clicks, unsubscribes) overview for a date range: per day queued, sent, delivered, unique and total opens and clicks, unsubscribes and complaints, with percentages, also split by mailbox provider (mxRecordProvider) with hourly rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/tracking/overview",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_tracking_aggregates",
+      "description": "Engagement tracking (opens, clicks, unsubscribes) totals for a date range grouped by a dimension (by default the sender domain): per group queued, sent, delivered, unique and total opens and clicks, unsubscribes and complaints, with percentages. Page with page_size and page_number. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "type": {
+            "type": "string",
+            "description": "What to group by. FromDomain (the sender domain) is the documented value; SocketLabs may accept other groupings shown in its Performance reports.",
+            "default": "FromDomain"
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. sent.",
+            "default": "sent"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/tracking/aggregate",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "type": "$type",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_list_tracking_messages",
+      "description": "Engagement tracking (opens, clicks, unsubscribes): the messages of a date range, one row each with systemMessageId, queued and sent time, recipient and domain, sender and domain, mailingId, customMessageId, subject, first and last open and click, open and click counts. Filter with filters; page with page_size and page_number. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "filters": {
+            "type": "string",
+            "description": "Optional filter as field=predicate:value, e.g. `toDomain=eq:gmail.com`, `mailingId=start:spring` or `subject=like:invoice`. Predicates: eq, neq, like, nlike, start, end for text; eq, neq, gt, lt, gte, lte for numbers and dates."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. to.",
+            "default": "to"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/tracking/detail",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "filters": "$filters",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_inbound_overview",
+      "description": "Inbound parse (mail received by the server) overview for a date range: per day inbound messages and bytes used, also split by mailbox provider (mxRecordProvider) with hourly rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/inbound/overview",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_list_inbound_messages",
+      "description": "Inbound parse (mail received by the server): the messages of a date range, one row each with systemMessageId, queued and sent time, recipient and domain, sender and domain, mailingId, customMessageId, subject, the inbound message details. Filter with filters; page with page_size and page_number. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "filters": {
+            "type": "string",
+            "description": "Optional filter as field=predicate:value, e.g. `toDomain=eq:gmail.com`, `mailingId=start:spring` or `subject=like:invoice`. Predicates: eq, neq, like, nlike, start, end for text; eq, neq, gt, lt, gte, lte for numbers and dates."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. to.",
+            "default": "to"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/messages/inbound/detail",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "filters": "$filters",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_search_recipient_messages",
+      "description": "Find every message sent to one email address in a date range: status (e.g. Delivered, Failed), status date, last event and its type (e.g. Opened), systemMessageId, queued and sent time, sender, mailingId and customMessageId, subject. The first step to answer \"did my mail reach this person\". Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "to_email_address": {
+            "type": "string",
+            "description": "The recipient email address."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd (UTC). How far back you can go depends on your plan's reporting history.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd, on or after start_date.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. to.",
+            "default": "to"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "to_email_address",
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/recipient-search",
+        "queryParams": {
+          "toEmailAddress": "$to_email_address",
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_message_timeline",
+      "description": "The full timeline of one message to one recipient: every event (queued, sent, delivered, deferred, failed with the remote server's answer, opened, clicked, unsubscribed, complained) with its time. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "system_message_id": {
+            "type": "string",
+            "description": "systemMessageId from socketlabs_search_recipient_messages, e.g. 8DACE94E9D6EF24."
+          },
+          "to_email_address": {
+            "type": "string",
+            "description": "The recipient email address."
+          }
+        },
+        "required": [
+          "system_message_id",
+          "to_email_address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/reports/recipient-search/{system_message_id}",
+        "queryParams": {
+          "toEmailAddress": "$to_email_address"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_streamscore",
+      "description": "The server's StreamScore (sending health, 0 to 100) for a day with its week-on-week and day-on-day change and the daily history, each with audience, engagement and reputation scores, authentication status and whether DKIM and SPF records exist. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "request_date": {
+            "type": "string",
+            "description": "Day, yyyy-MM-dd.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "request_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/streamscore",
+        "queryParams": {
+          "requestDate": "$request_date"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_domain_streamscores",
+      "description": "StreamScore per sending domain for a day: score, week-on-week and day-on-day change, authentication status, DKIM and SPF, messages processed. Needs StreamScore Pro. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "request_date": {
+            "type": "string",
+            "description": "Day, yyyy-MM-dd.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. score.",
+            "default": "score"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        },
+        "required": [
+          "request_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/streamscore/domains",
+        "queryParams": {
+          "requestDate": "$request_date",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_sending_domain_streamscore",
+      "description": "StreamScore of one sending domain for a day with its daily history and audience, engagement and reputation scores. Needs StreamScore Pro. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sending_domain": {
+            "type": "string",
+            "description": "Sending domain, e.g. example.com."
+          },
+          "request_date": {
+            "type": "string",
+            "description": "Day, yyyy-MM-dd.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "sending_domain",
+          "request_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/streamscore/sendingdomain",
+        "queryParams": {
+          "sendingDomain": "$sending_domain",
+          "requestDate": "$request_date"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_list_suppressions",
+      "description": "List the server's suppression list (addresses SocketLabs will not send to): id, email address, created and last update, reason (e.g. Customer Added, bounce) and status. Filter with filters; page with page_size and page_number; total gives the count. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "string",
+            "description": "Optional filter as field=predicate:value, e.g. `emailAddress=end:gmail.com` or `created=gte:2026-01-01`."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. emailAddress.",
+            "default": "emailAddress"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/suppressions/search",
+        "queryParams": {
+          "filters": "$filters",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_check_suppression",
+      "description": "Check whether one email address is on the server's suppression list, and why: id, address, created, last update, reason and status. A 404 means it is not suppressed. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "email_address": {
+            "type": "string",
+            "description": "Email address to check."
+          }
+        },
+        "required": [
+          "email_address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/suppressions",
+        "queryParams": {
+          "emailAddress": "$email_address"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_add_suppression",
+      "description": "Put an email address on the server's suppression list, so SocketLabs stops sending to it (e.g. after an unsubscribe request by email). Returns the entry with its result, e.g. AddressAlreadySuppressed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "email_address": {
+            "type": "string",
+            "description": "Email address to suppress."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Why it was added."
+          }
+        },
+        "required": [
+          "email_address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/suppressions",
+        "bodyMapping": {
+          "emailAddress": "$email_address",
+          "notes": "$notes"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_remove_suppression",
+      "description": "Take an email address off the suppression list, so SocketLabs sends to it again. Removing a bounced or complaining address can hurt the server's reputation. Installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "email_address": {
+            "type": "string",
+            "description": "Email address to remove from the list."
+          }
+        },
+        "required": [
+          "email_address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/suppressions/remove",
+        "queryParams": {
+          "emailAddress": "$email_address"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_list_sending_domains",
+      "description": "List the server's sending domains: domain, verification and authentication status, sandbox flag, DKIM, bounce and tracking domain set-up, StreamScore and dates. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "string",
+            "description": "Optional filter, e.g. `domain=like:example`."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Zero-based page number.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. domain.",
+            "default": "domain"
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "asc or dsc.",
+            "enum": [
+              "asc",
+              "dsc"
+            ],
+            "default": "dsc"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/sending-domains",
+        "queryParams": {
+          "filters": "$filters",
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "sortField": "$sort_field",
+          "sortDirection": "$sort_direction"
+        }
+      }
+    },
+    {
+      "name": "socketlabs_get_sending_domain",
+      "description": "Read one sending domain: verification and authentication status, DKIM domain, bounce domain, tracking domain and dates. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "Sending domain, e.g. example.com."
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/sending-domains/{domain}"
+      }
+    },
+    {
+      "name": "socketlabs_get_queue_status",
+      "description": "The status of the server's outbound sender queue, e.g. QueueAvailable or QueuePaused. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/sender/queued/status"
+      }
+    },
+    {
+      "name": "socketlabs_get_queue_count",
+      "description": "How many messages are waiting in the server's outbound queue right now. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/sender/queued/count"
+      }
+    },
+    {
+      "name": "socketlabs_list_queued_domains",
+      "description": "The messages waiting in the outbound queue grouped by recipient domain: domain, count and seconds in queue. Shows which mailbox provider is deferring mail. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/sender/queued"
+      }
+    },
+    {
+      "name": "socketlabs_get_usage_summary",
+      "description": "The server's usage in the current billing period: period start and end, plan name, tier and whether overages are allowed, messages and bandwidth used against the allowance, in numbers and percent. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servers/{{SOCKETLABS_SERVER_ID}}/subscription/usage-summary"
+      }
+    }
+  ]
+}
