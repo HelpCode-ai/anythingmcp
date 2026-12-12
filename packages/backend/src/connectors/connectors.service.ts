@@ -24,6 +24,7 @@ import { moveUrlCredentials, urlUserinfo } from './database-url-credentials.util
 import { BASE_URL_SECRET_RULES, baseUrlSecrets } from './base-url-secrets.util';
 import { SECRET_GUARDED_TYPES, SecretExtractor } from './secret-extraction.util';
 import { GraphqlEngine } from './engines/graphql.engine';
+import { GrpcEngine } from './engines/grpc.engine';
 import { DatabaseEngine, assertSafeSqlIdentifierVars } from './engines/database.engine';
 import { McpClientEngine } from './engines/mcp-client.engine';
 import { UserCredentialError, UserCredentialsService } from './user-credentials.service';
@@ -140,6 +141,7 @@ export class ConnectorsService implements OnApplicationBootstrap {
     @Optional() private readonly userCredentials?: UserCredentialsService,
     @Optional() private readonly emailEngine?: EmailEngine,
     @Optional() private readonly filesWorker?: FilesWorkerClient,
+    private readonly grpcEngine?: GrpcEngine,
   ) {
     this.encryptionKey = getRequiredSecret(
       'ENCRYPTION_KEY',
@@ -1093,6 +1095,9 @@ export class ConnectorsService implements OnApplicationBootstrap {
           );
           break;
         }
+        case 'GRPC':
+          await this.grpcEngine!.testConnection({ baseUrl, headers, authType: connector.authType, authConfig });
+          return { ok: true, kind: 'ok', message: 'gRPC channel ready. No application method was called.' };
         case 'GRAPHQL':
           await this.graphqlEngine.execute(
             {
@@ -1580,10 +1585,11 @@ export class ConnectorsService implements OnApplicationBootstrap {
     const envVars = ownVariables
       ? effectiveVariables(connector.envVars as Record<string, string> | null, userVariables, ownVariables.userVars)
       : (connector.envVars as Record<string, string> | undefined);
-    // A remote MCP server gets them as tool arguments: only the names its
-    // schema lists, as on a real call (DynamicMcpTools).
+    // Only declared request fields can become remote MCP or gRPC arguments.
     const injected =
-      envVars && connector.type === 'MCP' ? envVarsForMcpTool(envVars, parameters) : envVars;
+      envVars && (connector.type === 'MCP' || connector.type === 'GRPC')
+        ? envVarsForMcpTool(envVars, parameters)
+        : envVars;
     const withEnv = injected
       ? { ...params, ...Object.fromEntries(
           Object.entries(injected).filter(([k]) => params[k] === undefined),
@@ -1778,6 +1784,8 @@ export class ConnectorsService implements OnApplicationBootstrap {
       }
       case 'SOAP':
         return this.soapEngine.execute(config, endpointMapping, mergedParams);
+      case 'GRPC':
+        return this.grpcEngine!.execute(config, endpointMapping, mergedParams);
       case 'GRAPHQL':
         return this.graphqlEngine.execute(config, endpointMapping, mergedParams);
       case 'DATABASE': {

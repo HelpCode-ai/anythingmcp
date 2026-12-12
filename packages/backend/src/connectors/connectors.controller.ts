@@ -46,6 +46,8 @@ import { buildGraphqlBuiltinTools, slugifyForPrefix } from './graphql-builtins';
 import { OpenApiParser } from './parsers/openapi.parser';
 import { WsdlParser } from './parsers/wsdl.parser';
 import { GraphqlParser } from './parsers/graphql.parser';
+import { parseGrpcProto } from './parsers/grpc.parser';
+import { GrpcEngine, validateGrpcSettings } from './engines/grpc.engine';
 import { PostmanParser } from './parsers/postman.parser';
 import { CurlParser } from './parsers/curl.parser';
 import { HarParser } from './parsers/har.parser';
@@ -623,15 +625,15 @@ class UpdateOAuth1ConfigDto {
 
 class ImportToolsDto {
   @ApiProperty({
-    enum: ['openapi', 'wsdl', 'graphql', 'postman', 'curl', 'har', 'json', 'mcp', 'odata'],
+    enum: ['openapi', 'wsdl', 'graphql', 'grpc', 'postman', 'curl', 'har', 'json', 'mcp', 'odata'],
     description: 'Which parser to run on the supplied content/url.',
     example: 'openapi',
   })
   @IsString()
-  source: 'openapi' | 'wsdl' | 'graphql' | 'postman' | 'curl' | 'har' | 'json' | 'mcp' | 'odata';
+  source: 'openapi' | 'wsdl' | 'graphql' | 'grpc' | 'postman' | 'curl' | 'har' | 'json' | 'mcp' | 'odata';
 
   @ApiPropertyOptional({
-    description: 'Inline spec content (JSON or YAML). Mutually exclusive with `url`.',
+    description: 'Inline spec content (including .proto text for gRPC). Mutually exclusive with `url`.',
   })
   @IsOptional()
   @IsString()
@@ -944,6 +946,7 @@ export class ConnectorsController {
     // Drops a token obtained with old login settings. Optional for the same
     // reason as `visibility`.
     @Optional() private readonly loginTokens?: LoginTokenService,
+    private readonly grpcEngine?: GrpcEngine,
   ) {
     this.encryptionKey = getRequiredSecret(
       'ENCRYPTION_KEY',
@@ -1163,6 +1166,7 @@ export class ConnectorsController {
       throw new BadRequestException('File Search connectors are set up with the File Search wizard (POST /api/file-search/connectors).');
     }
     this.assertUsableBaseUrl(dto.baseUrl, dto.type);
+    if (dto.type === 'GRPC') this.assertGrpcSettings({ ...dto, authType: dto.authType ?? 'NONE' });
     if (dto.type === 'EMAIL') this.assertUsableEmailSettings(dto.config, dto.baseUrl);
     // A key typed into the URL or a header (`https://api.telegram.org/bot<token>`)
     // moves into an encrypted variable and is referenced as {{VAR}}.
@@ -1473,6 +1477,14 @@ export class ConnectorsController {
       requirePublicHost: this.deployment.isCloud(),
     });
     if (problem) throw new BadRequestException(problem);
+  }
+
+  private assertGrpcSettings(settings: Parameters<typeof validateGrpcSettings>[0]): void {
+    try {
+      validateGrpcSettings(settings);
+    } catch (error) {
+      throw new BadRequestException((error as Error).message);
+    }
   }
 
   @Get('proxy-availability')
@@ -1824,6 +1836,14 @@ export class ConnectorsController {
     }
     if (dto.headers) {
       data.headers = mergeMaskedHeaders(dto.headers, connector.headers, ctx);
+    }
+    if (connector.type === 'GRPC' && (dto.authType || dto.authConfig || dto.headers)) {
+      this.assertGrpcSettings({
+        baseUrl: dto.baseUrl ?? connector.baseUrl,
+        authType: dto.authType ?? connector.authType,
+        authConfig: dto.authConfig ?? this.readAuthConfig(connector.authConfig) ?? undefined,
+        headers: data.headers,
+      });
     }
     // A key typed into the base URL or a header moves into an encrypted
     // variable. Only what this request writes is scanned: a stored header the
@@ -2991,7 +3011,7 @@ export class ConnectorsController {
     description:
       'Reads the spec the connector already points at and creates one tool per operation: the OpenAPI document at ' +
       '`specUrl` (or the stored spec) for REST, the WSDL at `specUrl` or the base URL for SOAP, the schema by ' +
-      'introspection for GraphQL. No body. Running it again updates the tools and deprecates (disables) those the spec no longer has. ' +
+      'introspection for GraphQL, or unary methods by gRPC server reflection. No body. Running it again updates the tools and deprecates (disables) those the spec no longer has. ' +
       'For other sources (Postman, cURL, HAR, JSON, inline content) use `POST /api/connectors/{id}/import`. ' +
       'A spec that cannot be fetched or parsed answers 422; a connector without a spec, or of a type with no spec import, ' +
       'answers a success status (201) with `{"error": "…"}`.',
@@ -3027,6 +3047,11 @@ export class ConnectorsController {
         parsedTools = await readRemoteSpec('WSDL', () => this.wsdlParser.parse(wsdlUrl));
         break;
       }
+      case 'GRPC':
+        parsedTools = await readRemoteSpec('gRPC service definition', () =>
+          this.discoverGrpc(connector, req.user.sub),
+        );
+        break;
       case 'GRAPHQL': {
         const { baseUrl, headers } = await this.addressFor(connector, req.user.sub);
         parsedTools = await readRemoteSpec('GraphQL schema', () =>
@@ -3052,20 +3077,26 @@ export class ConnectorsController {
     return this.createToolsFromParsed(connector, parsedTools);
   }
 
+  private async discoverGrpc(connector: Awaited<ReturnType<ConnectorsService['findById']>>, userId: string) {
+    const { baseUrl, headers, authConfig } = await this.addressFor(connector, userId);
+    return this.grpcEngine!.discover({ baseUrl, headers, authConfig, authType: connector.authType });
+  }
+
   @Post(':id/import')
   @ApiOperation({
-    summary: 'Import tools from any source: OpenAPI, Postman, cURL, HAR, WSDL, GraphQL',
+    summary: 'Import tools from any source: OpenAPI, Postman, cURL, HAR, WSDL, GraphQL, gRPC',
     description:
       'Parses `content` (inline text) or `url` with the parser named by `source` and creates or updates the ' +
       'connector\'s tools.\n\n' +
       '- `openapi`, `postman`: `content` or `url`.\n' +
       '- `wsdl`: `url` or `content` with the WSDL address, else the connector base URL.\n' +
       '- `graphql`: introspects `url` or the connector base URL.\n' +
+      '- `grpc`: a .proto file in `content` or server reflection when omitted. Unary methods only.\n' +
       '- `curl`, `har`, `json`: `content` only. These **add** tools and deprecate nothing; `json` takes ' +
       '`[{name, description, parameters, endpointMapping}]`.\n' +
       '- `mcp`: lists the tools of the remote MCP server (MCP connectors; `url` is an optional MCP path).\n' +
       '- `odata`: `service` path (and optional `entitySets`); its `$metadata` is fetched unless `content` holds it.\n\n' +
-      'A full spec import (OpenAPI, WSDL, GraphQL, Postman, MCP) deprecates (disables) the tools the spec no longer has; ' +
+      'A full spec import (OpenAPI, WSDL, GraphQL, gRPC, Postman, MCP) deprecates (disables) the tools the spec no longer has; ' +
       'an OData import only those of the same service. Tools are matched by operationId, then method and path, then name. ' +
       'Parse failures answer a success status (201) with `{"error": "…"}`.',
   })
@@ -3109,6 +3140,9 @@ export class ConnectorsController {
     const connector = await this.connectorsService.findById(id);
     this.assertCanWrite(connector, req);
 
+    if (connector.type === 'GRPC' && dto.source !== 'grpc' && dto.source !== 'json') {
+      return { error: 'Use a .proto file, server reflection or JSON tool definitions for a gRPC connector.' };
+    }
     if (dto.url && ['openapi', 'wsdl', 'graphql', 'postman'].includes(dto.source)) {
       dto.url = normalizeSpecUrl(dto.url);
     }
@@ -3148,6 +3182,14 @@ export class ConnectorsController {
           parsedTools = await this.graphqlParser.parse(
             endpoint, headers || undefined, dto.url || undefined,
           );
+          break;
+        }
+        case 'grpc': {
+          if (connector.type !== 'GRPC') return { error: 'gRPC import requires a gRPC connector.' };
+          if (dto.url) return { error: 'Upload .proto content or use reflection on the configured gRPC server.' };
+          parsedTools = dto.content !== undefined
+            ? parseGrpcProto(dto.content)
+            : await this.discoverGrpc(connector, req.user.sub);
           break;
         }
         case 'postman': {
@@ -3676,13 +3718,18 @@ export class ConnectorsController {
         if (nameTaken) {
           renameConflicts.push({ toolId: match.id, kept: match.name, wanted: tool.name });
         }
+        // Neither a .proto nor reflection describes per-call metadata. Preserve
+        // operator overrides only for the same RPC, never on a name-only match.
+        const previous = match.endpointMapping as { method?: string; path?: string; headers?: unknown } | null;
+        const keepGrpcHeaders = connector.type === 'GRPC' && em?.method === 'grpc' &&
+          previous?.method === 'grpc' && previous.path === em.path && previous.headers && em.headers === undefined;
         const updated = await this.prisma.mcpTool.update({
           where: { id: match.id },
           data: {
             ...(nameTaken ? {} : { name: tool.name }),
             description: tool.description,
             parameters: tool.parameters as any,
-            endpointMapping: tool.endpointMapping as any,
+            endpointMapping: keepGrpcHeaders ? { ...em, headers: previous.headers } : em,
             // Preserve operator-customised responseMapping unless the spec
             // now declares one (e.g. response shaping was added upstream).
             responseMapping:

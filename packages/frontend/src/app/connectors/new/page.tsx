@@ -13,6 +13,9 @@ import { Card } from '@/components/ui/card';
 import { McpAssignModal } from '@/components/mcp-assign-modal';
 import { AppSelect } from '@/components/ui/select';
 import { HeadersEditor, headerRowsToObject, type HeaderRow } from '@/components/headers-editor';
+import {
+  GrpcSourceFields, GrpcTlsFields, grpcCredentials, readGrpcSource, type GrpcSource, type GrpcTls,
+} from '@/components/grpc-settings-fields';
 import { isTrialLimitMessage, TrialLimitNotice } from '@/lib/trial-limit';
 import { cn } from '@/lib/utils';
 import { missingLoginCredential, tokenPathFromInput } from '@/lib/login-token-form';
@@ -33,6 +36,7 @@ const CONNECTOR_TYPES = [
   { id: 'REST', tone: 'bg-[var(--t-info-bg)] text-[var(--t-info-fg)]' },
   { id: 'SOAP', tone: 'bg-[var(--t-warn-bg)] text-[var(--t-warn-fg)]' },
   { id: 'GRAPHQL', tone: 'bg-[var(--t-pink-bg)] text-[var(--t-pink-fg)]' },
+  { id: 'GRPC', tone: 'bg-[var(--t-emerald-bg)] text-[var(--t-emerald-fg)]' },
   { id: 'ODATA', tone: 'bg-[var(--t-success-bg)] text-[var(--t-success-fg)]' },
   { id: 'MCP', tone: 'bg-[var(--t-purple-bg)] text-[var(--t-purple-fg)]' },
   { id: 'DATABASE', tone: 'bg-[var(--t-emerald-bg)] text-[var(--t-emerald-fg)]' },
@@ -53,6 +57,7 @@ const TYPE_ICONS: Record<string, React.ReactNode> = {
   REST: <RestIcon />,
   SOAP: <SoapIcon />,
   GRAPHQL: <GraphqlIcon />,
+  GRPC: <McpIcon />,
   ODATA: <ODataIcon />,
   MCP: <McpIcon />,
   DATABASE: <DatabaseIcon />,
@@ -63,6 +68,7 @@ export default function NewConnectorPage() {
   const { token, deploymentMode } = useAuth();
   const isCloud = deploymentMode === 'cloud';
   const t = useTranslations('connectorNew');
+  const tg = useTranslations('grpc');
   const tfs = useTranslations('fileSearch');
   // What to register in the provider's app, as the server will send it.
   const [oauthRedirectUri, setOauthRedirectUri] = useState<string | null>(null);
@@ -82,6 +88,8 @@ export default function NewConnectorPage() {
   const [name, setName] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [specUrl, setSpecUrl] = useState('');
+  const [grpcTls, setGrpcTls] = useState<GrpcTls>({});
+  const [grpcSource, setGrpcSource] = useState<GrpcSource>({ mode: 'reflection' });
   const [authType, setAuthType] = useState('NONE');
   const [authKey, setAuthKey] = useState('');
   const [authValue, setAuthValue] = useState('');
@@ -134,7 +142,7 @@ export default function NewConnectorPage() {
   const [catalogMatches, setCatalogMatches] = useState<CatalogUrlMatch[]>([]);
   useEffect(() => {
     const url = baseUrl.trim();
-    if (!token || !url || selectedType === 'DATABASE' || selectedType === 'EMAIL' || !url.includes('.')) {
+    if (!token || !url || selectedType === 'DATABASE' || selectedType === 'EMAIL' || selectedType === 'GRPC' || !url.includes('.')) {
       setCatalogMatches([]);
       return;
     }
@@ -254,6 +262,21 @@ export default function NewConnectorPage() {
     config: { email: emailFormToConfig(emailForm) },
   });
 
+  const connectionData = () => {
+    if (selectedType === 'EMAIL') return emailConnectorData();
+    const data: Record<string, unknown> = { name, type: selectedType, baseUrl, authType };
+    if (selectedType === 'GRPC') {
+      Object.assign(data, grpcCredentials(grpcTls, tg('pairError')));
+    } else {
+      const authConfig = buildAuthConfig();
+      if (authConfig) data.authConfig = authConfig;
+    }
+    const headers = headerRowsToObject(headerRows);
+    if (Object.keys(headers).length > 0) data.headers = headers;
+    if (selectedType === 'ODATA') data.config = buildODataConfig();
+    return data;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !selectedType) return;
@@ -271,34 +294,31 @@ export default function NewConnectorPage() {
     setLoading(true);
 
     try {
-      const data: any =
-        selectedType === 'EMAIL'
-          ? emailConnectorData()
-          : {
-              name,
-              type: selectedType,
-              baseUrl,
-              authType,
-            };
-      const authConfig = selectedType === 'EMAIL' ? data.authConfig : buildAuthConfig();
-      if (authConfig) data.authConfig = authConfig;
-      const headers = headerRowsToObject(headerRows);
-      if (Object.keys(headers).length > 0 && selectedType !== 'EMAIL') data.headers = headers;
-      if (specUrl && selectedType !== 'EMAIL') data.specUrl = specUrl;
+      const data: Record<string, unknown> = connectionData();
+      if (specUrl && selectedType !== 'EMAIL' && selectedType !== 'GRPC') data.specUrl = specUrl;
       if (selectedType === 'DATABASE') {
         data.config = { readOnly: dbReadOnly };
       }
-      if (selectedType === 'ODATA') {
-        data.config = buildODataConfig();
-      }
 
+      const grpcImport = selectedType === 'GRPC' && await readGrpcSource(grpcSource, tg('fileError'));
       const created = await connectors.create(data, token);
       // Shown on the connector's page: this form navigates away right after.
       if (created.secretsNotice) {
         sessionStore.set(`amcp:secretsNotice:${created.id}`, created.secretsNotice);
       }
 
-      if (specUrl && (selectedType === 'REST' || selectedType === 'SOAP' || selectedType === 'GRAPHQL')) {
+      if (grpcImport) {
+        try {
+          const result = await connectors.importTools(created.id, grpcImport, token);
+          if ('error' in result) throw new Error(String(result.error));
+        } catch (err: any) {
+          // The connector already exists. Retry from its own page, so submitting
+          // again after a failed import cannot create a duplicate connector.
+          sessionStore.set(`amcp:grpcImportError:${created.id}`, err.message);
+          router.push(`/connectors/${created.id}`);
+          return;
+        }
+      } else if (specUrl && (selectedType === 'REST' || selectedType === 'SOAP' || selectedType === 'GRAPHQL')) {
         try {
           await connectors.importSpec(created.id, token);
         } catch {}
@@ -336,21 +356,12 @@ export default function NewConnectorPage() {
     setLoading(true);
 
     try {
-      let data: any = { name: name || 'Test', type: selectedType, baseUrl, authType };
-      if (selectedType === 'EMAIL') {
-        data = { ...emailConnectorData(), name: name || 'Test' };
-      } else {
-        if (selectedType === 'ODATA') data.config = buildODataConfig();
-        const authConfig = buildAuthConfig();
-        if (authConfig) data.authConfig = authConfig;
-        const headers = headerRowsToObject(headerRows);
-        if (Object.keys(headers).length > 0) data.headers = headers;
+      const created = await connectors.create({ ...connectionData(), name: name || 'Test' }, token);
+      try {
+        setTestResult(await connectors.test(created.id, token));
+      } finally {
+        await connectors.delete(created.id, token);
       }
-
-      const created = await connectors.create(data, token);
-      const result = await connectors.test(created.id, token);
-      setTestResult(result);
-      await connectors.delete(created.id, token);
     } catch (err: any) {
       setTestResult({ ok: false, message: err.message });
     } finally {
@@ -421,6 +432,12 @@ export default function NewConnectorPage() {
               key={type.id}
               type="button"
               onClick={() => {
+                if (type.id !== selectedType && (type.id === 'GRPC' || selectedType === 'GRPC')) {
+                  setAuthType('NONE');
+                  setGrpcTls({});
+                  setGrpcSource({ mode: 'reflection' });
+                  setHeaderRows([]);
+                }
                 setSelectedType(type.id);
                 // WS-Security is only offered for SOAP.
                 if (type.id !== 'SOAP' && authType === 'WS_SECURITY') setAuthType('NONE');
@@ -528,7 +545,7 @@ export default function NewConnectorPage() {
               <>
               <div>
                 <label className={labelClass}>
-                  {selectedType === 'DATABASE' ? t('fields.connectionString') : t('fields.baseUrl')}
+                  {selectedType === 'DATABASE' ? t('fields.connectionString') : selectedType === 'GRPC' ? tg('endpoint') : t('fields.baseUrl')}
                 </label>
                 <input
                   type="text"
@@ -539,6 +556,8 @@ export default function NewConnectorPage() {
                       ? 'postgresql://user:pass@host:5432/db  or  hana://host:30015/?currentSchema=SAPHANADB'
                       : selectedType === 'MCP'
                         ? 'https://mcp.example.com/mcp'
+                        : selectedType === 'GRPC'
+                          ? 'https://grpc.example.com:50051'
                         : selectedType === 'ODATA'
                           ? odataSap
                             ? 'https://s4.example.com:44300'
@@ -707,6 +726,13 @@ export default function NewConnectorPage() {
                 </div>
               )}
 
+              {selectedType === 'GRPC' ? (
+                <>
+                  <GrpcSourceFields value={grpcSource} onChange={setGrpcSource} allowLater />
+                  <GrpcTlsFields value={grpcTls} onChange={setGrpcTls} />
+                </>
+              ) : (
+              <>
               <div>
                 <label className={labelClass}>{t('auth.label')}</label>
                 <AppSelect
@@ -966,8 +992,15 @@ export default function NewConnectorPage() {
                 </div>
               )}
 
+              </>
+              )}
               {selectedType !== 'DATABASE' && selectedType !== 'MCP' && (
-                <HeadersEditor rows={headerRows} onChange={setHeaderRows} />
+                <HeadersEditor
+                  rows={headerRows}
+                  onChange={setHeaderRows}
+                  label={selectedType === 'GRPC' ? tg('metadata') : undefined}
+                  hint={selectedType === 'GRPC' ? tg('metadataHint', { variable: '{{TOKEN}}' }) : undefined}
+                />
               )}
               </>
               )}

@@ -82,6 +82,7 @@ Most companies have no MCP servers yet. They have a REST API, an ERP, a SOAP ser
 | **Postman collection, cURL** | Folders, auth, body modes and `{{variables}}` carry over; every request becomes a tool | [Postman import](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/rest.md#from-postman-collection>) |
 | **SOAP / WSDL** | Each operation becomes a tool; envelopes, parameter order and WCF services are handled for you | [SOAP](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/soap.md>) · [guide](<https://anythingmcp.com/guides/soap-to-mcp>) · [demo: soap-to-mcp](<https://github.com/HelpCode-ai/soap-to-mcp>) |
 | **GraphQL** | Introspection turns queries and mutations into tools, or you define the operations yourself | [GraphQL](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/graphql.md>) · [guide](<https://anythingmcp.com/guides/graphql-to-mcp>) |
+| **gRPC** | Import unary methods from a `.proto` file or server reflection, with mutual TLS and per-call metadata | [gRPC](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/grpc.md>) |
 | **OData** (SAP Gateway included) | Reads each service's `$metadata`, so the model sees entity sets, keys and SAP's business labels; V2 and V4 | [OData](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/odata.md>) · [guide](<https://anythingmcp.com/guides/odata-to-mcp>) |
 | **SQL and MongoDB** | PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, SAP HANA, SQLite and MongoDB: schema, example and query tools, read-only by default | [Database](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/database.md>) · [SAP HANA](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/sap-hana.md>) · [guide](<https://anythingmcp.com/guides/database-to-mcp>) · [demo: sql-to-mcp](<https://github.com/HelpCode-ai/sql-to-mcp>) |
 | **Email (IMAP/SMTP)** | Any mailbox (IONOS, Strato, GMX, T-Online, Gmail with an app password, your own mail server): list folders, search, read with attachments, flag, move, save drafts and send | [Email](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/email.md>) |
@@ -2058,6 +2059,77 @@ curl -s http://localhost:4000/api/connectors/$CONNECTOR_ID/tools \
 ---
 
 [Back to README](<https://github.com/HelpCode-ai/anythingmcp/blob/main/README.md>) | [Tool Definition Format](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md>) | [API Reference](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/api-reference.md>)
+
+---
+
+## docs/connectors/grpc.md
+
+Source: https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/connectors/grpc.md
+
+# gRPC connector
+
+Expose a unary gRPC method as an MCP tool. Each call sends one request and
+receives one response. Import skips client, server and bidirectional streams.
+
+## Connect a service
+
+1. Under **Connectors**, create a **gRPC** connector. Enter the HTTPS origin,
+   including the port if it differs from 443, e.g. `https://orders.example.com:50051`.
+   The service definition supplies the method path.
+2. For a private certificate authority, paste its PEM certificate under
+   **TLS certificates (PEM)**. For mutual TLS, supply the client certificate
+   chain and its matching private key together. AnythingMCP stores them in
+   the encrypted connector credentials. Leave all certificate fields blank
+   on an edit to keep them, or supply a complete replacement.
+3. Set **gRPC metadata** for headers sent with every call, including reflection.
+   For example, set `authorization` to `Bearer {{ORDERS_TOKEN}}` and supply
+   `ORDERS_TOKEN` in the connector variables. If a variable still needs a value,
+   choose **Import later**, save the variable and import from the connector page.
+   A tool can override an individual header, regardless of case. Use printable
+   ASCII text. Binary (`-bin`), transport and `grpc-*` headers are reserved.
+4. Choose **Server reflection** (v1 or v1alpha) or **Upload a .proto file**.
+   Files can be up to 1 MiB. Put the service and its message definitions in
+   one file. The importer resolves bundled Google protobuf types in memory.
+   For a multi-file project, use reflection or inline the other types.
+5. **Test connection** checks the TLS channel. Run an imported tool to check
+   method permissions and the request against the service.
+
+Both self-hosted and Cloud connectors verify the server certificate and use
+HTTP/2 over TLS. On Cloud, use a publicly reachable server. On a self-hosted
+instance, an administrator can allow an internal server by adding its hostname
+to the outbound allowlist in **Admin → Settings** or `SSRF_ALLOWED_HOSTS`.
+
+## Example
+
+```proto
+syntax = "proto3";
+package shop.v1;
+message OrderRequest { uint64 order_id = 1; }
+message OrderReply { string state = 1; }
+service Orders {
+  rpc Get(OrderRequest) returns (OrderReply);
+  rpc Watch(OrderRequest) returns (stream OrderReply);
+}
+```
+
+This imports one tool, `shop-v1-Orders-Get`, for `/shop.v1.Orders/Get`.
+Call it with `{"orderId":"9007199254740993"}`. Field names use camel case.
+Send 64-bit integers as decimal strings, bytes as base64 strings and enums
+by name. A response could be `{"state":"shipped"}`.
+
+## Management API
+
+Create a connector with `type: "GRPC"`, `baseUrl` and optional `headers`.
+Use `authType: "NONE"` for the system trust store or `"CERTIFICATE"` with
+`authConfig` fields `ca`, `cert` and `key` for custom trust or client certificates.
+Restore certificates separately after importing a connector backup.
+
+Send `POST /api/connectors/{id}/import` with `{"source":"grpc"}` to discover
+methods by reflection, or add a `content` field with the text of the file.
+`POST /api/connectors/{id}/import-spec` also uses reflection. An import is a
+full service definition. Reimporting preserves metadata overrides for the same
+RPC path and disables methods removed from the definition. If the file cannot be read or contains
+only streaming methods, the import fails before updating tools.
 
 ---
 
@@ -6135,6 +6207,7 @@ the server and returns the parsed content:
 | **OData** | HTTP method, or a built-in `odata_list_services` / `odata_describe_service` / `odata_describe_entity` / `odata_query` / `odata_get` (see [OData](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/odata.md>)) | Service path + entity set, with `{param}` | OData options (`$filter`, `$select`…) | JSON body fields | HTTP headers |
 | **GraphQL** | `query` or `mutation` | The GraphQL query string | GraphQL variables (see [GraphQL variables](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md#graphql-variables>)) | — (ignored) | HTTP headers |
 | **SOAP** | SOAP operation name | Port/binding path | — | SOAP parameters | HTTP headers |
+| **[gRPC](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/grpc.md>)** | `grpc` | `/package.Service/Method` | — | Protobuf request fields from the imported schema | Per-call text metadata |
 | **Database** | `query` or `static` | SQL/MongoDB query with `$param` | — | — | — |
 | **MCP** | Remote tool name | — | — | Passed through | — |
 | **Email** | `static`, or a built-in `email_list_folders` / `email_search` / `email_get_message` / `email_get_attachment` / `email_set_flags` / `email_move` / `email_delete` / `email_save_draft` / `email_send` (see [Email](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/email.md>)) | — | — | — (arguments are read directly) | — |

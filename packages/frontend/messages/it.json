@@ -1253,6 +1253,29 @@
     "assigning": "Assegnazione...",
     "assign": "Assegna al server MCP"
   },
+  "grpc": {
+    "endpoint": "URL del server gRPC (solo HTTPS, senza percorso)",
+    "source": "Importa metodi gRPC",
+    "reflection": "Riflessione del server",
+    "file": "Carica un file .proto",
+    "later": "Importa più tardi",
+    "chooseFile": "Scegli un file .proto (fino a 1 MiB)",
+    "fileError": "Scegli un file .proto non vuoto di dimensione massima pari a 1 MiB.",
+    "unary": "Ogni RPC unaria diventa uno strumento. I metodi di streaming vengono ignorati.",
+    "tls": "Certificati TLS (PEM)",
+    "tlsHint": "Se usi una CA privata, incolla il suo certificato. Per l'autenticazione TLS reciproca, inserisci anche il certificato del client e la relativa chiave privata.",
+    "replace": "Lascia vuoti tutti i campi per mantenere i certificati salvati. Per sostituirli, inserisci il set completo.",
+    "remove": "Rimuovi i certificati e la chiave privata salvati",
+    "ca": "Certificato CA",
+    "cert": "Certificato del client",
+    "key": "Chiave privata del client",
+    "pairError": "Inserisci insieme il certificato del client e la chiave privata.",
+    "metadata": "Metadati gRPC",
+    "metadataHint": "Le intestazioni di testo vengono inviate a ogni chiamata. Usa variabili come {variable} per i valori segreti.",
+    "overrideHint": "Queste intestazioni sostituiscono i metadati del connettore per questo metodo. Usa {variable} per i valori segreti.",
+    "requestSchema": "Schema della richiesta",
+    "schema": "Per modificare la RPC o i campi della richiesta, importa di nuovo la definizione del servizio."
+  },
   "connectorNew": {
     "back": "Connettori",
     "title": "Nuovo connettore",
@@ -1274,6 +1297,10 @@
       "GRAPHQL": {
         "name": "GraphQL",
         "description": "Collegati ad API GraphQL con introspezione dello schema."
+      },
+      "GRPC": {
+        "name": "gRPC",
+        "description": "Importa RPC unarie da un file .proto o tramite la riflessione del server su TLS."
       },
       "ODATA": {
         "name": "OData",

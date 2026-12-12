@@ -11,6 +11,9 @@ import { ToolEditor } from '@/components/tool-editor';
 import { McpAssignModal } from '@/components/mcp-assign-modal';
 import { AppSelect } from '@/components/ui/select';
 import { HeadersEditor, headerRowsToObject, objectToHeaderRows, type HeaderRow } from '@/components/headers-editor';
+import {
+  GrpcSourceFields, GrpcTlsFields, grpcCredentials, readGrpcSource, type GrpcSource, type GrpcTls,
+} from '@/components/grpc-settings-fields';
 import { AppShell } from '@/components/app-shell';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -275,6 +278,7 @@ export default function ConnectorDetailPage() {
   const { token, user, deploymentMode, deploymentModeLoaded } = useAuth();
   const t = useTranslations('connectorDetail');
   const te = useTranslations('emailSettings');
+  const tg = useTranslations('grpc');
   const tt = useTranslations('connectorTools');
   const tfs = useTranslations('fileSearch');
   const locale = useLocale();
@@ -339,6 +343,7 @@ export default function ConnectorDetailPage() {
   const [editHealthcheckPath, setEditHealthcheckPath] = useState('');
   const [editActive, setEditActive] = useState(true);
   const [editAuthType, setEditAuthType] = useState('NONE');
+  const [grpcTls, setGrpcTls] = useState<GrpcTls>({});
   const [editAuthKey, setEditAuthKey] = useState('');
   const [editAuthValue, setEditAuthValue] = useState('');
   // WS_SECURITY (SOAP only). The stored type is not sent back with the rest of
@@ -441,6 +446,7 @@ export default function ConnectorDetailPage() {
   // Import modal
   const [showImport, setShowImport] = useState(false);
   const [importSource, setImportSource] = useState('openapi');
+  const [grpcSource, setGrpcSource] = useState<GrpcSource>({ mode: 'reflection' });
   const [importContent, setImportContent] = useState('');
   const [importUrl, setImportUrl] = useState('');
   const [importing, setImporting] = useState(false);
@@ -504,6 +510,7 @@ export default function ConnectorDetailPage() {
       // Don't pre-fill credentials — they are encrypted on the server
       setEditAuthKey('');
       setEditAuthValue('');
+      setGrpcTls({});
       setEditWsPasswordType('PasswordText');
       resetOauth1Fields();
       setEditOauthUsername('');
@@ -608,7 +615,14 @@ export default function ConnectorDetailPage() {
       sessionStore.remove(noticeKey);
       setMsg(notice);
     }
-  }, [id]);
+    const importKey = `amcp:grpcImportError:${id}`;
+    const importError = sessionStore.get(importKey);
+    if (importError) {
+      sessionStore.remove(importKey);
+      setToolsMsg(t('msg.importFailed', { message: importError }));
+      setShowImport(true);
+    }
+  }, [id, t]);
 
   useEffect(() => {
     // Handle OAuth callback query params
@@ -829,8 +843,12 @@ export default function ConnectorDetailPage() {
         authType: editAuthType,
         instructions: editInstructions.trim() || null,
       };
-      const authConfig = buildAuthConfig();
-      if (authConfig) data.authConfig = authConfig;
+      if (connector.type === 'GRPC') {
+        Object.assign(data, grpcCredentials(grpcTls, tg('pairError')));
+      } else {
+        const authConfig = buildAuthConfig();
+        if (authConfig) data.authConfig = authConfig;
+      }
 
       // OAuth 1.0a on a connector that already uses it: send only the fields
       // that were typed, merged server-side. Done before the main update so a
@@ -1035,7 +1053,11 @@ export default function ConnectorDetailPage() {
       const data: { source: string; content?: string; url?: string; service?: string; entitySets?: string[] } = {
         source: importSource,
       };
-      if (importSource === 'odata') {
+      if (connector.type === 'GRPC') {
+        const grpcImport = await readGrpcSource(grpcSource, tg('fileError'));
+        if (!grpcImport) return;
+        Object.assign(data, grpcImport);
+      } else if (importSource === 'odata') {
         if (importUrl.trim()) data.service = importUrl.trim();
         if (importContent.trim()) data.content = importContent;
         const sets = importEntitySets.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
@@ -1057,6 +1079,7 @@ export default function ConnectorDetailPage() {
       } else {
         setToolsMsg(withImportNotice(result.message, result));
         setShowImport(false);
+        setGrpcSource({ mode: 'reflection' });
         setImportContent('');
         setImportUrl('');
         setHarFileName('');
@@ -1481,6 +1504,7 @@ export default function ConnectorDetailPage() {
   // and tools, none of its settings.
   const memberView = connector.memberView === true;
   const canManage = canManageConnector(user, connector);
+  const canUseProxy = proxyAvailable && connector.type !== 'FILE_SEARCH' && connector.type !== 'GRPC';
   // Who may sign in per user (the server decides; this only picks the card).
   const oauthPerUserCapable =
     connector.authType === 'OAUTH2' && (connector.type === 'MCP' || !isMachineGrant(loadedOauthGrant));
@@ -1536,7 +1560,10 @@ export default function ConnectorDetailPage() {
           )}
           {/* File Search is edited on its Files panel (source, selection, description). */}
           {canManage && connector?.type !== 'FILE_SEARCH' && (
-          <Button variant="secondary" size="md" onClick={() => setEditing(!editing)}>
+          <Button variant="secondary" size="md" onClick={() => {
+            setGrpcTls({});
+            setEditing(!editing);
+          }}>
             {editing ? t('actions.cancel') : t('actions.edit')}
           </Button>
           )}
@@ -1628,7 +1655,7 @@ export default function ConnectorDetailPage() {
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="text-lg font-semibold tracking-[-0.02em]">{connector.name}</span>
-              <Badge tone="info">{connector.type}</Badge>
+              <Badge tone="info">{connector.type === 'GRPC' ? 'gRPC' : connector.type}</Badge>
               {!connector.isActive && pausedByPlan ? (
                 <>
                   <PausedByPlanBadge />
@@ -1893,11 +1920,12 @@ export default function ConnectorDetailPage() {
                 )
               ) : (
               <div>
-                <label className="block text-sm font-medium mb-1">{t('details.baseUrl')}</label>
+                <label className="block text-sm font-medium mb-1">{connector.type === 'GRPC' ? tg('endpoint') : t('details.baseUrl')}</label>
                 <input
                   type="text"
                   value={editBaseUrl}
                   onChange={(e) => setEditBaseUrl(e.target.value)}
+                  placeholder={connector.type === 'GRPC' ? 'https://grpc.example.com:50051' : undefined}
                   className="w-full border border-[var(--border)] rounded-[9px] px-3 py-2 text-sm bg-[var(--surface)] focus:outline-none focus:border-[var(--border-strong)]"
                 />
               </div>
@@ -2039,7 +2067,10 @@ export default function ConnectorDetailPage() {
                   </div>
                 </div>
               )}
-              {connector.type !== 'EMAIL' && (
+              {connector.type === 'GRPC' && (
+                <GrpcTlsFields value={grpcTls} onChange={setGrpcTls} stored={connector.authType === 'CERTIFICATE'} />
+              )}
+              {connector.type !== 'EMAIL' && connector.type !== 'GRPC' && (
               <>
               <div>
                 <label className="block text-sm font-medium mb-1">{t('details.auth')}</label>
@@ -2352,7 +2383,13 @@ export default function ConnectorDetailPage() {
               </>
               )}
               {connector.type !== 'DATABASE' && connector.type !== 'MCP' && connector.type !== 'EMAIL' && (
-                <HeadersEditor rows={editHeaderRows} onChange={setEditHeaderRows} maskedKeys={connector.maskedHeaders} />
+                <HeadersEditor
+                  rows={editHeaderRows}
+                  onChange={setEditHeaderRows}
+                  maskedKeys={connector.maskedHeaders}
+                  label={connector.type === 'GRPC' ? tg('metadata') : undefined}
+                  hint={connector.type === 'GRPC' ? tg('metadataHint', { variable: '{{TOKEN}}' }) : undefined}
+                />
               )}
               <div>
                 <label className="block text-sm font-medium mb-1">{t('details.instructions')}</label>
@@ -2692,7 +2729,7 @@ export default function ConnectorDetailPage() {
           <NetworkNote
             ips={egressIps}
             name={connector.name}
-            mentionProxy={proxyAvailable && connector.type !== 'FILE_SEARCH'}
+            mentionProxy={canUseProxy}
             className="bg-[var(--surface)]"
           />
         )}
@@ -2707,7 +2744,10 @@ export default function ConnectorDetailPage() {
             <div className="flex gap-2 flex-wrap">
               {/* An email connector's tools are its built-ins: nothing to import. */}
               {connector.type !== 'EMAIL' && connector.type !== 'FILE_SEARCH' && (
-                <Button variant="secondary" size="md" onClick={() => setShowImport(!showImport)}>
+                <Button variant="secondary" size="md" onClick={() => {
+                  setGrpcSource({ mode: 'reflection' });
+                  setShowImport(!showImport);
+                }}>
                   {showImport ? tt('cancelImport') : tt('importTools')}
                 </Button>
               )}
@@ -2746,8 +2786,12 @@ export default function ConnectorDetailPage() {
           )}
 
           {/* Import Panel */}
-          {showImport && (
+          {showImport && canManage && (
             <div className="border border-[var(--border)] rounded-[14px] bg-[var(--surface-2)] p-4 mb-4 space-y-3">
+              {connector.type === 'GRPC' ? (
+                <GrpcSourceFields value={grpcSource} onChange={setGrpcSource} />
+              ) : (
+              <>
               <h4 className="text-sm font-semibold">{tt('import.title')}</h4>
               <div className="flex gap-2 flex-wrap">
                 {IMPORT_SOURCES.filter((src) => src.id !== 'odata' || hasOData(connector)).map((src) => (
@@ -2843,12 +2887,16 @@ export default function ConnectorDetailPage() {
                   />
                 </div>
               )}
+              </>
+              )}
 
               <Button
                 variant="primary"
                 size="lg"
                 onClick={handleImportTools}
-                disabled={importing || (importSource !== 'odata' && !importContent && !importUrl)}
+                disabled={importing || (connector.type === 'GRPC'
+                  ? grpcSource.mode === 'file' && !grpcSource.file
+                  : importSource !== 'odata' && !importContent && !importUrl)}
               >
                 {importing ? tt('import.importing') : tt('import.import')}
               </Button>
@@ -2870,7 +2918,7 @@ export default function ConnectorDetailPage() {
 
           {toolList.length === 0 ? (
             <p className="text-sm text-[var(--text-3)] py-4 text-center">
-              {canManage ? tt('empty') : tt('emptyReadOnly')}
+              {canManage && connector.type !== 'GRPC' ? tt('empty') : tt('emptyReadOnly')}
             </p>
           ) : (
             <div className="space-y-3">
@@ -2975,10 +3023,14 @@ export default function ConnectorDetailPage() {
                                 const props = tool.parameters?.properties || {};
                                 const envKeys = new Set(envVarEntries.map((e) => e.key.trim()).filter(Boolean));
                                 const example: Record<string, unknown> = {};
+                                const isGrpc = connector.type === 'GRPC' && tool.endpointMapping?.method === 'grpc';
                                 for (const [k, v] of Object.entries(props)) {
                                   if (envKeys.has(k)) continue; // skip env-var-covered params
+                                  // Setting every optional field would select all branches of a protobuf oneof.
+                                  if (isGrpc && !tool.parameters.required?.includes(k)) continue;
                                   const prop = v as any;
-                                  if (prop.type === 'string') example[k] = '';
+                                  if (isGrpc && prop.enum?.length) example[k] = prop.enum[0];
+                                  else if (prop.type === 'string') example[k] = isGrpc && prop.pattern ? '0' : '';
                                   else if (prop.type === 'number' || prop.type === 'integer') example[k] = 0;
                                   else if (prop.type === 'boolean') example[k] = false;
                                 }
@@ -3017,7 +3069,7 @@ export default function ConnectorDetailPage() {
                           >
                             {tool.isEnabled ? tt('card.disable') : tt('card.enable')}
                           </button>
-                          {proxyAvailable && connector?.type !== 'FILE_SEARCH' && (
+                          {canUseProxy && (
                             <label
                               className="flex items-center gap-1 rounded-[7px] border border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)] px-2.5 py-1 text-xs cursor-pointer transition-colors hover:border-[var(--border-strong)]"
                               title={tt('card.proxyTitle')}
@@ -3074,6 +3126,12 @@ export default function ConnectorDetailPage() {
                           )}
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <div>
+                              {connector.type === 'GRPC' && tool.endpointMapping?.method === 'grpc' && (
+                                <details className="mb-2 text-xs text-[var(--text-3)]">
+                                  <summary className="cursor-pointer">{tg('requestSchema')}</summary>
+                                  <pre className="mt-1 max-h-56 overflow-auto">{JSON.stringify(tool.parameters, null, 2)}</pre>
+                                </details>
+                              )}
                               <label className="block text-xs font-medium mb-1">{tt('playground.input')}</label>
                               <textarea
                                 value={testParams}

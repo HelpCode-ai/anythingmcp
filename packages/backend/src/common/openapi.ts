@@ -32,7 +32,7 @@ export const OPENAPI_TAGS: ReadonlyArray<{ name: string; description: string }> 
   {
     name: 'Connectors',
     description:
-      'The systems AnythingMCP calls (REST, SOAP, GraphQL, OData, databases, mail, remote MCP servers): create, import tools from a spec, test, health-check, export and restore.',
+      'The systems AnythingMCP calls (REST, SOAP, GraphQL, gRPC, OData, databases, mail, remote MCP servers): create, import tools from a spec, test, health-check, export and restore.',
   },
   {
     name: 'Adapters',
@@ -213,7 +213,7 @@ export const OPENAPI_DESCRIPTION = `
 
 This API is what the dashboard and the [\`amcp\` CLI](${OPENAPI_CLI_DOCS_URL}) use. With it you can:
 
-- **Connectors**: install a ready-made connector from the built-in catalogue (\`/api/adapters\`), or build your own and import its tools from OpenAPI, WSDL, GraphQL, OData, Postman, cURL, HAR, JSON or another MCP server.
+- **Connectors**: install a ready-made connector from the built-in catalogue (\`/api/adapters\`), or build your own and import its tools from OpenAPI, WSDL, GraphQL, gRPC, OData, Postman, cURL, HAR, JSON or another MCP server.
 - **MCP servers**: publish MCP endpoints at \`/mcp/<serverId>\`, each exposing a chosen set of connectors, with instructions, skills and **code mode** (\`codeMode\`: \`off\` no code execution, \`tools\` saved code tools only, \`inline\` also the generic \`code_execute\` / \`code_propose_tool\`).
 - **Governance**: roles with per-tool access, SSO and SCIM, per-user credentials and OAuth sign-in, an audit log of every tool call with usage analytics.
 - **Company brain**: memory, AI skills, the knowledge graph, File Search and File Share.

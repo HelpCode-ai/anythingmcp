@@ -552,7 +552,7 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "action": "importTools",
     "method": "POST",
     "path": "/api/connectors/:id/import",
-    "summary": "Import tools from any source: OpenAPI, Postman, cURL, HAR, WSDL, GraphQL",
+    "summary": "Import tools from any source: OpenAPI, Postman, cURL, HAR, WSDL, GraphQL, gRPC",
     "admin": false,
     "pathParams": [
       "id"

@@ -6,6 +6,7 @@ import { McpServerModule } from '../mcp-server/mcp-server.module';
 import { RestEngine } from './engines/rest.engine';
 import { SoapEngine } from './engines/soap.engine';
 import { GraphqlEngine } from './engines/graphql.engine';
+import { GrpcEngine } from './engines/grpc.engine';
 import { McpClientEngine } from './engines/mcp-client.engine';
 import { DatabaseEngine } from './engines/database.engine';
 import { ODataEngine } from './engines/odata.engine';
@@ -39,6 +40,7 @@ const ENGINES = [
   RestEngine,
   SoapEngine,
   GraphqlEngine,
+  GrpcEngine,
   McpClientEngine,
   DatabaseEngine,
   ODataEngine,
