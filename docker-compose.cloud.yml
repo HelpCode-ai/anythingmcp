@@ -115,6 +115,12 @@ x-backend: &backend
     # amcp stays for administration: `docker exec amcp-cloud-postgres psql -U
     # amcp` and the nightly dump use the local socket. Same for files-worker.
     - DATABASE_URL=postgresql://${POSTGRES_APP_USER:-amcp}:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/anythingmcp
+    # Database pool per backend process and how long a request waits for a
+    # free connection (see .env.example). Both colours are up during a
+    # release, so 2 x DATABASE_POOL_MAX plus files-worker's pool must stay
+    # below PostgreSQL's max_connections (100).
+    - DATABASE_POOL_MAX=${DATABASE_POOL_MAX:-20}
+    - DATABASE_POOL_MAX_WAIT_MS=${DATABASE_POOL_MAX_WAIT_MS:-5000}
     # Carries REDIS_PASSWORD when it is set (see the redis service).
     - REDIS_URL=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}redis:6379
     # Code mode: the out-of-process code-runner the backend connects to over
