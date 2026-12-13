@@ -63,7 +63,11 @@ describe('AuthService', () => {
     });
 
     it('tells MCP access tokens from refresh tokens and other JWTs', () => {
-      expect(isMcpAccessToken({ sub: 'u', type: 'access', azp: 'c' })).toBe(true);
+      expect(isMcpAccessToken({ sub: 'u', type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp', azp: 'c' })).toBe(true);
+      // Issued by another instance, or for another resource: not ours.
+      expect(isMcpAccessToken({ sub: 'u', type: 'access', azp: 'c', iss: 'https://other.example', aud: 'https://other.example/mcp' })).toBe(false);
+      expect(isMcpAccessToken({ sub: 'u', type: 'access', azp: 'c', iss: 'http://localhost:4000', aud: 'https://other.example/mcp' })).toBe(false);
+      expect(isMcpAccessToken({ sub: 'u', type: 'access', azp: 'c' })).toBe(false);
       expect(isMcpAccessToken({ sub: 'u', type: 'refresh', client_id: 'c' })).toBe(false);
       expect(isMcpAccessToken({ sub: 'u', type: 'user' })).toBe(false);
       expect(isMcpAccessToken({ sub: 'u' })).toBe(false);
@@ -123,7 +127,7 @@ describe('AuthService', () => {
     it('works on an MCP-issued payload, which carries no marker of ours', () => {
       // The whole reason revocation is a timestamp and not an epoch counter:
       // mcp-nest mints these and would never echo a claim we invented.
-      const mcpPayload = { sub: 'u1', type: 'access', azp: 'c1', iat: at('2026-01-01T00:00:00Z') };
+      const mcpPayload = { sub: 'u1', type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp', azp: 'c1', iat: at('2026-01-01T00:00:00Z') };
       expect(isTokenRevoked(mcpPayload, new Date('2026-06-01T00:00:00Z'))).toBe(
         true,
       );
