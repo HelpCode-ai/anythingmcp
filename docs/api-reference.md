@@ -622,7 +622,8 @@ curl -s http://localhost:4000/api/mcp-keys \
 A key created with `mcpServerId` (as the dashboard does, from a server's page)
 works only for that server: on `/mcp/<that server>`, and on the shared `/mcp`
 with that server's tools. Other servers answer `403`. The server must be one of
-an organization you belong to, and deleting it deactivates its keys. A key
+an organization you belong to, and deleting it deactivates its keys. While the
+server is deactivated its keys reach no tools, on either endpoint. A key
 created without `mcpServerId` reaches every server of your organization.
 
 ### CLI

@@ -59,7 +59,7 @@ describe('McpCombinedAuthGuard', () => {
     it('accepts an MCP access token and a dashboard token', async () => {
       mockConfig.get.mockImplementation(oauthOnly);
       mockPrisma.user.findUnique.mockResolvedValue(user);
-      mockAuth.verifyToken.mockReturnValue({ sub: 'u1', type: 'access', azp: 'c' });
+      mockAuth.verifyToken.mockReturnValue({ sub: 'u1', type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp', azp: 'c' });
       expect(await guard.canActivate(mockContext({ authorization: 'Bearer a' }))).toBe(true);
       mockAuth.verifyToken.mockReturnValue({ sub: 'u1', organizationId: 'org-A', tokenUse: 'dashboard', jti: 'j-1' });
       expect(await guard.canActivate(mockContext({ authorization: 'Bearer d' }))).toBe(true);
@@ -70,6 +70,28 @@ describe('McpCombinedAuthGuard', () => {
           }),
         }),
       );
+    });
+
+    it('refuses an MCP access token issued by another instance or for another resource', async () => {
+      mockConfig.get.mockImplementation(oauthOnly);
+      mockPrisma.user.findUnique.mockResolvedValue(user);
+      for (const claims of [
+        { iss: 'https://cloud.example', aud: 'https://cloud.example/mcp' },
+        { iss: 'http://localhost:4000', aud: 'https://cloud.example/mcp' },
+        {},
+      ]) {
+        mockAuth.verifyToken.mockReturnValue({ sub: 'u1', type: 'access', azp: 'c', ...claims });
+        const ctx = mockContext({ authorization: 'Bearer foreign' });
+        expect(await guard.canActivate(ctx)).toBe(false);
+        expect(ctx.switchToHttp().getResponse().status).toHaveBeenCalledWith(401);
+      }
+    });
+
+    it('requires authentication when MCP_AUTH_MODE is unset', async () => {
+      mockConfig.get.mockImplementation(() => undefined);
+      const ctx = mockContext({});
+      expect(await guard.canActivate(ctx)).toBe(false);
+      expect(ctx.switchToHttp().getResponse().status).toHaveBeenCalledWith(401);
     });
 
     it('refuses a dashboard token that was signed out on its own', async () => {
@@ -160,7 +182,7 @@ describe('McpCombinedAuthGuard', () => {
       // OAuth access token shape: sub + user_data, NO organizationId claim.
       mockAuth.verifyToken.mockReturnValue({
         sub: 'u-finance',
-        type: 'access',
+        type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp',
         user_data: { id: 'u-finance', email: 'finance@helpcode.ai' },
       });
       mockPrisma.user.findUnique.mockResolvedValue({
@@ -197,7 +219,7 @@ describe('McpCombinedAuthGuard', () => {
       mockConfig.get.mockReturnValue(undefined);
       mockAuth.verifyToken.mockReturnValue({
         sub: 'owner@example.com',
-        type: 'access',
+        type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp',
         user_profile_id: 'local:cmpzj8mm9007j1ymn5mo2y3eq',
         user_data: { email: 'owner@example.com' },
       });
@@ -233,7 +255,7 @@ describe('McpCombinedAuthGuard', () => {
       mockConfig.get.mockReturnValue(undefined);
       mockAuth.verifyToken.mockReturnValue({
         sub: 'victim@example.com',
-        type: 'access',
+        type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp',
         user_data: { email: 'victim@example.com' },
       });
       mockPrisma.oAuthUserProfile.findUnique.mockResolvedValue(null);
@@ -254,7 +276,7 @@ describe('McpCombinedAuthGuard', () => {
       mockConfig.get.mockReturnValue(undefined);
       mockAuth.verifyToken.mockReturnValue({
         sub: 'u-1',
-        type: 'access',
+        type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp',
         email: 'someone@example.com',
         user_data: { email: 'other@example.com' },
       });
@@ -275,7 +297,7 @@ describe('McpCombinedAuthGuard', () => {
 
     it('answers 401 invalid_token for a token whose user no longer exists, so the client signs in again', async () => {
       mockConfig.get.mockReturnValue(undefined);
-      mockAuth.verifyToken.mockReturnValue({ sub: 'ghost', type: 'access', user_data: {} });
+      mockAuth.verifyToken.mockReturnValue({ sub: 'ghost', type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp', user_data: {} });
       mockPrisma.user.findUnique.mockResolvedValue(null);
 
       const ctx = mockContext({ authorization: 'Bearer oauth-token' });

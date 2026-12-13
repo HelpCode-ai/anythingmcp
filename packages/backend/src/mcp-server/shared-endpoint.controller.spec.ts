@@ -83,6 +83,11 @@ function build(
     allowedByOrg?: Record<string, string[] | null>;
     tools?: RegisteredTool[];
     serverConnectors?: Record<string, string[]>;
+    /** Servers that are deactivated. */
+    inactiveServers?: string[];
+    /** Connectors whose every server is deactivated. */
+    /** File uploads switched on. */
+    uploads?: boolean;
   } = {},
 ) {
   const executor = {
@@ -96,7 +101,9 @@ function build(
     lookup: jest.fn(async (org: string) => ({ org })),
   };
   const servers = {
-    getConnectorIds: jest.fn(async (id: string) => opts.serverConnectors?.[id] ?? []),
+    getConnectorIds: jest.fn(async (id: string, o?: { activeOnly?: boolean }) =>
+      o?.activeOnly && opts.inactiveServers?.includes(id) ? [] : (opts.serverConnectors?.[id] ?? []),
+    ),
     getConnectorSummaries: jest.fn(async (ids: string[]) =>
       ids.map((id) => ({ id, name: `Connector ${id}`, hasGuide: false })),
     ),
@@ -120,6 +127,16 @@ function build(
       serverNamesFor: jest.fn(async (_userId: string, org: string) => [{ id: `srv-${org}`, name: 'Default' }]),
     } as any,
     { create: jest.fn(), hasVisible: jest.fn().mockResolvedValue(false) } as any,
+    ...(opts.uploads
+      ? [
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          {
+            enabled: () => true,
+            createLink: jest.fn().mockResolvedValue({ file_ref: 'amcp-file:0123456789abcdef01234567' }),
+            publicUrl: jest.fn(),
+          } as any,
+        ]
+      : []),
   );
 
   // Capture the per-request server instead of serving HTTP, then talk to it
@@ -391,6 +408,35 @@ describe('shared /mcp in fixed mode', () => {
         'erp_list_orders',
       ]);
     }
+  });
+
+  it('gives a key for a deactivated server nothing', async () => {
+    const { executor, connect } = build({
+      tools: TWO_SERVERS,
+      serverConnectors: SERVER_CONNECTORS,
+      inactiveServers: ['srv-A1'],
+    });
+    const client = await connect(keyForServerA);
+    const search = await call(client, 'anythingmcp_search_tools', {});
+    expect(search.body.tools ?? []).toEqual([]);
+    const run = await call(client, 'anythingmcp_run_read_tool', { tool: 'crm_list_deals' });
+    expect(run.isError).toBe(true);
+    expect(executor.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('offers no upload tools to a connection whose grant no longer validates', async () => {
+    const upload = async (grant: unknown) => {
+      const client = await build({ uploads: true, grant }).connect(orgB);
+      return call(client, 'anythingmcp_run_write_tool', {
+        tool: 'file_upload_link',
+        arguments: { filename: 'cover.png' },
+      });
+    };
+    expect(await upload(null)).toMatchObject({
+      isError: false,
+      body: { file_ref: 'amcp-file:0123456789abcdef01234567' },
+    });
+    expect((await upload({ mode: 'none' })).isError).toBe(true);
   });
 
   it('answers GET and DELETE with 405 for an identified caller', async () => {

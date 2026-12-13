@@ -53,7 +53,10 @@ function build(cached = false) {
     { isCloud: () => false } as any,
     {
       codeRun: { create: jest.fn().mockResolvedValue({ id: 'run' }) },
-      mcpServerConfig: { findUnique: jest.fn().mockResolvedValue({ codeMode: 'tools' }) },
+      mcpServerConfig: {
+      findUnique: jest.fn().mockResolvedValue({ codeMode: 'tools' }),
+      findFirst: jest.fn().mockResolvedValue({ id: 'srv1' }),
+    },
     } as any,
     engine as any, engine as any, engine as any, engine as any, engine as any,
     { scheduleObservationalIngest: jest.fn() } as any, {} as any,

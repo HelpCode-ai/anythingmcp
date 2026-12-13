@@ -63,6 +63,7 @@ import { supportModuleEnabled } from './ee/support/support-config';
 import { getRequiredSecret } from './common/secrets.util';
 import { AppLoggerModule } from './common/logger.module';
 import { SentryContextInterceptor } from './common/sentry-context.interceptor';
+import { mcpAuthMode } from './auth/mcp-auth-mode';
 
 // Determine deployment and auth mode from env
 const useCloud = process.env.DEPLOYMENT_MODE === 'cloud';
@@ -72,7 +73,7 @@ const cloudImports = useCloud ? [CloudModule] : [];
 const supportImports = supportModuleEnabled() ? [SupportModule] : [];
 
 // Determine auth mode from env
-const authMode = process.env.MCP_AUTH_MODE || 'none';
+const authMode = mcpAuthMode();
 const useOAuth = authMode === 'oauth2' || authMode === 'both';
 
 // Build module imports conditionally
@@ -232,8 +233,20 @@ export class AppModule implements NestModule {
   constructor(private readonly configService: ConfigService) {}
 
   configure(consumer: MiddlewareConsumer) {
-    const mode = this.configService.get<string>('MCP_AUTH_MODE') || 'none';
+    const mode = mcpAuthMode(this.configService.get<string>('MCP_AUTH_MODE'));
     this.logger.log(`MCP Auth Mode: ${mode}`);
+    if (mode === 'none') {
+      this.logger.warn(
+        'MCP_AUTH_MODE=none: MCP endpoints accept requests without authentication, ' +
+          'and every MCP server of every workspace is reachable by its id. Use only on a trusted local network.',
+      );
+    }
+    if (this.configService.get<string>('MCP_ALLOW_ANONYMOUS') === 'true') {
+      this.logger.warn(
+        'MCP_ALLOW_ANONYMOUS=true: in legacy mode without MCP_API_KEY/MCP_BEARER_TOKEN, ' +
+          'MCP endpoints accept requests without authentication. Use only on a trusted local network.',
+      );
+    }
 
     // Pre-process POST /token for OAuth2 mode. The two middlewares match
     // disjoint `grant_type` values (client_credentials, which is refused, vs

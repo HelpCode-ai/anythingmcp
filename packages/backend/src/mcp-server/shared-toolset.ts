@@ -668,8 +668,32 @@ function json(value: unknown, isError = false): TextResult {
   };
 }
 
+/**
+ * Whether the fixed tool set runs a tool as a read (`anythingmcp_run_read_tool`,
+ * which clients may approve without asking) or as a write.
+ *
+ * Read from the advertised annotations, with one limit: an explicit
+ * `readOnlyHint: true` (an editor's per-tool override, or what a remote MCP
+ * server reports) does not turn a tool that the connector shape marks as a
+ * write (a POST, PUT, PATCH or DELETE, a mutating statement, a name that says
+ * delete) into a read. Only our catalog may declare that, for the reads its
+ * APIs expose over POST, and it is matched by adapter and tool name. A tool
+ * the shape says nothing about (SOAP, a remote MCP tool with a neutral name)
+ * keeps its explicit hint.
+ */
 function access(tool: RegisteredTool): 'read' | 'write' {
-  return deriveToolAnnotations(tool).readOnlyHint === true ? 'read' : 'write';
+  if (deriveToolAnnotations(tool).readOnlyHint !== true) return 'write';
+  const shape = deriveToolAnnotations({ ...tool, annotations: undefined });
+  if (shape.readOnlyHint === false && !catalogDeclaresRead(tool)) return 'write';
+  return 'read';
+}
+
+/** True when the tool's catalog adapter itself declares it read-only. */
+function catalogDeclaresRead(tool: RegisteredTool): boolean {
+  const slug = tool.connectorConfig?.config?.adapterSlug;
+  if (typeof slug !== 'string') return false;
+  const def = getAdapter(slug)?.tools.find((t) => t.name === tool.name);
+  return (def?.annotations as { readOnlyHint?: unknown } | undefined)?.readOnlyHint === true;
 }
 
 function runWith(tool: RegisteredTool): string {
@@ -1645,3 +1669,6 @@ function registerChatgptTools(
     },
   ), progressEnabled);
 }
+
+/** For tests: how the fixed tool set classifies a tool (read or write). */
+export const sharedToolAccess = access;
