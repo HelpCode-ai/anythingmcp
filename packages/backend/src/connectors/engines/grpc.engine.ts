@@ -1,16 +1,23 @@
-import { Client, credentials, Metadata, status } from '@grpc/grpc-js';
+import { Client, credentials, Metadata, ServiceError, status } from '@grpc/grpc-js';
 import { Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { isIPv6 } from 'node:net';
 import { DeploymentService } from '../../common/deployment.service';
+import { engineLogSecrets, LOG_MASK } from '../../common/log-safe-url.util';
 import { toolMaxResponseBytes } from '../../common/response-size-limit';
+import { isCredentialHeaderName, redactSecretLiterals } from '../../common/secret-literals.util';
 import { resolveSafeOutboundHost } from '../../common/ssrf.util';
 import { assertNoUnresolvedPlaceholders } from '../../common/unresolved-placeholders.util';
 import { isGrpcOrigin } from '../base-url.util';
-import { grpcCodec, parseGrpcDescriptors } from '../parsers/grpc.parser';
+import { grpcCodec } from '../parsers/grpc-codec';
+import { parseGrpcDescriptors } from '../parsers/grpc.parser';
 import { ConnectorEngineConfig, GrpcEndpointMapping } from './engine-types';
 import { reflectGrpcServices } from './grpc-reflection';
-import { DEFAULT_TOOL_TIMEOUT_MS, toolTimeoutMs } from './request-limits.util';
+import { DEFAULT_TOOL_TIMEOUT_MS, toolResponseLimitBytes, toolTimeoutMs } from './request-limits.util';
 
+// Repeated empty messages can expand far beyond their size on the wire.
+const DEFAULT_GRPC_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_CACHED_CODECS = 16;
 const RESERVED = new Set([
   'connection', 'content-length', 'content-type', 'host', 'keep-alive', 'proxy-connection',
   'te', 'transfer-encoding', 'upgrade', 'user-agent',
@@ -19,7 +26,11 @@ const RESERVED = new Set([
 function callMetadata(...sources: (Record<string, string> | undefined)[]): Metadata {
   const metadata = new Metadata();
   for (const source of sources) {
-    for (const [name, value] of Object.entries(source ?? {})) {
+    if (source === undefined) continue;
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      throw new Error('Use a key-value object for gRPC metadata.');
+    }
+    for (const [name, value] of Object.entries(source)) {
       const key = name.toLowerCase();
       if (!/^[a-z0-9_.-]+$/.test(key) || key.endsWith('-bin') || key.startsWith('grpc-') || RESERVED.has(key)) {
         throw new Error('Use a non-reserved gRPC text metadata key.');
@@ -32,6 +43,32 @@ function callMetadata(...sources: (Record<string, string> | undefined)[]): Metad
     }
   }
   return metadata;
+}
+
+function callError(error: ServiceError, config: ConnectorEngineConfig, metadata: Metadata): Error {
+  // The server can echo a credential, including just the token from a header.
+  // Redact before truncating so a secret crossing the cutoff is not exposed.
+  const secrets = engineLogSecrets(config);
+  for (const [name, value] of Object.entries(metadata.getMap())) {
+    if (typeof value !== 'string') continue;
+    if (value.length >= 6) secrets.push(value);
+    if (isCredentialHeaderName(name)) secrets.push(value.trim().replace(/^\S+\s+/, ''));
+  }
+  let details = redactSecretLiterals(error.details ?? '', secrets, { marker: LOG_MASK });
+  // The generic redactor skips values below six characters to avoid masking
+  // ordinary words. Explicit credentials must stay private even when short.
+  for (const secret of new Set(secrets)) {
+    if (secret && secret.length < 6) details = details.replaceAll(secret, LOG_MASK);
+  }
+  details = details.replace(/\s+/g, ' ').trim().slice(0, 300);
+  const reason = status[error.code] ?? 'UNKNOWN';
+  return new Error(`gRPC call failed (${reason}).${details ? ' ' + details : ''}`);
+}
+
+/** Check stored definitions and metadata before a tool is saved or restored from JSON. */
+export function validateGrpcMapping(mapping: GrpcEndpointMapping): void {
+  grpcCodec(mapping);
+  callMetadata(mapping.headers);
 }
 
 function tlsSettings({ authType, authConfig }: ConnectorEngineConfig) {
@@ -59,7 +96,7 @@ function channelCredentials({ ca, cert, key }: ReturnType<typeof tlsSettings>) {
 
 /** Check settings on save and again with resolved variables when opening the channel. */
 export function validateGrpcSettings(config: ConnectorEngineConfig): void {
-  callMetadata(config.headers);
+  callMetadata(config.headers ?? undefined);
   const settings = tlsSettings(config);
   if (!Object.values(settings).some(value => typeof value === 'string' && value.includes('{{'))) {
     channelCredentials(settings);
@@ -68,18 +105,38 @@ export function validateGrpcSettings(config: ConnectorEngineConfig): void {
 
 @Injectable()
 export class GrpcEngine {
+  private readonly codecs = new Map<string, ReturnType<typeof grpcCodec>>();
+
   constructor(private readonly deployment: DeploymentService) {}
+
+  private codec(mapping: GrpcEndpointMapping) {
+    // The database and interpolation return fresh mappings. Key only the wire
+    // definition, so a re-import invalidates it and we never cache credentials.
+    const key = createHash('sha256')
+      .update(JSON.stringify([mapping.method, mapping.path, mapping.grpc]))
+      .digest('hex');
+    const cached = this.codecs.get(key);
+    const codec = cached ?? grpcCodec(mapping);
+    if (cached) this.codecs.delete(key);
+    this.codecs.set(key, codec);
+    if (this.codecs.size > MAX_CACHED_CODECS) {
+      const oldest = this.codecs.keys().next().value;
+      if (oldest !== undefined) this.codecs.delete(oldest);
+    }
+    return codec;
+  }
 
   private async withClient<T>(
     config: ConnectorEngineConfig,
-    headers: Record<string, string> | undefined,
+    mapping: GrpcEndpointMapping | undefined,
     run: (client: Client, metadata: Metadata) => Promise<T>,
   ): Promise<T> {
+    const headers = mapping?.headers;
     assertNoUnresolvedPlaceholders(config);
     assertNoUnresolvedPlaceholders({ headers });
     const url = URL.parse(config.baseUrl);
     if (!url || !isGrpcOrigin(url)) throw new Error('Use an HTTPS origin for the gRPC server.');
-    const metadata = callMetadata(config.headers, headers);
+    const metadata = callMetadata(config.headers ?? undefined, headers);
     const tls = channelCredentials(tlsSettings(config));
     const host = url.hostname.replace(/^\[|\]$/g, '');
     const addresses = await resolveSafeOutboundHost(host, process.env, {
@@ -97,7 +154,9 @@ export class GrpcEngine {
       'grpc.enable_retries': 0,
       'grpc.service_config_disable_resolution': 1,
       'grpc.use_local_subchannel_pool': 1,
-      'grpc.max_receive_message_length': toolMaxResponseBytes(),
+      'grpc.max_receive_message_length': mapping
+        ? toolResponseLimitBytes(mapping.maxResponseBytes, process.env, DEFAULT_GRPC_RESPONSE_BYTES)
+        : toolMaxResponseBytes(),
     });
     try {
       return await run(client, metadata);
@@ -125,16 +184,15 @@ export class GrpcEngine {
   }
 
   async execute(config: ConnectorEngineConfig, mapping: GrpcEndpointMapping, params: Record<string, unknown>) {
-    const codec = grpcCodec(mapping);
+    const codec = this.codec(mapping);
     const request = codec.serialize(params);
     const deadline = Date.now() + toolTimeoutMs(mapping.timeoutMs);
-    const response = await this.withClient(config, mapping.headers, (client, metadata) =>
+    const response = await this.withClient(config, mapping, (client, metadata) =>
       new Promise<Buffer>((resolve, reject) => {
         client.makeUnaryRequest<Buffer, Buffer>(
           mapping.path, bytes => bytes, bytes => bytes, request, metadata, { deadline },
           (error, bytes) => {
-            // Server-supplied details and trailers can echo request credentials.
-            if (error) reject(new Error('gRPC call failed (' + (status[error.code] ?? 'UNKNOWN') + ').'));
+            if (error) reject(callError(error, config, metadata));
             else if (!bytes) reject(new Error('The gRPC server returned no message.'));
             else resolve(bytes);
           },

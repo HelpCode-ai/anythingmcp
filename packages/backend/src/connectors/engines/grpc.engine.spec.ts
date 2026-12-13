@@ -4,8 +4,9 @@ import { dirname, join } from 'node:path';
 import { parse } from 'protobufjs';
 import { DeploymentService } from '../../common/deployment.service';
 import { validateBaseUrl } from '../base-url.util';
+import * as codecs from '../parsers/grpc-codec';
 import { parseGrpcProto } from '../parsers/grpc.parser';
-import { GrpcEngine, validateGrpcSettings } from './grpc.engine';
+import { GrpcEngine, validateGrpcMapping, validateGrpcSettings } from './grpc.engine';
 
 const proto = `
   syntax = "proto3";
@@ -32,7 +33,13 @@ describe('gRPC over mutual TLS', () => {
   };
   const handle = jest.fn((call: ServerUnaryCall<Data, Data>, callback: sendUnaryData<Data>) => {
     if (call.request.text === 'reject') {
-      callback({ code: status.PERMISSION_DENIED, details: 'private server details' });
+      callback({
+        code: status.PERMISSION_DENIED,
+        details: 'Missing scope\nfor test-metadata, tool-secret, session-secret, ab17 and auth-secret. ' +
+          'Check permissions. '.repeat(25) + 'hidden tail',
+      });
+    } else if (call.request.text === 'large') {
+      callback(null, { text: 'x'.repeat(2 * 1024 * 1024) });
     } else {
       callback(null, { text: 'Received ' + call.request.text });
     }
@@ -84,11 +91,56 @@ describe('gRPC over mutual TLS', () => {
     expect(handle).not.toHaveBeenCalled();
   });
 
-  it('returns just the status, without upstream details, and limits responses', async () => {
-    await expect(engine.execute(config, mapping, { text: 'reject' }))
-      .rejects.toThrow(/^gRPC call failed \(PERMISSION_DENIED\)\.$/);
+  it('masks credentials and limits server status details to 300 characters', async () => {
+    const credentials = {
+      ...config, authConfig: { ...config.authConfig, token: 'auth-secret' }, logSecrets: ['session-secret'],
+    };
+    const method = { ...mapping, headers: { 'x-api-key': 'Bearer tool-secret', 'x-token': 'ab17' } };
+    const message = await engine.execute(credentials, method, { text: 'reject' }).catch((error: Error) => error.message);
+    const prefix = 'gRPC call failed (PERMISSION_DENIED). ';
+    expect(message).toContain(prefix + 'Missing scope for ');
+    expect(message).toContain('Check permissions.');
+    expect(message).not.toMatch(/test-metadata|tool-secret|session-secret|ab17|auth-secret|hidden tail/);
+    expect(message).toHaveLength(prefix.length + 300);
+  });
+
+  it('honours lower global and per-tool response limits', async () => {
+    await expect(engine.execute(config, { ...mapping, maxResponseBytes: 8 }, { text: 'overflow' }))
+      .rejects.toThrow('RESOURCE_EXHAUSTED');
     process.env.TOOL_MAX_RESPONSE_BYTES = '8';
     await expect(engine.execute(config, mapping, { text: 'overflow' })).rejects.toThrow('RESOURCE_EXHAUSTED');
+  });
+
+  it('caps unary responses at 2 MiB by default and accepts an explicit override', async () => {
+    delete process.env.TOOL_MAX_RESPONSE_BYTES;
+    await expect(engine.execute(config, mapping, { text: 'large' })).rejects.toThrow('RESOURCE_EXHAUSTED');
+    const result = await engine.execute(config, { ...mapping, maxResponseBytes: 3 * 1024 * 1024 }, { text: 'large' });
+    expect(result.text).toHaveLength(2 * 1024 * 1024);
+  });
+
+  it('reuses a codec across reloaded mappings but revalidates changed schemas and paths', async () => {
+    const fresh = new GrpcEngine(new DeploymentService());
+    const compile = jest.spyOn(codecs, 'grpcCodec');
+    await fresh.execute(config, mapping, { text: 'first' });
+    const reloaded = { ...structuredClone(mapping), headers: { 'x-project': 'second' } };
+    await fresh.execute(config, reloaded, { text: 'second' });
+    expect(compile).toHaveBeenCalledTimes(1);
+    expect(handle.mock.calls[1][0].metadata.get('x-project')).toEqual(['second']);
+
+    const [changed] = parseGrpcProto(proto.replace('string text', 'int32 text'));
+    await expect(fresh.execute(config, changed.endpointMapping, { text: 'sensitive value' }))
+      .rejects.toThrow(/^Invalid gRPC request\. text: expected int32$/);
+    await expect(fresh.execute(config, { ...mapping, path: 'invalid' }, {})).rejects.toThrow('Invalid gRPC tool mapping');
+    expect(handle).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects malformed definitions and metadata on save while allowing unresolved variables', () => {
+    expect(() => validateGrpcMapping({ ...mapping, headers: { token: '{{TOKEN}}' } })).not.toThrow();
+    expect(() => validateGrpcMapping({ ...mapping, grpc: {} })).toThrow('Invalid gRPC tool mapping');
+    const invalid: unknown[] = [null, [], 'text', { 'grpc-timeout': '1S' }, { key: 123 }];
+    for (const headers of invalid) {
+      expect(() => validateGrpcMapping({ ...mapping, headers: headers as Record<string, string> })).toThrow('metadata');
+    }
   });
 
   it('rejects internal servers on Cloud for all three operations', async () => {

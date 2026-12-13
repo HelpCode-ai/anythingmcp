@@ -103,9 +103,10 @@ export interface SoapEndpointMapping {
 export interface GrpcEndpointMapping {
   method: string;
   path: string; // /fully.qualified.Service/Method
-  grpc?: unknown; // validated by grpcCodec on every call
+  grpc?: unknown; // validated by grpcCodec before use
   headers?: Record<string, string>;
   timeoutMs?: number;
+  maxResponseBytes?: number;
 }
 
 export interface DatabaseEndpointMapping {
@@ -163,4 +164,5 @@ export interface ConnectorEngineConfig {
   headers?: Record<string, string>;
   connectorId?: string;
   specUrl?: string;
+  logSecrets?: readonly string[];
 }

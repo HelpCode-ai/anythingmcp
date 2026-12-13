@@ -36,7 +36,7 @@ describe('gRPC import', () => {
       parameters: {
         type: 'object',
         properties: {
-          orderId: { type: 'string' },
+          orderId: { anyOf: [{ type: 'string' }, { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }] },
           items: { type: 'array', items: { type: 'object', properties: { sku: { type: 'string' } } } },
           labels: { type: 'object', additionalProperties: { type: 'string' } },
           state: { type: 'string', enum: ['PENDING', 'SENT'] },
@@ -117,6 +117,64 @@ describe('gRPC import', () => {
     expect(codec.deserialize(codec.serialize(input))).toEqual(input);
   });
 
+  it('uses line comments and only references reused or recursive types', () => {
+    const [tool] = parseGrpcProto(`
+      syntax = "proto3";
+      message Point {
+        // Longitude in degrees.
+        double longitude = 1;
+      }
+      message Route {
+        // Start of the route.
+        Point start = 1;
+        Point end = 2;
+        repeated Route alternatives = 3;
+      }
+      service Routes {
+        // Find a route.
+        rpc Find(Route) returns (Point);
+      }
+    `);
+    expect(tool.description).toBe('Find a route.');
+    expect(tool.parameters).toMatchObject({
+      properties: {
+        start: { description: 'Start of the route.', $ref: '#/$defs/T1' },
+        end: { $ref: '#/$defs/T1' },
+        alternatives: { items: { $ref: '#' } },
+      },
+      $defs: { T1: { properties: { longitude: { description: 'Longitude in degrees.' } } } },
+    });
+    expect(Object.keys(tool.parameters.$defs as object)).toHaveLength(1);
+    expect(tool.outputSchema).not.toHaveProperty('$defs');
+  });
+
+  function sharedMessages(depth: number, methods: number): string {
+    const messages = Array.from({ length: depth }, (_, i) =>
+      'message M' + i + ' { ' + (i ? 'M' + (i - 1) : 'string') + ' value = 1; }',
+    );
+    const rpcs = Array.from({ length: methods }, (_, i) =>
+      'rpc Read' + i + '(M' + (depth - 1) + ') returns (M0);',
+    );
+    return 'syntax = "proto3";\n' + messages.join('\n') + '\nservice Data { ' + rpcs.join('\n') + ' }';
+  }
+
+  it('reuses the schemas for 50 methods sharing a 200-level message', () => {
+    const tools = parseGrpcProto(sharedMessages(200, 50));
+    expect(tools).toHaveLength(50);
+    expect(tools[49].parameters).toBe(tools[0].parameters);
+    expect(tools[49].outputSchema).toBe(tools[0].outputSchema);
+    expect(tools[0].parameters).not.toHaveProperty('$defs');
+  });
+
+  it('bounds a method and the whole import, even when methods reuse the same definitions', () => {
+    expect(() => parseGrpcProto(sharedMessages(257, 1))).toThrow('one gRPC method');
+    const source = sharedMessages(200, 101);
+    expect(() => parseGrpcProto(source)).toThrow('this gRPC import');
+    const { root } = parse(source);
+    const files = root.toDescriptor('proto3').file.map(file => FileDescriptorProto.encode(file).finish());
+    expect(() => parseGrpcDescriptors(files, ['Data'])).toThrow('this gRPC import');
+  });
+
   it('refuses invalid, oversized and streaming-only imports before reconciliation', () => {
     expect(() => parseGrpcProto('secret_value')).toThrow(/^Invalid gRPC schema\./);
     expect(() => parseGrpcProto(' '.repeat(1024 * 1024 + 1))).toThrow('1 MiB');
@@ -150,7 +208,8 @@ describe('gRPC message codec', () => {
     const maps = grpcCodec(mapTool.endpointMapping);
     const data = { labels: { false: 'no', true: 'yes' }, ids: { '18446744073709551615': 'max' } };
     expect(maps.deserialize(maps.serialize(data))).toEqual(data);
-    expect(() => maps.serialize({ labels: { invalid: 'no' } })).toThrow('Invalid gRPC request');
+    expect(() => maps.serialize({ labels: { invalid: 'no' } }))
+      .toThrow(/^Invalid gRPC request\. labels\[\*\]: expected bool map key$/);
   });
 
   it.each([
@@ -164,6 +223,59 @@ describe('gRPC message codec', () => {
     { unknown: 'sensitive value' },
   ])('rejects invalid input without echoing it (%#)', params => {
     expect(() => codec.serialize(params)).toThrow(/^Invalid gRPC request\./);
+  });
+
+  it('accepts safe 64-bit numbers and preserves decimal strings outside the safe range', () => {
+    const [tool] = parseGrpcProto(`
+      syntax = "proto3";
+      message Data { int64 amount = 1; fixed64 id = 2; }
+      service Numbers { rpc Echo(Data) returns (Data); }
+    `);
+    const numbers = grpcCodec(tool.endpointMapping);
+    const params = { amount: Number.MIN_SAFE_INTEGER, id: Number.MAX_SAFE_INTEGER };
+    expect(numbers.deserialize(numbers.serialize(params))).toEqual({ amount: String(params.amount), id: String(params.id) });
+    expect(numbers.serialize({ amount: '-9223372036854775808' })).toBeInstanceOf(Buffer);
+    for (const bad of [{ id: -1 }, { amount: 1.2 }, { amount: Number.MAX_SAFE_INTEGER + 1 }, { id: 2 ** 53 }]) {
+      expect(() => numbers.serialize(bad)).toThrow('Invalid gRPC request');
+    }
+  });
+
+  it('accepts unknown enum numbers and non-finite floats only on responses', () => {
+    const proto = `
+      syntax = "proto3";
+      enum State { READY = 0; }
+      message Data { State state = 1; repeated double readings = 2; }
+      service Meter { rpc Read(Data) returns (Data); }
+    `;
+    const [tool] = parseGrpcProto(proto);
+    const meter = grpcCodec(tool.endpointMapping);
+    const message = parse(proto).root.lookupType('Data');
+    const bytes = message.encode({ state: 17, readings: [NaN, Infinity, -Infinity, 2] }).finish();
+    expect(meter.deserialize(Buffer.from(bytes))).toEqual({ state: 17, readings: ['NaN', 'Infinity', '-Infinity', 2] });
+    expect(tool.outputSchema).toMatchObject({ properties: {
+      state: { anyOf: [{ enum: ['READY'] }, { type: 'integer' }] },
+      readings: { items: { anyOf: [{ type: 'number' }, { enum: ['NaN', 'Infinity', '-Infinity'] }] } },
+    } });
+    expect(() => meter.serialize({ state: 17 })).toThrow('expected enum name');
+    expect(() => meter.serialize({ readings: ['NaN'] })).toThrow('expected double');
+  });
+
+  it('reports schema paths and expected types without input values or arbitrary keys', () => {
+    expect(() => codec.serialize({ items: [{ count: 'private' }], labels: { private: 42 } }))
+      .toThrow(/^Invalid gRPC request\. items\[0\]\.count: expected uint32; labels\[\*\]: expected string$/);
+    expect(() => codec.serialize({ private: 'secret' })).toThrow(/^Invalid gRPC request\. request: expected only declared fields$/);
+    expect(() => codec.serialize({ code: 'secret', index: 1 })).toThrow(/lookup: expected only one/);
+  });
+
+  it('rejects oversized or unresolved stored mappings before the first call', () => {
+    const check = (types: object) => grpcCodec({
+      method: 'grpc', path: '/Orders/Get', grpc: { requestType: 'T0', responseType: 'T0', types },
+    });
+    const types = Object.fromEntries(Array.from({ length: 257 }, (_, i) => ['T' + i, { fields: {} }]));
+    const fields = Object.fromEntries(Array.from({ length: 2049 }, (_, i) => ['n' + i, { id: i + 1, type: 'bool' }]));
+    expect(() => check(types)).toThrow('Invalid gRPC tool mapping');
+    expect(() => check({ T0: { fields } })).toThrow('Invalid gRPC tool mapping');
+    expect(() => check({ T0: { fields: { child: { type: 'T9', id: 1 } } } })).toThrow('Invalid gRPC tool mapping');
   });
 
   it('honours proto2 required fields and rejects invalid responses and edited mappings', () => {

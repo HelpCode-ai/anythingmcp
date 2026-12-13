@@ -23,6 +23,8 @@ receives one response. Import skips client, server and bidirectional streams.
    Files can be up to 1 MiB. Put the service and its message definitions in
    one file. The importer resolves bundled Google protobuf types in memory.
    For a multi-file project, use reflection or inline the other types.
+   The importer uses comments on RPCs and fields in the file as tool and
+   parameter descriptions.
 5. **Test connection** checks the TLS channel. Run an imported tool to check
    method permissions and the request against the service.
 
@@ -46,8 +48,28 @@ service Orders {
 
 This imports one tool, `shop-v1-Orders-Get`, for `/shop.v1.Orders/Get`.
 Call it with `{"orderId":"9007199254740993"}`. Field names use camel case.
-Send 64-bit integers as decimal strings, bytes as base64 strings and enums
-by name. A response could be `{"state":"shipped"}`.
+Send 64-bit integers as decimal strings. JSON numbers also work for integers
+from −9,007,199,254,740,991 to 9,007,199,254,740,991 within the field's range.
+Use base64 strings for bytes and names for enums. A response could be
+`{"state":"shipped"}`. Responses use decimal strings for 64-bit integers,
+numbers for unrecognized enum values and the strings `"NaN"`, `"Infinity"`
+and `"-Infinity"` for non-finite floating-point values.
+
+Use the raw protobuf fields for well-known types. For example, a
+`google.protobuf.Timestamp` is `{"seconds":"1700000000","nanos":0}` and a
+`google.protobuf.Struct` is `{"fields":{"city":{"stringValue":"Berlin"}}}`.
+
+## Limits
+
+Each method can use up to 256 message and enum types with 2,048 fields and
+enum values in total. An import can contain up to 1,000 unary methods and
+20,000 type definitions across those methods. A type shared by several
+methods counts once per method. The combined tool definitions must fit in
+10 MiB. Split a larger service into smaller imports on separate connectors.
+
+On both Cloud and self-hosted installations, the default unary response limit
+is 2 MiB or the instance limit if lower. Set `endpointMapping.maxResponseBytes`
+on a tool to override the default, subject to the same bounds as REST tools.
 
 ## Management API
 

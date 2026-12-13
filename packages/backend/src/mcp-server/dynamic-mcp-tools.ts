@@ -2342,7 +2342,8 @@ export class DynamicMcpTools {
           body: await this.soapEngine.execute(config, endpointMapping, params),
         };
       case 'GRPC':
-        return { body: await this.grpcEngine!.execute(config, endpointMapping, params) };
+        if (!this.grpcEngine) throw new Error('The gRPC engine is not available.');
+        return { body: await this.grpcEngine.execute(config, endpointMapping, params) };
       case 'MCP':
         return {
           body: await this.mcpClientEngine.execute(config, endpointMapping, params),

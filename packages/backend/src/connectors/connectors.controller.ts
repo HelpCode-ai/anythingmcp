@@ -118,6 +118,7 @@ import {
 import { EditionService } from '../ee/licensing/edition.service';
 import { isCodeMethod } from '../mcp-server/code-tool.util';
 import { assertCodeToolBatch, type CodeToolSaveDeps } from './code-tool-save.util';
+import { assertGrpcTools } from './grpc-tool-save.util';
 import {
   USER_CREDENTIALS_FEATURE,
   UserCredentialError,
@@ -2849,6 +2850,7 @@ export class ConnectorsController {
       }
     });
 
+    assertGrpcTools(body.connectors);
     await this.assertImportedCodeTools(body, req);
 
     for (const c of body.connectors) {
@@ -3079,8 +3081,9 @@ export class ConnectorsController {
   }
 
   private async discoverGrpc(connector: Awaited<ReturnType<ConnectorsService['findById']>>, userId: string) {
+    if (!this.grpcEngine) throw new Error('The gRPC engine is not available.');
     const { baseUrl, headers, authConfig } = await this.addressFor(connector, userId);
-    return this.grpcEngine!.discover({ baseUrl, headers, authConfig, authType: connector.authType });
+    return this.grpcEngine.discover({ baseUrl, headers, authConfig, authType: connector.authType });
   }
 
   @Post(':id/import')
@@ -3307,6 +3310,10 @@ export class ConnectorsController {
     } catch (err: any) {
       this.logger.warn(`Import failed for connector ${id}: ${maskUrlUserinfo(String(err?.message ?? err))}`);
       return { error: `Import failed: ${describeSpecError(err)}` };
+    }
+
+    if (dto.source === 'json') {
+      assertGrpcTools([{ type: connector.type, tools: parsedTools }]);
     }
 
     // Code tools (from JSON definitions) get the same checks and plan cap as a

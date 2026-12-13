@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { encrypt } from '../common/crypto/encryption.util';
+import { DeploymentService } from '../common/deployment.service';
 import { PrismaService } from '../common/prisma.service';
 import { McpServerService } from '../mcp-server/mcp-server.service';
 import { ConnectorsController } from './connectors.controller';
@@ -20,34 +21,105 @@ const proto = `
   }
 `;
 
-async function setup() {
+async function setup(withEngine = true) {
   const key = 'a'.repeat(48);
   const connector = {
     id: 'c1', name: 'Orders', organizationId: 'org', userId: 'u1', type: 'GRPC',
     baseUrl: 'https://orders.example.com', authType: 'CERTIFICATE',
     authConfig: encrypt(JSON.stringify({ ca: '{{CA}}' }), key),
     headers: { authorization: 'Bearer {{TOKEN}}' },
-    envVars: { CA: 'test-ca', TOKEN: 'test-token', OTHER: 'unrelated' },
+    envVars: { CA: 'test-ca', TOKEN: 'test-token', OTHER: 'unrelated', id: '42' },
   };
   const mcpTool = {
     findMany: jest.fn().mockResolvedValue([]),
     create: jest.fn(({ data }) => ({ id: 't1', ...data })),
     update: jest.fn(({ where, data }) => ({ id: where.id, ...data })),
   };
-  const discover = jest.fn().mockResolvedValue(parseGrpcProto(proto));
+  const tools = parseGrpcProto(proto);
+  const discover = jest.fn().mockResolvedValue(tools);
+  const execute = jest.fn().mockResolvedValue({ id: '42' });
+  const testConnection = jest.fn();
   const reloadConnectorTools = jest.fn();
   const moduleRef = await Test.createTestingModule({
     controllers: [ConnectorsController],
     providers: [
       ConnectorsService,
+      { provide: DeploymentService, useValue: { isCloud: () => false } },
       { provide: PrismaService, useValue: { connector: { findUnique: () => connector }, mcpTool } },
       { provide: ConfigService, useValue: { get: () => key } },
       { provide: McpServerService, useValue: { reloadConnectorTools } },
-      { provide: GrpcEngine, useValue: { discover } },
+      { provide: GrpcEngine, useValue: withEngine ? { discover, execute, testConnection } : null },
     ],
   }).useMocker(() => ({})).compile();
-  return { controller: moduleRef.get(ConnectorsController), connector, discover, mcpTool, reloadConnectorTools };
+  return {
+    controller: moduleRef.get(ConnectorsController), service: moduleRef.get(ConnectorsService),
+    connector, tool: tools[0], discover, execute, testConnection, mcpTool, reloadConnectorTools,
+  };
 }
+
+describe('gRPC connector settings and tests', () => {
+  it('rejects reserved metadata before creating or updating a connector', async () => {
+    const { controller, service, connector } = await setup();
+    const create = jest.spyOn(service, 'create');
+    const update = jest.spyOn(service, 'update');
+    const headers = { 'grpc-timeout': '10S' };
+    const error = { status: 400, message: expect.stringContaining('non-reserved gRPC') };
+    await expect(controller.create(req, {
+      name: 'Orders', type: 'GRPC', baseUrl: connector.baseUrl, headers,
+    })).rejects.toMatchObject(error);
+    await expect(controller.update(req, connector.id, { headers })).rejects.toMatchObject(error);
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('validates a partial update with the stored auth type and retains omitted credentials', async () => {
+    const { controller, service } = await setup();
+    const update = jest.spyOn(service, 'update').mockResolvedValue(await service.findById('c1'));
+    await expect(controller.update(req, 'c1', { authConfig: { cert: '{{CERT}}' } }))
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining('private key') });
+    expect(update).not.toHaveBeenCalled();
+    const headers = { 'x-region': 'eu' };
+    await controller.update(req, 'c1', { headers });
+    expect(update).toHaveBeenCalledWith('c1', { headers });
+  });
+
+  it('tests the channel with resolved TLS settings and metadata without calling a method', async () => {
+    const { service, testConnection, execute, discover } = await setup();
+    await expect(service.testConnection('c1')).resolves.toMatchObject({ ok: true, kind: 'ok' });
+    expect(testConnection).toHaveBeenCalledWith(expect.objectContaining({
+      baseUrl: 'https://orders.example.com', authType: 'CERTIFICATE', authConfig: { ca: 'test-ca' },
+      headers: { authorization: 'Bearer test-token' },
+    }));
+    expect(execute).not.toHaveBeenCalled();
+    expect(discover).not.toHaveBeenCalled();
+  });
+
+  it('Run Test sends only declared variables and gives explicit arguments priority', async () => {
+    const { service, execute, tool } = await setup();
+    const connector = await service.findById('c1');
+    const mapping = { ...tool.endpointMapping, headers: { 'x-project': '{{OTHER}}' } };
+    const run = (params: Record<string, string>) =>
+      service.executeConnectorCall(connector, mapping, params, tool.name, tool.parameters);
+    await expect(run({})).resolves.toEqual({ id: '42' });
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ headers: { authorization: 'Bearer test-token' }, authConfig: { ca: 'test-ca' } }),
+      expect.objectContaining({ ...mapping, headers: { 'x-project': 'unrelated' } }),
+      { id: '42' },
+    );
+    await run({ id: '23' });
+    expect(execute.mock.calls[1][2]).toEqual({ id: '23' });
+  });
+
+  it('reports an unavailable engine for reflection, Test connection and Run Test', async () => {
+    const { controller, service, tool } = await setup(false);
+    const message = 'The gRPC engine is not available.';
+    await expect(controller.importTools(req, 'c1', { source: 'grpc' }))
+      .resolves.toMatchObject({ error: expect.stringContaining(message) });
+    await expect(service.testConnection('c1')).resolves.toMatchObject({ ok: false, message });
+    const connector = await service.findById('c1');
+    await expect(service.executeConnectorCall(connector, tool.endpointMapping, {})).rejects.toThrow(message);
+  });
+});
 
 describe('gRPC connector imports', () => {
   it('imports only unary methods offline and reloads the tools', async () => {

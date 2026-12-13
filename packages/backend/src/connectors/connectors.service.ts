@@ -1096,7 +1096,8 @@ export class ConnectorsService implements OnApplicationBootstrap {
           break;
         }
         case 'GRPC':
-          await this.grpcEngine!.testConnection({ baseUrl, headers, authType: connector.authType, authConfig });
+          if (!this.grpcEngine) throw new Error('The gRPC engine is not available.');
+          await this.grpcEngine.testConnection({ baseUrl, headers, authType: connector.authType, authConfig });
           return { ok: true, kind: 'ok', message: 'gRPC channel ready. No application method was called.' };
         case 'GRAPHQL':
           await this.graphqlEngine.execute(
@@ -1785,7 +1786,8 @@ export class ConnectorsService implements OnApplicationBootstrap {
       case 'SOAP':
         return this.soapEngine.execute(config, endpointMapping, mergedParams);
       case 'GRPC':
-        return this.grpcEngine!.execute(config, endpointMapping, mergedParams);
+        if (!this.grpcEngine) throw new Error('The gRPC engine is not available.');
+        return this.grpcEngine.execute(config, endpointMapping, mergedParams);
       case 'GRAPHQL':
         return this.graphqlEngine.execute(config, endpointMapping, mergedParams);
       case 'DATABASE': {

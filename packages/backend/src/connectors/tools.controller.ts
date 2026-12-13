@@ -71,6 +71,7 @@ import {
   assertValidCodeTool,
   type CodeToolSaveDeps,
 } from './code-tool-save.util';
+import { assertGrpcTools } from './grpc-tool-save.util';
 import { EditionService } from '../ee/licensing/edition.service';
 import { LicenseGuardService } from '../license/license-guard.service';
 import { RolesService } from '../roles/roles.service';
@@ -582,6 +583,7 @@ export class ToolsController {
     @Body() dto: CreateToolDto,
   ) {
     const connector = await this.assertCanWriteConnector(connectorId, req);
+    assertGrpcTools([{ type: connector.type, tools: [dto] }]);
     this.assertKnownCallerContextVars(dto.endpointMapping);
     this.assertValidResponseMapping(dto.responseMapping);
     const isCode = isCodeMethod(dto.endpointMapping);
@@ -645,6 +647,7 @@ export class ToolsController {
       return { error: 'Provide a "tools" array with at least one tool definition' };
     }
     for (const dto of body.tools) this.assertValidResponseMapping(dto.responseMapping);
+    assertGrpcTools([{ type: connector.type, tools: body.tools }]);
     // Code tools get the same checks and plan cap as a single create, for the
     // whole batch before anything is written.
     await assertCodeToolBatch(this.codeToolDeps, body.tools, connector, req.user, {
@@ -707,6 +710,7 @@ export class ToolsController {
   ) {
     const connector = await this.assertCanWriteConnector(connectorId, req);
     if (dto.endpointMapping !== undefined) {
+      assertGrpcTools([{ type: connector.type, tools: [dto] }]);
       this.assertKnownCallerContextVars(dto.endpointMapping);
     }
     if (dto.responseMapping !== undefined) {

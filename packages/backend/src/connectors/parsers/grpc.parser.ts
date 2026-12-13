@@ -1,39 +1,15 @@
-import { common, Enum, MapField, Method, Namespace, parse, Root, Service, Type, types as wireTypes, util } from 'protobufjs';
+import { common, Enum, MapField, Namespace, parse, Root, Service, Type, types as wireTypes, util } from 'protobufjs';
 import { FileDescriptorProto, IFileDescriptorProto, IFileDescriptorSet } from 'protobufjs/ext/descriptor';
-import { z } from 'zod';
+import { FieldDefinition, fitsMethodLimits, GrpcType, MAX_METHOD_FIELDS, MAX_METHOD_TYPES, RPC_PATH, typeDefinition } from './grpc-codec';
 import type { ParsedTool } from './openapi.parser';
 import { capToolName } from './tool-name.util';
+
+export { grpcCodec } from './grpc-codec';
 
 const MAX_PROTO_BYTES = 1024 * 1024;
 const MAX_TOOLS = 1000;
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
-const RPC_PATH = /^\/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\/[A-Za-z_]\w*$/;
-
-// An endpoint mapping can also arrive via JSON import or the tool editor.
-// Accept just the message and enum definitions this importer writes.
-const identifier = z.string().max(256).regex(/^[A-Za-z_]\w*$/)
-  .refine(name => !Object.hasOwn(Object.prototype, name));
-const localType = z.string().regex(/^T\d+$/);
-const fieldDefinition = z.object({
-  id: z.int().positive().max(536870911),
-  type: z.union([localType, z.string().refine(name => Object.hasOwn(wireTypes.basic, name))]),
-  keyType: z.string().refine(name => Object.hasOwn(wireTypes.mapKey, name)).optional(),
-  rule: z.enum(['repeated', 'required']).optional(),
-  options: z.object({ packed: z.boolean() }).optional(),
-});
-const messageDefinition = z.object({
-  fields: z.record(identifier, fieldDefinition),
-  oneofs: z.record(identifier, z.object({ oneof: z.array(identifier) })).optional(),
-});
-const methodSchema = z.object({
-  requestType: localType,
-  responseType: localType,
-  types: z.record(localType, z.union([
-    messageDefinition,
-    z.object({ values: z.record(identifier, z.int32()) }),
-  ])),
-});
-type MethodSchema = z.infer<typeof methodSchema>;
+export const MAX_GRPC_IMPORT_TYPES = 20_000;
 
 class GrpcImportError extends Error {}
 
@@ -41,11 +17,32 @@ class GrpcImportError extends Error {}
 function readServices(load: () => Service[]): ParsedTool[] {
   try {
     const tools: ParsedTool[] = [];
+    const schemas = new ImportSchemas();
+    let visits = 0;
     let bytes = 0;
     for (const service of load()) {
       for (const method of service.methodsArray) {
         if (method.requestStream || method.responseStream) continue;
-        const tool = makeTool(service, method);
+        const path = '/' + service.fullName.slice(1) + '/' + method.name;
+        if (!RPC_PATH.test(path)) throw new Error();
+        const input = schemas.forMessage(method.resolvedRequestType!, false);
+        const output = schemas.forMessage(method.resolvedResponseType!, true);
+        // Count every stored copy, even on a cache hit. Shared request and
+        // response types are stored just once within a method.
+        const types = { ...input.types, ...output.types };
+        if (!fitsMethodLimits(types)) throw new GrpcImportError('Too many types or fields for one gRPC method.');
+        visits += Object.keys(types).length;
+        if (visits > MAX_GRPC_IMPORT_TYPES) throw new GrpcImportError('Too many message types in this gRPC import.');
+        const grpc = { requestType: input.name, responseType: output.name, types };
+        const endpointMapping = { method: 'grpc', path, grpc };
+        const tool = {
+          name: capToolName(path.slice(1).replace(/[./]/g, '-')),
+          operationId: path,
+          description: method.comment?.trim() || 'Call the unary gRPC method ' + path + '.',
+          parameters: input.schema,
+          outputSchema: output.schema,
+          endpointMapping,
+        };
         bytes += Buffer.byteLength(JSON.stringify(tool));
         if (tools.length >= MAX_TOOLS || bytes > MAX_IMPORT_BYTES) {
           throw new GrpcImportError('Too many gRPC tools or message definitions. Import a smaller .proto file.');
@@ -65,7 +62,7 @@ export function parseGrpcProto(content: string): ParsedTool[] {
   if (Buffer.byteLength(content) > MAX_PROTO_BYTES) throw new Error('The .proto file exceeds 1 MiB.');
   return readServices(() => {
     // parse() only reads text. Never use load() here: it follows paths and URLs.
-    const parsed = parse(content, { keepCase: true });
+    const parsed = parse(content, { keepCase: true, alternateCommentMode: true });
     const imports = new Set([...(parsed.imports ?? []), ...(parsed.weakImports ?? [])]);
     for (const file of imports) {
       const bundled = common.get(file);
@@ -95,186 +92,164 @@ export function parseGrpcDescriptors(files: Uint8Array[], services: string[]): P
   });
 }
 
-/** Keep just the types reachable from this RPC. Local names preserve cycles
- * and strip package options, comments and unrelated service definitions. */
-function methodTypes(method: Method): MethodSchema {
-  const names = new Map<Type | Enum, string>();
-  const types: MethodSchema['types'] = {};
-  function visit(type: Type | Enum): string {
-    const existing = names.get(type);
-    if (existing) return existing;
-    if (names.size >= 512) throw new GrpcImportError('Too many message types for one gRPC method.');
-    const name = 'T' + names.size;
-    names.set(type, name);
-    if (type instanceof Enum) {
-      types[name] = { values: { ...type.values } };
-      return name;
-    }
-    const fields: z.infer<typeof messageDefinition>['fields'] = {};
-    for (const field of type.fieldsArray) {
-      const key = util.camelCase(field.name);
-      if (key in fields) throw new GrpcImportError('Duplicate or reserved gRPC field name.');
-      let value = field;
-      let keyType = field instanceof MapField ? field.keyType : undefined;
-      // Reflection encodes a map as a repeated nested entry with fields 1 and 2.
-      const entry = field.resolvedType;
-      if (
-        field.repeated && entry instanceof Type && entry.parent === type &&
-        entry.getOption('map_entry') && entry.fieldsById[1]?.name === 'key' && entry.fieldsById[2]?.name === 'value'
-      ) {
-        keyType = entry.fieldsById[1].type;
-        value = entry.fieldsById[2];
-      }
-      const definition: z.infer<typeof fieldDefinition> = {
-        id: field.id,
-        type: value.resolvedType ? visit(value.resolvedType) : value.type,
-      };
-      if (keyType) definition.keyType = keyType;
-      else if (field.required) definition.rule = 'required';
-      else if (field.repeated) {
-        definition.rule = 'repeated';
-        if (entry instanceof Enum || Object.hasOwn(wireTypes.packed, field.type)) {
-          definition.options = { packed: field.packed };
-        }
-      }
-      fields[key] = definition;
-    }
-    const oneofs = Object.fromEntries(type.oneofsArray.map(group => [
-      group.name, { oneof: group.oneof.map(util.camelCase) },
-    ]));
-    types[name] = { fields, ...(type.oneofsArray.length ? { oneofs } : {}) };
-    return name;
-  }
-  return {
-    requestType: visit(method.resolvedRequestType!),
-    responseType: visit(method.resolvedResponseType!),
-    types,
-  };
-}
+type Schema = Record<string, unknown>;
+type MessageSchema = { name: string; types: Record<string, GrpcType>; schema: Schema };
 
-function decimal64(unsigned: boolean) {
-  const pattern = unsigned ? /^\d{1,20}$/ : /^-?\d{1,19}$/;
-  return z.string().regex(pattern).refine(s => {
-    if (!pattern.test(s)) return false;
-    const n = BigInt(s);
-    return n === (unsigned ? BigInt.asUintN(64, n) : BigInt.asIntN(64, n));
-  });
-}
-
-function scalar(type: string): z.ZodType {
+function scalarSchema(type: string, output: boolean): Schema {
   switch (type) {
-    case 'bool': return z.boolean();
-    case 'string': return z.string();
-    case 'bytes': return z.base64().describe('Base64-encoded bytes');
+    case 'string': return { type: 'string' };
+    case 'bool': return { type: 'boolean' };
+    case 'bytes': return { type: 'string', contentEncoding: 'base64' };
     case 'float':
-    case 'double': return z.number();
+    case 'double': return output
+      ? { anyOf: [{ type: 'number' }, { type: 'string', enum: ['NaN', 'Infinity', '-Infinity'] }] }
+      : { type: 'number' };
     case 'uint32':
-    case 'fixed32': return z.uint32();
+    case 'fixed32': return { type: 'integer', minimum: 0, maximum: 4294967295 };
     case 'int32':
-    case 'sint32':
-    case 'sfixed32': return z.int32();
-    default: return decimal64(type === 'uint64' || type === 'fixed64').describe(type + ' as a decimal string');
+    case 'sfixed32':
+    case 'sint32': return { type: 'integer', minimum: -2147483648, maximum: 2147483647 };
+    default: {
+      const unsigned = type === 'uint64' || type === 'fixed64';
+      const decimal = { type: 'string', pattern: unsigned ? '^\\d{1,20}$' : '^-?\\d{1,19}$' };
+      return output ? decimal : { anyOf: [
+        decimal,
+        { type: 'integer', minimum: unsigned ? 0 : Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER },
+      ] };
+    }
   }
 }
 
-function mapKey(field: MapField) {
-  const type = field.keyType;
-  if (type === 'string') return z.string();
-  if (type === 'bool') {
-    // protobufjs writes both non-empty keys "true" and "false" as true.
-    // A bool has the same wire representation as a 0/1 uint32 varint.
-    field.keyType = 'uint32';
-    return z.codec(z.string().regex(/^(true|false)$/), z.string(), {
-      decode: key => key === 'true' ? '1' : '0',
-      encode: key => key === '1' ? 'true' : 'false',
-    });
+type ProtoType = Type | Enum;
+type TypeInfo = {
+  definition: GrpcType;
+  targets: Map<string, ProtoType>;
+  comments: Map<string, string>;
+};
+
+/** Assign local names and normalize each protobuf type once per import. A
+ * method stores only its reachable definitions, even across shared services. */
+class ImportSchemas {
+  private readonly names = new Map<ProtoType, string>();
+  private readonly definitions = new Map<ProtoType, TypeInfo>();
+  private readonly inputs = new Map<Type, MessageSchema>();
+  private readonly outputs = new Map<Type, MessageSchema>();
+
+  private name(type: ProtoType): string {
+    if (!this.names.has(type)) this.names.set(type, 'T' + this.names.size);
+    return this.names.get(type)!;
   }
-  if (Object.hasOwn(wireTypes.long, type)) {
-    // On decode protobufjs uses an eight-byte hash as the JS property name.
-    const unsigned = type === 'uint64' || type === 'fixed64';
-    return z.codec(decimal64(unsigned), z.string(), {
-      decode: key => key,
-      encode: key => util.longFromHash(key, unsigned).toString(),
-    });
-  }
-  const integer = scalar(type);
-  return z.string().regex(/^-?\d{1,10}$/).refine(key => integer.safeParse(Number(key)).success);
-}
 
-// The advertised parameters and the values accepted by the encoder agree.
-// protobufjs.fromObject alone silently converts "false" to true and wraps integers.
-function messageSchema(type: Type, seen: Map<Type, z.ZodType>): z.ZodType {
-  const existing = seen.get(type);
-  if (existing) return existing;
-  const fields: Record<string, z.ZodType> = {};
-  const schema = z.lazy(() => z.strictObject(fields));
-  seen.set(type, schema);
-  for (const field of type.fieldsArray) {
-    const target = field.resolvedType;
-    let value: z.ZodType;
-    if (target instanceof Type) value = messageSchema(target, seen);
-    else if (target instanceof Enum) value = z.enum(Object.keys(target.values));
-    else value = scalar(field.type);
-    if (field instanceof MapField) value = z.record(mapKey(field), value);
-    else if (field.repeated) value = z.array(value);
-    fields[field.name] = field.required ? value : value.optional();
-  }
-  return schema;
-}
-
-function resolveMethod(definition: unknown) {
-  const grpc = methodSchema.parse(definition);
-  const root = Root.fromJSON({ nested: grpc.types });
-  const request = root.lookupType(grpc.requestType);
-  const response = root.lookupType(grpc.responseType);
-  const seen = new Map<Type, z.ZodType>();
-  const input = messageSchema(request, seen);
-  const output = messageSchema(response, seen);
-  return { grpc, request, response, input, output };
-}
-
-function makeTool(service: Service, method: Method): ParsedTool {
-  const path = '/' + service.fullName.slice(1) + '/' + method.name;
-  if (!RPC_PATH.test(path)) throw new Error();
-  const { grpc, input, output } = resolveMethod(methodTypes(method));
-  const schema = (type: z.ZodType) => z.toJSONSchema(type, { reused: 'ref', io: 'input' });
-  const endpointMapping = { method: 'grpc', path, grpc };
-  return {
-    name: capToolName(path.slice(1).replace(/[./]/g, '-')),
-    operationId: path,
-    description: 'Call the unary gRPC method ' + path + '.',
-    parameters: schema(input),
-    outputSchema: schema(output),
-    endpointMapping,
-  };
-}
-
-export function grpcCodec(mapping: { method: string; path: string; grpc?: unknown }) {
-  try {
-    if (mapping.method !== 'grpc' || !RPC_PATH.test(mapping.path)) throw new Error();
-    const { request, response, input, output } = resolveMethod(mapping.grpc);
-    return {
-      serialize(params: Record<string, unknown>): Buffer {
-        try {
-          const message = request.fromObject(input.parse(params) as Record<string, unknown>);
-          if (request.verify(message)) throw new Error();
-          return Buffer.from(request.encode(message).finish());
-        } catch {
-          throw new Error('Invalid gRPC request. Check the tool parameter types and oneof fields.');
+  private describe(type: ProtoType): TypeInfo {
+    const cached = this.definitions.get(type);
+    if (cached) return cached;
+    const targets = new Map<string, ProtoType>();
+    const comments = new Map<string, string>();
+    let definition: GrpcType;
+    if (type instanceof Enum) {
+      definition = { values: type.values };
+    } else {
+      const fields: Record<string, FieldDefinition> = {};
+      for (const field of type.fieldsArray) {
+        const key = util.camelCase(field.name);
+        if (key in fields) throw new GrpcImportError('Duplicate or reserved gRPC field name.');
+        let value = field;
+        let keyType = field instanceof MapField ? field.keyType : undefined;
+        // Reflection represents a map as a repeated nested key/value entry.
+        const entry = field.resolvedType;
+        if (
+          field.repeated && entry instanceof Type && entry.parent === type &&
+          entry.getOption('map_entry') && entry.fieldsById[1]?.name === 'key' && entry.fieldsById[2]?.name === 'value'
+        ) {
+          keyType = entry.fieldsById[1].type;
+          value = entry.fieldsById[2];
         }
-      },
-      deserialize(bytes: Buffer): Record<string, unknown> {
-        try {
-          const object = response.toObject(response.decode(bytes), {
-            longs: String, bytes: String, enums: String, arrays: true, objects: true, json: true,
-          });
-          return output.encode(object) as Record<string, unknown>;
-        } catch {
-          throw new Error('Invalid gRPC response. Check the server schema and re-import the tool.');
+        const target = value.resolvedType;
+        if (target) targets.set(key, target);
+        if (field.comment?.trim()) comments.set(key, field.comment.trim());
+        const wire: FieldDefinition = { id: field.id, type: target ? this.name(target) : value.type };
+        if (keyType) wire.keyType = keyType;
+        else if (field.required) wire.rule = 'required';
+        else if (field.repeated) {
+          wire.rule = 'repeated';
+          if (entry instanceof Enum || Object.hasOwn(wireTypes.packed, field.type)) {
+            wire.options = { packed: field.packed };
+          }
         }
-      },
+        fields[key] = wire;
+      }
+      const oneofs = Object.fromEntries(type.oneofsArray.map(group => [
+        group.name, { oneof: group.oneof.map(util.camelCase) },
+      ]));
+      definition = { fields, ...(type.oneofsArray.length ? { oneofs } : {}) };
+    }
+    const info = { definition: typeDefinition.parse(definition), targets, comments };
+    this.definitions.set(type, info);
+    return info;
+  }
+
+  forMessage(root: Type, output: boolean): MessageSchema {
+    const cache = output ? this.outputs : this.inputs;
+    const cached = cache.get(root);
+    if (cached) return cached;
+    const types: Record<string, GrpcType> = {};
+    const defs: Record<string, Schema> = {};
+    const seen = new Map<ProtoType, { body: Schema; uses: Schema[] }>();
+    let fieldCount = 0;
+
+    // Record where a type occurs while visiting its fields once. A second
+    // use (including a back edge) needs a reference so neither cycles nor
+    // diamond-shaped graphs expand. The root itself is addressable as "#".
+    const visit = (type: ProtoType, slot: Schema) => {
+      const previous = seen.get(type);
+      if (previous) {
+        previous.uses.push(slot);
+        return;
+      }
+      if (seen.size >= MAX_METHOD_TYPES) throw new GrpcImportError('Too many message types for one gRPC method.');
+      fieldCount += type instanceof Enum ? Object.keys(type.values).length : type.fieldsArray.length;
+      if (fieldCount > MAX_METHOD_FIELDS) throw new GrpcImportError('Too many fields for one gRPC method.');
+      const name = this.name(type);
+      const { definition, targets, comments } = this.describe(type);
+      types[name] = definition;
+      const body: Schema = {};
+      seen.set(type, { body, uses: [slot] });
+      if ('values' in definition) {
+        const named = { type: 'string', enum: Object.keys(definition.values) };
+        Object.assign(body, output ? { anyOf: [named, { type: 'integer' }] } : named);
+        return;
+      }
+
+      const properties: Record<string, Schema> = {};
+      const required: string[] = [];
+      for (const [key, field] of Object.entries(definition.fields)) {
+        const target = targets.get(key);
+        const item = target ? {} : scalarSchema(field.type, output);
+        if (target) visit(target, item);
+        let property: Schema = item;
+        if (field.keyType) property = { type: 'object', additionalProperties: item };
+        else if (field.rule === 'required') required.push(key);
+        else if (field.rule === 'repeated') property = { type: 'array', items: item };
+        if (comments.has(key)) property.description = comments.get(key);
+        properties[key] = property;
+      }
+      Object.assign(body, { type: 'object', properties, additionalProperties: false });
+      if (required.length) body.required = required;
     };
-  } catch {
-    throw new Error('Invalid gRPC tool mapping. Re-import the service definition.');
+
+    const schema: Schema = {};
+    visit(root, schema);
+    for (const [type, { body, uses }] of seen) {
+      if (uses.length === 1 || type === root) Object.assign(uses[0], body);
+      else defs[this.name(type)] = body;
+      if (uses.length > 1) {
+        const $ref = type === root ? '#' : '#/$defs/' + this.name(type);
+        for (const slot of uses) if (slot !== schema) slot.$ref = $ref;
+      }
+    }
+    if (Object.keys(defs).length) schema.$defs = defs;
+    const result = { name: this.name(root), types, schema };
+    cache.set(root, result);
+    return result;
   }
 }

@@ -51,6 +51,13 @@ describe('toolResponseLimitBytes', () => {
     expect(toolResponseLimitBytes(MB, {})).toBe(MB);
   });
 
+  it('applies a lower engine default only in the absence of a valid tool override', () => {
+    expect(toolResponseLimitBytes(undefined, {}, 2 * MB)).toBe(2 * MB);
+    expect(toolResponseLimitBytes(-1, {}, 2 * MB)).toBe(2 * MB);
+    expect(toolResponseLimitBytes(null, { TOOL_MAX_RESPONSE_BYTES: String(MB) }, 2 * MB)).toBe(MB);
+    expect(toolResponseLimitBytes(3 * MB, {}, 2 * MB)).toBe(3 * MB);
+  });
+
   it('lets a tool go as high as a global limit an administrator set above 50 MB, no higher', () => {
     const env = { TOOL_MAX_RESPONSE_BYTES: String(80 * MB) };
     expect(toolResponseLimitBytes(70 * MB, env)).toBe(70 * MB);
