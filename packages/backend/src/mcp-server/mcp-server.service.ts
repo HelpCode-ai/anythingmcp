@@ -41,6 +41,17 @@ function refuse(error: string): ToolCallRefusal {
   };
 }
 
+/**
+ * What a `tools/call` on the global `/mcp` may use: the connectors the executor
+ * may resolve the tool in (`undefined` = no filter), the workspace the call
+ * belongs to, and the caller's tool allow-list there (`null` = unrestricted).
+ */
+interface CallScope {
+  connectorIds?: string[];
+  organizationId?: string;
+  allowedToolIds?: string[] | null;
+}
+
 @Injectable()
 export class McpServerService implements OnModuleInit {
   private readonly logger = new Logger(McpServerService.name);
@@ -439,7 +450,11 @@ export class McpServerService implements OnModuleInit {
         const invocationContext = {
           userId: user?.sub,
           userEmail: user?.email || user?.user_data?.email,
-          organizationId: user?.organizationId,
+          // The workspace that owns the tool, when the scope resolved one. Under
+          // a grant it can differ from the caller's active workspace, and the
+          // licence, limits, quota and call log belong to the workspace whose
+          // connector runs (the fixed tool set and /mcp/:serverId do the same).
+          organizationId: scope.organizationId ?? user?.organizationId,
           authMethod: user?.authMethod || 'none',
           apiKeyName: user?.apiKeyName,
           supportKeyId: user?.supportKeyId,
@@ -449,6 +464,9 @@ export class McpServerService implements OnModuleInit {
             typeof (user?.azp ?? user?.client_id) === 'string' ? (user.azp ?? user.client_id) : undefined,
           mcpServerId: user?.mcpServerId,
           connectorIds: serverConnectorIds,
+          // The caller's tool allow-list in that workspace (null = unrestricted),
+          // so a code tool run in `invoker` mode gets the caller's own rights.
+          ...(scope.allowedToolIds !== undefined ? { allowedToolIds: scope.allowedToolIds } : {}),
         };
 
         return this.toolExecutor.executeTool(name, args, invocationContext);
@@ -481,7 +499,7 @@ export class McpServerService implements OnModuleInit {
   private async resolveCallScope(
     user: any,
     name: string,
-  ): Promise<{ connectorIds?: string[] } | { error: ToolCallRefusal }> {
+  ): Promise<CallScope | { error: ToolCallRefusal }> {
     if (!user?.sub) return {};
 
     const granted: string[] | undefined = user.grantedConnectorIds;
@@ -497,7 +515,14 @@ export class McpServerService implements OnModuleInit {
       if (allowedToolIds !== null && !allowedToolIds.includes(tool.id)) {
         return { error: refuse(`Access denied: you do not have permission to use '${name}'.`) };
       }
-      return { connectorIds: granted };
+      // Pinned to the connector that was just checked: the executor then runs
+      // exactly this tool, in its own workspace, and not a same-named tool of
+      // another granted connector.
+      return {
+        connectorIds: [tool.connectorId],
+        organizationId: tool.organizationId,
+        allowedToolIds,
+      };
     }
 
     // Role check, kept as a SECOND layer. The transport refuses a disallowed
@@ -525,22 +550,31 @@ export class McpServerService implements OnModuleInit {
     // resolved in a wider scope by the executor. Refuse on the absence, which
     // is the case that mattered.
     if (user.mcpServerId) {
+      // A deactivated server serves nothing, here as on /mcp/:serverId.
       const serverConnectorIds = await this.mcpServersService.getConnectorIds(
         user.mcpServerId,
+        { activeOnly: true },
       );
-      if (!this.toolRegistry.getTool(name, serverConnectorIds)) {
+      const tool = this.toolRegistry.getTool(name, serverConnectorIds);
+      if (!tool) {
         return { error: refuse(`Tool '${name}' is not available on this MCP server.`) };
       }
-      return { connectorIds: serverConnectorIds };
+      return {
+        connectorIds: [tool.connectorId],
+        organizationId: tool.organizationId,
+        allowedToolIds,
+      };
     }
 
     if (user.organizationId) {
       // The global endpoint must refuse a same-named tool from a different
       // organization; an unscoped lookup would otherwise silently fall back to
       // whichever org registered the name first.
-      if (!this.toolRegistry.getToolForOrg(name, user.organizationId)) {
+      const tool = this.toolRegistry.getToolForOrg(name, user.organizationId);
+      if (!tool) {
         return { error: refuse(`Tool '${name}' is not available for your organization.`) };
       }
+      return { connectorIds: [tool.connectorId], organizationId: user.organizationId, allowedToolIds };
     }
 
     return {};

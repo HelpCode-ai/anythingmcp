@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Request, Response, NextFunction } from 'express';
 import { McpApiKeysService } from '../roles/mcp-api-keys.service';
 import { presentedMcpApiKey } from './mcp-api-key.util';
+import { mcpAuthMode } from './mcp-auth-mode';
 
 /**
  * Middleware in front of the MCP endpoints (/mcp, /mcp/:serverId) in the
@@ -31,7 +32,7 @@ export class McpAuthMiddleware implements NestMiddleware {
   ) {}
 
   async use(req: Request, res: Response, next: NextFunction) {
-    const mode = this.configService.get<string>('MCP_AUTH_MODE') || 'none';
+    const mode = mcpAuthMode(this.configService.get<string>('MCP_AUTH_MODE'));
     if (mode !== 'legacy') return next();
 
     const configuredApiKey = this.configService.get<string>('MCP_API_KEY');

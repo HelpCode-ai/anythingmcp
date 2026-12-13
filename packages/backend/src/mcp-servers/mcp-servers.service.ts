@@ -450,9 +450,20 @@ export class McpServersService {
     }
   }
 
-  async getConnectorIds(serverId: string): Promise<string[]> {
+  /**
+   * The connectors assigned to a server. With `activeOnly`, a deactivated
+   * server has none: callers that serve tools use it so that a credential
+   * pinned to a deactivated server reaches nothing, as on /mcp/:serverId.
+   */
+  async getConnectorIds(
+    serverId: string,
+    opts: { activeOnly?: boolean } = {},
+  ): Promise<string[]> {
     const rows = await this.prisma.mcpServerConnector.findMany({
-      where: { mcpServerId: serverId },
+      where: {
+        mcpServerId: serverId,
+        ...(opts.activeOnly ? { mcpServer: { isActive: true } } : {}),
+      },
       select: { connectorId: true },
     });
     return rows.map((r) => r.connectorId);
