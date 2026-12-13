@@ -1,6 +1,6 @@
 # AnythingMCP
 
-> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 981 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
+> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 995 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
 
 ---
 
@@ -94,7 +94,7 @@ Tools register at runtime, without a restart. Per-connector `{{VAR}}` values are
 
 ## Connector catalog
 
-981 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
+995 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
 
 | Category | Examples |
 |---|---|
@@ -4846,6 +4846,20 @@ tool, the text of its result); the first match fails the check with its
 }
 ```
 
+An API with no call that answers without a real record id can still be
+probed with a made-up one: `probe.passStatuses` lists the 4xx statuses that
+only a working credential gets (DACHSER answers a made-up tracking number
+with 422 for a valid token and 401 for a wrong one), and the check passes on
+them. 401 and 403 are never allowed there.
+
+```json
+"probe": {
+  "tool": "dachser_get_shipment_status",
+  "params": { "tracking_number": "0000000000" },
+  "passStatuses": [422]
+}
+```
+
 `derivedEnvVars` declares settings the user should not have to look up,
 found at setup from a host they do know. Each entry names the variable that
 holds the host (`fromHost`, declared in `optionalEnvVars` or
@@ -6196,6 +6210,18 @@ the server and returns the parsed content:
 - The link is fetched without the connector's credentials, with the same SSRF
   checks as every outbound call (each redirect included), at most 25 MB
   compressed and 32 MB decompressed.
+- `source`: `link` (default) as above, or `body` when the API call itself
+  answers with the file (eBay's Promoted Listings reports: `GET
+  /sell/marketing/v1/ad_report/{report_id}` returns the gzipped TSV). With
+  `body`, `urlField`, `allowedHosts` and `compressionField` are not used: the
+  response of the authenticated call is gunzipped when it starts with the gzip
+  bytes, then parsed and paged the same way, with the same caps (25 MB as
+  received, 32 MB decompressed). That body is also held to the tool's response
+  limit, so raise `maxResponseBytes` (at most 25 MB is useful) for large files.
+
+  ```json
+  "download": { "source": "body", "format": "tsv", "offset": "$offset", "limit": "$limit" }
+  ```
 - REST connectors only, on Cloud and self-hosted alike. Tools without the block
   behave exactly as before.
 
@@ -8260,6 +8286,28 @@ Service identity:
 The `service.version` value now comes from `APP_VERSION` (resolved from `package.json`), with `APP_COMMIT` and `APP_BUILD_DATE` available as build-time env vars.
 
 Auth: standard `OTEL_EXPORTER_OTLP_HEADERS` (e.g. `authorization=Bearer …`).
+
+### Tool-call spans
+
+Every MCP tool call gets its own span, following the OpenTelemetry MCP
+semantic conventions: `tools/call {tool}` (kind `SERVER`), with the upstream
+HTTP request as its child span. Its attributes are fixed and contain no data
+of the call:
+
+| Attribute | Value |
+|---|---|
+| `mcp.method.name` | `tools/call` |
+| `gen_ai.operation.name` | `execute_tool` |
+| `gen_ai.tool.name` | the tool name |
+| `anythingmcp.organization.id`, `anythingmcp.mcp_server.id` | ids of the workspace and the MCP server |
+| `anythingmcp.connector.id`, `anythingmcp.connector.type` | the connector the tool belongs to |
+| `anythingmcp.tool.status` | `success` or `error` |
+| `anythingmcp.upstream.status_code` | the upstream HTTP status of a failed call |
+| `error.type` | `tool_error`, or the error's code or class name |
+
+Parameter values, response bodies, URLs (with their query strings), headers
+and error messages are never added; a failed call is described by
+`error.type` only (`packages/backend/src/mcp-server/tool-call-span.ts`).
 
 Suggested collectors:
 - Self-hosted: Tempo + Grafana, or Jaeger.

@@ -126,6 +126,20 @@ tool, the text of its result); the first match fails the check with its
 }
 ```
 
+An API with no call that answers without a real record id can still be
+probed with a made-up one: `probe.passStatuses` lists the 4xx statuses that
+only a working credential gets (DACHSER answers a made-up tracking number
+with 422 for a valid token and 401 for a wrong one), and the check passes on
+them. 401 and 403 are never allowed there.
+
+```json
+"probe": {
+  "tool": "dachser_get_shipment_status",
+  "params": { "tracking_number": "0000000000" },
+  "passStatuses": [422]
+}
+```
+
 `derivedEnvVars` declares settings the user should not have to look up,
 found at setup from a host they do know. Each entry names the variable that
 holds the host (`fromHost`, declared in `optionalEnvVars` or
@@ -1476,6 +1490,18 @@ the server and returns the parsed content:
 - The link is fetched without the connector's credentials, with the same SSRF
   checks as every outbound call (each redirect included), at most 25 MB
   compressed and 32 MB decompressed.
+- `source`: `link` (default) as above, or `body` when the API call itself
+  answers with the file (eBay's Promoted Listings reports: `GET
+  /sell/marketing/v1/ad_report/{report_id}` returns the gzipped TSV). With
+  `body`, `urlField`, `allowedHosts` and `compressionField` are not used: the
+  response of the authenticated call is gunzipped when it starts with the gzip
+  bytes, then parsed and paged the same way, with the same caps (25 MB as
+  received, 32 MB decompressed). That body is also held to the tool's response
+  limit, so raise `maxResponseBytes` (at most 25 MB is useful) for large files.
+
+  ```json
+  "download": { "source": "body", "format": "tsv", "offset": "$offset", "limit": "$limit" }
+  ```
 - REST connectors only, on Cloud and self-hosted alike. Tools without the block
   behave exactly as before.
 

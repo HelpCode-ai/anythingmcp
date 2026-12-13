@@ -1,0 +1,1371 @@
+{
+  "slug": "sleekflow",
+  "name": "SleekFlow",
+  "aliases": [
+    "SleekFlow Platform API"
+  ],
+  "description": "Work your SleekFlow omnichannel inbox from your AI: list and search conversations and messages on WhatsApp, Instagram, Facebook, LINE, WeChat and more, check the WhatsApp reply window, send messages and internal notes, assign conversations, and manage contacts, lists and labels, staff, broadcasts and analytics.",
+  "instructions": "## SleekFlow\nThis connector calls the **SleekFlow Platform API** with the workspace's Platform API key: inbox conversations and their messages, message search, the WhatsApp reply window, sending messages and internal notes, assignment and collaborators, contacts, contact lists, labels, staff and teams, broadcasts, saved replies and daily analytics.\n\n**Writes need a yes.** `sleekflow_send_channel_message` sends straight to the customer on WhatsApp, SMS, Facebook, LINE, WeChat or live chat, and WhatsApp conversations are charged by Meta: show the channel, the recipient and the content and wait for the user's confirmation. Do the same before `sleekflow_upsert_contact`, `sleekflow_update_contact`, `sleekflow_create_list`, `sleekflow_add_to_contact_list`, `sleekflow_remove_from_contact_list` and `sleekflow_add_label`. `sleekflow_send_internal_note`, `sleekflow_update_conversation_assignee` and `sleekflow_update_conversation_collaborators` only change the shared inbox. `sleekflow_delete_contact` is installed switched off.\n\n**Setup (about 3 minutes)**\n1. The Platform API is part of the SleekFlow **Premium** and **Enterprise** plans, and only workspace **Admins** can see the key.\n2. In SleekFlow open **Channels**, then **Add integrations**, then **Platform API** (newer menus: Integrations, Direct API, Platform API, Connect), and copy **Your unique API key** into `SLEEKFLOW_API_KEY`.\n3. Pick the **data region** of your SleekFlow account in `SLEEKFLOW_API_URL`. SleekFlow documents one API address per region: Hong Kong uses `https://api.sleekflow.io`; United States, Singapore, West Europe and UAE North use their own `sleekflow-core-app-...-production.azurewebsites.net` address. A key from another region is refused with `Authentication failed`, exactly like a wrong key, so if a key you just copied is refused, try your account's region.\nThe key is sent in the `X-Sleekflow-Api-Key` header, only to the address you picked. Refreshing the key in SleekFlow ends the old one.\n\n**Where to start**\n- Inbox: `sleekflow_list_inbox_conversations` (open conversations, newest first), then `sleekflow_get_conversation_details` and `sleekflow_list_conversation_messages`. `sleekflow_search_conversation_messages` finds words across all conversations.\n- Replying on WhatsApp: `sleekflow_get_reply_window_status` says whether a template is needed (Twilio numbers); `sleekflow_get_connected_channels` gives the sender numbers; `sleekflow_list_cloud_api_templates` or `sleekflow_list_360dialog_templates` give the approved templates; then `sleekflow_send_channel_message`.\n- Team work: `sleekflow_list_staff_members` (the userId assigns), `sleekflow_get_teams`, `sleekflow_update_conversation_assignee`, `sleekflow_update_conversation_collaborators`, `sleekflow_send_internal_note`, `sleekflow_get_staff_conversation_summary`.\n- Contacts: `sleekflow_list_contacts`, `sleekflow_get_contact_details`, `sleekflow_search_contacts_by_field`, `sleekflow_upsert_contact`, `sleekflow_update_contact`. Lists and labels: `sleekflow_get_contact_lists`, `sleekflow_get_contact_list`, `sleekflow_create_list`, `sleekflow_add_to_contact_list`, `sleekflow_remove_from_contact_list`, `sleekflow_get_labels`, `sleekflow_add_label`.\n- Reporting: `sleekflow_list_broadcasts`, `sleekflow_get_broadcast`, `sleekflow_list_saved_replies`, `sleekflow_get_conversation_analytics`.\n\n**Sending**: `channel` is `whatsappcloudapi`, `whatsapp360dialog`, `whatsapp` (Twilio), `sms`, `facebook`, `line`, `wechat` or `web`. WhatsApp and SMS need `from` (your channel number) and `to` (the customer), both with the country code and without `+`, e.g. `85212345678`. Facebook, LINE, WeChat and live chat take the receiver id field of their channel. Outside the 24-hour window after the customer's last message WhatsApp delivers only approved templates: `message_type` `template` with `extended_message` holding `whatsappCloudApiTemplateMessageObject` (templateName, language, components) or, for 360dialog, `whatsapp360DialogTemplateMessage` with the templateNamespace too. File messages take public URLs in `file_urls`. A successful send means SleekFlow accepted the message; read the status later in the conversation's messages.\n\n**Ids and fields**: a conversation id and a contact id (userProfileId) are UUIDs; the staff userId (not the numeric staffId) assigns conversations. Conversations are filtered by label **id**, contacts are labelled by label **name**. `sleekflow_update_conversation_collaborators` replaces the whole list: pass everyone who should stay. `sleekflow_update_contact` needs first and last name every time. Times are UTC; message time filters are Unix seconds. File URLs in messages stay valid for 18 months, profile picture URLs for 7 days.\n\n**Limits and errors**: API calls count against a monthly allowance of your plan, shared with Zapier and Make, reset at the start of your billing cycle. Repeating `sleekflow_list_inbox_conversations` with the same filters within one second answers 400 `Server busy`: wait a second. 401 `Authentication failed` means a wrong or refreshed key, or the wrong region in `SLEEKFLOW_API_URL`. 404 means the id does not exist in this workspace.\n\n**Out of scope here**: uploading local files (send public URLs instead), deleting messages, saved reply and team editing, custom objects, ticketing, webhooks and channel setup.",
+  "region": "intl",
+  "category": "messaging",
+  "icon": "sleekflow",
+  "docsUrl": "https://apidoc.sleekflow.io/docs/platform-api",
+  "prerequisites": "A SleekFlow workspace on the Premium or Enterprise plan, an Admin user to copy the Platform API key, and the data region of the account. About 3 minutes.",
+  "requiredEnvVars": [
+    "SLEEKFLOW_API_URL",
+    "SLEEKFLOW_API_KEY"
+  ],
+  "envVarMeta": {
+    "SLEEKFLOW_API_URL": {
+      "label": "Data region",
+      "kind": "address",
+      "help": "The API address of your SleekFlow account's data region, as SleekFlow's Platform API documentation lists it. Hong Kong accounts use api.sleekflow.io. A key from another region is refused like a wrong key.",
+      "link": "https://apidoc.sleekflow.io/docs/platform-api",
+      "pattern": "^https://(api\\.sleekflow\\.io|sleekflow-core-app-(eus|seas|weu|uaen)-production\\.azurewebsites\\.net)$",
+      "patternMessage": "Pick one of SleekFlow's regional API addresses, e.g. https://api.sleekflow.io.",
+      "options": [
+        {
+          "value": "https://api.sleekflow.io",
+          "label": "Hong Kong (api.sleekflow.io, default)"
+        },
+        {
+          "value": "https://sleekflow-core-app-eus-production.azurewebsites.net",
+          "label": "United States"
+        },
+        {
+          "value": "https://sleekflow-core-app-seas-production.azurewebsites.net",
+          "label": "Singapore"
+        },
+        {
+          "value": "https://sleekflow-core-app-weu-production.azurewebsites.net",
+          "label": "West Europe"
+        },
+        {
+          "value": "https://sleekflow-core-app-uaen-production.azurewebsites.net",
+          "label": "UAE North"
+        }
+      ]
+    },
+    "SLEEKFLOW_API_KEY": {
+      "label": "Platform API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "SleekFlow, Channels, Add integrations, Platform API (or Integrations, Direct API, Platform API, Connect): Your unique API key. Only Admins can see it.",
+      "link": "https://help.sleekflow.io/integrations/platform-api-integration",
+      "pattern": "^[A-Za-z0-9._~+/=-]{16,}$",
+      "patternMessage": "Paste the API key alone, without spaces or quotes."
+    }
+  },
+  "verifyHints": {
+    "400": "SleekFlow refused the request. Server busy means the same request was sent twice within one second: wait a second and try again.",
+    "401": {
+      "hint": "SleekFlow answered Authentication failed. Copy the key again from Platform API in SleekFlow (a refreshed key ends the old one), and check SLEEKFLOW_API_URL: a key from another data region is refused exactly like a wrong key.",
+      "field": "SLEEKFLOW_API_URL"
+    },
+    "403": "SleekFlow accepted the key but refused this call. The Platform API needs the Premium or Enterprise plan, and some features need their add-on.",
+    "404": "SleekFlow does not know this address or id. Check that SLEEKFLOW_API_URL is one of the regional API addresses without a path, and that the id belongs to this workspace.",
+    "rate_limited": "SleekFlow is limiting this workspace, or the plan's monthly API allowance is used up. Wait and try again; the allowance resets with the billing cycle."
+  },
+  "probe": {
+    "tool": "sleekflow_list_staff_members"
+  },
+  "connector": {
+    "name": "SleekFlow Platform API",
+    "type": "REST",
+    "baseUrl": "{{SLEEKFLOW_API_URL}}",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "X-Sleekflow-Api-Key",
+      "apiKey": "{{SLEEKFLOW_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "sleekflow_get_connected_channels",
+      "description": "List the messaging channels connected to the SleekFlow workspace with their settings: WhatsApp senders (Twilio), Facebook pages, LINE, WeChat, SMS and email channels, with names, sender numbers or page ids and connection dates. Use it to find the sender number for sleekflow_send_channel_message. Store access tokens are removed from the answer. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/conversation/channel"
+      },
+      "responseMapping": {
+        "transform": {
+          "exclude": [
+            "shopifyConfigs[*].accessToken",
+            "shoplineConfigs[*].accessToken"
+          ],
+          "maxBytes": 60000
+        }
+      }
+    },
+    {
+      "name": "sleekflow_list_cloud_api_templates",
+      "description": "List the WhatsApp message templates of one WhatsApp Cloud API channel: id, name, category, status (only APPROVED can be sent), language and components with their placeholders. Needed before sending a template outside the 24-hour window. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "channel_number": {
+            "type": "string",
+            "description": "The WhatsApp Cloud API channel phone number with country code, without + or spaces, e.g. 85212345678 (see sleekflow_get_connected_channels).",
+            "pattern": "^[0-9]{6,16}$"
+          }
+        },
+        "required": [
+          "channel_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/cloudapi/template",
+        "queryParams": {
+          "channelNumber": "$channel_number"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "select": {
+            "templates": "$.whatsappTemplates"
+          },
+          "maxBytes": 80000
+        }
+      }
+    },
+    {
+      "name": "sleekflow_list_360dialog_templates",
+      "description": "List the WhatsApp message templates of one 360dialog channel: name, namespace, status, language, category and components. The namespace is needed to send a 360dialog template. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "channel_number": {
+            "type": "string",
+            "description": "The 360dialog channel phone number with country code, without + or spaces, e.g. 85212345678.",
+            "pattern": "^[0-9]{6,16}$"
+          }
+        },
+        "required": [
+          "channel_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/360dialog/template",
+        "queryParams": {
+          "channelNumber": "$channel_number"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "select": {
+            "total": "$.total",
+            "templates": "$.whatsAppTemplates"
+          },
+          "maxBytes": 80000
+        }
+      }
+    },
+    {
+      "name": "sleekflow_list_inbox_conversations",
+      "description": "List inbox conversations, newest message first: conversation id, contact (userProfile with name, WhatsApp account and custom fields), status, assignee and collaborators, team, labels (conversationHashtags), unread count, channels and the time of the latest message. Filter by status, assignee, team, channel, label, phone number, unread or time window; page with limit and offset. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Conversation status. open (default), closed, pending, all, or scheduled (conversations with a scheduled message).",
+            "enum": [
+              "open",
+              "closed",
+              "pending",
+              "all",
+              "scheduled"
+            ],
+            "default": "open"
+          },
+          "assigned_to": {
+            "type": "string",
+            "description": "all (default), unassigned, team (with team_id), or a staff userId from sleekflow_list_staff_members."
+          },
+          "team_id": {
+            "type": "integer",
+            "description": "Team id; only used with assigned_to team, and required then."
+          },
+          "is_team_unassigned": {
+            "type": "boolean",
+            "description": "With assigned_to team: true returns only the team conversations that have no individual assignee."
+          },
+          "channel": {
+            "type": "string",
+            "description": "Only conversations on this channel code, lowercase.",
+            "enum": [
+              "whatsappcloudapi",
+              "whatsapp360dialog",
+              "whatsapp",
+              "facebook",
+              "instagram",
+              "line",
+              "wechat",
+              "telegram",
+              "viber",
+              "sms",
+              "web",
+              "livechat_v2",
+              "email",
+              "tiktok"
+            ]
+          },
+          "channel_ids": {
+            "type": "string",
+            "description": "With channel: comma-separated channel ids, e.g. the WhatsApp phone number for whatsappcloudapi or the page id for facebook."
+          },
+          "label_ids": {
+            "type": "string",
+            "description": "Comma-separated label ids from sleekflow_get_labels."
+          },
+          "phone_number": {
+            "type": "string",
+            "description": "Only the conversation with this phone number, with country code, without +."
+          },
+          "is_unread": {
+            "type": "boolean",
+            "description": "true returns conversations with at least one unread message (counted for the whole workspace)."
+          },
+          "after_updated_at": {
+            "type": "string",
+            "description": "Latest message after this time, ISO 8601 UTC, e.g. 2026-10-01T00:00:00Z."
+          },
+          "before_updated_at": {
+            "type": "string",
+            "description": "Latest message at or before this time, ISO 8601 UTC."
+          },
+          "after_modified_at": {
+            "type": "string",
+            "description": "Changed (new message or status change) after this time, ISO 8601 UTC."
+          },
+          "before_modified_at": {
+            "type": "string",
+            "description": "Changed at or before this time, ISO 8601 UTC."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "desc (default, latest message first) or asc.",
+            "enum": [
+              "desc",
+              "asc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Conversations per page, up to 1000.",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Conversations to skip, for paging.",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/conversation/all",
+        "queryParams": {
+          "status": "$status",
+          "assignedTo": "$assigned_to",
+          "teamId": "$team_id",
+          "isTeamUnassigned": "$is_team_unassigned",
+          "channel": "$channel",
+          "channelIds": "$channel_ids",
+          "tags": "$label_ids",
+          "phoneNumber": "$phone_number",
+          "isUnread": "$is_unread",
+          "afterUpdatedAt": "$after_updated_at",
+          "beforeUpdatedAt": "$before_updated_at",
+          "afterModifiedAt": "$after_modified_at",
+          "beforeModifiedAt": "$before_modified_at",
+          "orderBy": "$order_by",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_get_conversation_details",
+      "description": "Read one conversation by its id: contact, status, assignee and collaborators, team, labels, channels, unread count and the time of the latest message. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "description": "Conversation id from sleekflow_list_inbox_conversations."
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/conversation/{conversation_id}"
+      }
+    },
+    {
+      "name": "sleekflow_list_conversation_messages",
+      "description": "Read the messages of one conversation, newest first: id, channel, sender, message type, text (messageContent), delivery type, status (Sent, Received, Read, Failed, Undelivered and more), uploaded files with download URLs, timestamps and analytic tags. Internal notes are included. Filter by time range, channel or direction; page with limit and offset. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "description": "Conversation id from sleekflow_list_inbox_conversations."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Messages per page, up to 1000.",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Messages to skip, for paging.",
+            "default": 0,
+            "minimum": 0
+          },
+          "start_timestamp": {
+            "type": "integer",
+            "description": "Start of the time range, Unix time in seconds, inclusive."
+          },
+          "end_timestamp": {
+            "type": "integer",
+            "description": "End of the time range, Unix time in seconds, inclusive."
+          },
+          "channel": {
+            "type": "string",
+            "description": "Only messages on this channel code, e.g. whatsappcloudapi.",
+            "enum": [
+              "whatsappcloudapi",
+              "whatsapp360dialog",
+              "whatsapp",
+              "facebook",
+              "instagram",
+              "line",
+              "wechat",
+              "telegram",
+              "viber",
+              "sms",
+              "web",
+              "livechat_v2",
+              "email",
+              "tiktok"
+            ]
+          },
+          "channel_ids": {
+            "type": "string",
+            "description": "With channel: comma-separated channel ids, e.g. the WhatsApp phone number."
+          },
+          "is_from_user": {
+            "type": "boolean",
+            "description": "true returns only messages from the contact; false only messages sent from SleekFlow."
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/conversation/message/{conversation_id}",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset",
+          "startTimestamp": "$start_timestamp",
+          "endTimestamp": "$end_timestamp",
+          "channel": "$channel",
+          "channelIds": "$channel_ids",
+          "isFromUser": "$is_from_user"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_search_conversation_messages",
+      "description": "Search messages across the inbox by keywords and filters. Returns matching conversations, each with its contact, status, assignee, labels and the matching messages (text, sender, channel, status, files, timestamps). Page with limit and offset. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "keywords": {
+            "type": "string",
+            "description": "Words to find in the message text."
+          },
+          "status": {
+            "type": "string",
+            "description": "Conversation status: open, closed or all (default).",
+            "enum": [
+              "open",
+              "closed",
+              "all"
+            ],
+            "default": "all"
+          },
+          "contact_owner": {
+            "type": "string",
+            "description": "Only conversations assigned to this staff userId."
+          },
+          "team_id": {
+            "type": "string",
+            "description": "Only conversations of this team id."
+          },
+          "channel": {
+            "type": "string",
+            "description": "Messaging channel, e.g. whatsappcloudapi, whatsapp360dialog, whatsapp, sms, facebook, line, wechat, web or note."
+          },
+          "channel_number": {
+            "type": "string",
+            "description": "For WhatsApp and SMS channels: the channel phone number with country code, without +."
+          },
+          "label_ids": {
+            "type": "string",
+            "description": "Comma-separated label ids from sleekflow_get_labels."
+          },
+          "files_only": {
+            "type": "boolean",
+            "description": "true returns only messages with files.",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, up to 1000.",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Results to skip, for paging.",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/conversation/message/search",
+        "queryParams": {
+          "keywords": "$keywords",
+          "status": "$status",
+          "contactOwner": "$contact_owner",
+          "teamId": "$team_id",
+          "channel": "$channel",
+          "channelNumber": "$channel_number",
+          "tags": "$label_ids",
+          "isGetFileOnly": "$files_only",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_get_reply_window_status",
+      "description": "Check the WhatsApp 24-hour reply window for up to 30 conversations or contact numbers: for each, the time of the last message from the client and isTemplateMessageRequired (true means only an approved template may be sent now). Works for WhatsApp numbers connected through Twilio. Reads only, although it is a POST.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "conversation_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 30 conversation ids.",
+            "maxItems": 30
+          },
+          "whatsapp_phone_numbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Or the contacts' WhatsApp numbers with country code, without +.",
+            "maxItems": 30
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/whatsapp/reply-window-status",
+        "bodyMapping": {
+          "conversationIds": "$conversation_ids",
+          "whatsappPhoneNumbers": "$whatsapp_phone_numbers"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "sleekflow_send_channel_message",
+      "description": "Send a message to a customer on a connected channel: text, file (by public URL), WhatsApp template or interactive message. Returns SleekFlow's answer for the queued message. On WhatsApp, outside the 24-hour window only an approved template is delivered. The message goes straight to the customer: confirm channel, recipient and content with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "Channel to send on.",
+            "enum": [
+              "whatsappcloudapi",
+              "whatsapp360dialog",
+              "whatsapp",
+              "sms",
+              "facebook",
+              "line",
+              "wechat",
+              "web"
+            ]
+          },
+          "message_type": {
+            "type": "string",
+            "description": "text, file, template (WhatsApp Cloud API and 360dialog only) or interactive (same two channels).",
+            "enum": [
+              "text",
+              "file",
+              "template",
+              "interactive"
+            ],
+            "default": "text"
+          },
+          "from": {
+            "type": "string",
+            "description": "WhatsApp and SMS: the sending channel number with country code, without + or spaces, e.g. 85212345678."
+          },
+          "to": {
+            "type": "string",
+            "description": "WhatsApp and SMS: the customer's number with country code, without + or spaces."
+          },
+          "facebook_receiver_id": {
+            "type": "string",
+            "description": "facebook: the Messenger user id of the receiver."
+          },
+          "line_receiver_id": {
+            "type": "string",
+            "description": "line: the LINE user id of the receiver."
+          },
+          "wechat_receiver_open_id": {
+            "type": "string",
+            "description": "wechat: the OpenId of the receiver."
+          },
+          "web_client_receiver_id": {
+            "type": "string",
+            "description": "web (live chat): the web client id of the receiver."
+          },
+          "message_content": {
+            "type": "string",
+            "description": "Text of the message, or the caption of a file message. Use a newline for a line break."
+          },
+          "file_urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "file: public URLs of the files to send."
+          },
+          "extended_message": {
+            "type": "object",
+            "description": "template or interactive: the payload object, e.g. `{\"whatsappCloudApiTemplateMessageObject\": {\"templateName\": \"order_update\", \"language\": \"en\", \"components\": [...]}}`. Keys: whatsappCloudApiTemplateMessageObject, whatsappCloudApiInteractiveObject, whatsapp360DialogTemplateMessage (with templateNamespace), whatsapp360DialogInteractiveObject. Components follow Meta's template message format."
+          },
+          "analytic_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional tags stored with the message for later reporting."
+          }
+        },
+        "required": [
+          "channel",
+          "message_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/message/send/json",
+        "bodyMapping": {
+          "channel": "$channel",
+          "messageType": "$message_type",
+          "from": "$from",
+          "to": "$to",
+          "facebookReceiverId": "$facebook_receiver_id",
+          "lineReceiverId": "$line_receiver_id",
+          "weChatReceiverOpenId": "$wechat_receiver_open_id",
+          "webClientReceiverId": "$web_client_receiver_id",
+          "messageContent": "$message_content",
+          "fileURLs": "$file_urls",
+          "extendedMessage": "$extended_message",
+          "analyticTags": "$analytic_tags"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_send_internal_note",
+      "description": "Add an internal note to a conversation, visible to the team only (never sent to the customer). Optionally on behalf of a staff member and mentioning another. Returns the note with id, sender and time.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "description": "Conversation id."
+          },
+          "message_content": {
+            "type": "string",
+            "description": "Text of the note."
+          },
+          "staff_user_id": {
+            "type": "string",
+            "description": "Staff userId the note is written on behalf of (sleekflow_list_staff_members)."
+          },
+          "mention_staff_user_id": {
+            "type": "string",
+            "description": "Staff userId to mention in the note."
+          }
+        },
+        "required": [
+          "conversation_id",
+          "message_content"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/message/send/note",
+        "bodyMapping": {
+          "conversationId": "$conversation_id",
+          "messageContent": "$message_content",
+          "staffUserId": "$staff_user_id",
+          "assigneeId": "$mention_staff_user_id"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_update_conversation_assignee",
+      "description": "Assign a conversation to a staff member (the conversation owner). Changes the shared inbox only; nothing is sent to the customer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "description": "Conversation id."
+          },
+          "staff_id": {
+            "type": "string",
+            "description": "The staff member's userId from sleekflow_list_staff_members."
+          }
+        },
+        "required": [
+          "conversation_id",
+          "staff_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/conversation/{conversation_id}/assignee",
+        "bodyMapping": {
+          "staffId": "$staff_id"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_update_conversation_collaborators",
+      "description": "Set the collaborators of a conversation. The list replaces the previous collaborators: include everyone who should stay. Nothing is sent to the customer. Returns a code and message.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "description": "Conversation id."
+          },
+          "staff_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All staff userIds who should be collaborators after the call."
+          }
+        },
+        "required": [
+          "conversation_id",
+          "staff_user_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/conversation/{conversation_id}/collaborators",
+        "bodyMapping": {
+          "additionalAssigneeIds": "$staff_user_ids"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_list_contacts",
+      "description": "List contacts, page by page: id, first and last name, phone, email, Facebook, WeChat and LINE ids, last contact times, contact owner, custom fields and profile picture URL. Filter by phone, email, name (contains, or exact), contact list or last update. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "phone_number": {
+            "type": "string",
+            "description": "Contacts whose phone contains this, e.g. 85212345678."
+          },
+          "email": {
+            "type": "string",
+            "description": "Contacts whose email contains this."
+          },
+          "first_name": {
+            "type": "string",
+            "description": "Contacts whose first name contains this."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Contacts whose last name contains this."
+          },
+          "is_exact_match": {
+            "type": "boolean",
+            "description": "true matches the filters exactly instead of contains.",
+            "default": false
+          },
+          "list_id": {
+            "type": "integer",
+            "description": "Only contacts in this contact list id."
+          },
+          "last_updated_at": {
+            "type": "string",
+            "description": "Only contacts updated since this time, UTC, yyyy-MM-ddTHH:mm:ssZ."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Contacts per page, up to 1000.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Contacts to skip, for paging.",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/contact",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset",
+          "phoneNumber": "$phone_number",
+          "email": "$email",
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "isExactMatch": "$is_exact_match",
+          "listId": "$list_id",
+          "lastUpdatedAt": "$last_updated_at"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_get_contact_details",
+      "description": "Read one contact by its id: name, phone, email, labels, lists, lead source and stage, contact owner, last channel, last contact times, custom fields and dates. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "user_profile_id": {
+            "type": "string",
+            "description": "Contact id (userProfileId) from sleekflow_list_contacts or a conversation."
+          }
+        },
+        "required": [
+          "user_profile_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/contact/{user_profile_id}"
+      }
+    },
+    {
+      "name": "sleekflow_search_contacts_by_field",
+      "description": "Find contacts by a contact property (custom field) condition, e.g. Status Contains Open, page by page. Returns matching contacts with their properties and totalContact. Reads only, although it is a POST.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "field_name": {
+            "type": "string",
+            "description": "Name of the contact property, as shown in SleekFlow, e.g. Status or Priority."
+          },
+          "operator": {
+            "type": "string",
+            "description": "Comparison, e.g. Equals, Contains, HigherThan or LessThan.",
+            "default": "Contains"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Value or values to compare with."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "default": 1,
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Contacts per page, up to 1000.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "field_name",
+          "values"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/contact/search",
+        "queryParams": {
+          "page": "$page",
+          "pageSize": "$page_size"
+        },
+        "bodyMapping": [
+          {
+            "fieldName": "$field_name",
+            "ConditionOperator": "$operator",
+            "values": "$values"
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "sleekflow_upsert_contact",
+      "description": "Add a contact, or update the one with the same phone number or email: name, custom fields, labels to add or remove, and contact lists to join. Returns the contact with id, channels and custom fields. Confirm with the user before writing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "phone_number": {
+            "type": "string",
+            "description": "Phone with country code, without + or spaces, e.g. 85212345678. Phone or email is required; it identifies the contact."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address; identifies the contact when there is no phone."
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "customFieldName": {
+                  "type": "string"
+                },
+                "customValue": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Custom field values, e.g. `[{\"customFieldName\": \"Country\", \"customValue\": \"Hong Kong SAR\"}]`."
+          },
+          "add_labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Label names to add (see sleekflow_get_labels)."
+          },
+          "remove_labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Label names to remove."
+          },
+          "list_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Contact list ids to add the contact to."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/contact/addOrUpdate",
+        "bodyMapping": [
+          {
+            "phoneNumber": "$phone_number",
+            "email": "$email",
+            "firstName": "$first_name",
+            "lastName": "$last_name",
+            "userProfileFields": "$custom_fields",
+            "addLabels": "$add_labels",
+            "removeLabels": "$remove_labels",
+            "listIds": "$list_ids"
+          }
+        ]
+      }
+    },
+    {
+      "name": "sleekflow_update_contact",
+      "description": "Update an existing contact by id: first and last name (both required by SleekFlow), phone, email and custom fields. Returns the updated contact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "user_profile_id": {
+            "type": "string",
+            "description": "Contact id (userProfileId)."
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name (required by SleekFlow even if unchanged)."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name (required by SleekFlow even if unchanged)."
+          },
+          "phone_number": {
+            "type": "string",
+            "description": "Phone with country code, without + or spaces."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address."
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "customFieldName": {
+                  "type": "string"
+                },
+                "customValue": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Custom field values, e.g. `[{\"customFieldName\": \"Priority\", \"customValue\": \"High\"}]`."
+          }
+        },
+        "required": [
+          "user_profile_id",
+          "first_name",
+          "last_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/contact/update/{user_profile_id}",
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "PhoneNumber": "$phone_number",
+          "email": "$email",
+          "userProfileFields": "$custom_fields"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_delete_contact",
+      "description": "Delete a contact by id, with its conversation in SleekFlow. Cannot be undone. Installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "user_profile_id": {
+            "type": "string",
+            "description": "Contact id (userProfileId)."
+          }
+        },
+        "required": [
+          "user_profile_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/api/contact/{user_profile_id}"
+      }
+    },
+    {
+      "name": "sleekflow_get_contact_lists",
+      "description": "List the contact lists: id, name (importName), number of contacts, status, bookmark and creation date, plus totalGroups. Page with limit and offset. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Lists per page.",
+            "default": 50,
+            "minimum": 1
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Lists to skip, for paging.",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/contact/list",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_get_contact_list",
+      "description": "Read one contact list: name, number of contacts, the ids of its contacts (importedUserProfiles), who created it and when. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_list_id": {
+            "type": "string",
+            "description": "Contact list id from sleekflow_get_contact_lists."
+          }
+        },
+        "required": [
+          "contact_list_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/contact/list/{contact_list_id}"
+      }
+    },
+    {
+      "name": "sleekflow_create_list",
+      "description": "Create a contact list with a name and, optionally, the contacts to put in it. Returns the new list with its id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the new list."
+          },
+          "user_profile_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Contact ids to add to the list."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/contact/list",
+        "bodyMapping": {
+          "groupListName": "$name",
+          "userProfileIds": "$user_profile_ids"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_add_to_contact_list",
+      "description": "Add contacts to a contact list. Returns the list with its new contact count.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_list_id": {
+            "type": "string",
+            "description": "Contact list id."
+          },
+          "user_profile_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Contact ids to add."
+          }
+        },
+        "required": [
+          "contact_list_id",
+          "user_profile_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/contact/list/{contact_list_id}/add",
+        "bodyMapping": {
+          "userProfileIds": "$user_profile_ids"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_remove_from_contact_list",
+      "description": "Take contacts out of a contact list. The contacts themselves stay. Returns the list with its new contact count.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_list_id": {
+            "type": "string",
+            "description": "Contact list id."
+          },
+          "user_profile_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Contact ids to remove from the list."
+          }
+        },
+        "required": [
+          "contact_list_id",
+          "user_profile_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/contact/list/{contact_list_id}/remove",
+        "bodyMapping": {
+          "userProfileIds": "$user_profile_ids"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_get_labels",
+      "description": "List the workspace labels (hashtags): id, name (hashtag), colour, type and how many conversations carry it. The id filters conversations; the name is used to label contacts. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/labels"
+      }
+    },
+    {
+      "name": "sleekflow_add_label",
+      "description": "Create a label with a name and colour. Returns the label with its id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Label name."
+          },
+          "color": {
+            "type": "string",
+            "description": "Label colour.",
+            "enum": [
+              "Blue",
+              "Pink",
+              "Yellow",
+              "Green",
+              "Red",
+              "Purple",
+              "Grey",
+              "Cyan"
+            ],
+            "default": "Blue"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/labels",
+        "bodyMapping": {
+          "hashtag": "$name",
+          "hashTagColor": "$color"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_list_staff_members",
+      "description": "List the staff users and teams of the workspace: staffId, userId (used to assign conversations), name, email, phone, role, time zone, position, last login, and each team with its member staffIds. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/staffs"
+      }
+    },
+    {
+      "name": "sleekflow_get_teams",
+      "description": "List the teams: teamId, name, member staffIds and last update. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/teams"
+      }
+    },
+    {
+      "name": "sleekflow_get_staff_conversation_summary",
+      "description": "Summarise one staff member's conversations: counts per conversation status and the last contact times with and from customers. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "staff_user_id": {
+            "type": "string",
+            "description": "Staff userId from sleekflow_list_staff_members."
+          }
+        },
+        "required": [
+          "staff_user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/staffs/{staff_user_id}/conversations/summary"
+      }
+    },
+    {
+      "name": "sleekflow_list_broadcasts",
+      "description": "List broadcasts (campaigns): id, name, status, channels, last update, saved by and sent time. Filter by name; page with limit and offset. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Only broadcasts with this name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Broadcasts per page.",
+            "default": 20,
+            "minimum": 1
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Broadcasts to skip, for paging.",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/broadcasts",
+        "queryParams": {
+          "name": "$name",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_get_broadcast",
+      "description": "Read one broadcast: name, status, channels, delivery and response statistics. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "broadcast_id": {
+            "type": "string",
+            "description": "Broadcast id from sleekflow_list_broadcasts."
+          }
+        },
+        "required": [
+          "broadcast_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/broadcasts/{broadcast_id}"
+      }
+    },
+    {
+      "name": "sleekflow_list_saved_replies",
+      "description": "List the saved (quick) replies of the workspace: id, name, text and order. Page with limit and offset. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Replies per page.",
+            "default": 50,
+            "minimum": 1
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Replies to skip, for paging.",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/quick-replies",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "sleekflow_get_conversation_analytics",
+      "description": "Daily inbox analytics for a date range: first and overall response times, contacts, all, active and new conversations, messages sent and received, automated messages, broadcasts sent, delivered, read, replied and bounced, and active agents. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd; not before the account was created.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, yyyy-MM-dd; after start_date and at least one day before today.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/analytic",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      }
+    }
+  ]
+}

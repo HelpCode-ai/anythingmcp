@@ -564,6 +564,14 @@ describe('explainMcpConnectError', () => {
     expect(out.message).toContain('create a REST connector');
   });
 
+  it('never repeats a password typed into the address, even inside a proxy path', () => {
+    const url = new URL('https://proxy.example.com/https://alice:s3cretPassw0rd@mcp.example.com/mcp?token=abc123xyz');
+    const out = explainMcpConnectError(sdkHttpError(404, 'Not Found'), url);
+    expect(out.message).toContain('does not answer as an MCP server (HTTP 404)');
+    expect(out.message).not.toContain('s3cretPassw0rd');
+    expect(out.message).not.toContain('abc123xyz');
+  });
+
   it('says a 404 is not an MCP endpoint', () => {
     const out = explainMcpConnectError(sdkHttpError(404, 'Not Found'), new URL('https://erp.example.com/mcp'));
     expect(out.message).toContain('does not answer as an MCP server (HTTP 404)');

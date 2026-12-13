@@ -1372,8 +1372,10 @@ async function adminPagesSession(page: Page) {
   await page.route(/\/api\//, (route) => {
     const path = new URL(route.request().url()).pathname;
     const json = (body: unknown) => route.fulfill({ json: body });
-    if (path === '/api/connectors') return json([{ id: 'c1', name: 'Shop' }]);
-    if (path === '/api/connectors/c1/tools') return json([{ id: 'tl1', name: 'list_orders' }, { id: 'tl2', name: 'get_order' }]);
+    // The connector list carries the tools; the roles page reads them from there.
+    if (path === '/api/connectors') {
+      return json([{ id: 'c1', name: 'Shop', tools: [{ id: 'tl1', name: 'list_orders' }, { id: 'tl2', name: 'get_order' }] }]);
+    }
     if (path === '/api/roles/r1/tools') return json([{ tool: { id: 'tl1' } }]);
     if (path === '/api/admin/settings/ssrf-allowed-hosts') return json({ hosts: ['koch-filesystem-bridge'], envHosts: ['db.internal'] });
     return route.fallback();

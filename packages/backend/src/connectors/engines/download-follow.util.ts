@@ -9,6 +9,11 @@
  * on the server, decompresses it, parses delimited text and returns one page
  * of rows.
  *
+ * With `source: "body"` there is no link: the API call itself answers with
+ * the file (eBay's Promoted Listings report, a gzipped TSV served by the
+ * authenticated `GET /ad_report/{id}`). The same decompression, parsing,
+ * paging and caps apply to that body.
+ *
  * Safety:
  *   - the link is fetched with fetchOutbound: SSRF checks on it and on every
  *     redirect, no connector credentials, a byte cap and a timeout;
@@ -19,18 +24,27 @@
 import { promisify } from 'util';
 import { gunzip as gunzipCb } from 'zlib';
 import { fetchOutbound } from '../../common/outbound-fetch.util';
+import { isBinaryBody } from '../binary-response.util';
 
 const gunzip = promisify(gunzipCb);
 
 export interface DownloadFollowConfig {
-  /** Path of the link in the API response, e.g. "url" or "payload.url". */
-  urlField: string;
+  /**
+   * Where the file is. "link" (default): at the address the API response
+   * names in `urlField`, fetched without credentials. "body": the API
+   * response is the file itself (eBay's Promoted Listings report, served
+   * gzipped by the authenticated call); `urlField` and `allowedHosts` are
+   * not used.
+   */
+  source?: 'link' | 'body';
+  /** Path of the link in the API response, e.g. "url" or "payload.url". Required for "link". */
+  urlField?: string;
   /** Path of a compression marker; the value "GZIP" means gunzip. Gzip magic bytes are detected anyway. */
   compressionField?: string;
   /** 'auto' (default) picks JSON, tab- or comma-separated text from the content. */
   format?: 'auto' | 'tsv' | 'csv' | 'json' | 'text';
-  /** Host names the link may point to; a leading dot or a bare domain also matches its subdomains. Required. */
-  allowedHosts: string[];
+  /** Host names the link may point to; a leading dot or a bare domain also matches its subdomains. Required for "link". */
+  allowedHosts?: string[];
   /** Tool argument references (`$name`) for paging and filtering. */
   offset?: string;
   limit?: string;
@@ -52,12 +66,17 @@ const TEXT_PREVIEW_CHARS = 20_000;
 export function validateDownloadConfig(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'download must be an object';
   const c = raw as Record<string, unknown>;
-  if (typeof c.urlField !== 'string' || !c.urlField.trim()) return 'download.urlField is required';
-  if (!Array.isArray(c.allowedHosts) || c.allowedHosts.length === 0 || !c.allowedHosts.every((h) => typeof h === 'string' && h.trim())) {
-    return 'download.allowedHosts must list at least one host';
+  if (c.source !== undefined && c.source !== 'link' && c.source !== 'body') {
+    return 'download.source must be link or body';
   }
   if (c.format !== undefined && !['auto', 'tsv', 'csv', 'json', 'text'].includes(String(c.format))) {
     return 'download.format must be auto, tsv, csv, json or text';
+  }
+  // The response is the file: there is no second address to check.
+  if (c.source === 'body') return null;
+  if (typeof c.urlField !== 'string' || !c.urlField.trim()) return 'download.urlField is required';
+  if (!Array.isArray(c.allowedHosts) || c.allowedHosts.length === 0 || !c.allowedHosts.every((h) => typeof h === 'string' && h.trim())) {
+    return 'download.allowedHosts must list at least one host';
   }
   return null;
 }
@@ -247,10 +266,12 @@ export async function followDownload(
 ): Promise<Record<string, unknown>> {
   const invalid = validateDownloadConfig(config);
   if (invalid) throw new Error(`This tool's download settings are invalid: ${invalid}.`);
+  if (config.source === 'body') return readBodyFile(apiBody, config, params);
 
-  const link = readPath(apiBody, config.urlField);
+  const urlField = config.urlField ?? '';
+  const link = readPath(apiBody, urlField);
   if (typeof link !== 'string' || !link) {
-    throw new Error(`The API response has no download link at "${config.urlField}".`);
+    throw new Error(`The API response has no download link at "${urlField}".`);
   }
   let parsed: URL;
   try {
@@ -259,14 +280,55 @@ export async function followDownload(
     throw new Error('The API returned a download link that is not a valid URL.');
   }
   if (parsed.protocol !== 'https:') throw new Error('The download link is not https; refusing to fetch it.');
-  if (!hostAllowed(parsed.hostname, config.allowedHosts)) {
+  if (!hostAllowed(parsed.hostname, config.allowedHosts ?? [])) {
     throw new Error(`The download link points to ${parsed.hostname}, which this tool does not allow.`);
   }
 
   const res = await fetch(link, { maxBytes: DOWNLOAD_MAX_BYTES, timeoutMs: 60_000 });
-  let buf = res.body;
   const marker = config.compressionField ? readPath(apiBody, config.compressionField) : undefined;
-  const isGzip = String(marker ?? '').toUpperCase() === 'GZIP' || (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b);
+  return parseFile(res.body, res.headers['content-type'], String(marker ?? '').toUpperCase() === 'GZIP', config, params);
+}
+
+/**
+ * `source: "body"`: the API response is the file. The REST engine hands a
+ * file over as a BinaryBody (base64), a text body as a string, JSON parsed.
+ */
+async function readBodyFile(
+  apiBody: unknown,
+  config: DownloadFollowConfig,
+  params: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  let buf: Buffer;
+  let contentType: string | undefined;
+  if (isBinaryBody(apiBody)) {
+    buf = Buffer.from(apiBody.base64, 'base64');
+    contentType = apiBody.contentType;
+  } else if (typeof apiBody === 'string') {
+    buf = Buffer.from(apiBody, 'utf8');
+  } else if (apiBody === undefined || apiBody === null) {
+    throw new Error('The API answered with an empty body instead of the file.');
+  } else {
+    // Already parsed: a JSON file, or the API answered with JSON instead.
+    return { format: 'json', data: apiBody };
+  }
+  if (buf.length > DOWNLOAD_MAX_BYTES) {
+    throw new Error(
+      `The file is larger than ${DOWNLOAD_MAX_BYTES / 1024 / 1024} MB. Request a report for a shorter date range.`,
+    );
+  }
+  return parseFile(buf, contentType, false, config, params);
+}
+
+/** Gunzip (when marked or recognised), decode, parse and page a file. */
+async function parseFile(
+  body: Buffer,
+  contentType: string | undefined,
+  markedGzip: boolean,
+  config: DownloadFollowConfig,
+  params: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  let buf = body;
+  const isGzip = markedGzip || (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b);
   if (isGzip) {
     try {
       buf = await gunzip(buf, { maxOutputLength: DOWNLOAD_MAX_DECOMPRESSED_BYTES });
@@ -280,7 +342,7 @@ export async function followDownload(
     }
   }
 
-  const text = decodeText(buf, res.headers['content-type']);
+  const text = decodeText(buf, contentType);
   const format = config.format && config.format !== 'auto' ? config.format : detectFormat(text);
   const sizeBytes = buf.length;
 

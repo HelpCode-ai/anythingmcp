@@ -17,7 +17,7 @@ import {
   withOperatorProvided,
   withoutOperatorProvided,
 } from './cloud-managed-env';
-import { pickProbe, probeResultFailure } from './probe.util';
+import { pickProbe, probePassesOnStatus, probeResultFailure } from './probe.util';
 import { resolveDerivedEnvVars, withDerivedValues } from './derived-settings';
 import { shopeeNeedsAuthorization } from '../connectors/engines/shopee-token.service';
 import { tiktokShopNeedsAuthorization } from '../connectors/engines/tiktok-shop-token.service';
@@ -780,6 +780,15 @@ export class AdaptersService {
     } catch (err: any) {
       const status = errorStatus(err);
       const upstream = withResponseExcerpt(String(err?.message ?? err ?? 'unknown error'), err).slice(0, 400);
+      // The adapter names statuses that only a working credential gets.
+      if (!viaToolList && probePassesOnStatus(adapter, status)) {
+        return {
+          ok: true,
+          toolName,
+          durationMs: Date.now() - started,
+          sample: `HTTP ${status}: ${upstream}`.slice(0, 400),
+        };
+      }
       const classified = classifyToolExecutionError({
         status,
         authType: adapter.connector.authType,
@@ -1338,6 +1347,14 @@ export class AdaptersService {
             ? err.response.status
             : undefined;
       const upstream = String(err?.message ?? err ?? 'unknown error').slice(0, 400);
+      if (probePassesOnStatus(adapter, status)) {
+        return {
+          ok: true,
+          toolName: call.toolName,
+          durationMs: Date.now() - started,
+          sample: `HTTP ${status}: ${upstream}`.slice(0, 400),
+        };
+      }
       const { hint } = classifyToolExecutionError({
         status,
         authType: adapter.connector.authType,

@@ -1,0 +1,1324 @@
+{
+  "slug": "respond-io",
+  "name": "respond.io",
+  "aliases": [
+    "respond io",
+    "Respond.io Developer API"
+  ],
+  "description": "Run your respond.io inbox from your AI: find and update contacts, tags and lifecycle stages, read conversations, send messages, attachments, emails and WhatsApp templates, assign, open and close conversations, add internal comments, and see users, channels, templates and custom fields.",
+  "instructions": "## respond.io\nThis connector calls the **respond.io Developer API v2** (`https://api.respond.io/v2`) with a workspace access token: contacts, their tags, channels and lifecycle stage, conversation assignment and status, internal comments, sending messages (text, attachments, WhatsApp templates, email) and reading them, and the workspace users, channels, templates, custom fields, closing notes and tags.\n\n**Writes need a yes.** The send tools (`respond_io_send_message`, `respond_io_send_attachment`, `respond_io_send_whatsapp_template`, `respond_io_send_email`) reach the contact at once, and WhatsApp templates are charged by Meta: show the contact, the channel and the content and wait for the user's confirmation. Do the same before creating or changing contacts, tags and custom fields. Assignment, status and comments only change the shared inbox. `respond_io_delete_contact`, `respond_io_merge_contacts` and `respond_io_delete_tag` are installed switched off.\n\n**Setup (about 2 minutes)**\n1. The Developer API is part of respond.io's **Growth** plan and above.\n2. In respond.io open **Settings**, then **Integrations**, find **Developer API** and click **Edit**, then **Add Access Token**.\n3. Copy the token into `RESPOND_IO_API_TOKEN`. It is sent as `Authorization: Bearer ...` to `api.respond.io` only, and works for the one workspace it was created in.\n\n**Contacts are the key.** Every contact tool takes an `identifier`: `id:123`, `email:jane@example.com` or `phone:+60121233112` (international format with `+`). Conversations, messages and comments hang on the contact: there is no conversation id.\n\n**Where to start**\n- Find people: `respond_io_list_contacts` (search text plus filters such as assignee, tag or lifecycle), then `respond_io_get_contact` (status, assignee, tags, lifecycle) and `respond_io_list_contact_channels`.\n- Read the chat: `respond_io_list_messages` (with `include_comments` for the team's notes) and `respond_io_get_message` for one message and its delivery status.\n- Reply: `respond_io_send_message` for text, `respond_io_send_attachment`, `respond_io_send_email`; outside WhatsApp's 24-hour window only `respond_io_send_whatsapp_template` with a template from `respond_io_list_message_templates`. Without `channel_id` respond.io uses the contact's last channel.\n- Run the inbox: `respond_io_assign_conversation`, `respond_io_unassign_conversation`, `respond_io_set_conversation_status` (closing with a category from `respond_io_list_closing_notes`), `respond_io_add_comment`, `respond_io_update_contact_lifecycle`.\n- Keep the CRM tidy: `respond_io_create_contact`, `respond_io_update_contact`, `respond_io_upsert_contact`, `respond_io_add_contact_tags`, `respond_io_remove_contact_tags`.\n- Workspace: `respond_io_list_users`, `respond_io_get_user`, `respond_io_list_channels`, `respond_io_list_custom_fields`, `respond_io_get_custom_field`, `respond_io_create_custom_field`, `respond_io_create_tag`, `respond_io_update_tag`.\n\n**Paging**: lists return `items` and `pagination` with `next` and `previous` links; pass the id after `cursorId=` in `next` as `cursor_id`. Up to 99 items per page, 50 for messages.\n\n**Pitfalls**: a new contact needs a few seconds of processing before the next action on it. Custom field values follow the field type (numbers without quotes, dates yyyy-mm-dd, times HH:MM). Times in answers are Unix seconds. A successful send returns a messageId; the delivery result appears later in its status.\n\n**Rate limits and errors**: respond.io limits each endpoint per workspace and answers 429 with `Retry-After` (seconds) and `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers: wait that long. 401 means the token is wrong or was deleted; 404 means the contact, message or channel does not exist in this workspace; 400 names the field it refused.\n\n**Out of scope here**: workflows, AI agents, broadcasts, webhooks, merging and deleting (switched off), and Facebook templates and quick replies. respond.io also runs a hosted MCP server with OAuth sign-in, which is a separate connection.",
+  "region": "intl",
+  "category": "messaging",
+  "icon": "respond-io",
+  "docsUrl": "https://developers.respond.io/docs/api",
+  "prerequisites": "A respond.io workspace on the Growth plan or higher and an access token from Settings, Integrations, Developer API. About 2 minutes.",
+  "requiredEnvVars": [
+    "RESPOND_IO_API_TOKEN"
+  ],
+  "envVarMeta": {
+    "RESPOND_IO_API_TOKEN": {
+      "label": "Access token",
+      "kind": "credential",
+      "secret": true,
+      "help": "respond.io, Settings, Integrations, Developer API, Edit, Add Access Token. Paste the token without the word Bearer.",
+      "link": "https://respond.io/help/integrations/developer-api",
+      "pattern": "^(?![Bb]earer)[A-Za-z0-9._~+/=-]{20,}$",
+      "patternMessage": "Paste the token alone, without the word Bearer and without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "respond.io refused the access token. Create one again under Settings, Integrations, Developer API, and paste it without the word Bearer.",
+    "403": "respond.io accepted the token but refused this call: the Developer API needs the Growth plan or higher, and the token only works in the workspace it was created in.",
+    "404": "respond.io does not know this contact, message, user or channel in the token's workspace. Check the identifier format: id:123, email:jane@example.com or phone:+60121233112.",
+    "429": "respond.io is rate limiting this workspace. Wait the seconds given in Retry-After and try again."
+  },
+  "probe": {
+    "tool": "respond_io_list_channels",
+    "params": {
+      "limit": 1
+    }
+  },
+  "connector": {
+    "name": "respond.io Developer API v2",
+    "type": "REST",
+    "baseUrl": "https://api.respond.io/v2",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{RESPOND_IO_API_TOKEN}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "respond_io_list_contacts",
+      "description": "List or search contacts, page by page: id, first and last name, phone, email, language, country, custom fields, tags, conversation status (open or closed), assignee, lifecycle stage and creation time (Unix seconds). Search by text (name, phone or email) and filter by contact field, tag or lifecycle. Reads only, although it is a POST.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Free text matched against name, phone and email, e.g. john@gmail.com. A single space (the default) lists all contacts; respond.io refuses a request without this field.",
+            "default": " "
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "contactField",
+                    "contactTag",
+                    "lifecycle"
+                  ]
+                },
+                "field": {
+                  "type": "string",
+                  "description": "Field name for contactField; null or left out for contactTag and lifecycle."
+                },
+                "operator": {
+                  "type": "string"
+                },
+                "value": {}
+              }
+            },
+            "description": "Conditions that must all match, e.g. `[{\"category\": \"contactField\", \"field\": \"assigneeUserId\", \"operator\": \"isEqualTo\", \"value\": \"123\"}]`, `[{\"category\": \"contactTag\", \"field\": null, \"operator\": \"hasAnyOf\", \"value\": [\"VIP\"]}]` or `[{\"category\": \"lifecycle\", \"field\": null, \"operator\": \"isEqualTo\", \"value\": \"New Lead\"}]`. Fields: firstName, lastName, phone, email, countryCode, lang, status, assigneeUserId and custom fields. Operators: isEqualTo, isNotEqualTo, exists, doesNotExist, isGreaterThan, isLessThan, isBetween, isTimestampAfter, isTimestampBefore, isTimestampBetween, hasAnyOf, hasAllOf, hasNoneOf.",
+            "default": []
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA time zone for date filters, e.g. Europe/Berlin.",
+            "default": "UTC"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Contacts per page, 1 to 99.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 99
+          },
+          "cursor_id": {
+            "type": "integer",
+            "description": "Paging cursor: the contact id from which the next page starts, from pagination.next of the previous page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/list",
+        "queryParams": {
+          "limit": "$limit",
+          "cursorId": "$cursor_id"
+        },
+        "bodyMapping": {
+          "search": "$search",
+          "timezone": "$timezone",
+          "filter": {
+            "$and": "$filters"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "respond_io_get_contact",
+      "description": "Read one contact: id, name, phone, email, language, country, custom fields, tags, conversation status (open or closed), assignee, lifecycle stage, blocked flag and creation time. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          }
+        },
+        "required": [
+          "identifier"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contact/{identifier}"
+      }
+    },
+    {
+      "name": "respond_io_create_contact",
+      "description": "Create a contact identified by email or phone, with name, language, country and custom fields. respond.io needs a moment to process a new contact: wait a few seconds before the next action on it. Returns a code and message.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The new contact's identifier: `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(email|phone):\\S+$"
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone in international format with +, e.g. +60123456789."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language, ISO 639-1 code, e.g. en or ms."
+          },
+          "country_code": {
+            "type": "string",
+            "description": "Country, ISO 3166-1 alpha-2 code, e.g. MY."
+          },
+          "profile_pic": {
+            "type": "string",
+            "description": "Public URL of a profile picture."
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {}
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "description": "Custom field values, e.g. `[{\"name\": \"Company Website\", \"value\": \"https://example.com\"}]`. Text as text; numbers without quotes; dates yyyy-mm-dd; times HH:MM (24 h); checkboxes true or false; list values must match an option."
+          }
+        },
+        "required": [
+          "identifier",
+          "first_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}",
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "phone": "$phone",
+          "email": "$email",
+          "language": "$language",
+          "countryCode": "$country_code",
+          "profilePic": "$profile_pic",
+          "custom_fields": "$custom_fields"
+        }
+      }
+    },
+    {
+      "name": "respond_io_update_contact",
+      "description": "Update an existing contact: only the fields passed change. When several contacts share the identifier, the first one is updated. Returns the contactId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone in international format with +, e.g. +60123456789."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language, ISO 639-1 code, e.g. en or ms."
+          },
+          "country_code": {
+            "type": "string",
+            "description": "Country, ISO 3166-1 alpha-2 code, e.g. MY."
+          },
+          "profile_pic": {
+            "type": "string",
+            "description": "Public URL of a profile picture."
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {}
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "description": "Custom field values, e.g. `[{\"name\": \"Company Website\", \"value\": \"https://example.com\"}]`. Text as text; numbers without quotes; dates yyyy-mm-dd; times HH:MM (24 h); checkboxes true or false; list values must match an option."
+          }
+        },
+        "required": [
+          "identifier"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/contact/{identifier}",
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "phone": "$phone",
+          "email": "$email",
+          "language": "$language",
+          "countryCode": "$country_code",
+          "profilePic": "$profile_pic",
+          "custom_fields": "$custom_fields"
+        }
+      }
+    },
+    {
+      "name": "respond_io_upsert_contact",
+      "description": "Create a contact, or update the first one that matches the identifier. Returns the contactId. Wait a few seconds after a create before acting on the contact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone in international format with +, e.g. +60123456789."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language, ISO 639-1 code, e.g. en or ms."
+          },
+          "country_code": {
+            "type": "string",
+            "description": "Country, ISO 3166-1 alpha-2 code, e.g. MY."
+          },
+          "profile_pic": {
+            "type": "string",
+            "description": "Public URL of a profile picture."
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {}
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "description": "Custom field values, e.g. `[{\"name\": \"Company Website\", \"value\": \"https://example.com\"}]`. Text as text; numbers without quotes; dates yyyy-mm-dd; times HH:MM (24 h); checkboxes true or false; list values must match an option."
+          }
+        },
+        "required": [
+          "identifier",
+          "first_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/create_or_update/{identifier}",
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "phone": "$phone",
+          "email": "$email",
+          "language": "$language",
+          "countryCode": "$country_code",
+          "profilePic": "$profile_pic",
+          "custom_fields": "$custom_fields"
+        }
+      }
+    },
+    {
+      "name": "respond_io_delete_contact",
+      "description": "Delete a contact with its conversation history. Cannot be undone. Installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          }
+        },
+        "required": [
+          "identifier"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/contact/{identifier}"
+      }
+    },
+    {
+      "name": "respond_io_merge_contacts",
+      "description": "Merge two contacts into one by their ids. Cannot be undone. Returns the remaining contactId. Installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The two contact ids to merge.",
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "contact_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/merge",
+        "bodyMapping": {
+          "contactIds": "$contact_ids"
+        }
+      }
+    },
+    {
+      "name": "respond_io_add_contact_tags",
+      "description": "Add up to 10 tags to a contact. Tags that do not exist yet are created. Returns the contactId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "description": "Tag names to add, 1 to 10.",
+            "minItems": 1,
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "identifier",
+          "tags"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/tag",
+        "bodyTemplate": "${tags}"
+      }
+    },
+    {
+      "name": "respond_io_remove_contact_tags",
+      "description": "Remove up to 10 tags from a contact. The tags stay in the workspace. Returns the contactId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "description": "Tag names to remove, 1 to 10.",
+            "minItems": 1,
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "identifier",
+          "tags"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/contact/{identifier}/tag",
+        "bodyTemplate": "${tags}"
+      }
+    },
+    {
+      "name": "respond_io_list_contact_channels",
+      "description": "List the channels a contact is connected on: channel id, name, source (e.g. whatsapp, facebook, instagram, telegram, line, viber, email), contact handle on it, last message and last incoming message time. The id is what the send tools take as channel_id. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Channels per page, 1 to 99.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 99
+          },
+          "cursor_id": {
+            "type": "integer",
+            "description": "Paging cursor: the channel id from which the next page starts, from pagination.next of the previous page."
+          }
+        },
+        "required": [
+          "identifier"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contact/{identifier}/channels",
+        "queryParams": {
+          "limit": "$limit",
+          "cursorId": "$cursor_id"
+        }
+      }
+    },
+    {
+      "name": "respond_io_update_contact_lifecycle",
+      "description": "Move a contact to a lifecycle stage by its name, e.g. Hot Lead or Customer, as set up in the workspace. Returns a code and message.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "name": {
+            "type": "string",
+            "description": "Lifecycle stage name exactly as in respond.io."
+          }
+        },
+        "required": [
+          "identifier",
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/lifecycle/update",
+        "bodyMapping": {
+          "name": "$name"
+        }
+      }
+    },
+    {
+      "name": "respond_io_assign_conversation",
+      "description": "Assign a contact's conversation to a workspace user, by user id or email. Changes the shared inbox only. Returns the contactId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "assignee": {
+            "type": "string",
+            "description": "User id (from respond_io_list_users) or the user's email."
+          }
+        },
+        "required": [
+          "identifier",
+          "assignee"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/conversation/assignee",
+        "bodyMapping": {
+          "assignee": "$assignee"
+        }
+      }
+    },
+    {
+      "name": "respond_io_unassign_conversation",
+      "description": "Remove the assignee from a contact's conversation, so it goes back to the unassigned queue. Returns the contactId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          }
+        },
+        "required": [
+          "identifier"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/conversation/assignee",
+        "bodyMapping": {
+          "assignee": null
+        }
+      }
+    },
+    {
+      "name": "respond_io_set_conversation_status",
+      "description": "Open or close a contact's conversation. When closing, optionally name a closing note category (respond_io_list_closing_notes) and a summary. Returns the contactId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "status": {
+            "type": "string",
+            "description": "open or close.",
+            "enum": [
+              "open",
+              "close"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "description": "When closing: the closing note category name, up to 128 characters.",
+            "maxLength": 128
+          },
+          "summary": {
+            "type": "string",
+            "description": "When closing with a category: a summary, up to 512 characters.",
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "identifier",
+          "status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/conversation/status",
+        "bodyMapping": {
+          "status": "$status",
+          "category": "$category",
+          "summary": "$summary"
+        }
+      }
+    },
+    {
+      "name": "respond_io_add_comment",
+      "description": "Add an internal comment to a contact's conversation, visible to the team only (never sent to the contact). Mention a user with `{{@user.ID}}`. Returns the contact id, text and time.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "text": {
+            "type": "string",
+            "description": "Comment text, up to 1000 characters.",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "identifier",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/comment",
+        "bodyMapping": {
+          "text": "$text"
+        }
+      }
+    },
+    {
+      "name": "respond_io_send_message",
+      "description": "Send a text message to a contact, on a given channel or on the last channel the contact used. Returns the messageId; respond.io delivers it to the channel afterwards (read the status with respond_io_get_message). The message goes straight to the contact: confirm the text and the channel with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "text": {
+            "type": "string",
+            "description": "Message text. respond.io variables work, e.g. `{{$contact.name}}`."
+          },
+          "channel_id": {
+            "type": "integer",
+            "description": "Channel id from respond_io_list_channels or respond_io_list_contact_channels. Leave out to send on the contact's last interacted channel."
+          },
+          "message_tag": {
+            "type": "string",
+            "description": "Facebook or Instagram only, outside the 24-hour window: ACCOUNT_UPDATE, POST_PURCHASE_UPDATE or CONFIRMED_EVENT_UPDATE.",
+            "enum": [
+              "ACCOUNT_UPDATE",
+              "POST_PURCHASE_UPDATE",
+              "CONFIRMED_EVENT_UPDATE"
+            ]
+          }
+        },
+        "required": [
+          "identifier",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/message",
+        "bodyMapping": {
+          "channelId": "$channel_id",
+          "message": {
+            "type": "text",
+            "text": "$text",
+            "messageTag": "$message_tag"
+          }
+        }
+      }
+    },
+    {
+      "name": "respond_io_send_attachment",
+      "description": "Send an image, video, audio or file to a contact from a public URL. Returns the messageId. Confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "attachment_type": {
+            "type": "string",
+            "description": "Kind of attachment.",
+            "enum": [
+              "image",
+              "video",
+              "audio",
+              "file"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "Public URL of the file (e.g. on S3 or Google Cloud Storage); it must be reachable without sign-in."
+          },
+          "channel_id": {
+            "type": "integer",
+            "description": "Channel id from respond_io_list_channels or respond_io_list_contact_channels. Leave out to send on the contact's last interacted channel."
+          }
+        },
+        "required": [
+          "identifier",
+          "attachment_type",
+          "url"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/message",
+        "bodyMapping": {
+          "channelId": "$channel_id",
+          "message": {
+            "type": "attachment",
+            "attachment": {
+              "type": "$attachment_type",
+              "url": "$url"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "respond_io_send_whatsapp_template",
+      "description": "Send an approved WhatsApp template to a contact, the only message WhatsApp delivers outside the 24-hour window. Take the name, language and components from respond_io_list_message_templates. Returns the messageId. Templates are charged by Meta: confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "channel_id": {
+            "type": "integer",
+            "description": "The WhatsApp channel id the template belongs to."
+          },
+          "name": {
+            "type": "string",
+            "description": "Template name."
+          },
+          "language_code": {
+            "type": "string",
+            "description": "Template language code exactly as WhatsApp has it, e.g. en or en_US."
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Template components with their values, in Meta's format, e.g. `[{\"type\": \"body\", \"parameters\": [{\"type\": \"text\", \"text\": \"Jane\"}]}]`. Leave out for a template without variables."
+          }
+        },
+        "required": [
+          "identifier",
+          "channel_id",
+          "name",
+          "language_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/message",
+        "bodyMapping": {
+          "channelId": "$channel_id",
+          "message": {
+            "type": "whatsapp_template",
+            "template": {
+              "name": "$name",
+              "languageCode": "$language_code",
+              "components": "$components"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "respond_io_send_email",
+      "description": "Send an email to a contact on an email channel, with subject, text, CC, BCC and optional reply to an earlier message. Returns the messageId. Confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "channel_id": {
+            "type": "integer",
+            "description": "The email channel id."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Subject line."
+          },
+          "text": {
+            "type": "string",
+            "description": "Email text."
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "CC addresses."
+          },
+          "bcc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "BCC addresses."
+          },
+          "reply_to_message_id": {
+            "type": "integer",
+            "description": "messageId of the email this one answers."
+          }
+        },
+        "required": [
+          "identifier",
+          "channel_id",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact/{identifier}/message",
+        "bodyMapping": {
+          "channelId": "$channel_id",
+          "message": {
+            "type": "email",
+            "subject": "$subject",
+            "text": "$text",
+            "cc": "$cc",
+            "bcc": "$bcc",
+            "replyToMessageId": "$reply_to_message_id"
+          }
+        }
+      }
+    },
+    {
+      "name": "respond_io_get_message",
+      "description": "Read one message of a contact by its messageId: channel, direction (traffic incoming or outgoing), content, sender and the status history (pending, sent, delivered, read, failed with reason). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "message_id": {
+            "type": "integer",
+            "description": "messageId returned by a send tool or respond_io_list_messages."
+          }
+        },
+        "required": [
+          "identifier",
+          "message_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contact/{identifier}/message/{message_id}"
+      }
+    },
+    {
+      "name": "respond_io_list_messages",
+      "description": "List a contact's messages, page by page: messageId, channel, direction (incoming or outgoing), content, status and sender (user, AI agent, workflow, broadcast or API). With include_comments the team's comments come in the same list. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The contact: `id:123` (contact id), `email:jane@example.com` or `phone:+60121233112` (international format with +).",
+            "pattern": "^(id|email|phone):\\S+$"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Messages per page, up to 50.",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 50
+          },
+          "cursor_id": {
+            "type": "string",
+            "description": "Paging cursor: the message id from pagination.next of the previous page."
+          },
+          "include_comments": {
+            "type": "boolean",
+            "description": "true also returns comments (each item then has type message or comment). A page can then be empty while pagination.next is set: keep paging until next is null.",
+            "default": false
+          }
+        },
+        "required": [
+          "identifier"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contact/{identifier}/message/list",
+        "queryParams": {
+          "limit": "$limit",
+          "cursorId": "$cursor_id",
+          "includeComments": "$include_comments"
+        }
+      }
+    },
+    {
+      "name": "respond_io_list_users",
+      "description": "List the workspace users (pending invitations excluded): id, first and last name, email, role, team and restrictions. The id or email assigns conversations. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Users per page, 1 to 99.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 99
+          },
+          "cursor_id": {
+            "type": "integer",
+            "description": "Paging cursor: the user id from which the next page starts, from pagination.next of the previous page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/space/user",
+        "queryParams": {
+          "limit": "$limit",
+          "cursorId": "$cursor_id"
+        }
+      }
+    },
+    {
+      "name": "respond_io_get_user",
+      "description": "Read one workspace user: id, name, email, role, team and restrictions. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "integer",
+            "description": "User id."
+          }
+        },
+        "required": [
+          "user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/space/user/{user_id}"
+      }
+    },
+    {
+      "name": "respond_io_list_channels",
+      "description": "List the messaging channels connected to the workspace: id, name, source (e.g. whatsapp_cloud, 360dialog_whatsapp, twilio_whatsapp, facebook, instagram, telegram, line, viber, wechat, gmail, other_email, custom_channel) and creation time. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Channels per page, 1 to 99.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 99
+          },
+          "cursor_id": {
+            "type": "integer",
+            "description": "Paging cursor: the channel id from which the next page starts, from pagination.next of the previous page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/space/channel",
+        "queryParams": {
+          "limit": "$limit",
+          "cursorId": "$cursor_id"
+        }
+      }
+    },
+    {
+      "name": "respond_io_list_message_templates",
+      "description": "List the message templates of one channel (WhatsApp templates): id, name, language code, category, status (only approved ones can be sent), status detail and components with their placeholders. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "integer",
+            "description": "Channel id from respond_io_list_channels."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Templates per page, 1 to 99.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 99
+          },
+          "cursor_id": {
+            "type": "integer",
+            "description": "Paging cursor: the template id from which the next page starts, from pagination.next of the previous page."
+          }
+        },
+        "required": [
+          "channel_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/space/channel/{channel_id}/template",
+        "queryParams": {
+          "limit": "$limit",
+          "cursorId": "$cursor_id"
+        }
+      }
+    },
+    {
+      "name": "respond_io_list_custom_fields",
+      "description": "List the contact custom fields of the workspace: id, name, description, data type (text, list, checkbox, email, number, url, date, time) and allowed list values. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Fields per page, 1 to 99.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 99
+          },
+          "cursor_id": {
+            "type": "integer",
+            "description": "Paging cursor: the field id from which the next page starts, from pagination.next of the previous page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/space/custom_field",
+        "queryParams": {
+          "limit": "$limit",
+          "cursorId": "$cursor_id"
+        }
+      }
+    },
+    {
+      "name": "respond_io_get_custom_field",
+      "description": "Read one custom field by id: name, description, data type and allowed values. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "field_id": {
+            "type": "integer",
+            "description": "Custom field id."
+          }
+        },
+        "required": [
+          "field_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/space/custom_field/{field_id}"
+      }
+    },
+    {
+      "name": "respond_io_create_custom_field",
+      "description": "Create a contact custom field. Returns the field with its id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Field name, up to 50 characters.",
+            "maxLength": 50
+          },
+          "data_type": {
+            "type": "string",
+            "description": "Data type.",
+            "enum": [
+              "text",
+              "list",
+              "checkbox",
+              "email",
+              "number",
+              "url",
+              "date",
+              "time"
+            ]
+          },
+          "slug": {
+            "type": "string",
+            "description": "Optional field id for the API, letters, digits and underscores, up to 50 characters; cannot be changed later.",
+            "pattern": "^[A-Za-z0-9_]{1,50}$"
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional description."
+          },
+          "allowed_values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For data_type list: the options."
+          }
+        },
+        "required": [
+          "name",
+          "data_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/space/custom_field",
+        "bodyMapping": {
+          "name": "$name",
+          "dataType": "$data_type",
+          "slug": "$slug",
+          "description": "$description",
+          "allowedValues": "$allowed_values"
+        }
+      }
+    },
+    {
+      "name": "respond_io_list_closing_notes",
+      "description": "List the closing note categories of the workspace, sorted by category, with their descriptions. Use one as category when closing a conversation. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Closing notes per page, 1 to 99.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 99
+          },
+          "cursor_id": {
+            "type": "integer",
+            "description": "Paging cursor: the closing note id from which the next page starts, from pagination.next of the previous page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/space/closing_notes",
+        "queryParams": {
+          "limit": "$limit",
+          "cursorId": "$cursor_id"
+        }
+      }
+    },
+    {
+      "name": "respond_io_create_tag",
+      "description": "Create a workspace tag with an optional description, colour and emoji. Returns the tag with its id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Tag name."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description."
+          },
+          "color_code": {
+            "type": "string",
+            "description": "Colour as a hex code, e.g. #FF5733."
+          },
+          "emoji": {
+            "type": "string",
+            "description": "One emoji."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/space/tag",
+        "bodyMapping": {
+          "name": "$name",
+          "description": "$description",
+          "colorCode": "$color_code",
+          "emoji": "$emoji"
+        }
+      }
+    },
+    {
+      "name": "respond_io_update_tag",
+      "description": "Rename a workspace tag or change its description, colour or emoji. Returns the tag.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "current_name": {
+            "type": "string",
+            "description": "The tag's current name."
+          },
+          "name": {
+            "type": "string",
+            "description": "New name."
+          },
+          "description": {
+            "type": "string",
+            "description": "New description."
+          },
+          "color_code": {
+            "type": "string",
+            "description": "New colour as a hex code."
+          },
+          "emoji": {
+            "type": "string",
+            "description": "New emoji."
+          }
+        },
+        "required": [
+          "current_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/space/tag",
+        "bodyMapping": {
+          "currentName": "$current_name",
+          "name": "$name",
+          "description": "$description",
+          "colorCode": "$color_code",
+          "emoji": "$emoji"
+        }
+      }
+    },
+    {
+      "name": "respond_io_delete_tag",
+      "description": "Delete a tag from the workspace; it disappears from every contact. Installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Tag name."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/space/tag",
+        "bodyMapping": {
+          "name": "$name"
+        }
+      }
+    }
+  ]
+}

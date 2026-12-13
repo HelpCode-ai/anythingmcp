@@ -43,8 +43,9 @@ export interface RestEndpointMapping {
   /**
    * The response carries a link to the data instead of the data: fetch it on
    * the server (https, `allowedHosts` only, SSRF-guarded, no credentials),
-   * gunzip, parse TSV/CSV/JSON and return one page of rows. See
-   * download-follow.util.ts.
+   * gunzip, parse TSV/CSV/JSON and return one page of rows. With
+   * `source: "body"` the response itself is the file and gets the same
+   * treatment. See download-follow.util.ts.
    */
   download?: import('./download-follow.util').DownloadFollowConfig;
 }

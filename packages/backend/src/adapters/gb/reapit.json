@@ -1,0 +1,3343 @@
+{
+  "slug": "reapit",
+  "name": "Reapit",
+  "aliases": [
+    "Reapit Foundations",
+    "Reapit Foundations API",
+    "Reapit AgencyCloud",
+    "AgencyCloud"
+  ],
+  "description": "Reapit Foundations Platform API for estate and letting agents on Reapit AgencyCloud: properties, tenancies with tenants and checks, landlords, vendors, applicants, contacts, negotiators, offices, diary appointments, tasks, journal entries, enquiries, offers, certificates and documents. Read, plus updates with ETag checks, new tasks and journal notes. OAuth client credentials.",
+  "instructions": "## Reapit\nThis connector calls the **Reapit Foundations Platform API** (`https://platform.reapit.cloud`), the public API of Reapit AgencyCloud, the CRM and property management system of estate and letting agents in the UK, Ireland and Australia: properties, tenancies, landlords, vendors, applicants, contacts, negotiators and offices, diary appointments, tasks, journal entries, enquiries, offers, certificates and documents.\n\n**Setup (developer and agency, about 15 minutes plus Reapit's installation)**\n1. Register as a developer at https://developers.reapit.cloud (the Reapit Developer Portal) and create an app. Choose the **Client Credentials** authentication flow (server-side, machine to machine).\n2. Under the app's permissions, tick the read permissions for the data you need (properties, tenancies, landlords, vendors, applicants, contacts, negotiators, offices, appointments, tasks, journal entries, enquiries, offers, documents, certificates, areas, configuration) and the write permissions for properties, tenancies, applicants, tasks and journal entries if the agent should change them.\n3. The agency (the Reapit customer) installs the app from the Reapit AppMarket, or Reapit lists it privately for that agency. Without the installation every call for that customer answers 403. The sandbox customer `SBOX` needs no installation and holds test data.\n4. Copy the **Client ID** into `REAPIT_CLIENT_ID` and the **Client secret** into `REAPIT_CLIENT_SECRET` (both on the app details page), and the agency's customer id into `REAPIT_CUSTOMER_ID` (`SBOX` for the sandbox).\n5. Install the connector and run `reapit_list_properties` to check the setup.\n\n**Authentication**: OAuth 2.0 client credentials at `https://connect.reapit.cloud/token` (Reapit Connect), with the client ID and secret as Basic authorization. The token lasts an hour and is renewed on its own. Every API call also sends `reapit-customer` (the customer id) and `api-version: 2020-01-31`. One connector serves one agency; for another agency install the connector again with its customer id.\n\n**Costs**: Reapit bills the developer account for API usage per call, on a sliding scale. Each page is one call, embeds count as further calls: use `page_size` 100 and filters instead of many small pages, and embed only what you need.\n\n**Where to start**\n- Staff and branches: `reapit_list_negotiators` (the short ids such as JAS that appear as negotiatorId, senderId and recipientId), `reapit_get_negotiator`, `reapit_list_offices`, `reapit_list_areas`.\n- Stock: `reapit_list_properties` (filter by address, sales or lettings status, price, rent, landlord, negotiator) and `reapit_get_property`; safety certificates with `reapit_list_property_certificates`, or expiring certificates across all properties with `reapit_list_certificates`.\n- Lettings: `reapit_list_tenancies` (status current, end date windows for renewals), `reapit_get_tenancy`, the tenants with `reapit_list_tenancy_relationships`, the pre- and post-tenancy checks with `reapit_list_tenancy_checks`; landlords with `reapit_list_landlords` and `reapit_get_landlord`.\n- Sales: `reapit_list_vendors`, `reapit_list_offers`, and buyers and tenants searching with `reapit_list_applicants` and `reapit_get_applicant`.\n- People: `reapit_list_contacts` (name, e-mail or phone) and `reapit_get_contact`; `reapit_list_contact_relationships` shows every role of a person (applicant, landlord, tenant, vendor).\n- Diary and leads: `reapit_list_appointments` (give `start` and `end` for a day or week; recurring appointments are expanded then), `reapit_get_appointment`, `reapit_list_enquiries` for new web and portal leads.\n- Work: `reapit_list_tasks` (open tasks of a negotiator: `recipient_id` plus `is_complete` false), `reapit_get_task`, `reapit_create_task`, `reapit_update_task` (set `completed` to close it).\n- History: `reapit_list_journal_entries` reads a record's log; `reapit_create_journal_entry` adds a note, e.g. a call summary.\n- Files: `reapit_list_documents` lists document metadata per record (the file itself is not downloaded by this connector).\n- Names for type ids (task types, appointment types, journal types, certificate types, statuses): `reapit_list_configuration` with the matching `kind`.\n\n**Updates and ETags**: `reapit_update_property`, `reapit_update_tenancy`, `reapit_update_applicant` and `reapit_update_task` change a record with PATCH and need its current `_eTag`, read just before with the matching get tool and passed in `etag` exactly as returned, double quotes included. When the record changed in between, Reapit answers 412: read it again and repeat. Each update tool has parameters for the common fields and `changes` for any other field of the Reapit API, written in its camelCase name. A successful update answers 204 without a body; read the record again to show the result. Confirm changes with the user before calling, above all rent, fees, status and dates of a tenancy.\n\n**Creates**: `reapit_create_task` and `reapit_create_journal_entry` answer 201 without a body; the address of the new record is in `_headers.location`, its id is the last part.\n\n**Reading the data**\n- Lists answer `pageNumber`, `pageSize`, `pageCount`, `totalPageCount`, `totalCount` and the records in `_embedded`. Page with `page_number` until it reaches `totalPageCount`. Default 25 records, at most 100.\n- Ids are short codes with an office prefix (properties like `RPT20000017`, negotiators like `JAS`). Every record carries `_links` to its related records and `_eTag`.\n- List filters that take several values (ids, statuses, types) are arrays; values are combined with OR.\n- Dates use ISO 8601. Date-and-time filters (`created_from`, `start`, `end`) need a time zone, e.g. `2026-12-14T00:00:00Z`; date-only fields (`next_call`, `activates`, tenancy dates) take `YYYY-MM-DD` without a time. Money is in the agency's currency; rent is per `rentFrequency`.\n- `from_archive` true searches archived records instead of current ones.\n\n**Limits and errors**: 20 requests per second, 5 at a time per customer and 250,000 per day; over that Reapit answers 429. 401 means the token was refused (client ID, secret or flow). 403 means the agency has not installed the app, the customer id is wrong or the app lacks a permission. 404 means no such id for this customer. 422 names an invalid or missing field.\n\n**Not covered**: deleting records, creating properties, applicants, contacts or tenancies, works orders, keys, conveyancing, invoices and accounts transactions, document and image uploads, and webhooks (resthooks).\n",
+  "region": "gb",
+  "category": "real-estate",
+  "icon": "reapit",
+  "docsUrl": "https://foundations-documentation.reapit.cloud/api/api-documentation",
+  "prerequisites": "A Reapit Foundations developer account (developers.reapit.cloud) with an app that uses the Client Credentials flow and the read and write permissions for the data below, installed by the agency (the Reapit customer) through the AppMarket, plus the agency's Reapit customer id. Reapit bills the developer for API usage per call. The sandbox customer SBOX works without an installation.",
+  "requiredEnvVars": [
+    "REAPIT_CLIENT_ID",
+    "REAPIT_CLIENT_SECRET",
+    "REAPIT_CUSTOMER_ID"
+  ],
+  "envVarMeta": {
+    "REAPIT_CLIENT_ID": {
+      "label": "Client ID",
+      "kind": "credential",
+      "help": "Reapit Developer Portal, Apps, your app: the Client ID on the app details page. The app's authentication flow must be Client Credentials.",
+      "link": "https://developers.reapit.cloud/apps",
+      "pattern": "^[A-Za-z0-9]{10,64}$",
+      "patternMessage": "Paste the Client ID only: letters and digits, without spaces."
+    },
+    "REAPIT_CLIENT_SECRET": {
+      "label": "Client secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "Shown on the same app details page next to the Client ID when the app uses Client Credentials.",
+      "link": "https://developers.reapit.cloud/apps",
+      "pattern": "^\\S{16,200}$",
+      "patternMessage": "Paste the client secret without spaces."
+    },
+    "REAPIT_CUSTOMER_ID": {
+      "label": "Reapit customer id",
+      "kind": "setting",
+      "help": "The agency's Reapit customer id, sent in the reapit-customer header of every call. The agency's Reapit administrator or the installation list of your app in the Developer Portal shows it. SBOX is the sandbox.",
+      "link": "https://foundations-documentation.reapit.cloud/api/api-documentation",
+      "example": "SBOX",
+      "pattern": "^[A-Za-z0-9-]{2,20}$",
+      "patternMessage": "Write the customer id only, e.g. SBOX: letters, digits and dashes."
+    }
+  },
+  "verifyHints": {
+    "401": "Reapit Connect did not issue a token, or refused it. Check the Client ID and secret on the app page of the Reapit Developer Portal and that the app uses the Client Credentials flow.",
+    "403": "The token was accepted but this call is not allowed: the agency in REAPIT_CUSTOMER_ID has not installed the app, the customer id is wrong, or the app lacks the permission (scope) for this data. Check the installation and the app's permissions in the Developer Portal.",
+    "404": "Reapit found no record with that id for this customer. Check the id and REAPIT_CUSTOMER_ID.",
+    "412": "The record changed since it was read: its _eTag no longer matches. Read it again and repeat the update with the new _eTag.",
+    "422": "Reapit refused the values: a field is missing or invalid (for example a task without recipient, or a date in the wrong format). The answer names the field.",
+    "rate_limited": "Reapit allows 20 requests per second, 5 at a time per customer and 250,000 per day. Wait a moment and retry with fewer parallel calls."
+  },
+  "probe": {
+    "tool": "reapit_list_properties",
+    "params": {
+      "page_size": 1
+    }
+  },
+  "connector": {
+    "name": "Reapit Foundations Platform API",
+    "type": "REST",
+    "baseUrl": "https://platform.reapit.cloud",
+    "authType": "OAUTH2",
+    "authConfig": {
+      "grant": "client_credentials",
+      "clientId": "{{REAPIT_CLIENT_ID}}",
+      "clientSecret": "{{REAPIT_CLIENT_SECRET}}",
+      "tokenUrl": "https://connect.reapit.cloud/token",
+      "tokenAuthMethod": "client_secret_basic"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "api-version": "2020-01-31",
+      "reapit-customer": "{{REAPIT_CUSTOMER_ID}}"
+    }
+  },
+  "tools": [
+    {
+      "name": "reapit_list_properties",
+      "description": "Search properties (sales and lettings stock): id, address, marketingMode, sellingStatus or lettingStatus, selling.price or letting.rent, bedrooms, type, negotiatorId, officeIds, landlordId, created and modified, with _eTag. Filter by address text, status, marketing mode, price or rent range, bedrooms, landlord, negotiator, office or dates. Paged, 25 by default, up to 100.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "address": {
+            "type": "string",
+            "description": "Part of the address to match, e.g. a street name or postcode."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these property ids (e.g. RPT20000017)."
+          },
+          "marketing_mode": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "selling",
+                "letting",
+                "sellingAndLetting"
+              ]
+            },
+            "description": "selling, letting or sellingAndLetting. selling also returns properties marketed in both modes."
+          },
+          "selling_status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "preAppraisal",
+                "valuation",
+                "paidValuation",
+                "forSale",
+                "forSaleUnavailable",
+                "underOffer",
+                "underOfferUnavailable",
+                "reserved",
+                "exchanged",
+                "completed",
+                "soldExternally",
+                "withdrawn"
+              ]
+            },
+            "description": "Sales status."
+          },
+          "letting_status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "valuation",
+                "toLet",
+                "toLetUnavailable",
+                "underOffer",
+                "underOfferUnavailable",
+                "arrangingTenancyUnavailable",
+                "arrangingTenancy",
+                "tenancyCurrentUnavailable",
+                "tenancyCurrent",
+                "tenancyFinished",
+                "tenancyCancelled",
+                "sold",
+                "letByOtherAgent",
+                "letPrivately",
+                "provisional",
+                "withdrawn"
+              ]
+            },
+            "description": "Lettings status."
+          },
+          "landlord_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only properties of these landlords."
+          },
+          "negotiator_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only properties managed by these negotiators."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only properties of these offices."
+          },
+          "area_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only properties in these areas (reapit_list_areas)."
+          },
+          "type": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "house",
+                "bungalow",
+                "flatApartment",
+                "maisonette",
+                "land",
+                "farm",
+                "cottage",
+                "studio",
+                "townhouse",
+                "developmentPlot"
+              ]
+            },
+            "description": "Property type."
+          },
+          "bedrooms_from": {
+            "type": "integer",
+            "description": "At least this many bedrooms.",
+            "minimum": 0
+          },
+          "bedrooms_to": {
+            "type": "integer",
+            "description": "At most this many bedrooms.",
+            "minimum": 0
+          },
+          "price_from": {
+            "type": "integer",
+            "description": "Minimum asking price (selling.price), in the agency's base currency.",
+            "minimum": 0
+          },
+          "price_to": {
+            "type": "integer",
+            "description": "Maximum asking price.",
+            "minimum": 0
+          },
+          "rent_from": {
+            "type": "number",
+            "description": "Minimum rent, per rent_frequency (monthly by default)."
+          },
+          "rent_to": {
+            "type": "number",
+            "description": "Maximum rent, per rent_frequency."
+          },
+          "rent_frequency": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "weekly",
+                "monthly",
+                "annually"
+              ]
+            },
+            "description": "Frequency rent_from and rent_to refer to. Default monthly."
+          },
+          "internet_advertising": {
+            "type": "boolean",
+            "description": "Only properties that may (true) or may not (false) be advertised online."
+          },
+          "from_archive": {
+            "type": "boolean",
+            "description": "true to search archived properties instead of current ones."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only properties whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only properties whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only properties whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only properties whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified, address, bedrooms, negotiatorId, officeId, price, rent); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appointments",
+                "area",
+                "certificates",
+                "department",
+                "documents",
+                "images",
+                "keys",
+                "landlord",
+                "negotiator",
+                "offers",
+                "offices",
+                "tenancies",
+                "vendor"
+              ]
+            },
+            "description": "Related records to include in _embedded: appointments, area, certificates, department, documents, images, keys, landlord, negotiator, offers, offices, tenancies, vendor. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/properties/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "address": "$address",
+          "id": "$id",
+          "marketingMode": "$marketing_mode",
+          "sellingStatus": "$selling_status",
+          "lettingStatus": "$letting_status",
+          "landlordId": "$landlord_id",
+          "negotiatorId": "$negotiator_id",
+          "officeId": "$office_id",
+          "areaId": "$area_id",
+          "type": "$type",
+          "bedroomsFrom": "$bedrooms_from",
+          "bedroomsTo": "$bedrooms_to",
+          "priceFrom": "$price_from",
+          "priceTo": "$price_to",
+          "rentFrom": "$rent_from",
+          "rentTo": "$rent_to",
+          "rentFrequency": "$rent_frequency",
+          "internetAdvertising": "$internet_advertising",
+          "fromArchive": "$from_archive",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_get_property",
+      "description": "Get one property with all its details: address, descriptions, rooms, selling (price, status, tenure) or letting (rent, frequency, term, agentRole) block, EPC, council tax, negotiator, offices, landlord or vendor ids and `_eTag` (needed by reapit_update_property).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "property_id": {
+            "type": "string",
+            "description": "Property id, e.g. RPT20000017."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appointments",
+                "area",
+                "certificates",
+                "department",
+                "documents",
+                "images",
+                "keys",
+                "landlord",
+                "negotiator",
+                "offers",
+                "offices",
+                "tenancies",
+                "vendor"
+              ]
+            },
+            "description": "Related records to include in _embedded: appointments, area, certificates, department, documents, images, keys, landlord, negotiator, offers, offices, tenancies, vendor. Each embed counts as extra API usage; ask only for what you need."
+          }
+        },
+        "required": [
+          "property_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/properties/{property_id}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_update_property",
+      "description": "Change fields of a property: marketing texts, notes, room counts, negotiator, viewing arrangements, board status, call dates or any other Reapit property field via changes. Needs the current `_eTag` from reapit_get_property. Answers 204 with no body when saved; read the property again to see the result.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "property_id": {
+            "type": "string",
+            "description": "Property id."
+          },
+          "etag": {
+            "type": "string",
+            "description": "The current `_eTag` of the record, exactly as the last GET returned it, including the double quotes (e.g. `\"0CC34A62ACD7EC1F9E2EEE3E9DE9C5D9\"`). Reapit answers 412 when the record changed since; read it again and retry."
+          },
+          "strapline": {
+            "type": "string",
+            "description": "Short one-line summary used in marketing."
+          },
+          "description": {
+            "type": "string",
+            "description": "Brief marketing description."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Summary of accommodation (key features)."
+          },
+          "long_description": {
+            "type": "string",
+            "description": "Long marketing description."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Internal notes (not shown to the public)."
+          },
+          "viewing_arrangements": {
+            "type": "string",
+            "description": "How viewings are arranged."
+          },
+          "bedrooms": {
+            "type": "integer",
+            "description": "Number of bedrooms.",
+            "minimum": 0
+          },
+          "receptions": {
+            "type": "integer",
+            "description": "Number of reception rooms.",
+            "minimum": 0
+          },
+          "bathrooms": {
+            "type": "integer",
+            "description": "Number of bathrooms.",
+            "minimum": 0
+          },
+          "negotiator_id": {
+            "type": "string",
+            "description": "Id of the negotiator managing the property (reapit_list_negotiators)."
+          },
+          "internet_advertising": {
+            "type": "boolean",
+            "description": "Whether the property may be advertised online."
+          },
+          "board_status": {
+            "type": "string",
+            "description": "Status of the advertising board, as configured by the agency (reapit_list_configuration with boardStatuses)."
+          },
+          "next_call": {
+            "type": "string",
+            "description": "Date the owner is next due to be called, YYYY-MM-DD."
+          },
+          "changes": {
+            "type": "object",
+            "description": "Further fields to change, named as in the Reapit Foundations API (camelCase), e.g. `{\"nextCall\": \"2026-12-20\"}`. Fields named by their own parameter here win."
+          }
+        },
+        "required": [
+          "property_id",
+          "etag"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/properties/{property_id}",
+        "bodyMapping": {
+          "strapline": "$strapline",
+          "description": "$description",
+          "summary": "$summary",
+          "longDescription": "$long_description",
+          "notes": "$notes",
+          "viewingArrangements": "$viewing_arrangements",
+          "bedrooms": "$bedrooms",
+          "receptions": "$receptions",
+          "bathrooms": "$bathrooms",
+          "negotiatorId": "$negotiator_id",
+          "internetAdvertising": "$internet_advertising",
+          "boardStatus": "$board_status",
+          "nextCall": "$next_call",
+          "__merge": "$changes"
+        },
+        "headers": {
+          "If-Match": "$etag"
+        }
+      }
+    },
+    {
+      "name": "reapit_list_property_certificates",
+      "description": "List the certificates of one property (gas safety, EICR, EPC and other safety certificates, insurance policies, warranties): id, category, typeId, start and expiry dates, status, notes. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "property_id": {
+            "type": "string",
+            "description": "Property id."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "safetyCertificate",
+                "insurancePolicy",
+                "warranty"
+              ]
+            },
+            "description": "Only these categories."
+          }
+        },
+        "required": [
+          "property_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/properties/{property_id}/certificates",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "category": "$category"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_certificates",
+      "description": "List certificates across all properties, e.g. everything expiring in a date window: id, propertyId, category, typeId, start and expiry dates, status. Filter by end date (expiry), type or dates. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "end_date_from": {
+            "type": "string",
+            "description": "Only certificates expiring on or after this date, ISO 8601."
+          },
+          "end_date_to": {
+            "type": "string",
+            "description": "Only certificates expiring on or before this date, ISO 8601."
+          },
+          "type_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these certificate type ids (reapit_list_configuration with certificateTypes)."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these certificate ids."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only certificates whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only certificates whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only certificates whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only certificates whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field; prefix with - for descending."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/certificates/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "endDateFrom": "$end_date_from",
+          "endDateTo": "$end_date_to",
+          "typeIds": "$type_ids",
+          "id": "$id",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_tenancies",
+      "description": "Search tenancies (lettings): id, propertyId, applicantId, status, startDate, endDate, rent and rentFrequency, agentRole, negotiatorId, deposit and fees. Filter by status, property, applicant, negotiator, tenant name or e-mail, start or end date window. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "offerPending",
+                "offerWithdrawn",
+                "offerRejected",
+                "arranging",
+                "current",
+                "finished",
+                "cancelled"
+              ]
+            },
+            "description": "Tenancy status."
+          },
+          "property_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tenancies of these properties."
+          },
+          "applicant_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tenancies of these applicants (tenant records)."
+          },
+          "negotiator_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tenancies managed by these negotiators."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these tenancy ids."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of a tenant contact to match."
+          },
+          "name_type": {
+            "type": "string",
+            "description": "How name is matched: surname or initials (faster); full name search when omitted.",
+            "enum": [
+              "surname",
+              "initials"
+            ]
+          },
+          "email": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "E-mail address of a tenant contact."
+          },
+          "start_date_from": {
+            "type": "string",
+            "description": "Only tenancies starting on or after this date, ISO 8601."
+          },
+          "start_date_to": {
+            "type": "string",
+            "description": "Only tenancies starting on or before this date, ISO 8601."
+          },
+          "end_date_from": {
+            "type": "string",
+            "description": "Only tenancies ending on or after this date, ISO 8601."
+          },
+          "end_date_to": {
+            "type": "string",
+            "description": "Only tenancies ending on or before this date, ISO 8601."
+          },
+          "from_archive": {
+            "type": "boolean",
+            "description": "true to search archived tenancies."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only tenancies whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only tenancies whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only tenancies whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only tenancies whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appointments",
+                "applicant",
+                "extensions",
+                "documents",
+                "negotiator",
+                "property",
+                "source",
+                "tasks",
+                "type"
+              ]
+            },
+            "description": "Related records to include in _embedded: appointments, applicant, extensions, documents, negotiator, property, source, tasks, type. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tenancies/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "status": "$status",
+          "propertyId": "$property_id",
+          "applicantId": "$applicant_id",
+          "negotiatorId": "$negotiator_id",
+          "id": "$id",
+          "name": "$name",
+          "nameType": "$name_type",
+          "email": "$email",
+          "startDateFrom": "$start_date_from",
+          "startDateTo": "$start_date_to",
+          "endDateFrom": "$end_date_from",
+          "endDateTo": "$end_date_to",
+          "fromArchive": "$from_archive",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_get_tenancy",
+      "description": "Get one tenancy: property, applicant, status, start and end dates, rent, rent frequency and instalments, agent role, deposit and deposit protection, letting and management fees, arrears, meter readings, legal status and `_eTag` (needed by reapit_update_tenancy).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tenancy_id": {
+            "type": "string",
+            "description": "Tenancy id."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appointments",
+                "applicant",
+                "extensions",
+                "documents",
+                "negotiator",
+                "property",
+                "source",
+                "tasks",
+                "type"
+              ]
+            },
+            "description": "Related records to include in _embedded: appointments, applicant, extensions, documents, negotiator, property, source, tasks, type. Each embed counts as extra API usage; ask only for what you need."
+          }
+        },
+        "required": [
+          "tenancy_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tenancies/{tenancy_id}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_tenancy_relationships",
+      "description": "List the tenants of a tenancy: the contacts and companies on it, with associatedType (contact or company), associatedId, isMainContact and the person's name, e-mail and phone numbers. Use associatedId with reapit_get_contact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tenancy_id": {
+            "type": "string",
+            "description": "Tenancy id."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tenancy_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tenancies/{tenancy_id}/relationships",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_tenancy_checks",
+      "description": "List the pre-tenancy and post-tenancy checks of a tenancy (references, right to rent, deposit, inventory, keys and the agency's own checklist items): id, description, type, status (needed, notNeeded, arranged, completed). Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tenancy_id": {
+            "type": "string",
+            "description": "Tenancy id."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "type": {
+            "type": "string",
+            "description": "preTenancy or postTenancy.",
+            "enum": [
+              "preTenancy",
+              "postTenancy"
+            ]
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "needed",
+                "notNeeded",
+                "arranged",
+                "completed"
+              ]
+            },
+            "description": "Only checks in these statuses."
+          }
+        },
+        "required": [
+          "tenancy_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tenancies/{tenancy_id}/checks",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "type": "$type",
+          "status": "$status"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_update_tenancy",
+      "description": "Change fields of a tenancy: dates, status, negotiator, fee notes, meter readings or any other Reapit tenancy field via changes. Needs the current `_eTag` from reapit_get_tenancy. Answers 204 with no body when saved. Rent and fee changes affect the agency's accounting in Reapit: confirm them with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tenancy_id": {
+            "type": "string",
+            "description": "Tenancy id."
+          },
+          "etag": {
+            "type": "string",
+            "description": "The current `_eTag` of the record, exactly as the last GET returned it, including the double quotes (e.g. `\"0CC34A62ACD7EC1F9E2EEE3E9DE9C5D9\"`). Reapit answers 412 when the record changed since; read it again and retry."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "Start date, YYYY-MM-DD."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "End date, YYYY-MM-DD."
+          },
+          "end_date_confirmed": {
+            "type": "boolean",
+            "description": "Whether the end date is confirmed."
+          },
+          "status": {
+            "type": "string",
+            "description": "New status.",
+            "enum": [
+              "offerPending",
+              "offerWithdrawn",
+              "offerRejected",
+              "arranging",
+              "current",
+              "finished",
+              "cancelled"
+            ]
+          },
+          "negotiator_id": {
+            "type": "string",
+            "description": "Id of the negotiator managing the tenancy."
+          },
+          "fee_notes": {
+            "type": "string",
+            "description": "Financial notes on the tenancy."
+          },
+          "meter_reading_gas": {
+            "type": "string",
+            "description": "Gas meter reading."
+          },
+          "meter_reading_electricity": {
+            "type": "string",
+            "description": "Electricity meter reading."
+          },
+          "meter_reading_water": {
+            "type": "string",
+            "description": "Water meter reading."
+          },
+          "changes": {
+            "type": "object",
+            "description": "Further fields to change, named as in the Reapit Foundations API (camelCase), e.g. `{\"nextCall\": \"2026-12-20\"}`. Fields named by their own parameter here win."
+          }
+        },
+        "required": [
+          "tenancy_id",
+          "etag"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/tenancies/{tenancy_id}",
+        "bodyMapping": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "endDateConfirmed": "$end_date_confirmed",
+          "status": "$status",
+          "negotiatorId": "$negotiator_id",
+          "feeNotes": "$fee_notes",
+          "meterReadingGas": "$meter_reading_gas",
+          "meterReadingElectricity": "$meter_reading_electricity",
+          "meterReadingWater": "$meter_reading_water",
+          "__merge": "$changes"
+        },
+        "headers": {
+          "If-Match": "$etag"
+        }
+      }
+    },
+    {
+      "name": "reapit_list_landlords",
+      "description": "Search landlords: id, active, officeId, solicitorId, the related contacts (name, e-mail, phone, address) and created or modified dates. Filter by name, address or e-mail of a related contact, office or active flag. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of a related contact to match."
+          },
+          "address": {
+            "type": "string",
+            "description": "Address of a related contact to match."
+          },
+          "email": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "E-mail address of a related contact."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only landlords of these offices."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these landlord ids."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Only active (true) or inactive (false) landlords."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only landlords whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only landlords whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only landlords whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only landlords whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appointments",
+                "documents",
+                "office",
+                "properties",
+                "solicitor",
+                "source"
+              ]
+            },
+            "description": "Related records to include in _embedded: appointments, documents, office, properties, solicitor, source. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/landlords/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "name": "$name",
+          "address": "$address",
+          "email": "$email",
+          "officeId": "$office_id",
+          "id": "$id",
+          "active": "$active",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_get_landlord",
+      "description": "Get one landlord: active flag, office, solicitor, source, the related contacts and companies (name, e-mail, phones, address), metadata and `_eTag`. Embed properties to see the landlord's properties.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "landlord_id": {
+            "type": "string",
+            "description": "Landlord id, from a property (landlordId) or reapit_list_landlords."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appointments",
+                "documents",
+                "office",
+                "properties",
+                "solicitor",
+                "source"
+              ]
+            },
+            "description": "Related records to include in _embedded: appointments, documents, office, properties, solicitor, source. Each embed counts as extra API usage; ask only for what you need."
+          }
+        },
+        "required": [
+          "landlord_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/landlords/{landlord_id}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_vendors",
+      "description": "Search vendors (sellers): id, propertyId, negotiatorId, lastCall and nextCall dates, selling reason, solicitor and the related contacts. Filter by name, address or e-mail of a related contact, negotiator, office or call dates. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of a related contact to match."
+          },
+          "address": {
+            "type": "string",
+            "description": "Address of a related contact to match."
+          },
+          "email": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "E-mail address of a related contact."
+          },
+          "negotiator_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only vendors of these negotiators."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only vendors of these offices."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these vendor ids."
+          },
+          "next_call_from": {
+            "type": "string",
+            "description": "Only vendors due a call on or after this date, ISO 8601."
+          },
+          "next_call_to": {
+            "type": "string",
+            "description": "Only vendors due a call on or before this date, ISO 8601."
+          },
+          "from_archive": {
+            "type": "boolean",
+            "description": "true to search archived vendors."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only vendors whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only vendors whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only vendors whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only vendors whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified, lastCall, nextCall); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "negotiator",
+                "offices",
+                "property",
+                "sellingReason",
+                "solicitor",
+                "source",
+                "type"
+              ]
+            },
+            "description": "Related records to include in _embedded: negotiator, offices, property, sellingReason, solicitor, source, type. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vendors/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "name": "$name",
+          "address": "$address",
+          "email": "$email",
+          "negotiatorId": "$negotiator_id",
+          "officeId": "$office_id",
+          "id": "$id",
+          "nextCallFrom": "$next_call_from",
+          "nextCallTo": "$next_call_to",
+          "fromArchive": "$from_archive",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_applicants",
+      "description": "Search applicants (buyers and tenants looking for a property): id, marketingMode (buying or renting), active, buying price range or renting rent range, bedrooms, property types, locationOptions, negotiatorIds, officeIds, lastCall and nextCall, related contacts. Filter by name, e-mail, phone, requirements, negotiator, office or call dates. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Applicant name to match."
+          },
+          "name_type": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "surname",
+                "initials",
+                "full",
+                "companyName"
+              ]
+            },
+            "description": "How name is matched; full name search when omitted (slower)."
+          },
+          "email_addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "E-mail address of the applicant."
+          },
+          "contact_detail": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Phone number or e-mail to match in any contact detail."
+          },
+          "marketing_mode": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "buying",
+                "renting"
+              ]
+            },
+            "description": "buying or renting."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Only active (true) or inactive (false) applicants."
+          },
+          "negotiator_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only applicants of these negotiators."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only applicants of these offices."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these applicant ids."
+          },
+          "price_from": {
+            "type": "integer",
+            "description": "Applicants whose maximum price is at least this.",
+            "minimum": 0
+          },
+          "price_to": {
+            "type": "integer",
+            "description": "Applicants whose minimum price is at most this.",
+            "minimum": 0
+          },
+          "rent_from": {
+            "type": "number",
+            "description": "Rent range lower bound, per rent_frequency."
+          },
+          "rent_to": {
+            "type": "number",
+            "description": "Rent range upper bound, per rent_frequency."
+          },
+          "rent_frequency": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "weekly",
+                "monthly",
+                "annually"
+              ]
+            },
+            "description": "Frequency of rent_from and rent_to. Default monthly."
+          },
+          "bedrooms_from": {
+            "type": "integer",
+            "description": "At least this many bedrooms wanted.",
+            "minimum": 0
+          },
+          "bedrooms_to": {
+            "type": "integer",
+            "description": "At most this many bedrooms wanted.",
+            "minimum": 0
+          },
+          "location_options": {
+            "type": "string",
+            "description": "Text contained in the applicant's location options (area or place name)."
+          },
+          "next_call_from": {
+            "type": "string",
+            "description": "Only applicants due a call on or after this date, ISO 8601."
+          },
+          "next_call_to": {
+            "type": "string",
+            "description": "Only applicants due a call on or before this date, ISO 8601."
+          },
+          "from_archive": {
+            "type": "boolean",
+            "description": "true to search archived applicants."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only applicants whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only applicants whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only applicants whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only applicants whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified, nextCall, lastCall); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appointments",
+                "areas",
+                "department",
+                "documents",
+                "negotiators",
+                "offers",
+                "offices",
+                "solicitor",
+                "source"
+              ]
+            },
+            "description": "Related records to include in _embedded: appointments, areas, department, documents, negotiators, offers, offices, solicitor, source. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/applicants/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "name": "$name",
+          "nameType": "$name_type",
+          "emailAddresses": "$email_addresses",
+          "contactDetail": "$contact_detail",
+          "marketingMode": "$marketing_mode",
+          "active": "$active",
+          "negotiatorId": "$negotiator_id",
+          "officeId": "$office_id",
+          "id": "$id",
+          "priceFrom": "$price_from",
+          "priceTo": "$price_to",
+          "rentFrom": "$rent_from",
+          "rentTo": "$rent_to",
+          "rentFrequency": "$rent_frequency",
+          "bedroomsFrom": "$bedrooms_from",
+          "bedroomsTo": "$bedrooms_to",
+          "locationOptions": "$location_options",
+          "nextCallFrom": "$next_call_from",
+          "nextCallTo": "$next_call_to",
+          "fromArchive": "$from_archive",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_get_applicant",
+      "description": "Get one applicant with the full requirements (buying or renting block, bedrooms, types, styles, locations, areas), status, selling position, call dates, related contacts, negotiators, offices and `_eTag` (needed by reapit_update_applicant).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "applicant_id": {
+            "type": "string",
+            "description": "Applicant id."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appointments",
+                "areas",
+                "department",
+                "documents",
+                "negotiators",
+                "offers",
+                "offices",
+                "solicitor",
+                "source"
+              ]
+            },
+            "description": "Related records to include in _embedded: appointments, areas, department, documents, negotiators, offers, offices, solicitor, source. Each embed counts as extra API usage; ask only for what you need."
+          }
+        },
+        "required": [
+          "applicant_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/applicants/{applicant_id}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_update_applicant",
+      "description": "Change an applicant: active flag, notes, call dates, bedroom range, status or any other Reapit applicant field via changes (e.g. the buying or renting block). Needs the current `_eTag` from reapit_get_applicant. Answers 204 with no body when saved.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "applicant_id": {
+            "type": "string",
+            "description": "Applicant id."
+          },
+          "etag": {
+            "type": "string",
+            "description": "The current `_eTag` of the record, exactly as the last GET returned it, including the double quotes (e.g. `\"0CC34A62ACD7EC1F9E2EEE3E9DE9C5D9\"`). Reapit answers 412 when the record changed since; read it again and retry."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Whether the applicant is actively looking."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Free-text requirements notes."
+          },
+          "last_call": {
+            "type": "string",
+            "description": "Date the applicant was last contacted, YYYY-MM-DD."
+          },
+          "next_call": {
+            "type": "string",
+            "description": "Date the applicant is next due a call, YYYY-MM-DD."
+          },
+          "bedrooms_min": {
+            "type": "integer",
+            "description": "Minimum bedrooms wanted.",
+            "minimum": 0
+          },
+          "bedrooms_max": {
+            "type": "integer",
+            "description": "Maximum bedrooms wanted.",
+            "minimum": 0
+          },
+          "status_id": {
+            "type": "string",
+            "description": "Applicant status id (reapit_list_configuration with applicantStatuses)."
+          },
+          "changes": {
+            "type": "object",
+            "description": "Further fields to change, named as in the Reapit Foundations API (camelCase), e.g. `{\"nextCall\": \"2026-12-20\"}`. Fields named by their own parameter here win."
+          }
+        },
+        "required": [
+          "applicant_id",
+          "etag"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/applicants/{applicant_id}",
+        "bodyMapping": {
+          "active": "$active",
+          "notes": "$notes",
+          "lastCall": "$last_call",
+          "nextCall": "$next_call",
+          "bedroomsMin": "$bedrooms_min",
+          "bedroomsMax": "$bedrooms_max",
+          "statusId": "$status_id",
+          "__merge": "$changes"
+        },
+        "headers": {
+          "If-Match": "$etag"
+        }
+      }
+    },
+    {
+      "name": "reapit_list_contacts",
+      "description": "Search contacts (people): id, title, forename, surname, e-mail, home, work and mobile phone, primaryAddress, marketingConsent, identityCheck, officeIds, negotiatorIds, active. Filter by name, e-mail, phone or e-mail in any contact detail, address, office, negotiator or ID check status. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Title, forename and/or surname to match."
+          },
+          "name_type": {
+            "type": "string",
+            "description": "How name is matched: surname or initials (faster); full name search when omitted.",
+            "enum": [
+              "surname",
+              "initials"
+            ]
+          },
+          "email": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "E-mail address."
+          },
+          "contact_detail": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Phone number or e-mail to match in any contact detail."
+          },
+          "address": {
+            "type": "string",
+            "description": "Primary address text to match."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only contacts of these offices."
+          },
+          "negotiator_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only contacts of these negotiators."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these contact ids."
+          },
+          "identity_check": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail",
+                "pending",
+                "warnings",
+                "unchecked"
+              ]
+            },
+            "description": "Only contacts with this ID check result."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Only active (true) or inactive (false) contacts."
+          },
+          "from_archive": {
+            "type": "boolean",
+            "description": "true to search archived contacts."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only contacts whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only contacts whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only contacts whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only contacts whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified, name, address); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "documents",
+                "identityChecks",
+                "negotiators",
+                "offices",
+                "relationships",
+                "source",
+                "landlordDetails"
+              ]
+            },
+            "description": "Related records to include in _embedded: documents, identityChecks, negotiators, offices, relationships, source, landlordDetails. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contacts/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "name": "$name",
+          "nameType": "$name_type",
+          "email": "$email",
+          "contactDetail": "$contact_detail",
+          "address": "$address",
+          "officeId": "$office_id",
+          "negotiatorId": "$negotiator_id",
+          "id": "$id",
+          "identityCheck": "$identity_check",
+          "active": "$active",
+          "fromArchive": "$from_archive",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_get_contact",
+      "description": "Get one contact: name, date of birth, e-mail, phone numbers, primary, secondary and work addresses, marketing consent and communication preferences, ID check status, offices, negotiators and `_eTag`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "string",
+            "description": "Contact id."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "documents",
+                "identityChecks",
+                "negotiators",
+                "offices",
+                "relationships",
+                "source",
+                "landlordDetails"
+              ]
+            },
+            "description": "Related records to include in _embedded: documents, identityChecks, negotiators, offices, relationships, source, landlordDetails. Each embed counts as extra API usage; ask only for what you need."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contacts/{contact_id}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_contact_relationships",
+      "description": "List the roles of a contact across Reapit: each relationship names the associatedType (applicant, landlord, tenancy, vendor, offer and others) and associatedId, so you can see whether a person is a tenant, landlord, applicant or vendor.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "string",
+            "description": "Contact id."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "include_archived": {
+            "type": "boolean",
+            "description": "true to include archived roles. Default false."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contacts/{contact_id}/relationships",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "includeArchived": "$include_archived"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_negotiators",
+      "description": "List negotiators (agency staff users): id (the short code used everywhere, e.g. JAS), name, jobTitle, officeId, email, phone numbers, active. Filter by name, e-mail, office or active flag. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Negotiator name to match."
+          },
+          "email": {
+            "type": "string",
+            "description": "Negotiator e-mail address."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only negotiators of these offices."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these negotiator ids."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Only active (true) or inactive (false) negotiators."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (name, officeId); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "office"
+              ]
+            },
+            "description": "Related records to include in _embedded: office. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/negotiators/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "name": "$name",
+          "email": "$email",
+          "officeId": "$office_id",
+          "id": "$id",
+          "active": "$active",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_get_negotiator",
+      "description": "Get one negotiator: name, job title, office, e-mail, work and mobile phone, active flag, diary settings and metadata.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "negotiator_id": {
+            "type": "string",
+            "description": "Negotiator id, e.g. JAS."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "office"
+              ]
+            },
+            "description": "Related records to include in _embedded: office. Each embed counts as extra API usage; ask only for what you need."
+          }
+        },
+        "required": [
+          "negotiator_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/negotiators/{negotiator_id}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_offices",
+      "description": "List the agency's offices (branches): id, name, address, manager, work phone, e-mail, region, active. Office ids filter most other lists. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Office name to match."
+          },
+          "address": {
+            "type": "string",
+            "description": "Office address text to match."
+          },
+          "region": {
+            "type": "string",
+            "description": "Region to match."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these office ids."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Only active (true) or inactive (false) offices."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified, name, address); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "negotiators"
+              ]
+            },
+            "description": "Related records to include in _embedded: negotiators. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/offices/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "name": "$name",
+          "address": "$address",
+          "region": "$region",
+          "id": "$id",
+          "active": "$active",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_areas",
+      "description": "List the agency's marketing areas (locations applicants search in and properties belong to): id, name, active, type, area or polygon, departmentIds, officeIds. Filter by name, office, department or active flag. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Area name to match."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only areas of these offices."
+          },
+          "department_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only areas of these departments."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these area ids."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Only active (true) or inactive (false) areas."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified, name); prefix with - for descending, e.g. -modified."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/areas/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "name": "$name",
+          "officeId": "$office_id",
+          "departmentId": "$department_id",
+          "id": "$id",
+          "active": "$active",
+          "sortBy": "$sort_by"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_appointments",
+      "description": "List diary appointments (viewings, valuations, inspections, meetings): id, start, end, typeId, description, propertyId, organiserId, negotiatorIds, officeIds, attendee (type and id), cancelled, confirmed, followUp. Filter by time window, type, negotiator, office, property or attendee. Recurring appointments are expanded when start and end are both given. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "start": {
+            "type": "string",
+            "description": "Only appointments starting on or after this time, ISO 8601 with time zone, e.g. 2026-12-14T00:00:00Z."
+          },
+          "end": {
+            "type": "string",
+            "description": "Only appointments ending on or before this time, ISO 8601."
+          },
+          "type_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these appointment types (reapit_list_configuration with appointmentTypes)."
+          },
+          "negotiator_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only appointments of these negotiators."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only appointments of these offices."
+          },
+          "property_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only appointments at these properties."
+          },
+          "attendee_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only appointments with these attendees (applicant, contact, landlord or tenancy id)."
+          },
+          "attendee_type": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "applicant",
+                "contact",
+                "landlord",
+                "tenancy"
+              ]
+            },
+            "description": "Type of the attendee."
+          },
+          "include_cancelled": {
+            "type": "boolean",
+            "description": "true to include cancelled appointments."
+          },
+          "include_unconfirmed": {
+            "type": "boolean",
+            "description": "true to include unconfirmed appointments."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these appointment ids."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only appointments whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only appointments whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only appointments whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only appointments whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (start, created, typeId); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "negotiators",
+                "offices",
+                "organiser",
+                "property",
+                "type"
+              ]
+            },
+            "description": "Related records to include in _embedded: negotiators, offices, organiser, property, type. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/appointments/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "start": "$start",
+          "end": "$end",
+          "typeId": "$type_id",
+          "negotiatorId": "$negotiator_id",
+          "officeId": "$office_id",
+          "propertyId": "$property_id",
+          "attendeeId": "$attendee_id",
+          "attendeeType": "$attendee_type",
+          "includeCancelled": "$include_cancelled",
+          "includeUnconfirmed": "$include_unconfirmed",
+          "id": "$id",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_get_appointment",
+      "description": "Get one appointment: start and end, type, description, property, organiser, negotiators, offices, attendee with their contacts, confirmation and cancellation flags, follow-up and recurrence.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "appointment_id": {
+            "type": "string",
+            "description": "Appointment id."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "negotiators",
+                "offices",
+                "organiser",
+                "property",
+                "type"
+              ]
+            },
+            "description": "Related records to include in _embedded: negotiators, offices, organiser, property, type. Each embed counts as extra API usage; ask only for what you need."
+          }
+        },
+        "required": [
+          "appointment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/appointments/{appointment_id}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_tasks",
+      "description": "List tasks and messages: id, typeId, text, activates (due date), completed, senderId, recipientId and recipientType (negotiator or office), linked propertyId, landlordId, tenancyId, applicantId or contactId. Filter by recipient, sender, linked record, type, completion, text or date windows. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "recipient_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks sent to these negotiators or offices."
+          },
+          "sender_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks sent by these negotiators."
+          },
+          "property_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks linked to these properties."
+          },
+          "landlord_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks linked to these landlords."
+          },
+          "tenancy_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks linked to these tenancies."
+          },
+          "applicant_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks linked to these applicants."
+          },
+          "contact_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks linked to these contacts."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only tasks of these offices."
+          },
+          "type_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these task types (reapit_list_configuration with taskTypes)."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these task ids."
+          },
+          "is_complete": {
+            "type": "boolean",
+            "description": "true for completed tasks, false for open ones."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text the task contains."
+          },
+          "activates_from": {
+            "type": "string",
+            "description": "Only tasks becoming active on or after this time, ISO 8601."
+          },
+          "activates_to": {
+            "type": "string",
+            "description": "Only tasks becoming active on or before this time, ISO 8601."
+          },
+          "completed_from": {
+            "type": "string",
+            "description": "Only tasks completed on or after this time, ISO 8601."
+          },
+          "completed_to": {
+            "type": "string",
+            "description": "Only tasks completed on or before this time, ISO 8601."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only tasks whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only tasks whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only tasks whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only tasks whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified, typeId, activates, senderId); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "applicant",
+                "contact",
+                "landlord",
+                "property",
+                "tenancy",
+                "type"
+              ]
+            },
+            "description": "Related records to include in _embedded: applicant, contact, landlord, property, tenancy, type. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tasks/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "recipientId": "$recipient_id",
+          "senderId": "$sender_id",
+          "propertyId": "$property_id",
+          "landlordId": "$landlord_id",
+          "tenancyId": "$tenancy_id",
+          "applicantId": "$applicant_id",
+          "contactId": "$contact_id",
+          "officeId": "$office_id",
+          "typeId": "$type_id",
+          "id": "$id",
+          "isComplete": "$is_complete",
+          "text": "$text",
+          "activatesFrom": "$activates_from",
+          "activatesTo": "$activates_to",
+          "completedFrom": "$completed_from",
+          "completedTo": "$completed_to",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_get_task",
+      "description": "Get one task: text, type, activates and completed dates, sender, recipient, linked records and `_eTag` (needed by reapit_update_task).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "Task id."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "applicant",
+                "contact",
+                "landlord",
+                "property",
+                "tenancy",
+                "type"
+              ]
+            },
+            "description": "Related records to include in _embedded: applicant, contact, landlord, property, tenancy, type. Each embed counts as extra API usage; ask only for what you need."
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tasks/{task_id}",
+        "queryParams": {
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_create_task",
+      "description": "Create a task or message in Reapit for a negotiator or an office, optionally linked to a property, landlord, tenancy, applicant or contact. Answers 201 with no body; the new task's address is in `_headers.location` (the id is its last part).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sender_id": {
+            "type": "string",
+            "description": "Negotiator id of the sender (reapit_list_negotiators)."
+          },
+          "recipient_id": {
+            "type": "string",
+            "description": "Negotiator id or office id the task is sent to."
+          },
+          "recipient_type": {
+            "type": "string",
+            "description": "negotiator or office.",
+            "enum": [
+              "negotiator",
+              "office"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "Text of the task or message."
+          },
+          "type_id": {
+            "type": "string",
+            "description": "Task type id (reapit_list_configuration with taskTypes). With a type, activates is required."
+          },
+          "activates": {
+            "type": "string",
+            "description": "Date the task becomes active (due), YYYY-MM-DD."
+          },
+          "completed": {
+            "type": "string",
+            "description": "Date the task was completed, YYYY-MM-DD. Set it to close the task."
+          },
+          "property_id": {
+            "type": "string",
+            "description": "Property the task is about."
+          },
+          "landlord_id": {
+            "type": "string",
+            "description": "Landlord the task is about."
+          },
+          "tenancy_id": {
+            "type": "string",
+            "description": "Tenancy the task is about."
+          },
+          "applicant_id": {
+            "type": "string",
+            "description": "Applicant the task is about."
+          },
+          "contact_id": {
+            "type": "string",
+            "description": "Contact the task is about."
+          }
+        },
+        "required": [
+          "sender_id",
+          "recipient_id",
+          "recipient_type",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/tasks/",
+        "bodyMapping": {
+          "text": "$text",
+          "typeId": "$type_id",
+          "activates": "$activates",
+          "completed": "$completed",
+          "senderId": "$sender_id",
+          "recipientId": "$recipient_id",
+          "recipientType": "$recipient_type",
+          "propertyId": "$property_id",
+          "landlordId": "$landlord_id",
+          "tenancyId": "$tenancy_id",
+          "applicantId": "$applicant_id",
+          "contactId": "$contact_id"
+        },
+        "exposeHeaders": [
+          "location"
+        ]
+      }
+    },
+    {
+      "name": "reapit_update_task",
+      "description": "Change a task: text, due date, type, recipient, links, or mark it done by setting completed. Needs the current `_eTag` from reapit_get_task. Answers 204 with no body when saved.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "Task id."
+          },
+          "etag": {
+            "type": "string",
+            "description": "The current `_eTag` of the record, exactly as the last GET returned it, including the double quotes (e.g. `\"0CC34A62ACD7EC1F9E2EEE3E9DE9C5D9\"`). Reapit answers 412 when the record changed since; read it again and retry."
+          },
+          "sender_id": {
+            "type": "string",
+            "description": "Negotiator id of the sender."
+          },
+          "recipient_id": {
+            "type": "string",
+            "description": "Negotiator id or office id the task is sent to."
+          },
+          "recipient_type": {
+            "type": "string",
+            "description": "negotiator or office.",
+            "enum": [
+              "negotiator",
+              "office"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "Text of the task or message."
+          },
+          "type_id": {
+            "type": "string",
+            "description": "Task type id (reapit_list_configuration with taskTypes). With a type, activates is required."
+          },
+          "activates": {
+            "type": "string",
+            "description": "Date the task becomes active (due), YYYY-MM-DD."
+          },
+          "completed": {
+            "type": "string",
+            "description": "Date the task was completed, YYYY-MM-DD. Set it to close the task."
+          },
+          "property_id": {
+            "type": "string",
+            "description": "Property the task is about."
+          },
+          "landlord_id": {
+            "type": "string",
+            "description": "Landlord the task is about."
+          },
+          "tenancy_id": {
+            "type": "string",
+            "description": "Tenancy the task is about."
+          },
+          "applicant_id": {
+            "type": "string",
+            "description": "Applicant the task is about."
+          },
+          "contact_id": {
+            "type": "string",
+            "description": "Contact the task is about."
+          },
+          "changes": {
+            "type": "object",
+            "description": "Further fields to change, named as in the Reapit Foundations API (camelCase). Fields named by their own parameter here win."
+          }
+        },
+        "required": [
+          "task_id",
+          "etag"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/tasks/{task_id}",
+        "bodyMapping": {
+          "text": "$text",
+          "typeId": "$type_id",
+          "activates": "$activates",
+          "completed": "$completed",
+          "senderId": "$sender_id",
+          "recipientId": "$recipient_id",
+          "recipientType": "$recipient_type",
+          "propertyId": "$property_id",
+          "landlordId": "$landlord_id",
+          "tenancyId": "$tenancy_id",
+          "applicantId": "$applicant_id",
+          "contactId": "$contact_id",
+          "__merge": "$changes"
+        },
+        "headers": {
+          "If-Match": "$etag"
+        }
+      }
+    },
+    {
+      "name": "reapit_list_journal_entries",
+      "description": "List journal entries, the timestamped history log of a record (calls, notes, status changes): created, typeId, description, propertyId, associatedType, associatedId, negotiatorId. Filter by the record (associated_type plus associated_id, or property_id), type, negotiator or date. Tenancy and works order entries are returned only when associated_type is set. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "associated_type": {
+            "type": "string",
+            "description": "Kind of record the entries belong to. Required to read tenancy or worksOrder entries.",
+            "enum": [
+              "applicant",
+              "contact",
+              "company",
+              "enquiry",
+              "landlord",
+              "tenancy",
+              "worksOrder"
+            ]
+          },
+          "associated_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of those records."
+          },
+          "property_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only entries linked to these properties."
+          },
+          "negotiator_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only entries recorded by these negotiators."
+          },
+          "type_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these journal entry types (reapit_list_configuration with journalEntryTypes), e.g. MI."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only entries created after this time, ISO 8601."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only entries created on or before this time, ISO 8601."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, typeId); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "property",
+                "negotiator",
+                "type"
+              ]
+            },
+            "description": "Related records to include in _embedded: property, negotiator, type. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/journalEntries/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "associatedType": "$associated_type",
+          "associatedId": "$associated_id",
+          "propertyId": "$property_id",
+          "negotiatorId": "$negotiator_id",
+          "typeId": "$type_id",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_create_journal_entry",
+      "description": "Add a journal entry (a note in a record's history log) to a property and/or another record, e.g. a call summary on an applicant or a note on a tenancy. Give property_id, or associated_type with associated_id, or both. Answers 201 with no body.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Text of the journal entry."
+          },
+          "property_id": {
+            "type": "string",
+            "description": "Property the entry belongs to. Required when associated_id is not given."
+          },
+          "associated_type": {
+            "type": "string",
+            "description": "Kind of record the entry is raised against. Required with associated_id.",
+            "enum": [
+              "applicant",
+              "contact",
+              "company",
+              "enquiry",
+              "landlord",
+              "tenancy",
+              "worksOrder"
+            ]
+          },
+          "associated_id": {
+            "type": "string",
+            "description": "Id of that record. Required when property_id is not given."
+          },
+          "type_id": {
+            "type": "string",
+            "description": "Journal entry type id (reapit_list_configuration with journalEntryTypes). Default MI (miscellaneous); WO is required for worksOrder."
+          },
+          "negotiator_id": {
+            "type": "string",
+            "description": "Negotiator recording the entry."
+          }
+        },
+        "required": [
+          "description"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/journalEntries/",
+        "bodyMapping": {
+          "description": "$description",
+          "propertyId": "$property_id",
+          "associatedType": "$associated_type",
+          "associatedId": "$associated_id",
+          "typeId": "$type_id",
+          "negotiatorId": "$negotiator_id"
+        },
+        "exposeHeaders": [
+          "location"
+        ]
+      }
+    },
+    {
+      "name": "reapit_list_enquiries",
+      "description": "List enquiries from prospective buyers, tenants, vendors and landlords (web leads and portal enquiries): id, enquiryType, status, title, forename, surname, e-mail, phones, message, propertyIds, officeId, negotiatorId, source, created. Filter by type, status, office or dates. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "enquiry_type": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "salesApplicant",
+                "lettingsApplicant",
+                "salesProperty",
+                "lettingsProperty"
+              ]
+            },
+            "description": "Kind of enquiry."
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "added",
+                "rejected",
+                "alreadyExists",
+                "duplicateEntry",
+                "spam"
+              ]
+            },
+            "description": "Processing status."
+          },
+          "office_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only enquiries for these offices."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only enquiries whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only enquiries whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only enquiries whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only enquiries whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified); prefix with - for descending, e.g. -modified."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/enquiries/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "enquiryType": "$enquiry_type",
+          "status": "$status",
+          "officeId": "$office_id",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_documents",
+      "description": "List documents stored against records (tenancy agreements, certificates, ID documents, letters): id, associatedType, associatedId, typeId, name, isPrivate, created. Filter by the record (associated_type and associated_id), document type or dates. Returns metadata, not the file. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "associated_type": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "appliance",
+                "applicant",
+                "bankStatement",
+                "batch",
+                "certificate",
+                "contact",
+                "depositCertificate",
+                "estate",
+                "estateUnit",
+                "idCheck",
+                "keySet",
+                "landlord",
+                "nominalTransaction",
+                "property",
+                "rentInsurance",
+                "rentReviewEvidence",
+                "tenancy",
+                "tenancyCheck",
+                "tenancyRenewal",
+                "worksOrder"
+              ]
+            },
+            "description": "Kind of record."
+          },
+          "associated_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of those records."
+          },
+          "type_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these document types (reapit_list_configuration with documentTypes)."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these document ids."
+          },
+          "include_role_documents": {
+            "type": "boolean",
+            "description": "With a single contact id, also return the documents of that contact's roles."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only documents whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only documents whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only documents whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only documents whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "documentType"
+              ]
+            },
+            "description": "Related records to include in _embedded: documentType. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/documents/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "associatedType": "$associated_type",
+          "associatedId": "$associated_id",
+          "typeId": "$type_id",
+          "id": "$id",
+          "includeRoleDocuments": "$include_role_documents",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_offers",
+      "description": "List offers made by applicants on properties for sale: id, applicantId, propertyId, negotiatorId, date, amount, status, inclusions, exclusions, conditions, related contacts. Filter by property, applicant, status, amount or date. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 25; use 100 for bulk reads (every page is one billed call).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to return, starting at 1. The answer carries pageNumber, totalPageCount and totalCount.",
+            "minimum": 1
+          },
+          "property_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only offers on these properties."
+          },
+          "applicant_id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only offers by these applicants."
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "withdrawn",
+                "rejected",
+                "accepted",
+                "noteOfInterest",
+                "noteOfInterestWithdrawn",
+                "reserved",
+                "reservationWithdrawn",
+                "reservationHolding"
+              ]
+            },
+            "description": "Offer status."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of a related contact to match."
+          },
+          "amount_from": {
+            "type": "number",
+            "description": "Minimum offer amount."
+          },
+          "amount_to": {
+            "type": "number",
+            "description": "Maximum offer amount."
+          },
+          "date_from": {
+            "type": "string",
+            "description": "Only offers dated on or after this date, YYYY-MM-DD."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Only offers dated on or before this date, YYYY-MM-DD."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these offer ids."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only offers whose created date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only offers whose created date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_from": {
+            "type": "string",
+            "description": "Only offers whose modified date is on or after this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "modified_to": {
+            "type": "string",
+            "description": "Only offers whose modified date is on or before this time, ISO 8601, e.g. 2026-11-01T00:00:00Z."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort field (created, modified, propertyId, applicantId, status, amount); prefix with - for descending, e.g. -modified."
+          },
+          "embed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "applicant",
+                "conveyancing",
+                "property",
+                "negotiator"
+              ]
+            },
+            "description": "Related records to include in _embedded: applicant, conveyancing, property, negotiator. Each embed counts as extra API usage; ask only for what you need."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/offers/",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageNumber": "$page_number",
+          "propertyId": "$property_id",
+          "applicantId": "$applicant_id",
+          "status": "$status",
+          "name": "$name",
+          "amountFrom": "$amount_from",
+          "amountTo": "$amount_to",
+          "dateFrom": "$date_from",
+          "dateTo": "$date_to",
+          "id": "$id",
+          "createdFrom": "$created_from",
+          "createdTo": "$created_to",
+          "modifiedFrom": "$modified_from",
+          "modifiedTo": "$modified_to",
+          "sortBy": "$sort_by",
+          "embed": "$embed"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reapit_list_configuration",
+      "description": "List the agency's configured values of one kind, to turn type ids into names or pick a valid id: task types, appointment types, journal entry types, document types, certificate types, applicant statuses, board statuses, tenancy types and legal statuses, check types, positions, reasons and more. Each item has id and value (the name).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Which list to read.",
+            "enum": [
+              "taskTypes",
+              "appointmentTypes",
+              "journalEntryTypes",
+              "documentTypes",
+              "certificateTypes",
+              "applicantStatuses",
+              "boardStatuses",
+              "tenancyTypes",
+              "tenancyLegalStatuses",
+              "tenancyFinishedReasons",
+              "preTenancyCheckTypes",
+              "vendorTypes",
+              "sellingReasons",
+              "buyingPositions",
+              "rentingPositions",
+              "keyTypes",
+              "worksOrderTypes",
+              "propertyServiceTypes",
+              "identityDocumentTypes",
+              "contactCategories",
+              "followUpResponses"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/configuration/{kind}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

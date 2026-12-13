@@ -132,6 +132,73 @@ describe('followDownload', () => {
   }, 30_000);
 });
 
+describe('followDownload with source "body"', () => {
+  const bodyConfig: DownloadFollowConfig = {
+    source: 'body',
+    format: 'tsv',
+    offset: '$offset',
+    limit: '$limit',
+    columns: '$columns',
+    filterColumn: '$filterColumn',
+    filterValue: '$filterValue',
+  };
+  /** A file as the REST engine hands it over (binary-response.util). */
+  const binary = (buf: Buffer, contentType = 'application/octet-stream') => ({
+    __amcpBinary: 1,
+    contentType,
+    bytes: buf.length,
+    base64: buf.toString('base64'),
+  });
+
+  it('gunzips a gzipped TSV response body and pages its rows, without fetching anything', async () => {
+    const fetch = fakeFetch(Buffer.from('unused'));
+    const out = await followDownload(binary(gzipSync(Buffer.from(TSV))), bodyConfig, { offset: 1, limit: 1 }, fetch as any);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(out).toMatchObject({
+      format: 'tsv',
+      columns: ['sku', 'asin', 'price', 'quantity'],
+      totalRows: 3,
+      offset: 1,
+      returned: 1,
+      nextOffset: 2,
+      rows: [{ sku: 'A-2', asin: 'B002', price: '19.99', quantity: '0' }],
+    });
+  });
+
+  it('filters and picks columns like a followed link', async () => {
+    const out = await followDownload(
+      binary(gzipSync(Buffer.from(TSV))),
+      bodyConfig,
+      { filterColumn: 'sku', filterValue: 'a-3', columns: 'sku,price' },
+    );
+    expect(out.rows).toEqual([{ sku: 'A-3', price: '5.00' }]);
+  });
+
+  it('reads a body that is not gzipped: a text string, or bytes', async () => {
+    // A TSV body arrives as text when it was not compressed (or the HTTP
+    // layer already inflated it).
+    expect(await followDownload(TSV, bodyConfig, {})).toMatchObject({ totalRows: 3 });
+    expect(await followDownload(binary(Buffer.from(TSV)), bodyConfig, {})).toMatchObject({ totalRows: 3 });
+  });
+
+  it('returns a parsed JSON answer as data', async () => {
+    expect(await followDownload({ a: 1 }, bodyConfig, {})).toEqual({ format: 'json', data: { a: 1 } });
+  });
+
+  it('refuses an empty body and invalid gzip', async () => {
+    await expect(followDownload(undefined, bodyConfig, {})).rejects.toThrow(/empty body/);
+    const broken = Buffer.concat([Buffer.from([0x1f, 0x8b, 0x08]), Buffer.from('not really gzip')]);
+    await expect(followDownload(binary(broken), bodyConfig, {})).rejects.toThrow(/not valid gzip/);
+  });
+
+  it('caps the size before and after decompression', async () => {
+    const tooBig = binary(Buffer.alloc(26 * 1024 * 1024, 0x41));
+    await expect(followDownload(tooBig, bodyConfig, {})).rejects.toThrow(/larger than 25 MB/);
+    const bomb = binary(gzipSync(Buffer.alloc(40 * 1024 * 1024, 0x41)));
+    await expect(followDownload(bomb, bodyConfig, {})).rejects.toThrow(/larger than 32 MB/);
+  }, 30_000);
+});
+
 describe('download helpers', () => {
   it('matches hosts and their subdomains only', () => {
     expect(hostAllowed('tortuga-prod-eu.s3-eu-west-1.amazonaws.com', ['amazonaws.com'])).toBe(true);
@@ -155,5 +222,10 @@ describe('download helpers', () => {
     expect(validateDownloadConfig(config)).toBeNull();
     expect(validateDownloadConfig({ urlField: 'url' })).toMatch(/allowedHosts/);
     expect(validateDownloadConfig({ urlField: 'url', allowedHosts: ['a'], format: 'xml' })).toMatch(/format/);
+    // A body source has no link to check.
+    expect(validateDownloadConfig({ source: 'body' })).toBeNull();
+    expect(validateDownloadConfig({ source: 'body', format: 'xml' })).toMatch(/format/);
+    expect(validateDownloadConfig({ source: 'file' })).toMatch(/source/);
+    expect(validateDownloadConfig({ source: 'link' })).toMatch(/urlField/);
   });
 });
