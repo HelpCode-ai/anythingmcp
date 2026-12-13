@@ -2,11 +2,12 @@
   "slug": "height",
   "name": "Height",
   "description": "Drive Height (modern AI-native project management) from any AI agent: tasks, lists, fields, users, activities. 9 tools, API-key Bearer auth.",
-  "instructions": "This connector uses the Height API v1 (height.app/api/docs).\n\n**Setup**:\n1. Sign in to Height → top-right avatar → **Settings → API & webhooks → Generate API key**.\n2. Set `HEIGHT_API_KEY`.\n\n**Authentication**: `Authorization: api-key ${HEIGHT_API_KEY}` (literal `api-key ` prefix, NOT `Bearer`).\n\n**Tasks** are the primary object. Each task has status, name, description, assignees, dueDate, listIds[], fields (custom), parentTaskId (for subtasks).\n\n**Lists**: how tasks are organized (similar to ClickUp lists or Linear projects). A task can belong to multiple lists.\n\n**Custom fields**: defined at the workspace level. Reference via fields object {fieldId: value}.\n\n**Pagination**: cursor-based via `?cursor=...`.\n\n**Out of scope here**: chat, video huddles, integrations management.",
+  "instructions": "> **Status (Dec 2026): Height has shut down, connector unlisted.**\n> height.app and api.height.app no longer complete a TLS handshake from any network, so every call fails before it reaches an API. The connector stays installable for existing setups but is hidden from the catalog.\n\nThis connector uses the Height API v1 (height.app/api/docs).\n\n**Setup**:\n1. Sign in to Height → top-right avatar → **Settings → API & webhooks → Generate API key**.\n2. Set `HEIGHT_API_KEY`.\n\n**Authentication**: `Authorization: api-key ${HEIGHT_API_KEY}` (literal `api-key ` prefix, NOT `Bearer`).\n\n**Tasks** are the primary object. Each task has status, name, description, assignees, dueDate, listIds[], fields (custom), parentTaskId (for subtasks).\n\n**Lists**: how tasks are organized (similar to ClickUp lists or Linear projects). A task can belong to multiple lists.\n\n**Custom fields**: defined at the workspace level. Reference via fields object {fieldId: value}.\n\n**Pagination**: cursor-based via `?cursor=...`.\n\n**Out of scope here**: chat, video huddles, integrations management.",
   "region": "intl",
   "category": "project-management",
   "icon": "height",
   "docsUrl": "https://height.app/api/docs",
+  "unlisted": true,
   "requiredEnvVars": ["HEIGHT_API_KEY"],
   "connector": {
     "name": "Height API",
