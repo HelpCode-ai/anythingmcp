@@ -533,6 +533,12 @@ export class RestEngine {
                 : '') +
               (settings.length
                 ? ` The connector setting${settings.length > 1 ? 's' : ''} ${settings.map((s) => `\`${s}\``).join(', ')} ${settings.length > 1 ? 'have' : 'has'} no value: fill ${settings.length > 1 ? 'them' : 'it'} in on the connector page.`
+                : '') +
+              // A markup body sent without the XML encoding is parsed as
+              // JSON and fails on its first character. Only the shape of the
+              // template is checked; nothing from it is repeated.
+              (template.trimStart().startsWith('<')
+                ? ' The body template looks like XML: set the tool\'s bodyEncoding to "xml" to send it as XML.'
                 : '');
             throw new Error(
               `bodyTemplate produced invalid JSON after interpolation (${jsonParseErrorKind(e)}).${hint}`,
