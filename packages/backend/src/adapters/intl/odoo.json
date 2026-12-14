@@ -109,6 +109,9 @@
           "offset": "$offset",
           "order": "$order"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -148,6 +151,9 @@
           "ids": "$ids",
           "fields": "$fields"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -179,6 +185,9 @@
         "bodyMapping": {
           "domain": "$domain"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -209,6 +218,9 @@
         "bodyMapping": {
           "attributes": "$attributes"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -252,6 +264,9 @@
           "offset": "$offset",
           "order": "name asc"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -296,6 +311,9 @@
           "offset": "$offset",
           "order": "date_order desc"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -343,6 +361,9 @@
           "offset": "$offset",
           "order": "invoice_date desc"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -386,6 +407,9 @@
           "offset": "$offset",
           "order": "default_code asc"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
