@@ -39,6 +39,7 @@ export const SECRET_GUARDED_TYPES: ReadonlySet<string> = new Set([
   'REST',
   'SOAP',
   'GRAPHQL',
+  'GRPC',
   'MCP',
   'ODATA',
 ]);

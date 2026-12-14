@@ -1253,6 +1253,29 @@
     "assigning": "Assigning...",
     "assign": "Assign to MCP Server"
   },
+  "grpc": {
+    "endpoint": "gRPC server URL (HTTPS only, no path)",
+    "source": "Import gRPC methods",
+    "reflection": "Server reflection",
+    "file": "Upload a .proto file",
+    "later": "Import later",
+    "chooseFile": "Choose a .proto file (up to 1 MiB)",
+    "fileError": "Choose a non-empty .proto file of up to 1 MiB.",
+    "unary": "Each unary RPC becomes one tool. Streaming methods are skipped.",
+    "tls": "TLS certificates (PEM)",
+    "tlsHint": "For a private CA, paste its certificate. For mutual TLS, also supply the client certificate and its private key.",
+    "replace": "Leave all fields blank to keep the stored certificates. To replace them, enter the complete set.",
+    "remove": "Remove stored certificates and private key",
+    "ca": "CA certificate",
+    "cert": "Client certificate",
+    "key": "Client private key",
+    "pairError": "Enter the client certificate and private key together.",
+    "metadata": "gRPC metadata",
+    "metadataHint": "Text headers are sent with each call. Use variables such as {variable} for secrets.",
+    "overrideHint": "These headers override connector metadata for this method. Use {variable} for secrets.",
+    "requestSchema": "Request schema",
+    "schema": "Reimport the service definition to change the RPC or its request fields."
+  },
   "connectorNew": {
     "back": "Connectors",
     "title": "New connector",
@@ -1274,6 +1297,10 @@
       "GRAPHQL": {
         "name": "GraphQL",
         "description": "Connect to GraphQL APIs with schema introspection."
+      },
+      "GRPC": {
+        "name": "gRPC",
+        "description": "Import unary RPCs from a .proto file or by server reflection over TLS."
       },
       "ODATA": {
         "name": "OData",

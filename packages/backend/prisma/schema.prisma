@@ -456,6 +456,7 @@ enum ConnectorType {
   ODATA
   EMAIL
   FILE_SEARCH
+  GRPC
 }
 
 enum AuthType {

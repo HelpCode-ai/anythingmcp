@@ -122,6 +122,10 @@ export function validateBaseUrl(
     return `"${url.protocol}" is not a supported scheme — the base URL must start with https:// (or http:// for a local service).`;
   }
 
+  if (opts.type === 'GRPC' && !isGrpcOrigin(url)) {
+    return 'Use an HTTPS origin for gRPC, e.g. https://orders.example.com:50051. The method path comes from the service definition.';
+  }
+
   if (opts.requirePublicHost && !looksLikeAHost(url.hostname)) {
     return `"${truncate(
       url.hostname,
@@ -129,6 +133,11 @@ export function validateBaseUrl(
   }
 
   return null;
+}
+
+/** A gRPC channel takes an authority. The RPC supplies the entire path. */
+export function isGrpcOrigin(url: URL): boolean {
+  return url.protocol === 'https:' && url.port !== '0' && url.href === url.origin + '/';
 }
 
 /**

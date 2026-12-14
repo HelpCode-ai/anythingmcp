@@ -100,6 +100,15 @@ export interface SoapEndpointMapping {
   soapVersion?: '1.1' | '1.2';
 }
 
+export interface GrpcEndpointMapping {
+  method: string;
+  path: string; // /fully.qualified.Service/Method
+  grpc?: unknown; // validated by grpcCodec before use
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  maxResponseBytes?: number;
+}
+
 export interface DatabaseEndpointMapping {
   method:
     | 'query'
@@ -121,6 +130,7 @@ export interface McpEndpointMapping {
 export type AnyEndpointMapping =
   | RestEndpointMapping
   | GraphqlEndpointMapping
+  | GrpcEndpointMapping
   | SoapEndpointMapping
   | DatabaseEndpointMapping
   | McpEndpointMapping;
@@ -154,4 +164,5 @@ export interface ConnectorEngineConfig {
   headers?: Record<string, string>;
   connectorId?: string;
   specUrl?: string;
+  logSecrets?: readonly string[];
 }

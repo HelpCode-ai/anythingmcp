@@ -97,6 +97,7 @@ describe('ConnectorsService.repairBaseUrlSecrets', () => {
   /** Never written: clean, references, the left-out heuristic, another type. */
   const UNTOUCHED: Array<() => Row> = [
     () => make({ id: 'c-clean', name: 'Clean', type: 'REST', baseUrl: 'https://api.example.com/v1' }),
+    () => make({ id: 'c-grpc', name: 'Orders', type: 'GRPC', baseUrl: 'https://orders.example.com:50051' }),
     () =>
       make({
         id: 'c-ref',
@@ -160,7 +161,7 @@ describe('ConnectorsService.repairBaseUrlSecrets', () => {
     await service.repairBaseUrlSecrets();
 
     expect(prisma.connector.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.connector.findMany.mock.calls[0][0].where.type.in.sort()).toEqual(['GRAPHQL', 'MCP', 'ODATA', 'REST', 'SOAP']);
+    expect(prisma.connector.findMany.mock.calls[0][0].where.type.in.sort()).toEqual(['GRAPHQL', 'GRPC', 'MCP', 'ODATA', 'REST', 'SOAP']);
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect([...prisma.$queryRaw.mock.calls[0][1]].sort()).toEqual(['c-bitrix', 'c-mcp', 'c-odata', 'c-reuse', 'c-slack']);
   });
