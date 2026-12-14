@@ -887,6 +887,33 @@ export function errorWhenProblems(value) {
 }
 
 /**
+ * Problems with `connector.config.healthcheckOkWhen`, the error answers of
+ * the test path that still prove the credentials work. Mirrors
+ * describeHealthcheckOkWhenProblems in packages/backend/src/connectors/healthcheck-ok.util.ts.
+ */
+export function healthcheckOkWhenProblems(connector) {
+  const value = connector?.config?.healthcheckOkWhen;
+  if (value === undefined) return [];
+  const problems = [];
+  if (connector.type !== 'REST') problems.push(`healthcheckOkWhen only applies to connectors of type "REST", not "${connector.type}"`);
+  const list = Array.isArray(value) ? value : [value];
+  const known = new Set(['status', 'path', 'equals', 'in', 'matches', 'note']);
+  list.forEach((rule, i) => {
+    const at = Array.isArray(value) ? `healthcheckOkWhen[${i}]` : 'healthcheckOkWhen';
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) { problems.push(`${at} must be an object`); return; }
+    if (!(Number.isInteger(rule.status) && rule.status >= 400 && rule.status <= 599)) problems.push(`${at}.status must be an HTTP error status (400-599)`);
+    if (typeof rule.path !== 'string' || !rule.path) problems.push(`${at}.path must be a non-empty string`);
+    if (rule.in !== undefined && !Array.isArray(rule.in)) problems.push(`${at}.in must be an array`);
+    if (rule.matches !== undefined) {
+      try { new RegExp(String(rule.matches), 'i'); } catch { problems.push(`${at}.matches is not a valid regular expression`); }
+    }
+    if (rule.note !== undefined && (typeof rule.note !== 'string' || !rule.note.trim())) problems.push(`${at}.note must be a non-empty string`);
+    for (const key of Object.keys(rule)) if (!known.has(key)) problems.push(`${at}.${key} is not a known field`);
+  });
+  return problems;
+}
+
+/**
  * Problems with `connector.config.mcpFixedArguments`, the arguments an MCP
  * bridge sends with every tool call (mcp-connector-config.util.ts). Other
  * engines never read it, and anything but an object is ignored at call time,
@@ -1228,6 +1255,10 @@ export function validateAdapter(adapter, file, region) {
 
   for (const problem of errorWhenProblems(adapter.connector?.config?.errorWhen)) {
     errors.push(error('error-when', 'connector.config.errorWhen', problem, 'Each rule needs a path and may set equals, in, matches, messagePath, messageMatches and an error status (400-599).', 'errors-inside-a-200-response'));
+  }
+
+  for (const problem of healthcheckOkWhenProblems(adapter.connector)) {
+    errors.push(error('healthcheck-ok-when', 'connector.config.healthcheckOkWhen', problem, 'Each rule needs an error status (400-599) and a body path, and may set equals, in, matches and a note. Only REST connectors read it.', 'test-answers-that-prove-the-credentials-work'));
   }
 
   for (const problem of mcpFixedArgumentsProblems(adapter.connector)) {

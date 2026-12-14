@@ -77,6 +77,7 @@ import { connectorErrorWhen, connectorLargeIntegers } from './error-when.util';
 import { ResponseBodyError } from './engines/response-error.util';
 import { metaLoginFlavourOfSlug } from './engines/meta-login.util';
 import { resolveHealthcheckPath } from './healthcheck-path.util';
+import { acceptedTestAnswer, connectorHealthcheckOkWhen } from './healthcheck-ok.util';
 
 /** Whether a URL has a query string (`?singleWsdl`), so `?wsdl` cannot simply be added. */
 function hasQueryString(url: string): boolean {
@@ -1202,6 +1203,23 @@ export class ConnectorsService implements OnApplicationBootstrap {
       // the other types never read it, so "set a test path" would be wrong
       // advice there and could hide a real credential error behind it.
       const baseUrlOnly = connector.type === 'REST' && healthcheck.source === 'default';
+      // An error answer the adapter lists as proof that the credentials work:
+      // the API checked them, then refused the test path itself (Odoo's
+      // documentation route to a user who is not an administrator).
+      if (connector.type === 'REST') {
+        const accepted = acceptedTestAnswer(error, connectorHealthcheckOkWhen(connector.config));
+        if (accepted) {
+          return {
+            ok: true,
+            kind: 'ok',
+            httpStatus: accepted.status,
+            message:
+              'Connection successful: the API accepted the credentials. ' +
+              (accepted.note?.trim() ||
+                `It answered HTTP ${accepted.status} to the test request, which this connector reads as a refusal of the test path only.`),
+          };
+        }
+      }
       return this.classifyTestError(error, healthcheck.path, baseUrlOnly);
     } finally {
       if (oneOffKey) {

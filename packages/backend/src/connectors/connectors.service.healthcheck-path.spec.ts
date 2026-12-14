@@ -218,3 +218,125 @@ describe('resolveHealthcheckPath', () => {
     }
   });
 });
+
+/**
+ * Odoo 19 shows its only GET route with bearer authentication, the technical
+ * documentation, to administrators and to members of the group "Technical
+ * Documentation". A valid API key of any other user got HTTP 403 there, the
+ * test reported refused credentials, and that user could not save a key of
+ * their own on a per-user connector. The adapter's healthcheckOkWhen rule
+ * reads that answer as an accepted key.
+ */
+describe('ConnectorsService test connection: answers that prove the credentials work', () => {
+  const KEY = 'k'.repeat(24) + 'Zq7!pL2@vN9#xR4$';
+  // As installed from the catalog before the adapter had the rule: the path
+  // is on the connector, the rule only in the catalog.
+  const row = {
+    id: 'conn-odoo',
+    name: 'Odoo JSON-2 API',
+    type: 'REST',
+    baseUrl: 'https://example.odoo.com/json/2',
+    authType: 'BEARER_TOKEN',
+    authConfig: encrypt(JSON.stringify({ token: 'test-key' }), KEY),
+    headers: { 'X-Odoo-Database': 'example' },
+    envVars: null,
+    healthcheckPath: '/../../doc-bearer/res.country.state.json',
+    config: { adapterSlug: 'odoo' } as Record<string, unknown> | null,
+    tools: [],
+  };
+  const accessError = {
+    name: 'odoo.exceptions.AccessError',
+    message: 'This page is only accessible to Technical Documentation users.',
+    arguments: ['This page is only accessible to Technical Documentation users.'],
+    context: {},
+  };
+
+  let prisma: any;
+  let restEngine: any;
+  let graphqlEngine: any;
+  let service: ConnectorsService;
+
+  function httpError(status: number, data: unknown) {
+    return Object.assign(new Error(`Request failed with status code ${status}`), {
+      response: { status, data },
+    });
+  }
+
+  beforeEach(() => {
+    prisma = { connector: { findUnique: jest.fn().mockResolvedValue(row) } };
+    restEngine = { execute: jest.fn().mockResolvedValue({ ok: true }) };
+    graphqlEngine = { execute: jest.fn().mockResolvedValue({ ok: true }) };
+    service = new ConnectorsService(
+      prisma,
+      { get: () => KEY } as any,
+      restEngine,
+      {} as any,
+      graphqlEngine,
+      {} as any,
+      {} as any,
+    );
+  });
+
+  it("a valid Odoo key of a user who may not read the test page passes", async () => {
+    restEngine.execute.mockRejectedValue(httpError(403, accessError));
+
+    const result = await service.testConnection('conn-odoo');
+
+    expect(result).toEqual(expect.objectContaining({ ok: true, kind: 'ok', httpStatus: 403 }));
+    expect(result.message).toContain('accepted the credentials');
+    expect(result.message).toContain('Technical Documentation');
+  });
+
+  it('a key Odoo does not know is still a refused credential', async () => {
+    restEngine.execute.mockRejectedValue(
+      httpError(401, { name: 'werkzeug.exceptions.Unauthorized', message: 'Invalid apikey' }),
+    );
+
+    const result = await service.testConnection('conn-odoo');
+
+    expect(result).toEqual(expect.objectContaining({ ok: false, kind: 'auth_failed', httpStatus: 401 }));
+  });
+
+  it('another HTTP 403 is still a refused credential', async () => {
+    restEngine.execute.mockRejectedValue(httpError(403, { name: 'odoo.exceptions.AccessDenied', message: 'Access Denied' }));
+
+    const result = await service.testConnection('conn-odoo');
+
+    expect(result).toEqual(expect.objectContaining({ ok: false, kind: 'auth_failed', httpStatus: 403 }));
+  });
+
+  it("the connector's own empty list switches the rule off", async () => {
+    prisma.connector.findUnique.mockResolvedValue({ ...row, config: { adapterSlug: 'odoo', healthcheckOkWhen: [] } });
+    restEngine.execute.mockRejectedValue(httpError(403, accessError));
+
+    const result = await service.testConnection('conn-odoo');
+
+    expect(result).toEqual(expect.objectContaining({ ok: false, kind: 'auth_failed', httpStatus: 403 }));
+  });
+
+  it('a rule without a note still says which answer was accepted', async () => {
+    prisma.connector.findUnique.mockResolvedValue({
+      ...row,
+      config: { healthcheckOkWhen: { status: 403, path: 'name', equals: 'odoo.exceptions.AccessError' } },
+    });
+    restEngine.execute.mockRejectedValue(httpError(403, accessError));
+
+    const result = await service.testConnection('conn-odoo');
+
+    expect(result.ok).toBe(true);
+    expect(result.message).toContain('HTTP 403');
+  });
+
+  it('only a REST test reads the rules', async () => {
+    prisma.connector.findUnique.mockResolvedValue({
+      ...row,
+      type: 'GRAPHQL',
+      config: { healthcheckOkWhen: { status: 403, path: 'name', equals: 'odoo.exceptions.AccessError' } },
+    });
+    graphqlEngine.execute.mockRejectedValue(httpError(403, accessError));
+
+    const result = await service.testConnection('conn-odoo');
+
+    expect(result).toEqual(expect.objectContaining({ ok: false, kind: 'auth_failed' }));
+  });
+});
