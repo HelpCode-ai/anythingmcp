@@ -314,6 +314,50 @@ rule. Connectors installed from the catalog follow the adapter's rules even if
 they were installed before the rules existed; a connector's own
 `config.errorWhen` overrides them, and `[]` switches the check off.
 
+### Test answers that prove the credentials work
+
+**Test connection**, the health check and the check that runs before a user's
+own key is saved send one `GET` to a REST connector's `healthcheckPath` and
+read HTTP 401 and 403 as refused credentials. Some APIs check the credentials
+first and then refuse the test path itself to accounts without one extra
+permission. Odoo 19 is the example: its only `GET` route with bearer
+authentication is the technical documentation (`/doc-bearer/<model>.json`),
+which Odoo shows to administrators and to members of the group "Technical
+Documentation". A valid API key of any other user gets HTTP 403 with
+`{"name": "odoo.exceptions.AccessError", ...}` there, while a wrong or expired
+key gets HTTP 401. Read as refused credentials, that 403 kept users who are
+not administrators from saving their own key on a per-user connector.
+
+A REST adapter lists such answers in `connector.config.healthcheckOkWhen`, one
+rule or a list:
+
+```json
+"connector": {
+  "type": "REST",
+  "healthcheckPath": "/../../doc-bearer/res.country.state.json",
+  "config": {
+    "healthcheckOkWhen": [
+      { "status": 403, "path": "name", "equals": "odoo.exceptions.AccessError", "note": "Odoo accepted the key; the test page is open to administrators only." }
+    ]
+  }
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `status` | The HTTP status of the answer (400-599). Required. |
+| `path` | Dotted path into the JSON body, as in `errorWhen`. Required: a rule never matches on the status alone, so an API's ordinary 403 for a bad key cannot pass. |
+| `equals`, `in`, `matches` | Compare the value at `path`, as in `errorWhen`. With none of the three the field only has to be present and not `null`, `false`, `""` or `0`. |
+| `note` | One sentence shown in the test result, saying what the answer means. |
+
+When the test request fails with an answer that matches a rule, the test
+reports success and adds the note. Every other answer is classified as
+before. Use a rule only for an answer the API can give after it has accepted
+the credentials. Connectors installed from the catalog follow the adapter's
+rules even if they were installed before the rules existed; a connector's own
+`config.healthcheckOkWhen` overrides them, and `[]` switches them off. The
+behavior is the same on Cloud and on self-hosted servers.
+
 ### Large integers (64-bit ids)
 
 JSON numbers are doubles in JavaScript: an integer above 9007199254740991

@@ -1,4 +1,5 @@
 import * as adapter from './odoo.json';
+import { acceptedTestAnswer, describeHealthcheckOkWhenProblems } from '../../connectors/healthcheck-ok.util';
 
 const a = adapter as unknown as {
   slug: string;
@@ -14,6 +15,7 @@ const a = adapter as unknown as {
     authConfig?: Record<string, unknown>;
     headers?: Record<string, string>;
     healthcheckPath?: string;
+    config?: { healthcheckOkWhen?: unknown };
   };
   tools: Array<{ name: string; endpointMapping: Record<string, unknown> }>;
 };
@@ -21,6 +23,17 @@ const a = adapter as unknown as {
 const toolNames = a.tools.map((t) => t.name);
 
 describe('odoo adapter — static spec conformance', () => {
+  it("reads Odoo's access error on the test page as an accepted key, and nothing else", () => {
+    // The test path is Odoo's technical documentation, which Odoo shows to
+    // administrators only: a valid key of another user gets this 403 there.
+    const rules = a.connector.config?.healthcheckOkWhen;
+    expect(describeHealthcheckOkWhenProblems(rules)).toEqual([]);
+    const answer = (status: number, name: string) => ({ response: { status, data: { name, message: 'x' } } });
+    expect(acceptedTestAnswer(answer(403, 'odoo.exceptions.AccessError'), rules)).not.toBeNull();
+    expect(acceptedTestAnswer(answer(401, 'werkzeug.exceptions.Unauthorized'), rules)).toBeNull();
+    expect(acceptedTestAnswer(answer(403, 'odoo.exceptions.AccessDenied'), rules)).toBeNull();
+  });
+
   it("targets the JSON-2 API, the only route a REST engine can speak", () => {
     expect(a.connector.baseUrl).toBe('{{ODOO_URL}}/json/2');
   });
