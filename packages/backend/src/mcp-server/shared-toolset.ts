@@ -672,20 +672,34 @@ function json(value: unknown, isError = false): TextResult {
  * Whether the fixed tool set runs a tool as a read (`anythingmcp_run_read_tool`,
  * which clients may approve without asking) or as a write.
  *
- * Read from the advertised annotations, with one limit: an explicit
- * `readOnlyHint: true` (an editor's per-tool override, or what a remote MCP
- * server reports) does not turn a tool that the connector shape marks as a
- * write (a POST, PUT, PATCH or DELETE, a mutating statement, a name that says
- * delete) into a read. Only our catalog may declare that, for the reads its
- * APIs expose over POST, and it is matched by adapter and tool name. A tool
- * the shape says nothing about (SOAP, a remote MCP tool with a neutral name)
- * keeps its explicit hint.
+ * Read from the advertised annotations, with these rules:
+ * - An explicit `readOnlyHint: false` always makes the tool a write.
+ * - A tool our catalog declares read-only is a read, also when the installed
+ *   copy predates that declaration (catalog updates never overwrite the
+ *   annotations column of an existing tool).
+ * - An explicit `readOnlyHint: true` on a tool that the connector shape marks
+ *   as a write (a POST, PUT, PATCH or DELETE, a mutating statement, a name that
+ *   says delete) counts only on a connector the workspace built itself: there
+ *   the override is the editors' own call, and they could change the method
+ *   just as well. On a catalog connector (which the shared endpoint may serve
+ *   read-only) and for what a remote MCP server reports, it does not.
+ * - A tool the shape says nothing about (SOAP, a remote MCP tool with a
+ *   neutral name) keeps its explicit hint.
  */
 function access(tool: RegisteredTool): 'read' | 'write' {
+  const explicit = (tool.annotations as { readOnlyHint?: unknown } | null | undefined)?.readOnlyHint;
+  if (explicit === false) return 'write';
+  if (catalogDeclaresRead(tool)) return 'read';
   if (deriveToolAnnotations(tool).readOnlyHint !== true) return 'write';
   const shape = deriveToolAnnotations({ ...tool, annotations: undefined });
-  if (shape.readOnlyHint === false && !catalogDeclaresRead(tool)) return 'write';
+  if (shape.readOnlyHint === false && !trustsReadOverride(tool)) return 'write';
   return 'read';
+}
+
+/** A hand-made, non-MCP connector: its editors' read-only override counts. */
+function trustsReadOverride(tool: RegisteredTool): boolean {
+  if (typeof tool.connectorConfig?.config?.adapterSlug === 'string') return false;
+  return (tool.connectorType || '').toUpperCase() !== 'MCP';
 }
 
 /** True when the tool's catalog adapter itself declares it read-only. */

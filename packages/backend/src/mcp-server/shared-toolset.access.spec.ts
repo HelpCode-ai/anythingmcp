@@ -3,9 +3,9 @@ import type { RegisteredTool } from './tool-registry';
 
 /**
  * Read or write on the fixed tool set: `anythingmcp_run_read_tool` is the one
- * clients may approve without asking, so an explicit `readOnlyHint: true`
- * must not turn a tool the connector shape marks as a write into a read,
- * unless our catalog declares it.
+ * clients may approve without asking. An explicit `readOnlyHint: true` turns a
+ * tool the connector shape marks as a write into a read only on a connector the
+ * workspace built itself, or when our catalog declares the tool read-only.
  */
 function tool(over: Partial<RegisteredTool>): RegisteredTool {
   return {
@@ -28,12 +28,25 @@ describe('sharedToolAccess', () => {
     expect(sharedToolAccess(tool({ endpointMapping: { method: 'DELETE', path: '/x' } }))).toBe('write');
   });
 
-  it('an override cannot turn a POST or DELETE into a read', () => {
+  it('an override cannot turn a POST or DELETE of a catalog connector into a read', () => {
     for (const method of ['POST', 'DELETE']) {
       expect(
-        sharedToolAccess(tool({ endpointMapping: { method, path: '/x' }, annotations: { readOnlyHint: true } })),
+        sharedToolAccess(
+          tool({
+            endpointMapping: { method, path: '/x' },
+            annotations: { readOnlyHint: true },
+            connectorConfig: { baseUrl: 'https://www.apaczka.pl/api/v2', authType: 'NONE', config: { adapterSlug: 'apaczka' } },
+          }),
+        ),
       ).toBe('write');
     }
+  });
+
+  it("an override marks a POST of the workspace's own connector as a read", () => {
+    expect(
+      sharedToolAccess(tool({ endpointMapping: { method: 'POST', path: '/reports/stock' }, annotations: { readOnlyHint: true } })),
+    ).toBe('read');
+    expect(sharedToolAccess(tool({ endpointMapping: { method: 'POST', path: '/reports/stock' } }))).toBe('write');
   });
 
   it('an override can still mark a GET as a write', () => {
@@ -51,6 +64,17 @@ describe('sharedToolAccess', () => {
         }),
       ),
     ).toBe('read');
+  });
+
+  it('a catalog read counts on an install that has no annotations stored', () => {
+    const odoo = { baseUrl: 'https://x.odoo.com/json/2', authType: 'NONE', config: { adapterSlug: 'odoo' } };
+    expect(sharedToolAccess(tool({ name: 'odoo_search_read', endpointMapping: { method: 'POST', path: '/{model}/search_read' }, connectorConfig: odoo }))).toBe('read');
+    expect(sharedToolAccess(tool({ name: 'odoo_write', endpointMapping: { method: 'POST', path: '/{model}/write' }, connectorConfig: odoo }))).toBe('write');
+    expect(
+      sharedToolAccess(
+        tool({ name: 'odoo_search_read', endpointMapping: { method: 'POST', path: '/{model}/search_read' }, annotations: { readOnlyHint: false }, connectorConfig: odoo }),
+      ),
+    ).toBe('write');
   });
 
   it('the catalog declaration counts only for the tool it names', () => {
