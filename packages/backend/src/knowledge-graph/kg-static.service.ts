@@ -20,6 +20,8 @@ const MAX_STATIC_TOOLS = 5_000;
 // it derives from the same tools, so every connector is rebuilt once.
 const STATIC_SURFACE_VERSION = 'surface-v1';
 
+type SyncResult = { nodes: number; edges: number; skipped: boolean };
+
 /**
  * Persists the STATIC knowledge-graph layer for a connector, org-scoped.
  *
@@ -66,11 +68,43 @@ export class KgStaticService {
     return this.setFlag(organizationId, 'kg_enabled', enabled);
   }
 
+  // Syncs of one connector run one at a time. Every tool reload starts a sync
+  // without waiting for it, so an OpenAPI import fired several at once; their
+  // transactions upserted the same kg_nodes rows in parallel and Postgres
+  // aborted them with "deadlock detected" (Cloud, Dec 2026). A call made while
+  // a sync runs waits for it; calls made while one already waits share that
+  // follow-up run, which sees the latest tool surface.
+  private readonly running = new Map<string, Promise<SyncResult>>();
+  private readonly waiting = new Map<string, Promise<SyncResult>>();
+
   /** Build + persist the static graph for one connector. */
-  async syncConnector(
+  syncConnector(connectorId: string, opts?: { force?: boolean }): Promise<SyncResult> {
+    const waiting = this.waiting.get(connectorId);
+    if (waiting && !opts?.force) return waiting;
+    const before = waiting ?? this.running.get(connectorId);
+    if (!before) return this.startSync(connectorId, opts);
+    const next: Promise<SyncResult> = before
+      .catch(() => undefined)
+      .then(() => {
+        if (this.waiting.get(connectorId) === next) this.waiting.delete(connectorId);
+        return this.startSync(connectorId, opts);
+      });
+    this.waiting.set(connectorId, next);
+    return next;
+  }
+
+  private startSync(connectorId: string, opts?: { force?: boolean }): Promise<SyncResult> {
+    const run = this.syncConnectorNow(connectorId, opts).finally(() => {
+      if (this.running.get(connectorId) === run) this.running.delete(connectorId);
+    });
+    this.running.set(connectorId, run);
+    return run;
+  }
+
+  private async syncConnectorNow(
     connectorId: string,
     opts?: { force?: boolean },
-  ): Promise<{ nodes: number; edges: number; skipped: boolean }> {
+  ): Promise<SyncResult> {
     const connector = await this.prisma.connector.findUnique({
       where: { id: connectorId },
       select: { id: true, organizationId: true },

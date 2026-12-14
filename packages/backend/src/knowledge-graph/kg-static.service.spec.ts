@@ -84,4 +84,44 @@ describe('KgStaticService.syncConnector', () => {
     expect(prisma.mcpTool.findMany).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it('runs one sync per connector at a time and folds the calls that wait into one', async () => {
+    const { prisma, svc } = setup();
+    let active = 0;
+    let maxActive = 0;
+    const inner = prisma.$transaction.getMockImplementation()!;
+    prisma.$transaction.mockImplementation(async (run, opts) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      try {
+        return await inner(run, opts);
+      } finally {
+        active--;
+      }
+    });
+
+    const results = await Promise.all([
+      svc.syncConnector('c1'),
+      svc.syncConnector('c1'),
+      svc.syncConnector('c1'),
+      svc.syncConnector('c1'),
+    ]);
+
+    expect(maxActive).toBe(1);
+    // The first call runs at once; the three made meanwhile share one follow-up run.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(results.every((r) => r.skipped === false)).toBe(true);
+  });
+
+  it('still runs the next sync after a failed one', async () => {
+    const { prisma, svc } = setup();
+    prisma.$transaction.mockRejectedValueOnce(new Error('deadlock detected'));
+
+    const first = svc.syncConnector('c1');
+    const second = svc.syncConnector('c1');
+
+    await expect(first).rejects.toThrow('deadlock detected');
+    expect((await second).skipped).toBe(false);
+  });
 });
