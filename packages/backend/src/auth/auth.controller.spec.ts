@@ -72,7 +72,7 @@ function makeController({
       if (typeof t === 'string' && t.startsWith('mcp:')) {
         const email = t.slice(4);
         const sub = users.find((u) => u.email.toLowerCase() === email.toLowerCase())?.id ?? `u-unknown-${email}`;
-        return { sub, email, type: 'access', user_data: { email }, iat };
+        return { sub, email, type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp', user_data: { email }, iat };
       }
       throw new Error('invalid token');
     }),

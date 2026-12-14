@@ -29,7 +29,7 @@ function harness(env: Env) {
   const config = { get: jest.fn((k: string) => env[k]) };
   const auth = {
     verifyToken: jest.fn((token: string) => {
-      if (token === JWT) return { sub: 'u1', type: 'access', user_data: { id: 'u1', email: 'a@b.com' } };
+      if (token === JWT) return { sub: 'u1', type: 'access', iss: 'http://localhost:4000', aud: 'http://localhost:4000/mcp', user_data: { id: 'u1', email: 'a@b.com' } };
       throw new Error('invalid token');
     }),
   };

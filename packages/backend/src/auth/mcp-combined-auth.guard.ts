@@ -6,6 +6,7 @@ import { PrismaService } from '../common/prisma.service';
 import { resolveUserIdFromTokenPayload } from './resolve-user-id.util';
 import { presentedMcpApiKey } from './mcp-api-key.util';
 import { mcpWwwAuthenticate } from './mcp-www-authenticate.util';
+import { mcpAuthMode } from './mcp-auth-mode';
 
 /**
  * Combined auth guard for per-server MCP endpoints (/mcp/:serverId).
@@ -57,7 +58,7 @@ export class McpCombinedAuthGuard implements CanActivate {
       return true;
     }
 
-    const mode = this.configService.get<string>('MCP_AUTH_MODE') || 'none';
+    const mode = mcpAuthMode(this.configService.get<string>('MCP_AUTH_MODE'));
     const configuredApiKey = this.configService.get<string>('MCP_API_KEY');
     const mcpBearerToken = this.configService.get<string>('MCP_BEARER_TOKEN');
 

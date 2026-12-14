@@ -719,7 +719,9 @@ export class McpEndpointController {
             },
           }
         : {}),
-      ...(this.fileUploads?.enabled() && (setupOrg || organizationId)
+      // Not for a connection whose grant no longer validates (revoked, or its
+      // servers gone): it reaches no workspace, so it gets no upload tools.
+      ...(this.fileUploads?.enabled() && (setupOrg || organizationId) && grant?.mode !== 'none'
         ? {
             fileUploads: {
               // The caller's main workspace: a reference resolves only for
@@ -942,8 +944,9 @@ export class McpEndpointController {
     // calls). Narrowed here so both shapes of this endpoint, the fixed tool set
     // and the direct tool list, start from the same reach.
     if (user.mcpServerId) {
+      // A deactivated server reaches nothing, as on /mcp/:serverId.
       const pinned = new Set(
-        await this.mcpServersService.getConnectorIds(user.mcpServerId),
+        await this.mcpServersService.getConnectorIds(user.mcpServerId, { activeOnly: true }),
       );
       reachable = reachable.filter((t) => pinned.has(t.connectorId));
     }

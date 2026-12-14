@@ -350,6 +350,10 @@ Configure `MCP_AUTH_MODE` in `.env`:
 | `both` | Accepts OAuth2 tokens, per-user MCP API keys, and the legacy static tokens when they are set |
 | `none` | No authentication (development only) |
 
+When `MCP_AUTH_MODE` is unset or empty, the backend uses `oauth2`. `none` must be set explicitly; the backend then logs a warning at startup, because every MCP server of every workspace is reachable by its id without signing in. It logs the same warning when `MCP_ALLOW_ANONYMOUS=true`.
+
+OAuth access tokens are accepted only by the instance that issued them: the token's issuer must be this instance's `SERVER_URL` and its audience `SERVER_URL/mcp`. Changing `SERVER_URL` therefore signs out every connected AI client, which then signs in again. Give each instance its own `JWT_SECRET` as well.
+
 ### Legacy Auth
 
 Set in `.env`:
@@ -407,7 +411,7 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | `DEPLOYMENT_MODE` | No | `self-hosted` (default) or `cloud`. Anything other than `cloud` is self-hosted, so an operator who never sets it keeps every self-hosted feature — including [single sign-on](sso.md) |
 | `MCP_BEARER_TOKEN` | No | Bearer token for legacy MCP auth |
 | `MCP_API_KEY` | No | API key for legacy MCP auth |
-| `SERVER_URL` | No | Server URL for OAuth2 metadata (default: `http://localhost:4000`) |
+| `SERVER_URL` | No | Server URL for OAuth2 metadata and the issuer of OAuth access tokens (default: `http://localhost:4000`) |
 | `MCP_RATE_LIMIT_PER_MINUTE` | No | Rate limit per client (default: 60) |
 | `MCP_WORKSPACE_LIMITS` | No | Per-workspace tool-call limits by plan (calls per minute, per hour, at once): `off`, `dry-run` (count and log only) or `on` (refuse). Default: `dry-run` on Cloud, `off` self-hosted |
 | `MCP_GRANT_SERVER_SCOPE` | No | Whether what a person allowed an AI client while connecting it also limits which MCP servers that client opens by their own URL (`/mcp/<serverId>`). `enforce` (default): a client connected to one server, or to the servers picked on the authorization page, gets a 401 on any other server of the workspace and runs the authorization again for that URL; allowing it adds the server to what the client may reach. `report`: nothing is refused, the backend logs one warning (`MCP grant scope (report only)…`) for each client, user and server it would refuse, at most once in ten minutes. `off`: no check. It applies to OAuth connections only: API keys, the static credentials and connections without a stored choice (made before September 2026, or through single sign-on before this version) are not affected. Same on Cloud and self-hosted; a change needs a restart of the backend. |

@@ -94,7 +94,10 @@ where Enterprise and admin gating apply again.
   program makes is recorded like any other tool call.
 - **Shared endpoint:** code tools are never served on the shared `/mcp`
   endpoint used by directory AI clients; they run only on a workspace's own MCP
-  servers.
+  servers. A self-hosted instance whose shared `/mcp` lists every tool
+  (`MCP_SHARED_ENDPOINT_TOOLS=direct`, the self-hosted default) runs a code tool
+  there only while an active server that carries its connector has code mode
+  on, so turning code mode off on the servers also turns it off there.
 
 ## Deployment
 

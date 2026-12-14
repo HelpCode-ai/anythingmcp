@@ -17,6 +17,7 @@ import { DeploymentService } from '../common/deployment.service';
 import { SocialProviderRegistry } from '../auth/social/social-providers';
 import { anonymousSignInProviders } from '../identity-providers/sign-in-providers';
 import { turnstileSiteKey } from '../auth/turnstile.service';
+import { mcpAuthMode } from '../auth/mcp-auth-mode';
 
 @ApiTags('Health')
 @Controller('health')
@@ -33,7 +34,7 @@ export class HealthController {
 
   @Get('server-info')
   async getServerInfo() {
-    const authMode = this.configService.get<string>('MCP_AUTH_MODE') || 'none';
+    const authMode = mcpAuthMode(this.configService.get<string>('MCP_AUTH_MODE'));
     const serverUrl = this.configService.get<string>('SERVER_URL') || '';
     const userCount = await this.usersService.count();
     const allowOpen = this.configService.get<string>('ALLOW_OPEN_REGISTRATION') === 'true';

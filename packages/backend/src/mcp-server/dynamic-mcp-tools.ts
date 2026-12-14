@@ -1795,6 +1795,7 @@ export class DynamicMcpTools {
     tool: RegisteredTool,
     params: Record<string, unknown>,
     context?: CodeExecContext,
+    opts: { ownerTest?: boolean } = {},
   ): Promise<{ content: ToolResultContent; isError?: boolean; structured?: unknown }> {
     const startTime = Date.now();
     const spec = parseCodeToolMapping(tool.endpointMapping);
@@ -1810,8 +1811,9 @@ export class DynamicMcpTools {
 
     // Per-server master switch. Code mode is off by default; a code tool reached
     // through a server whose codeMode is 'off' does not run. Calls without a
-    // server (an instance-level operator credential on a single-tenant box)
-    // have no switch to consult and are allowed, like every other tool there.
+    // server and without a user (an instance-level operator credential on a
+    // single-tenant box) have no switch to consult and are allowed, like every
+    // other tool there; so is the owner's test run from the dashboard.
     if (context?.mcpServerId) {
       const server = await this.prisma.mcpServerConfig.findUnique({
         where: { id: context.mcpServerId },
@@ -1819,6 +1821,24 @@ export class DynamicMcpTools {
       });
       if (!server || server.codeMode === 'off') {
         return fail('Code mode is turned off for this MCP server.', 'CodeModeOff');
+      }
+    } else if (context?.userId && !opts.ownerTest) {
+      // A signed-in user with no server: the global /mcp. The switch still
+      // applies there: the code tool runs only while an active server of its
+      // workspace that carries its connector has code mode on. Otherwise
+      // turning code mode off on every server would leave the shared endpoint
+      // as a way around it.
+      const server = await this.prisma.mcpServerConfig.findFirst({
+        where: {
+          organizationId: tool.organizationId,
+          isActive: true,
+          codeMode: { not: 'off' },
+          connectors: { some: { connectorId: tool.connectorId } },
+        },
+        select: { id: true },
+      });
+      if (!server) {
+        return fail('Code mode is turned off for the MCP servers of this tool.', 'CodeModeOff');
       }
     }
 
@@ -1942,7 +1962,7 @@ export class DynamicMcpTools {
     params: Record<string, unknown>,
     context?: CodeExecContext,
   ): Promise<{ content: ToolResultContent; isError?: boolean; structured?: unknown }> {
-    return this.executeCodeTool(tool as unknown as RegisteredTool, params, context);
+    return this.executeCodeTool(tool as unknown as RegisteredTool, params, context, { ownerTest: true });
   }
 
   /** Whether a code-runner is configured, so code mode can run at all. */
