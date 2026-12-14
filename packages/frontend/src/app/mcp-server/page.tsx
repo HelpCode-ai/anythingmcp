@@ -10,6 +10,7 @@ import { PausedByPlanBadge, PlanLimitNotice } from '@/components/plan-swap-dialo
 import { AppShell } from '@/components/app-shell';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { StatusPill } from '@/components/ui/badge';
 import { AppSelect } from '@/components/ui/select';
 import { isTrialLimitMessage, TrialLimitNotice } from '@/lib/trial-limit';
@@ -194,20 +195,16 @@ export default function McpServerListPage() {
             ))}
           </div>
         ) : servers.length === 0 ? (
-          <Card className="flex flex-col items-center gap-4 px-6 py-16 text-center">
-            <span className="flex h-12 w-12 items-center justify-center rounded-[12px]" style={{ background: 'var(--t-emerald-bg)', color: 'var(--t-emerald-fg)' }}>
-              <ServerIcon />
-            </span>
-            {restrictedForMe ? (
-              <p className="text-sm text-[var(--text-3)]" data-testid="nothing-shared">{t('nothingShared')}</p>
-            ) : (
-              <p className="text-sm text-[var(--text-3)]">{t('empty')}</p>
-            )}
-            {canCreate && <Button onClick={() => setShowCreate(true)}>{t('createFirst')}</Button>}
-          </Card>
+          <EmptyState
+            variant="page"
+            icon={<ServerIcon />}
+            title={restrictedForMe ? t('nothingShared') : t('empty')}
+            headingProps={restrictedForMe ? { 'data-testid': 'nothing-shared' } : undefined}
+            actions={canCreate ? <Button onClick={() => setShowCreate(true)}>{t('createFirst')}</Button> : undefined}
+          />
         ) : filtered.length === 0 ? (
-          <Card className="px-6 py-12 text-center">
-            <p className="text-sm text-[var(--text-3)]">{t('noMatches')}</p>
+          <Card>
+            <EmptyState variant="inline" title={t('noMatches')} />
           </Card>
         ) : (
           <div className="grid gap-4">

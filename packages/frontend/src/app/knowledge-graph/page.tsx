@@ -9,6 +9,7 @@ import { KgGraph } from '@/components/kg-graph';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { StatusPill } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
@@ -339,11 +340,11 @@ export default function KnowledgeGraphPage() {
                 </p>
               </div>
             ) : nodes.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-                <p className="text-[13px] text-[var(--text-3)]">
-                  {isAdmin ? t('emptyAdmin') : t('emptyMember')}
-                </p>
-              </div>
+              <EmptyState
+                variant="page"
+                className="h-full border-0"
+                title={isAdmin ? t('emptyAdmin') : t('emptyMember')}
+              />
             ) : (
               <KgGraph
                 nodes={nodes}

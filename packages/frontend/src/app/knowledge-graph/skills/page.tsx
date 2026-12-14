@@ -16,6 +16,7 @@ import {
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Badge, type Tone } from '@/components/ui/badge';
 import { ActionMenu } from '@/components/ui/action-menu';
 import {
@@ -311,10 +312,11 @@ export default function SkillsPage() {
       )}
 
       {everEmpty && !loading ? (
-        <Card className="p-6 text-center">
-          <p className="text-[13px] font-medium text-[var(--text-2)]">{t('emptyTitle')}</p>
-          <p className="mx-auto mt-1.5 max-w-[46ch] text-[13px] leading-relaxed text-[var(--text-3)]">
-            {isAdmin
+        <EmptyState
+          variant="page"
+          title={t('emptyTitle')}
+          description={
+            isAdmin
               ? t.rich('emptyAdmin', {
                   link: (chunks) => (
                     <Link href="/settings/organization" className="text-[var(--brand)] hover:underline">
@@ -322,9 +324,9 @@ export default function SkillsPage() {
                     </Link>
                   ),
                 })
-              : t('emptyMember')}
-          </p>
-        </Card>
+              : t('emptyMember')
+          }
+        />
       ) : (
         <>
           {/* Status tabs with counts + search */}

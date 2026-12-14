@@ -16,6 +16,7 @@ import { Badge, StatusPill, type Tone } from '@/components/ui/badge';
 import { SetupStatusPill } from '@/components/setup-status';
 import { AuthStatusPill } from '@/components/auth-status';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
 import { ActionMenu } from '@/components/ui/action-menu';
 import { cn } from '@/lib/utils';
 import { useAuthTypeLabel } from '@/lib/use-auth-type-label';
@@ -489,54 +490,63 @@ export default function ConnectorsPage() {
           ))}
         </div>
       ) : list.length === 0 && restrictedForMe ? (
-        <div className="rounded-[14px] border border-dashed border-[var(--border-strong)] px-6 py-16 text-center" data-testid="nothing-shared">
-          <p className="mb-6 text-sm text-[var(--text-3)]">{t('empty.nothingShared')}</p>
-          {canCreate && (
-            <Link href="/connectors/new" className={cn(buttonVariants({ variant: 'primary', size: 'md' }))}>
-              <PlusIcon />
-              {t('add')}
-            </Link>
-          )}
-        </div>
+        <EmptyState
+          variant="page"
+          data-testid="nothing-shared"
+          title={t('empty.nothingShared')}
+          actions={
+            canCreate ? (
+              <Link href="/connectors/new" className={cn(buttonVariants({ variant: 'primary', size: 'md' }))}>
+                <PlusIcon />
+                {t('add')}
+              </Link>
+            ) : undefined
+          }
+        />
       ) : list.length === 0 ? (
-        <div className="rounded-[14px] border border-dashed border-[var(--border-strong)] py-16 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--brand-tint)]">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <EmptyState
+          variant="page"
+          icon={
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M17 21v-2a1 1 0 0 1-1-1v-1a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1" />
               <path d="M19 15V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V9" />
               <path d="M21 21v-2h-4" />
               <path d="M3 5v2a1 1 0 0 0 1 1h1a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H4a1 1 0 0 0-1 1" />
               <path d="M7 5H3" />
             </svg>
-          </div>
-          <h3 className="mb-2 text-lg font-semibold text-[var(--text)]">{t('empty.title')}</h3>
-          <p className="mb-2 text-sm text-[var(--text-3)]">
-            {t('empty.description')}
-          </p>
-          <p className="mb-6 text-xs text-[var(--text-3)]">
-            {t('empty.supports', {
-              types: SUPPORTED_TYPES.map((s) => (s.type === 'DATABASE' || s.type === 'EMAIL' ? typeLabel(s.type) : s.label)).join(', '),
-            })}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            {canCreate && (
-              <Link href="/connectors/new" className={cn(buttonVariants({ variant: 'primary', size: 'md' }))}>
-                <PlusIcon />
-                {t('add')}
+          }
+          title={t('empty.title')}
+          description={
+            <>
+              <p>{t('empty.description')}</p>
+              <p className="mt-1.5 text-xs">
+                {t('empty.supports', {
+                  types: SUPPORTED_TYPES.map((s) => (s.type === 'DATABASE' || s.type === 'EMAIL' ? typeLabel(s.type) : s.label)).join(', '),
+                })}
+              </p>
+            </>
+          }
+          actions={
+            <>
+              {canCreate && (
+                <Link href="/connectors/new" className={cn(buttonVariants({ variant: 'primary', size: 'md' }))}>
+                  <PlusIcon />
+                  {t('add')}
+                </Link>
+              )}
+              <Link href="/connectors/store" className={cn(buttonVariants({ variant: 'secondary', size: 'md' }))}>
+                <StoreIcon />
+                {t('empty.browse')}
               </Link>
-            )}
-            <Link href="/connectors/store" className={cn(buttonVariants({ variant: 'secondary', size: 'md' }))}>
-              <StoreIcon />
-              {t('empty.browse')}
-            </Link>
-            {canCreate && (
-              <Button variant="secondary" size="md" onClick={() => setShowImportModal(true)}>
-                <UploadIcon size={14} />
-                {t('empty.importBackup')}
-              </Button>
-            )}
-          </div>
-        </div>
+              {canCreate && (
+                <Button variant="secondary" size="md" onClick={() => setShowImportModal(true)}>
+                  <UploadIcon size={14} />
+                  {t('empty.importBackup')}
+                </Button>
+              )}
+            </>
+          }
+        />
       ) : (
         <>
           {/* Search and Filter bar */}
