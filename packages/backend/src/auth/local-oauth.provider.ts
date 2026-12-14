@@ -18,6 +18,13 @@ export const LocalOAuthProvider: OAuthProviderConfig = {
     callbackPath: callbackPath || '/callback',
   }),
   scope: [],
+  // Our strategy, not the library, binds /callback to the authorization that
+  // started it: /callback accepts the signed `login_user` cookie only when the
+  // signed `login_bind` cookie names this browser's `oauth_session`
+  // (login-user-cookie.ts). Since @rekog/mcp-nest-auth 2.2 the library would
+  // otherwise demand its own `state` value on /callback, and our login pages
+  // redirect there without one, so every sign-in would end in 400.
+  stateManagedByStrategy: true,
   // SECURITY: `username` becomes `authCode.user_id` and therefore the `sub` of
   // every issued MCP access token. It MUST be the local `users.id` cuid, never
   // an email.
