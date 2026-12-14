@@ -42,7 +42,7 @@
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.7.0",
+    "autoprefixer": "^10.7.1",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.0",
     "postcss": "^8.5.34",
