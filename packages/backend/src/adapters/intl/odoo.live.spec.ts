@@ -33,6 +33,14 @@ describe('odoo adapter — static spec conformance', () => {
     expect(a.tools.every((t) => t.endpointMapping.method === 'POST')).toBe(true);
   });
 
+  it("marks the reads read-only although they are POSTs, and only the reads", () => {
+    const tools = a.tools as unknown as Array<{ name: string; annotations?: { readOnlyHint?: boolean } }>;
+    const writes = ['odoo_create', 'odoo_write', 'odoo_call_method'];
+    for (const t of tools) {
+      expect([t.name, t.annotations?.readOnlyHint === true]).toEqual([t.name, !writes.includes(t.name)]);
+    }
+  });
+
   it("says which Odoo versions this route does not exist on", () => {
     const i = (adapter as unknown as { instructions: string }).instructions;
     expect(i).toContain('Odoo 18 and older');
