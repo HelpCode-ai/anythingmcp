@@ -51,7 +51,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@rekog/mcp-nest": "^2.1.0",
-    "@rekog/mcp-nest-auth": "^2.0.10",
+    "@rekog/mcp-nest-auth": "^2.2.0",
     "@resvg/resvg-js": "^2.6.2",
     "@sentry/nestjs": "^11.20.0",
     "@sentry/profiling-node": "^11.20.0",
