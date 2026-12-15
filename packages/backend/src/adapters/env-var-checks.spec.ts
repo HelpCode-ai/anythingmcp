@@ -146,7 +146,7 @@ const adapter = (slug: string) => {
 };
 
 describe('placeholderReason', () => {
-  it.each(['host', 'HOSTNAME', 'server', 'your-host', 'yourdomain', 'example.com', 'https://example.com', 'https://www.example.com/', 'https://yourcompany.odoo.com', 'TODO', '<your-host>', 'xxx'])(
+  it.each(['host', 'HOSTNAME', 'server', 'your-host', 'yourdomain', 'example.com', 'https://example.com', 'https://www.example.com/', 'https://yourcompany.odoo.com', 'mail.your-server.com', 'your-server.de.example.net', 'TODO', '<your-host>', 'xxx'])(
     'refuses the address %s',
     (value) => {
       expect(placeholderReason(value, 'address')).toBeDefined();
@@ -171,6 +171,9 @@ describe('placeholderReason', () => {
     'mycompany.odoo.com',
     'https://hostname-01.acme.de',
     'mysql.host.example.net',
+    'mail.your-server.de',
+    'imaps://mail.your-server.de:993',
+    'www123.your-server.de',
   ])('accepts the real-looking address %s', (value) => {
     expect(placeholderReason(value, 'address')).toBeUndefined();
   });

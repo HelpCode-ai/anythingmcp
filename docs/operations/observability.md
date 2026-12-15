@@ -96,6 +96,25 @@ Parameter values, response bodies, URLs (with their query strings), headers
 and error messages are never added; a failed call is described by
 `error.type` only (`packages/backend/src/mcp-server/tool-call-span.ts`).
 
+### Tool-call metrics (OTLP)
+
+The same endpoint also receives the tool-call metrics that
+[`/metrics`](#6-prometheus-metrics-opt-in) serves, at `<endpoint>/v1/metrics`,
+every `OTEL_METRIC_EXPORT_INTERVAL` ms (60 s by default). Both work alone or
+together; neither needs the other.
+
+| Metric | Type | Attributes |
+|---|---|---|
+| `anythingmcp.tool_calls` | counter | `anythingmcp.connector.type`, `anythingmcp.tool.status` |
+| `anythingmcp.tool_call.duration` | histogram (s, same buckets as `/metrics`) | `anythingmcp.connector.type`, `anythingmcp.tool.status` |
+| `anythingmcp.tool_call.upstream_errors` | counter (4xx/5xx upstream answers only) | `anythingmcp.connector.type`, `anythingmcp.upstream.status_class` |
+
+With `METRICS_TOOL_LABELS=true` all three also carry `anythingmcp.connector.id`
+and `gen_ai.tool.name`, exactly like the Prometheus labels: never on Cloud,
+where thousands of workspaces would each add their own series. Once a meter
+provider is registered, the auto-instrumentations add their standard HTTP
+metrics as well (`packages/backend/src/common/otel-metrics.ts`).
+
 Suggested collectors:
 - Self-hosted: Tempo + Grafana, or Jaeger.
 - Managed: Honeycomb, Lightstep, Datadog APM (via OTLP receiver).

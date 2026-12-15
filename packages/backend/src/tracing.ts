@@ -2,7 +2,9 @@
  * OpenTelemetry tracing — opt-in.
  *
  * Activated when OTEL_EXPORTER_OTLP_ENDPOINT is set; otherwise no-op so
- * the default install ships nothing.
+ * the default install ships nothing. Traces go to <endpoint>/v1/traces
+ * (with one span per MCP tool call, mcp-server/tool-call-span.ts) and the
+ * tool-call metrics to <endpoint>/v1/metrics (common/otel-metrics.ts).
  *
  * Auto-instrumentations cover http / express / pg / mysql / redis / etc.,
  * which gives a usable trace per request without any per-route plumbing.
@@ -16,6 +18,8 @@ import { NodeSDK } from '@opentelemetry/sdk-node';
 import { APP_VERSION } from './common/app-version';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
+import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 // Use string keys directly so we don't need the /incubating subpath, which
 // requires nodenext module resolution. These constants are stable in the
@@ -44,6 +48,15 @@ export function startTracing(): void {
       // (e.g. "authorization=Bearer …" → maps to a header by the SDK).
       url: `${endpoint.replace(/\/$/, '')}/v1/traces`,
     }),
+    // Tool-call metrics (common/otel-metrics.ts), the numbers /metrics serves,
+    // to the same collector. Every OTEL_METRIC_EXPORT_INTERVAL ms (60 s by
+    // default, the OpenTelemetry standard).
+    metricReaders: [
+      new PeriodicExportingMetricReader({
+        exporter: new OTLPMetricExporter({ url: `${endpoint.replace(/\/$/, '')}/v1/metrics` }),
+        exportIntervalMillis: Number(process.env.OTEL_METRIC_EXPORT_INTERVAL) || 60_000,
+      }),
+    ],
     instrumentations: [
       getNodeAutoInstrumentations({
         // Drop noisy fs spans (one per file read on cold start).

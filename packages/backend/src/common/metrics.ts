@@ -35,6 +35,7 @@ import {
   collectDefaultMetrics,
 } from 'prom-client';
 import { sameSecret, MIN_SECRET_LENGTH } from './secrets.util';
+import { recordToolCallOtel, TOOL_CALL_DURATION_BUCKETS_SECONDS } from './otel-metrics';
 import { processGauges } from './process-vitals';
 
 // Plain console wrappers, called through at each use (not bound once at
@@ -74,8 +75,25 @@ function upstreamStatusClass(upstreamStatus?: number): '4xx' | '5xx' | null {
   return null;
 }
 
-/** No-op until startMetricsServer() has actually created the registry. */
+/**
+ * Records a tool call for /metrics (a no-op until startMetricsServer() has
+ * created the registry) and for OTLP (otel-metrics.ts, a no-op unless
+ * tracing.ts registered a meter provider). Both add the connector id and the
+ * tool name only with METRICS_TOOL_LABELS=true, and never on Cloud.
+ */
 export function recordToolCall(input: RecordToolCallInput): void {
+  recordToolCallOtel(
+    {
+      connectorType: input.connectorType,
+      status: input.status,
+      durationMs: input.durationMs,
+      upstreamStatusClass: upstreamStatusClass(input.upstreamStatus),
+      connectorId: input.connectorId,
+      tool: input.tool,
+    },
+    process.env.METRICS_TOOL_LABELS === 'true' && !isCloud(),
+  );
+
   if (!toolCallsTotal || !toolCallDuration || !upstreamErrorsTotal) return;
 
   const extra =
@@ -155,8 +173,8 @@ export function startMetricsServer(): http.Server | null {
   toolCallDuration = new Histogram({
     name: 'anythingmcp_tool_call_duration_seconds',
     help: 'Tool call duration in seconds, by connector type and outcome.',
-    // Tool calls can take 20s or more; cover 50ms to 60s.
-    buckets: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60],
+    // Tool calls can take 20s or more; cover 50ms to 60s (shared with OTLP).
+    buckets: TOOL_CALL_DURATION_BUCKETS_SECONDS,
     labelNames: withIdentityLabels ? ['connector_type', 'status', 'connector_id', 'tool'] : ['connector_type', 'status'],
     registers: [registry],
   });

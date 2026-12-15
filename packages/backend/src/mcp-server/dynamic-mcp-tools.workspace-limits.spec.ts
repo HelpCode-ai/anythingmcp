@@ -21,7 +21,7 @@ describe('DynamicMcpTools.executeTool workspace limits', () => {
     const tools = makeTools({ allowed: true, release });
     const res = await tools.executeTool('x_tool', { a: 1 }, { organizationId: 'org1' });
     expect(res.content[0]).toEqual({ type: 'text', text: '{"ok":true}' });
-    expect(tools.workspaceLimits.admit).toHaveBeenCalledWith('org1');
+    expect(tools.workspaceLimits.admit).toHaveBeenCalledWith('org1', undefined, { wait: true });
     expect(tools.workspaceLimits.noteRepeat).toHaveBeenCalledWith('org1', 'x_tool', { a: 1 });
     expect(release).toHaveBeenCalledTimes(1);
   });
@@ -44,6 +44,12 @@ describe('DynamicMcpTools.executeTool workspace limits', () => {
     expect(tools.logRateLimited).toHaveBeenCalledWith(
       { id: 't1', name: 'x_tool' }, {}, { organizationId: 'org1' }, refusal.error, res,
     );
+  });
+
+  it('does not let a call made from inside a code run wait for a slot', async () => {
+    const tools = makeTools({ allowed: true, release: jest.fn() });
+    await tools.executeTool('x_tool', {}, { organizationId: 'org1', inCodeRun: true });
+    expect(tools.workspaceLimits.admit).toHaveBeenCalledWith('org1', undefined, { wait: false });
   });
 
   it('works without the limiter (older fixtures)', async () => {
