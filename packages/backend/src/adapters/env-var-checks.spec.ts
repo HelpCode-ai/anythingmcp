@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import {
   checkAdapterEnvValues,
   isRepeatedPaste,
@@ -175,6 +177,22 @@ describe('placeholderReason', () => {
     expect(placeholderReason(value, 'address')).toBeUndefined();
   });
 
+  // Hetzner's mail server for every konsoleH mailbox, and the name pattern of
+  // its web hosts. Real, although `your-server` reads like a placeholder.
+  it.each(['mail.your-server.de', 'MAIL.YOUR-SERVER.DE', 'www123.your-server.de', 'imaps://mail.your-server.de:993'])(
+    'accepts the Hetzner host %s',
+    (value) => {
+      expect(placeholderReason(value, 'address')).toBeUndefined();
+    },
+  );
+
+  it.each(['your-server', 'your-server.com', 'mail.your-server.com', 'your-server.de.example.org', 'mail.yourdomain.de'])(
+    'still refuses %s, which only looks like it',
+    (value) => {
+      expect(placeholderReason(value, 'address')).toBeDefined();
+    },
+  );
+
   it.each(['sk-proj-abc123', '1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d', 'hostkey', 'mykey123', 'tokenhere1'])(
     'accepts the real-looking credential %s',
     (value) => {
@@ -335,5 +353,55 @@ describe('checkAdapterEnvValues — a variable with a fixed list of choices (env
   it('says nothing for a variable without choices', () => {
     expect(optionProblem({ label: 'Tenant' }, 'anything')).toBeUndefined();
     expect(optionProblem({ label: 'Tenant', options: [] }, 'anything')).toBeUndefined();
+  });
+});
+
+describe('checkAdapterEnvValues — Email (IMAP/SMTP): every server the setup names is accepted', () => {
+  const email = adapter('imap-smtp');
+  const HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+  const filled = (imap: string, smtp: string) => ({
+    EMAIL_IMAP_HOST: imap,
+    EMAIL_IMAP_PORT: '993',
+    EMAIL_SMTP_HOST: smtp,
+    EMAIL_SMTP_PORT: '587',
+    EMAIL_USERNAME: 'anna@acme.de',
+    EMAIL_PASSWORD: 's3cret-Pass',
+  });
+
+  /** Rows of the provider table in the instructions whose server cells are host names. */
+  const tableRows = (email.instructions ?? '')
+    .split('\n')
+    .filter((line) => line.startsWith('| '))
+    .map((line) => line.split('|').map((cell) => cell.trim()))
+    .map(([, provider, imap, , smtp]) => ({ provider, imap, smtp }))
+    .filter((row) => HOST.test(row.imap) && HOST.test(row.smtp));
+
+  /** The provider presets of the dashboard's Email form. */
+  const presets = [
+    ...readFileSync(join(__dirname, '../../../frontend/src/components/email-settings-fields.tsx'), 'utf8').matchAll(
+      /\{ id: '[^']+', label: '([^']+)', imap: '([^']+)', imapPort: '\d+', smtp: '([^']+)'/g,
+    ),
+  ].map(([, provider, imap, smtp]) => ({ provider, imap, smtp }));
+
+  it('finds both lists, Hetzner included', () => {
+    expect(tableRows.length).toBeGreaterThanOrEqual(10);
+    expect(presets.length).toBeGreaterThanOrEqual(10);
+    for (const rows of [tableRows, presets]) {
+      expect(rows.map((row) => row.imap)).toContain('mail.your-server.de');
+    }
+  });
+
+  it.each(tableRows)('instructions table: $provider ($imap)', ({ imap, smtp }) => {
+    expect(checkAdapterEnvValues(email, filled(imap, smtp))).toEqual({});
+  });
+
+  it.each(presets)('dashboard preset: $provider ($imap)', ({ imap, smtp }) => {
+    expect(checkAdapterEnvValues(email, filled(imap, smtp))).toEqual({});
+  });
+
+  it('still refuses the placeholder of the form and a made-up one', () => {
+    const fields = checkAdapterEnvValues(email, filled('imap.your-domain.com', 'example.com'));
+    expect(Object.keys(fields).sort()).toEqual(['EMAIL_IMAP_HOST', 'EMAIL_SMTP_HOST']);
+    expect(fields.EMAIL_IMAP_HOST).toMatch(/not the real address/);
   });
 });
