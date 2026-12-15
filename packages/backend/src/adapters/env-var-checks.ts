@@ -43,6 +43,16 @@ const PLACEHOLDER_HOSTS = new Set([
 const YOUR_LABEL =
   /^your[-_]?(?:host(?:name)?|domain|server|company|store|shop|instance|tenant|subdomain|site|org(?:anization)?|account|portal|url|ip)s?$/i;
 
+/**
+ * Real domains whose labels look like a placeholder: Hetzner runs its mail
+ * and web hosting on your-server.de (mail.your-server.de, wwwNNN.your-server.de).
+ */
+const REAL_YOUR_DOMAINS = ['your-server.de'];
+
+function isRealYourDomain(host: string): boolean {
+  return REAL_YOUR_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
 /** Whole values that are a note, not a value. */
 const PLACEHOLDER_VALUE =
   /^(?:todo|tbd|tba|changeme|change[-_ ]?me|placeholder|replace[-_ ]?me|fill[-_ ]?me|x{3,}|\.{3}|…|<[^<>]+>|\[[^[\]]+\]|null|undefined)$/i;
@@ -88,7 +98,7 @@ export function placeholderReason(value: string, field: 'address' | 'credential'
   if (PLACEHOLDER_HOSTS.has(host)) {
     return `points at ${host}, the example from the instructions, not the real address`;
   }
-  if (host.split('.').some((label) => YOUR_LABEL.test(label))) {
+  if (!isRealYourDomain(host) && host.split('.').some((label) => YOUR_LABEL.test(label))) {
     return `points at ${host}, the example from the instructions, not the real address`;
   }
   return undefined;
