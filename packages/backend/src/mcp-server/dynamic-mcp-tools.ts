@@ -449,7 +449,8 @@ export class DynamicMcpTools {
    * Handles caching, audit logging, env interpolation, and engine dispatch.
    *
    * Every call first passes the per-workspace limits (workspace-call-limits.ts):
-   * counted in `dry-run`, refused only in `on`.
+   * counted in `dry-run`; in `on` a call over the concurrency limit waits for
+   * a free slot and a call over the per-minute or per-hour limit is refused.
    *
    * Each call runs in a `tools/call {tool}` OpenTelemetry span when OTLP is
    * configured (tool-call-span.ts, #990); otherwise the span is a no-op.
@@ -470,8 +471,12 @@ export class DynamicMcpTools {
     params: Record<string, unknown>,
     context?: ExecuteToolContext,
   ): Promise<ExecuteToolResult> {
+    // A call made from inside a code run never waits for a slot: the code run
+    // that made it holds one, so the workspace could end up waiting on itself.
     const admission = this.workspaceLimits
-      ? await this.workspaceLimits.admit(context?.organizationId)
+      ? await this.workspaceLimits.admit(context?.organizationId, undefined, {
+          wait: !context?.inCodeRun,
+        })
       : null;
     if (admission && !admission.allowed && admission.refusal) {
       const result: { content: ToolResultContent; isError: true } = {
