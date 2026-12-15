@@ -314,6 +314,27 @@ describe('WorkspaceCallLimiter', () => {
     });
   });
 
+  it('reports refusals when the minute ends, also if the workspace makes no further call', async () => {
+    const { limiter } = makeLimiter('on');
+    const warn = jest.spyOn((limiter as any).logger, 'warn').mockImplementation(() => undefined);
+    for (let i = 0; i < 120; i++) (await limiter.admit('org1', T0 + i)).release();
+    expect((await limiter.admit('org1', T0 + 500)).allowed).toBe(false);
+    expect((await limiter.admit('org1', T0 + 501)).allowed).toBe(false);
+
+    limiter.flushWindows(T0 + 59_000);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('in the minute that just ended'))).toBe(false);
+
+    limiter.flushWindows(T0 + 60_000);
+    expect(warn.mock.calls.map((c) => String(c[0]))).toContainEqual(
+      expect.stringContaining('refused 2 calls over the per-minute limit in the minute that just ended'),
+    );
+    // Reported once: the next call in the new minute logs nothing more about it.
+    const before = warn.mock.calls.length;
+    (await limiter.admit('org1', T0 + 61_000)).release();
+    expect(warn.mock.calls.length).toBe(before);
+    limiter.onModuleDestroy();
+  });
+
   it('keeps workspaces apart', async () => {
     const { limiter } = makeLimiter('on');
     jest.spyOn((limiter as any).logger, 'warn').mockImplementation(() => undefined);

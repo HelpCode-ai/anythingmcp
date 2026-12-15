@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { DeploymentService } from '../common/deployment.service';
 import { processGauges } from '../common/process-vitals';
 import { LicenseGuardService } from '../license/license-guard.service';
@@ -148,7 +148,7 @@ const QUEUE_RETRY_AFTER_S = 10;
 const NOOP = () => {};
 
 @Injectable()
-export class WorkspaceCallLimiter {
+export class WorkspaceCallLimiter implements OnModuleDestroy {
   private readonly logger = new Logger(WorkspaceCallLimiter.name);
   readonly mode: WorkspaceLimitsMode;
   private readonly plans = new Map<string, { plan: Promise<string | null>; expiresAt: number }>();
@@ -167,7 +167,25 @@ export class WorkspaceCallLimiter {
     @Optional() deployment?: DeploymentService,
   ) {
     this.mode = workspaceLimitsMode(process.env, deployment?.isCloud() ?? false);
-    if (this.mode !== 'off') this.logger.log(`Workspace tool-call limits: ${this.mode}`);
+    if (this.mode !== 'off') {
+      this.logger.log(`Workspace tool-call limits: ${this.mode}`);
+      // Close finished windows even when a workspace makes no further call,
+      // so its "refused N calls" line is still written.
+      this.flushTimer = setInterval(() => this.flushWindows(), MINUTE);
+      this.flushTimer.unref?.();
+    }
+  }
+
+  private flushTimer?: ReturnType<typeof setInterval>;
+
+  onModuleDestroy(): void {
+    if (this.flushTimer) clearInterval(this.flushTimer);
+    this.flushTimer = undefined;
+  }
+
+  /** Report and reset the minute and hour windows that ended before `now`. */
+  flushWindows(now = Date.now()): void {
+    for (const [organizationId, st] of this.states) this.roll(organizationId, st, now);
   }
 
   /**
