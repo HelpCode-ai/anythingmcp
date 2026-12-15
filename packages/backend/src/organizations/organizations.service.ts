@@ -1,10 +1,11 @@
-import { Injectable, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, ForbiddenException, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { SecurityEventService, SecurityEvents } from '../audit/security-event.service';
 import { LastAdminConflictException } from './last-admin.exception';
 import { LicenseReleaseService } from '../license/license-release.service';
 import { CASCADE_DELETE_TRANSACTION } from '../common/cascade-delete-transaction';
+import { DeploymentService } from '../common/deployment.service';
 
 /** Ordered least- to most-privileged; used to tell a demotion from a promotion. */
 const ORG_ROLE_RANK: Record<UserRole, number> = { VIEWER: 1, EDITOR: 2, ADMIN: 3 };
@@ -14,6 +15,22 @@ export interface MemberActionContext {
   ip?: string | null;
   userAgent?: string | null;
 }
+
+/** What an admin may change about a member. `undefined` leaves a field as it is. */
+export interface MemberProfileChanges {
+  /** The account's display name. Must not be empty once trimmed. */
+  name?: string;
+  /** Admin-only note for this workspace. Empty clears it. */
+  description?: string;
+}
+
+export type UpdateMemberProfileResult =
+  | { status: 'not_a_member' }
+  /** Cloud: the name is shown in other workspaces the person belongs to. */
+  | { status: 'name_shared'; otherWorkspaces: number }
+  /** The workspace's directory (SCIM) owns the name and would overwrite it. */
+  | { status: 'name_scim_managed' }
+  | { status: 'ok'; name: string | null; description: string | null; changed: ('name' | 'description')[] };
 
 export interface RevokeSessionsOptions {
   /**
@@ -39,6 +56,8 @@ export class OrganizationsService {
     private readonly prisma: PrismaService,
     private readonly securityEvents: SecurityEventService,
     private readonly licenseRelease: LicenseReleaseService,
+    // Absent in specs that build the service by hand: self-hosted rules then.
+    @Optional() private readonly deployment?: DeploymentService,
   ) {}
 
   async create(name: string) {
@@ -235,6 +254,95 @@ export class OrganizationsService {
     }
 
     return { from, to: role, sessionsRevoked: demotion };
+  }
+
+  /**
+   * An admin changes a member's name and/or the admin-only description of
+   * the member in this workspace.
+   *
+   * The name lives on the account, not on the membership, so it is the name
+   * every workspace of that person shows. On Cloud, where one account can
+   * belong to workspaces of unrelated companies, an admin may therefore only
+   * rename a member who belongs to no other workspace. A member whose
+   * identity is managed by this workspace's directory (SCIM) is refused too:
+   * the next sync would overwrite the name. The description is per
+   * membership and has neither restriction.
+   */
+  async updateMemberProfile(
+    userId: string,
+    organizationId: string,
+    changes: MemberProfileChanges,
+    ctx: MemberActionContext,
+  ): Promise<UpdateMemberProfileResult> {
+    const membership = await this.prisma.organizationMember.findUnique({
+      where: { userId_organizationId: { userId, organizationId } },
+      select: { description: true, user: { select: { name: true } } },
+    });
+    if (!membership) return { status: 'not_a_member' };
+
+    const name = changes.name === undefined ? undefined : changes.name.trim();
+    if (name !== undefined && name.length === 0) {
+      throw new BadRequestException('The name cannot be empty.');
+    }
+    const description =
+      changes.description === undefined ? undefined : changes.description.trim() || null;
+
+    const renames = name !== undefined && name !== membership.user.name;
+    const redescribes = description !== undefined && description !== membership.description;
+
+    if (renames) {
+      if (this.deployment?.isCloud()) {
+        // Deactivated memberships count too: that workspace's admins still
+        // see the person, under this name, in their member list.
+        const otherWorkspaces = await this.prisma.organizationMember.count({
+          where: { userId, organizationId: { not: organizationId } },
+        });
+        if (otherWorkspaces > 0) return { status: 'name_shared', otherWorkspaces };
+      }
+      const scimManaged = await this.prisma.userIdentity.count({
+        where: { userId, scimManagedAt: { not: null }, provider: { organizationId } },
+      });
+      if (scimManaged > 0) return { status: 'name_scim_managed' };
+    }
+
+    const changed: ('name' | 'description')[] = [];
+    if (renames) changed.push('name');
+    if (redescribes) changed.push('description');
+    if (changed.length === 0) {
+      return { status: 'ok', name: membership.user.name, description: membership.description, changed };
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (renames) {
+        await tx.user.update({ where: { id: userId }, data: { name } });
+      }
+      if (redescribes) {
+        await tx.organizationMember.update({
+          where: { userId_organizationId: { userId, organizationId } },
+          data: { description },
+        });
+      }
+    });
+
+    await this.securityEvents.log({
+      event: SecurityEvents.MEMBER_PROFILE_CHANGED,
+      actorType: 'USER',
+      organizationId,
+      actorUserId: ctx.actorUserId,
+      targetUserId: userId,
+      // Which fields changed, not their text: the description is an internal
+      // note and does not belong in a log other admins can export.
+      metadata: { fields: changed, via: 'admin' },
+      ip: ctx.ip,
+      userAgent: ctx.userAgent,
+    });
+
+    return {
+      status: 'ok',
+      name: renames ? name! : membership.user.name,
+      description: redescribes ? description! : membership.description,
+      changed,
+    };
   }
 
   // ── Force re-authentication ───────────────────────────────────────────────

@@ -89,6 +89,10 @@ model OrganizationMember {
   /// What this member's AI clients may do with workspace memory:
   /// inherit | none | read | personal | contribute. Set by an admin.
   memoryAccess   String       @default("inherit") @map("memory_access")
+  /// Admin-only note about this member in this workspace (role, department,
+  /// company they work with). Plain text, at most 500 characters. Never
+  /// shown to the member or to other members.
+  description    String?
 
   @@unique([userId, organizationId])
   @@index([userId])

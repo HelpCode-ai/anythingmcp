@@ -2522,9 +2522,26 @@
       "expired": "Expired",
       "default": "Default",
       "expires": "Expires: {date}",
-      "revoke": "Revoke"
+      "revoke": "Revoke",
+      "edit": "Edit",
+      "editMember": "Edit name and description of {email}"
     },
-    "footer": "{users, plural, one {# user} other {# users}}{invites, plural, =0 {} one {, # pending invitation} other {, # pending invitations}} total. The first registered user automatically becomes ADMIN."
+    "footer": "{users, plural, one {# user} other {# users}}{invites, plural, =0 {} one {, # pending invitation} other {, # pending invitations}} total. The first registered user automatically becomes ADMIN.",
+    "memberUpdated": "Saved the details of {email}.",
+    "editDialog": {
+      "title": "Edit member",
+      "name": "Name",
+      "description": "Description",
+      "descriptionPlaceholder": "Role, department, company they work with …",
+      "descriptionHint": "Only administrators of this workspace see this note.",
+      "nameRequired": "The name cannot be empty.",
+      "nameShared": "This person also belongs to other workspaces, where the same name is shown. They can change their name themselves in Settings. The description can still be saved: leave the name as it was.",
+      "nameScim": "This name comes from your identity provider. Change it there; it is updated at the next sync.",
+      "failed": "Could not save.",
+      "cancel": "Cancel",
+      "saving": "Saving…",
+      "save": "Save"
+    }
   },
   "settingsRoles": {
     "error": "Error: {message}",
