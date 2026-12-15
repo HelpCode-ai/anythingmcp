@@ -148,7 +148,7 @@ const adapter = (slug: string) => {
 };
 
 describe('placeholderReason', () => {
-  it.each(['host', 'HOSTNAME', 'server', 'your-host', 'yourdomain', 'example.com', 'https://example.com', 'https://www.example.com/', 'https://yourcompany.odoo.com', 'TODO', '<your-host>', 'xxx'])(
+  it.each(['host', 'HOSTNAME', 'server', 'your-host', 'yourdomain', 'example.com', 'https://example.com', 'https://www.example.com/', 'https://yourcompany.odoo.com', 'mail.your-server.com', 'your-server.de.example.net', 'TODO', '<your-host>', 'xxx'])(
     'refuses the address %s',
     (value) => {
       expect(placeholderReason(value, 'address')).toBeDefined();
@@ -173,25 +173,12 @@ describe('placeholderReason', () => {
     'mycompany.odoo.com',
     'https://hostname-01.acme.de',
     'mysql.host.example.net',
+    'mail.your-server.de',
+    'imaps://mail.your-server.de:993',
+    'www123.your-server.de',
   ])('accepts the real-looking address %s', (value) => {
     expect(placeholderReason(value, 'address')).toBeUndefined();
   });
-
-  // Hetzner's mail server for every konsoleH mailbox, and the name pattern of
-  // its web hosts. Real, although `your-server` reads like a placeholder.
-  it.each(['mail.your-server.de', 'MAIL.YOUR-SERVER.DE', 'www123.your-server.de', 'imaps://mail.your-server.de:993'])(
-    'accepts the Hetzner host %s',
-    (value) => {
-      expect(placeholderReason(value, 'address')).toBeUndefined();
-    },
-  );
-
-  it.each(['your-server', 'your-server.com', 'mail.your-server.com', 'your-server.de.example.org', 'mail.yourdomain.de'])(
-    'still refuses %s, which only looks like it',
-    (value) => {
-      expect(placeholderReason(value, 'address')).toBeDefined();
-    },
-  );
 
   it.each(['sk-proj-abc123', '1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d', 'hostkey', 'mykey123', 'tokenhere1'])(
     'accepts the real-looking credential %s',

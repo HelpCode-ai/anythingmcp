@@ -18,8 +18,7 @@ import { normalizeWooCommerceUrl } from './woocommerce-setup';
  * Every rule is conservative: it matches only values no real host, address or
  * key can have. A subdomain of example.com is NOT refused (tests and demo
  * setups use them); a single-label host such as `erp` is NOT refused
- * (self-hosted servers reach services by that name); a host on a real domain
- * that happens to read like a placeholder is NOT refused (REAL_DOMAINS).
+ * (self-hosted servers reach services by that name).
  */
 
 /** Words that stand for a host in docs and forms. Matched as the whole host. */
@@ -45,15 +44,13 @@ const YOUR_LABEL =
   /^your[-_]?(?:host(?:name)?|domain|server|company|store|shop|instance|tenant|subdomain|site|org(?:anization)?|account|portal|url|ip)s?$/i;
 
 /**
- * Real domains whose name reads like a placeholder. Hetzner serves every
- * konsoleH mailbox from `mail.your-server.de` (its docs say "literally") and
- * names its web hosts `www123.your-server.de`. The Email connector's own
- * provider table lists that host, and the label rule below refused it.
+ * Real domains whose labels look like a placeholder: Hetzner runs its mail
+ * and web hosting on your-server.de (mail.your-server.de, wwwNNN.your-server.de).
  */
-const REAL_DOMAINS = ['your-server.de'];
+const REAL_YOUR_DOMAINS = ['your-server.de'];
 
-function isRealDomain(host: string): boolean {
-  return REAL_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+function isRealYourDomain(host: string): boolean {
+  return REAL_YOUR_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
 }
 
 /** Whole values that are a note, not a value. */
@@ -101,7 +98,7 @@ export function placeholderReason(value: string, field: 'address' | 'credential'
   if (PLACEHOLDER_HOSTS.has(host)) {
     return `points at ${host}, the example from the instructions, not the real address`;
   }
-  if (!isRealDomain(host) && host.split('.').some((label) => YOUR_LABEL.test(label))) {
+  if (!isRealYourDomain(host) && host.split('.').some((label) => YOUR_LABEL.test(label))) {
     return `points at ${host}, the example from the instructions, not the real address`;
   }
   return undefined;
