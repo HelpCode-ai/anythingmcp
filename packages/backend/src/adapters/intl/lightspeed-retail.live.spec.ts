@@ -104,6 +104,27 @@ describe('lightspeed-retail adapter: static spec conformance', () => {
     expect(tool('lightspeed_retail_get_gift_card').endpointMapping.path).toBe('/gift_cards/by_number/{card_number}');
   });
 
+  it('adds and updates consignment products and moves a consignment through its statuses', () => {
+    const line = { product_id: '$product_id', count: '$count', cost: '$cost', received: '$received' };
+    const add = tool('lightspeed_retail_add_consignment_product');
+    expect(add.endpointMapping).toEqual({ method: 'POST', path: '/consignments/{consignment_id}/products', bodyMapping: { data: line } });
+    expect(add.parameters?.required).toEqual(['consignment_id', 'product_id']);
+    const upd = tool('lightspeed_retail_update_consignment_product');
+    expect(upd.endpointMapping).toEqual({ method: 'PUT', path: '/consignments/{consignment_id}/products/{product_id}', bodyMapping: { data: line } });
+    expect(upd.parameters?.required).toEqual(['consignment_id', 'product_id']);
+    // Lightspeed types count, cost and received as strings in the 2026-10 request schema.
+    for (const t of [add, upd]) for (const f of ['count', 'cost', 'received']) expect((t.parameters?.properties?.[f] as { type?: string }).type).toBe('string');
+    const status = tool('lightspeed_retail_update_consignment');
+    expect(status.endpointMapping.method).toBe('PUT');
+    expect(status.endpointMapping.path).toBe('/consignments/{consignment_id}');
+    expect(status.endpointMapping.bodyMapping).toMatchObject({ data: { name: '$name', type: '$type', outlet_id: '$outlet_id', status: '$status' } });
+    // name, type and outlet_id are required by the API on every update.
+    expect(status.parameters?.required).toEqual(['consignment_id', 'name', 'type', 'outlet_id']);
+    expect(status.parameters?.properties?.status.enum).toEqual(tool('lightspeed_retail_list_consignments').parameters?.properties?.status.enum);
+    expect(status.parameters?.properties?.status.enum).toEqual(expect.arrayContaining(['OPEN', 'SENT', 'DISPATCHED', 'RECEIVED', 'CANCELLED']));
+    expect(a.instructions).toContain('**Supplier orders**');
+  });
+
   it('installs returns and deletes switched off and marks them destructive', () => {
     const off = a.tools.filter((t) => t.enabled === false).map((t) => t.name).sort();
     expect(off).toEqual(['lightspeed_retail_delete_customer', 'lightspeed_retail_delete_product', 'lightspeed_retail_return_sale']);
