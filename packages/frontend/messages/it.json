@@ -2522,9 +2522,26 @@
       "expired": "Scaduto",
       "default": "Predefinito",
       "expires": "Scade: {date}",
-      "revoke": "Revoca"
+      "revoke": "Revoca",
+      "edit": "Modifica",
+      "editMember": "Modifica nome e descrizione di {email}"
     },
-    "footer": "{users, plural, one {# utente} other {# utenti}}{invites, plural, =0 {} one {, # invito in sospeso} other {, # inviti in sospeso}} in totale. Il primo utente registrato diventa automaticamente ADMIN."
+    "footer": "{users, plural, one {# utente} other {# utenti}}{invites, plural, =0 {} one {, # invito in sospeso} other {, # inviti in sospeso}} in totale. Il primo utente registrato diventa automaticamente ADMIN.",
+    "memberUpdated": "Dati di {email} salvati.",
+    "editDialog": {
+      "title": "Modifica membro",
+      "name": "Nome",
+      "description": "Descrizione",
+      "descriptionPlaceholder": "Ruolo, reparto, azienda per cui lavora …",
+      "descriptionHint": "Solo gli amministratori di questo workspace vedono questa nota.",
+      "nameRequired": "Il nome non può essere vuoto.",
+      "nameShared": "Questa persona appartiene anche ad altri workspace, dove viene mostrato lo stesso nome. Può cambiare il proprio nome nelle Impostazioni. La descrizione si può comunque salvare: lascia il nome com'era.",
+      "nameScim": "Questo nome arriva dal tuo identity provider. Cambialo lì; viene aggiornato alla prossima sincronizzazione.",
+      "failed": "Impossibile salvare.",
+      "cancel": "Annulla",
+      "saving": "Salvataggio…",
+      "save": "Salva"
+    }
   },
   "settingsRoles": {
     "error": "Errore: {message}",

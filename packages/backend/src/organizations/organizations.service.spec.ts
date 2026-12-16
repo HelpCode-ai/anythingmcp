@@ -1,9 +1,10 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { OrganizationsService } from './organizations.service';
 import { LastAdminConflictException } from './last-admin.exception';
 import { SecurityEventService } from '../audit/security-event.service';
 import { PrismaService } from '../common/prisma.service';
 import { CASCADE_DELETE_TRANSACTION } from '../common/cascade-delete-transaction';
+import { DeploymentService } from '../common/deployment.service';
 
 const ORG = 'org-1';
 
@@ -30,6 +31,7 @@ describe('OrganizationsService', () => {
         update: jest.fn(async () => ({})),
       },
       memoryItem: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+      userIdentity: { count: jest.fn(async () => 0) },
       securityEvent: {
         create: jest.fn(async (args: any) => {
           events.push(args.data);
@@ -255,6 +257,116 @@ describe('OrganizationsService', () => {
         LastAdminConflictException,
       );
       expect(prisma.organizationMember.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateMemberProfile', () => {
+    const member = (name: string | null, description: string | null = null) => ({
+      description,
+      user: { name },
+    });
+    const cloudService = () =>
+      new OrganizationsService(
+        prisma,
+        new SecurityEventService(prisma as unknown as PrismaService),
+        licenseRelease,
+        { isCloud: () => true } as unknown as DeploymentService,
+      );
+
+    it('returns not_a_member for someone outside the workspace', async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue(null);
+      await expect(service.updateMemberProfile('u1', ORG, { name: 'Ana' }, ctx)).resolves.toEqual({
+        status: 'not_a_member',
+      });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('renames on self-hosted, trims, and logs only the field names', async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue(member('ana@example.com'));
+      const res = await service.updateMemberProfile('u1', ORG, { name: '  Ana Rossi ' }, ctx);
+      expect(res).toEqual({ status: 'ok', name: 'Ana Rossi', description: null, changed: ['name'] });
+      expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u1' }, data: { name: 'Ana Rossi' } });
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        event: 'MEMBER_PROFILE_CHANGED',
+        organizationId: ORG,
+        actorUserId: 'admin-1',
+        targetUserId: 'u1',
+      });
+      expect(JSON.stringify(events[0])).not.toContain('Ana Rossi');
+    });
+
+    it('refuses an empty name', async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue(member('Ana'));
+      await expect(service.updateMemberProfile('u1', ORG, { name: '   ' }, ctx)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('sets and clears the description on the membership, never on the account', async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue(member('Ana'));
+      const set = await service.updateMemberProfile('u1', ORG, { description: ' Accounting, client A ' }, ctx);
+      expect(set).toMatchObject({ status: 'ok', description: 'Accounting, client A', changed: ['description'] });
+      expect(prisma.organizationMember.update).toHaveBeenCalledWith({
+        where: { userId_organizationId: { userId: 'u1', organizationId: ORG } },
+        data: { description: 'Accounting, client A' },
+      });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(JSON.stringify(events)).not.toContain('Accounting');
+
+      prisma.organizationMember.findUnique.mockResolvedValue(member('Ana', 'Accounting, client A'));
+      const cleared = await service.updateMemberProfile('u1', ORG, { description: '' }, ctx);
+      expect(cleared).toMatchObject({ status: 'ok', description: null, changed: ['description'] });
+      expect(prisma.organizationMember.update).toHaveBeenLastCalledWith({
+        where: { userId_organizationId: { userId: 'u1', organizationId: ORG } },
+        data: { description: null },
+      });
+    });
+
+    it('writes and logs nothing when nothing changes', async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue(member('Ana', 'Sales'));
+      const res = await service.updateMemberProfile('u1', ORG, { name: 'Ana', description: 'Sales' }, ctx);
+      expect(res).toEqual({ status: 'ok', name: 'Ana', description: 'Sales', changed: [] });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(events).toHaveLength(0);
+    });
+
+    it('on Cloud refuses a rename when the person belongs to another workspace, even a deactivated one', async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue(member('Ana'));
+      prisma.organizationMember.count.mockResolvedValue(1);
+      const res = await cloudService().updateMemberProfile('u1', ORG, { name: 'Someone else' }, ctx);
+      expect(res).toEqual({ status: 'name_shared', otherWorkspaces: 1 });
+      expect(prisma.organizationMember.count).toHaveBeenCalledWith({
+        where: { userId: 'u1', organizationId: { not: ORG } },
+      });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('on Cloud renames a member who belongs to no other workspace', async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue(member('ana@example.com'));
+      prisma.organizationMember.count.mockResolvedValue(0);
+      const res = await cloudService().updateMemberProfile('u1', ORG, { name: 'Ana' }, ctx);
+      expect(res).toMatchObject({ status: 'ok', name: 'Ana', changed: ['name'] });
+    });
+
+    it('on Cloud still lets the admin change the description of a multi-workspace member', async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue(member('Ana'));
+      prisma.organizationMember.count.mockResolvedValue(3);
+      const res = await cloudService().updateMemberProfile('u1', ORG, { description: 'Support' }, ctx);
+      expect(res).toMatchObject({ status: 'ok', changed: ['description'] });
+      expect(prisma.organizationMember.count).not.toHaveBeenCalled();
+    });
+
+    it("refuses a rename when this workspace's directory (SCIM) manages the member", async () => {
+      prisma.organizationMember.findUnique.mockResolvedValue(member('Ana'));
+      prisma.userIdentity.count.mockResolvedValue(1);
+      const res = await service.updateMemberProfile('u1', ORG, { name: 'Other', description: 'Kept' }, ctx);
+      expect(res).toEqual({ status: 'name_scim_managed' });
+      expect(prisma.userIdentity.count).toHaveBeenCalledWith({
+        where: { userId: 'u1', scimManagedAt: { not: null }, provider: { organizationId: ORG } },
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
   });
 

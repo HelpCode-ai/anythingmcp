@@ -474,6 +474,50 @@ curl http://localhost:4000/health
 
 The container runs `prisma migrate deploy` on startup, then launches both backend and frontend.
 
+### Updating to a new release
+
+`deploy/selfhosted/update.sh` updates a Docker install to a release tag, with a database dump first and an automatic rollback:
+
+```bash
+cd /path/to/anythingmcp            # the checkout with docker-compose.yml and .env
+deploy/selfhosted/update.sh --version v0.55.36 --dry-run   # checks only
+deploy/selfhosted/update.sh --version v0.55.36
+```
+
+What it does:
+
+1. **Checks first, and changes nothing if one fails.** The image must exist on Docker Hub, at least 5 GB must be free, and the app must be healthy now.
+2. **Backs up.** It dumps the database with `pg_dump -Fc` to `/root/backups` (`./backups` when not root) and keeps the newest five dumps. It also copies `docker-compose.override.yml` and `.env` to `*.bak.pre-<version>-<time>`.
+3. **Moves a clean git checkout to the release tag**, so `docker-compose.yml` matches the image. When the release changed the bundled code runner, it rebuilds it. A checkout with local changes to tracked files is left where it is.
+4. **Pins the version and restarts.** It sets `image: helpcodeai/anythingmcp:<version>` in `docker-compose.override.yml`, creating the file when it is missing, then pulls and restarts. Migrations run at start-up.
+5. **Smoke-tests the new version:**
+   - the app container is healthy and runs the target image;
+   - `/health` and `/.well-known/oauth-authorization-server` answer 200;
+   - `POST /mcp` without credentials answers 401.
+
+   This runs on the local port and, with `--url https://your.domain`, on the public address too.
+6. **Rolls back on failure.** It restores the previous pin and checkout and restarts. It restores the dump only when the migrations changed and the previous version still does not come up.
+
+Other options:
+
+| Option | Use it when |
+|---|---|
+| `--dir` | the install is not the current directory |
+| `--project` | the install was started with `docker compose -p` |
+| `--backup-unit` | your own off-site backup service (a systemd unit) should run before the update |
+| `--no-git` | the checkout should stay where it is |
+
+The script prints `KEY=VALUE` lines for automation, ending with `result=updated`, `unchanged`, `dry-run`, `preflight-failed`, `rolled-back` or `rollback-failed`. The exit codes are:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | updated, or already on that version |
+| 1 | a check failed and nothing changed |
+| 2 | the update failed and was rolled back |
+| 3 | the rollback failed: look at the app now; the dump path is in the output |
+
+Downtime is the app container restart, about 15 seconds. Update during a quiet hour.
+
 ### Build provenance
 
 When building the image yourself, pass the commit and build date so the UI and startup log show real values instead of `dev`:
@@ -9415,7 +9459,9 @@ directory.
 
 Then check the result **in AnythingMCP**, not only in Entra:
 
-- **Settings → Users** — the person is listed
+- **Settings → Users** — the person is listed. The name comes from Entra;
+  an admin cannot change it in AnythingMCP for a SCIM-managed person, because
+  the next sync would overwrite it. The admin-only description can be set.
 - **Audit Log** — a `SCIM_USER_PROVISIONED` (new account) or
   `SCIM_USER_UPDATED` (existing one adopted) event
 - **Settings → Single sign-on → Provisioning (SCIM)** — *Users provisioned*
@@ -10017,6 +10063,34 @@ the answer has `user.emailVerified: false` and `verificationRequired: true`, a
 verification code is sent to the address, and the account is limited like any
 unverified one until the code is entered (`POST /api/auth/verify-email`). On a
 self-hosted instance the new account is verified straight away, as before.
+
+### Edit a member's name and description (Admin)
+
+**Settings → Users → Edit** next to the name, or the API:
+
+```bash
+curl -s -X PATCH http://localhost:4000/api/users/$USER_ID \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ana Rossi","description":"Accounting, works with client A"}'
+```
+
+Send `name`, `description` or both; a field left out is not changed.
+
+- `description` is a note for admins (role, department, the company the person
+  works with), at most 500 characters. It belongs to the membership, so a
+  person can have a different note in each workspace. Only `GET /api/users`
+  (admins) returns it; the member never sees it. An empty string clears it.
+- `name` (at most 100 characters) belongs to the account and is the name every
+  workspace of that person shows. Self-hosted, an admin can always change it.
+  On Cloud, only when the member belongs to no other workspace (a
+  deactivated membership counts too); otherwise the answer is 409 with `code: "name_shared"`, and the member
+  changes the name in Settings. For a member provisioned by SCIM the answer is
+  409 with `code: "name_scim_managed"`: change the name in the identity
+  provider.
+
+Each change is logged as `MEMBER_PROFILE_CHANGED` with the names of the
+changed fields, not their text.
 
 ### Create a workspace
 
