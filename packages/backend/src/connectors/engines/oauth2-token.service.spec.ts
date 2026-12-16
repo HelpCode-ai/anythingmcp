@@ -605,6 +605,144 @@ describe('OAuth2TokenService', () => {
     });
   });
 
+  describe('client_credentials with tokenRequestMethod GET (Flipkart)', () => {
+    // Flipkart documents its token request only as a GET: grant_type and
+    // scope in the query string, the application id and secret as HTTP Basic.
+    const flipkart = (extra: Record<string, unknown> = {}) => ({
+      grant: 'client_credentials',
+      tokenUrl: 'https://api.flipkart.net/oauth-service/oauth/token',
+      tokenAuthMethod: 'client_secret_basic',
+      tokenRequestMethod: 'GET',
+      clientId: 'app-id',
+      clientSecret: 'app-secret',
+      scope: 'Seller_Api',
+      ...extra,
+    });
+    const basic = 'Basic ' + Buffer.from('app-id:app-secret').toString('base64');
+
+    it('sends a GET with the parameters in the query and the client as HTTP Basic', async () => {
+      mockedAxios.get.mockResolvedValue({
+        data: { access_token: 'fk-at', token_type: 'bearer', expires_in: 3330779 },
+      });
+
+      expect(await service.refreshToken(flipkart())).toBe('fk-at');
+
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+      const [url, opts] = mockedAxios.get.mock.calls[0] as any;
+      expect(url).toBe(
+        'https://api.flipkart.net/oauth-service/oauth/token?grant_type=client_credentials&scope=Seller_Api',
+      );
+      expect(opts.headers.Authorization).toBe(basic);
+      expect(opts.headers['Content-Type']).toBeUndefined();
+      expect(opts.data).toBeUndefined();
+    });
+
+    it('keeps a query the token URL already has, and reads the method in any case', async () => {
+      mockedAxios.get.mockResolvedValue({ data: { access_token: 'at', expires_in: 60 } });
+
+      await service.refreshToken(
+        flipkart({ tokenUrl: 'https://example.com/token?tenant=7', tokenRequestMethod: 'get', scope: undefined }),
+      );
+
+      expect((mockedAxios.get.mock.calls[0] as any)[0]).toBe(
+        'https://example.com/token?tenant=7&grant_type=client_credentials',
+      );
+    });
+
+    it('never puts the secret into the URL, even with client_secret_post', async () => {
+      mockedAxios.get.mockResolvedValue({ data: { access_token: 'at', expires_in: 60 } });
+
+      await service.refreshToken(flipkart({ tokenAuthMethod: 'client_secret_post' }));
+
+      const [url, opts] = mockedAxios.get.mock.calls[0] as any;
+      expect(url).not.toContain('app-secret');
+      expect(url).not.toContain('client_id');
+      expect(opts.headers.Authorization).toBe(basic);
+    });
+
+    it('caches the token like the POST request does', async () => {
+      mockedAxios.get.mockResolvedValue({ data: { access_token: 'fk-at', expires_in: 3330779 } });
+
+      expect(await service.getAccessToken(flipkart(), 'conn-fk')).toBe('fk-at');
+      expect(await service.getAccessToken(flipkart(), 'conn-fk')).toBe('fk-at');
+      expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('is ignored for the password and refresh-token grants, which stay a POST', async () => {
+      mockedAxios.post.mockResolvedValue({ data: { access_token: 'at', expires_in: 60 } });
+
+      await service.refreshToken({
+        grant: 'password',
+        tokenUrl: 'https://example.com/token',
+        tokenRequestMethod: 'GET',
+        username: 'u',
+        password: 'p',
+      });
+      await service.refreshToken({
+        tokenUrl: 'https://example.com/token',
+        tokenRequestMethod: 'GET',
+        refreshToken: 'rt',
+        clientId: 'c',
+        clientSecret: 's',
+      });
+
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    });
+
+    it('names the media type of a refusal that is not the token endpoint\'s own error', async () => {
+      // A gateway or firewall page: no error / error_description / message.
+      mockedAxios.get.mockRejectedValue({
+        response: { status: 403, data: '<html><body>Access Denied</body></html>', headers: { 'Content-Type': 'text/html; charset=UTF-8' } },
+      });
+
+      const call = service.getAccessToken(flipkart());
+
+      await expect(call).rejects.toThrow(
+        'could not obtain an access token from api.flipkart.net (HTTP 403, answered with text/html)',
+      );
+      await expect(call).rejects.not.toThrow(/Access Denied|app-secret/);
+    });
+
+    it('keeps the provider\'s own words when the answer carries them', async () => {
+      mockedAxios.get.mockRejectedValue({
+        response: {
+          status: 401,
+          data: { error: 'unauthorized', error_description: 'No client with requested id: app-id' },
+          headers: { 'content-type': 'application/json' },
+        },
+      });
+
+      await expect(service.getAccessToken(flipkart())).rejects.toThrow(
+        '(HTTP 401: unauthorized: No client with requested id: app-id)',
+      );
+    });
+
+    it('reads the error_msg of the gateway in front of the token endpoint', async () => {
+      // The shape Flipkart's gateway answers in, seen on its rate limit.
+      mockedAxios.get.mockRejectedValue({
+        response: {
+          status: 429,
+          data: { error_msg: 'Rate limit(req) exceeded for route' },
+          headers: { 'content-type': 'application/json' },
+        },
+      });
+
+      await expect(service.getAccessToken(flipkart())).rejects.toThrow(
+        '(HTTP 429: Rate limit(req) exceeded for route)',
+      );
+    });
+
+    it('says only the status when the refusal names no media type', async () => {
+      mockedAxios.get.mockRejectedValue({ response: { status: 403, data: '' } });
+
+      await expect(service.getAccessToken(flipkart())).rejects.toThrow(
+        'could not obtain an access token from api.flipkart.net (HTTP 403)',
+      );
+    });
+  });
+
   describe('password grant (Datto RMM)', () => {
     // Datto RMM: the API key and secret are the username and password, the
     // fixed client `public-client` / `public` goes in a Basic header, and the

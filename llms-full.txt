@@ -5228,6 +5228,15 @@ or `private_key_jwt`, which signs a short-lived client assertion with a private
 key instead of sending a secret (see
 [REST connectors](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/rest.md#signed-client-assertion-private_key_jwt>)).
 
+The `client_credentials` token request is a POST with the parameters in the
+form body, as RFC 6749 has it. A provider that documents it as a GET with the
+parameters in the query string (Flipkart:
+`GET /oauth-service/oauth/token?grant_type=client_credentials&scope=Seller_Api`)
+sets `authConfig.tokenRequestMethod` to `"GET"`. The client ID and secret then
+always travel in the HTTP Basic header, whatever `tokenAuthMethod` says, so
+the secret never ends up in a URL. The other grants and `private_key_jwt`
+ignore the field and stay a POST.
+
 The browser sign-in ("Authorize with Provider") sends this server's callback
 URL (`<SERVER_URL>/api/mcp-oauth/callback`) as `redirect_uri`. A provider that
 wants something else there names it in `authConfig.providerRedirectUri`, which

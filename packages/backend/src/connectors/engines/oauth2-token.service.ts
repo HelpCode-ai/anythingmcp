@@ -463,6 +463,13 @@ export class OAuth2TokenService {
     // private_key_jwt: the client proves itself with a JWT signed by its own
     // key (RFC 7523), so there is no client secret to send or to require.
     const privateKeyJwt = isPrivateKeyJwt(authConfig.tokenAuthMethod);
+    // authConfig.tokenRequestMethod: "GET" (client_credentials only): the
+    // parameters travel in the query string and the client in the Basic
+    // header. Flipkart documents its token request only that way.
+    const viaGet =
+      grant === 'client_credentials' &&
+      !privateKeyJwt &&
+      asksTokenWithGet(authConfig.tokenRequestMethod);
 
     if (!tokenUrl) {
       this.logger.warn('OAuth2 refresh: missing tokenUrl');
@@ -493,9 +500,10 @@ export class OAuth2TokenService {
 
     try {
       let body: Record<string, string>;
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      };
+      // A GET has no body, so nothing to name the type of.
+      const headers: Record<string, string> = viaGet
+        ? {}
+        : { 'Content-Type': 'application/x-www-form-urlencoded' };
       // The adapter's User-Agent applies to the token request too. Reddit
       // throttles generic agents ("axios/1.x" is one) and asks every client,
       // token endpoint included, to identify itself. Only the User-Agent is
@@ -519,8 +527,9 @@ export class OAuth2TokenService {
             clientAssertionParams(clientAssertionSettingsFrom(authConfig, tokenUrl)),
           );
         } else if (
-          authConfig.tokenAuthMethod === 'post' ||
-          authConfig.tokenAuthMethod === 'client_secret_post'
+          !viaGet &&
+          (authConfig.tokenAuthMethod === 'post' ||
+            authConfig.tokenAuthMethod === 'client_secret_post')
         ) {
           // client_secret_post — the other method RFC 6749 §2.3.1 allows,
           // and the only one some servers document: Amadeus's token
@@ -529,7 +538,8 @@ export class OAuth2TokenService {
           if (clientSecret) body.client_secret = String(clientSecret);
         } else if (clientId && clientSecret) {
           // Datto RMM's password grant takes its fixed client this way:
-          // Basic public-client:public.
+          // Basic public-client:public. A GET request always lands here,
+          // whatever tokenAuthMethod says: a secret does not go into a URL.
           const basic = Buffer.from(`${clientId}:${clientSecret}`).toString(
             'base64',
           );
@@ -585,15 +595,17 @@ export class OAuth2TokenService {
           ? authConfig.refreshUrl
           : tokenUrl;
       await assertSafeOutboundUrl(postUrl);
-      const response = await axios.post(
-        postUrl,
-        new URLSearchParams(body).toString(),
-        {
-          headers,
-          timeout: 10000,
-          ...outboundAxiosOptions({ credentialsInBody: true }),
-        },
-      );
+      const response = viaGet
+        ? await axios.get(withQuery(postUrl, body), {
+            headers,
+            timeout: 10000,
+            ...outboundAxiosOptions(),
+          })
+        : await axios.post(postUrl, new URLSearchParams(body).toString(), {
+            headers,
+            timeout: 10000,
+            ...outboundAxiosOptions({ credentialsInBody: true }),
+          });
 
       // A provider that wraps the token fields names the wrapper in
       // authConfig.tokenResponsePath (Joom: { code, message, data: { … } });
@@ -1105,6 +1117,24 @@ export function tokenEndpointUserAgent(
   );
 }
 
+/**
+ * `authConfig.tokenRequestMethod`: "GET" for a provider whose token endpoint
+ * takes the client_credentials request as a GET with the parameters in the
+ * query string. Anything else, and unset, keeps the POST of RFC 6749 §4.4.2.
+ */
+export function asksTokenWithGet(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().toUpperCase() === 'GET';
+}
+
+/** The token URL with the request parameters in its query string. */
+function withQuery(url: string, params: Record<string, string>): string {
+  const target = new URL(url);
+  for (const [name, value] of Object.entries(params)) {
+    target.searchParams.set(name, value);
+  }
+  return target.toString();
+}
+
 function findHeader(headers: unknown, name: string): string | undefined {
   if (!headers || typeof headers !== 'object') return undefined;
   for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
@@ -1116,8 +1146,14 @@ function findHeader(headers: unknown, name: string): string | undefined {
 /**
  * A token-endpoint failure in words that are safe to hand back to the caller:
  * the HTTP status plus the provider's own error code (RFC 6749 §5.2
- * `error`/`error_description`, or Reddit's `message`). Never the raw body,
+ * `error`/`error_description`, Reddit's `message`, or the `error_msg` of
+ * the gateway in front of Flipkart's token endpoint). Never the raw body,
  * which might be an HTML page, and never anything from the request.
+ *
+ * An answer with none of those fields usually comes from a gateway or a
+ * firewall in front of the token endpoint. Its media type is then named
+ * ("HTTP 403, answered with text/html"), which tells a block page from a
+ * JSON error in another shape.
  */
 function describeTokenError(err: any): string {
   const status = err?.response?.status;
@@ -1125,11 +1161,22 @@ function describeTokenError(err: any): string {
   const data = err.response.data;
   const fields =
     data && typeof data === 'object'
-      ? [data.error, data.error_description, data.message]
+      ? [data.error, data.error_description, data.message, data.error_msg]
           .filter((v) => typeof v === 'string' && v.length > 0)
           .map((v: string) => v.slice(0, 120))
       : [];
+  if (fields.length === 0) {
+    const type = mediaTypeOf(err.response.headers);
+    return type ? `HTTP ${status}, answered with ${type}` : `HTTP ${status}`;
+  }
   return [`HTTP ${status}`, ...new Set(fields)].join(': ');
+}
+
+/** The media type of an answer, without parameters; undefined when it names none. */
+function mediaTypeOf(headers: unknown): string | undefined {
+  const raw = findHeader(headers, 'content-type');
+  const type = raw?.split(';')[0].trim().toLowerCase();
+  return type && /^[a-z0-9.+-]{1,40}\/[a-z0-9.+-]{1,60}$/.test(type) ? type : undefined;
 }
 
 /**
