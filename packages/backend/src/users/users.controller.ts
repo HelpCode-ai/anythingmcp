@@ -15,12 +15,13 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
+  ConflictException,
   Optional,
 } from '@nestjs/common';
 import { BREACHED_PASSWORD_MESSAGE, PasswordBreachService } from '../auth/password-breach.service';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiResponse } from '@nestjs/swagger';
 import { JwtOrManagementKeyGuard } from '../auth/jwt-or-management-key.guard';
-import { IsString, IsOptional, IsEmail, IsEnum, IsBoolean, MinLength, Matches, Equals } from 'class-validator';
+import { IsString, IsOptional, IsEmail, IsEnum, IsBoolean, MinLength, MaxLength, Matches, Equals } from 'class-validator';
 import { UserRole } from '../generated/prisma/client';
 import { UsersService } from './users.service';
 import { AuthService } from '../auth/auth.service';
@@ -92,6 +93,29 @@ class UpdateUserRoleDto {
   @ApiProperty({ enum: UserRole, description: 'New organization role for the target user.' })
   @IsEnum(UserRole)
   role: UserRole;
+}
+
+class UpdateMemberDto {
+  @ApiPropertyOptional({
+    description:
+      'Display name of the member. On Cloud only for a member who belongs to no other workspace; ' +
+      'refused for members provisioned by SCIM.',
+    maxLength: 100,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Admin-only note about the member in this workspace (role, department, company). Plain text; an empty string clears it.',
+    maxLength: 500,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
 }
 
 /** How recent a sign-in must be to delete an account that has no password. */
@@ -316,7 +340,8 @@ export class UsersController {
       'whether they are `active` (not deactivated), every MCP role they hold (`mcpRoles`: `source` is `manual` or the ' +
       'identity provider group sync, `global` marks a grant that applies in every workspace; the member may call the ' +
       'union of their tools) and their memory access. `mcpRoleId` / `mcpRole` are deprecated: they hold one of the ' +
-      'roles at most. Use the `id` with `/api/roles/assignments/{userId}` to manage MCP roles.',
+      'roles at most. `description` is the admin-only note set with `PATCH /api/users/{id}`. Use the `id` with ' +
+      '`/api/roles/assignments/{userId}` to manage MCP roles.',
   })
   @ApiResponse({
     status: 200,
@@ -336,6 +361,7 @@ export class UsersController {
           joinedAt: '2026-03-02T08:15:00.000Z',
           deactivatedAt: null,
           active: true,
+          description: 'Accounting, works with client A',
         },
       ],
     },
@@ -390,6 +416,47 @@ export class UsersController {
       message: `User role updated to ${dto.role}`,
       sessionsRevoked: result.sessionsRevoked,
     };
+  }
+
+  @Patch(':id')
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary: "Change a member's name or admin-only description (ADMIN only)",
+    description:
+      'Send `name`, `description` or both; a field left out is not changed. The description is a note for admins ' +
+      '(role, department, company) and is returned only by `GET /api/users`. The name belongs to the account: on ' +
+      'Cloud it can be changed here only when the member belongs to no other workspace (otherwise 409 ' +
+      '`name_shared`), and never for a member managed by SCIM (409 `name_scim_managed`).\n\n' +
+      '```bash\ncurl -s -X PATCH "$AMCP_URL/api/users/$USER_ID" -H "Authorization: Bearer $AMCP_API_KEY" \\\n' +
+      '  -H "Content-Type: application/json" -d \'{"name":"Ana Rossi","description":"Accounting, client A"}\'\n```',
+  })
+  async updateMember(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateMemberDto) {
+    const result = await this.organizations.updateMemberProfile(
+      id,
+      req.user.organizationId,
+      { name: dto.name, description: dto.description },
+      this.actionContext(req),
+    );
+    switch (result.status) {
+      case 'not_a_member':
+        throw new NotFoundException('User not found');
+      case 'name_shared':
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'name_shared',
+          message:
+            'This person also belongs to other workspaces, where the same name is shown. They can change their name in Settings.',
+        });
+      case 'name_scim_managed':
+        throw new ConflictException({
+          statusCode: 409,
+          code: 'name_scim_managed',
+          message: 'This name comes from your identity provider. Change it there; it is updated at the next sync.',
+        });
+      default:
+        return { id, name: result.name, description: result.description, changed: result.changed };
+    }
   }
 
   @Post(':id/revoke-sessions')

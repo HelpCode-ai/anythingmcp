@@ -2522,9 +2522,26 @@
       "expired": "Abgelaufen",
       "default": "Standard",
       "expires": "Läuft ab: {date}",
-      "revoke": "Widerrufen"
+      "revoke": "Widerrufen",
+      "edit": "Bearbeiten",
+      "editMember": "Name und Beschreibung von {email} bearbeiten"
     },
-    "footer": "Insgesamt {users, plural, one {# Benutzer} other {# Benutzer}}{invites, plural, =0 {} one {, # offene Einladung} other {, # offene Einladungen}}. Der erste registrierte Benutzer wird automatisch ADMIN."
+    "footer": "Insgesamt {users, plural, one {# Benutzer} other {# Benutzer}}{invites, plural, =0 {} one {, # offene Einladung} other {, # offene Einladungen}}. Der erste registrierte Benutzer wird automatisch ADMIN.",
+    "memberUpdated": "Die Angaben zu {email} wurden gespeichert.",
+    "editDialog": {
+      "title": "Mitglied bearbeiten",
+      "name": "Name",
+      "description": "Beschreibung",
+      "descriptionPlaceholder": "Rolle, Abteilung, betreute Firma …",
+      "descriptionHint": "Nur Administratoren dieses Workspaces sehen diese Notiz.",
+      "nameRequired": "Der Name darf nicht leer sein.",
+      "nameShared": "Diese Person gehört auch zu anderen Workspaces, in denen derselbe Name angezeigt wird. Sie kann ihren Namen selbst in den Einstellungen ändern. Die Beschreibung lässt sich trotzdem speichern: Lassen Sie den Namen unverändert.",
+      "nameScim": "Dieser Name kommt von Ihrem Identity Provider. Ändern Sie ihn dort; er wird bei der nächsten Synchronisierung übernommen.",
+      "failed": "Speichern fehlgeschlagen.",
+      "cancel": "Abbrechen",
+      "saving": "Wird gespeichert…",
+      "save": "Speichern"
+    }
   },
   "settingsRoles": {
     "error": "Fehler: {message}",

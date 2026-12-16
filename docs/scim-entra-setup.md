@@ -159,7 +159,9 @@ directory.
 
 Then check the result **in AnythingMCP**, not only in Entra:
 
-- **Settings → Users** — the person is listed
+- **Settings → Users** — the person is listed. The name comes from Entra;
+  an admin cannot change it in AnythingMCP for a SCIM-managed person, because
+  the next sync would overwrite it. The admin-only description can be set.
 - **Audit Log** — a `SCIM_USER_PROVISIONED` (new account) or
   `SCIM_USER_UPDATED` (existing one adopted) event
 - **Settings → Single sign-on → Provisioning (SCIM)** — *Users provisioned*

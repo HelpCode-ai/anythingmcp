@@ -2519,6 +2519,18 @@ export const OPERATIONS: readonly ApiOperation[] = [
   },
   {
     "resource": "users",
+    "action": "updateMember",
+    "method": "PATCH",
+    "path": "/api/users/:id",
+    "summary": "Change a member's name or admin-only description (ADMIN only)",
+    "admin": true,
+    "pathParams": [
+      "id"
+    ],
+    "hasBody": true
+  },
+  {
+    "resource": "users",
     "action": "deactivateUser",
     "method": "POST",
     "path": "/api/users/:id/deactivate",
