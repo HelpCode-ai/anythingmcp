@@ -101,6 +101,17 @@ describe('McpServersService — caller-scoped instructions and resources', () =>
     expect(prisma.mcpResource.findMany).not.toHaveBeenCalled();
   });
 
+  it('skips an assignment whose connector was deleted while it was read', async () => {
+    const { service, prisma } = make();
+    prisma.mcpServerConnector.findMany.mockResolvedValueOnce([
+      ASSIGNED[0],
+      { connectorId: 'c-gone', connector: null },
+    ] as any);
+    const content = await service.getVisibleContent('srv-1', ['c-crm', 'c-gone']);
+    expect(content.connectors).toEqual([{ id: 'c-crm', name: 'CRM', instructions: 'Use the CRM.' }]);
+    expect(content.instructions).toContain('Use the CRM.');
+  });
+
   it('getVisibleContent fails closed for an unknown server', async () => {
     const { service, prisma } = make(null);
     const content = await service.getVisibleContent('srv-gone', ['c-crm']);
