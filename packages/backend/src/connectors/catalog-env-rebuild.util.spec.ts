@@ -351,3 +351,63 @@ describe('variablesForAuthFields', () => {
     ).toEqual({});
   });
 });
+
+describe('rebuildCatalogCredentials: an optional variable with a default (envVarMeta.default)', () => {
+  const ACME: CatalogTemplate = {
+    connector: {
+      baseUrl: 'https://{{ACME_HOST}}/api/v1',
+      authType: 'BEARER_TOKEN',
+      authConfig: { token: '{{ACME_KEY}}' },
+    },
+    requiredEnvVars: ['ACME_KEY'],
+    optionalEnvVars: ['ACME_HOST'],
+    envVarMeta: { ACME_HOST: { default: 'login.acme.example.com' } },
+  };
+  const OWN = 'https://login.acme.example.com/api/v1';
+  const PARTNER = 'https://login.partner.example.com/api/v1';
+  const rebuild = (storedBaseUrl: string, previous: Record<string, string>, next: Record<string, string>, perUser?: string[]) =>
+    rebuildCatalogCredentials({
+      adapter: ACME,
+      connectorAuthType: 'BEARER_TOKEN',
+      storedAuthConfig: { token: 'key-1' },
+      storedBaseUrl,
+      storedHeaders: null,
+      previousEnvVars: previous,
+      nextEnvVars: next,
+      referenceVariables: perUser,
+    });
+
+  it('leaves a connector from before the variable alone when it stays empty or is not sent', () => {
+    const saved: Array<Record<string, string>> = [
+      { ACME_KEY: 'key-1' },
+      { ACME_KEY: 'key-1', ACME_HOST: '' },
+      { ACME_KEY: 'key-1', ACME_HOST: 'login.acme.example.com' },
+    ];
+    for (const next of saved) {
+      const result = rebuild(OWN, { ACME_KEY: 'key-1' }, next);
+      expect(result.baseUrl).toBeUndefined();
+      expect(result.missing).toEqual([]);
+      // Also when its address was pointed elsewhere by hand.
+      expect(rebuild(PARTNER, { ACME_KEY: 'key-1' }, next).baseUrl).toBeUndefined();
+    }
+  });
+
+  it('follows the variable when it is set, and returns to the default when it is cleared or removed', () => {
+    expect(rebuild(OWN, { ACME_KEY: 'key-1' }, { ACME_KEY: 'key-1', ACME_HOST: 'login.partner.example.com' }).baseUrl).toBe(PARTNER);
+    const emptied: Array<Record<string, string>> = [{ ACME_KEY: 'key-1', ACME_HOST: '' }, { ACME_KEY: 'key-1' }];
+    for (const next of emptied) {
+      const result = rebuild(PARTNER, { ACME_KEY: 'key-1', ACME_HOST: 'login.partner.example.com' }, next);
+      expect(result.baseUrl).toBe(OWN);
+      expect(result.missing).toEqual([]);
+    }
+  });
+
+  it('completes an address still holding the placeholder', () => {
+    expect(rebuild('https://{{ACME_HOST}}/api/v1', {}, { ACME_KEY: 'key-1' }).baseUrl).toBe(OWN);
+  });
+
+  it('keeps a per-user variable as a reference, never as the default', () => {
+    const result = rebuild(OWN, { ACME_KEY: 'key-1' }, { ACME_KEY: 'key-1', ACME_HOST: '' }, ['ACME_HOST']);
+    expect(result.baseUrl).toBe('https://{{ACME_HOST}}/api/v1');
+  });
+});

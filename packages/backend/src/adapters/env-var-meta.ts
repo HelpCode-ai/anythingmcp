@@ -47,6 +47,13 @@ export interface EnvVarMeta {
    * Only for a variable the backend knows how to look up.
    */
   lookedUp?: boolean;
+  /**
+   * What an optional variable is stored as when it is left empty, for a
+   * setting nearly everyone leaves alone but the connector cannot do without
+   * (the host of a white-label instance inside `connector.baseUrl`). See
+   * {@link envVarDefaults}.
+   */
+  default?: string;
 }
 
 export interface EnvVarDescriptor extends Required<Pick<EnvVarMeta, 'label' | 'kind' | 'secret'>> {
@@ -60,6 +67,51 @@ export interface EnvVarDescriptor extends Required<Pick<EnvVarMeta, 'label' | 'k
   advanced?: boolean;
   options?: EnvVarOption[];
   lookedUp?: boolean;
+  default?: string;
+}
+
+/**
+ * The values optional variables stand for when left empty
+ * (`envVarMeta.<VAR>.default`), by name. A required or secret variable never
+ * has one (the validator refuses it in the catalog, and it is ignored here):
+ * a key is typed by its owner, never assumed.
+ */
+export function envVarDefaults(
+  adapter:
+    | {
+        requiredEnvVars?: readonly string[];
+        optionalEnvVars?: readonly string[];
+        envVarMeta?: Record<string, { secret?: boolean; kind?: string; default?: string }>;
+      }
+    | null
+    | undefined,
+): Record<string, string> {
+  const required = new Set(adapter?.requiredEnvVars ?? []);
+  const out: Record<string, string> = {};
+  for (const name of adapter?.optionalEnvVars ?? []) {
+    const meta = adapter?.envVarMeta?.[name];
+    if (required.has(name) || !meta || meta.secret === true || meta.kind === 'credential') continue;
+    if (typeof meta.default === 'string' && meta.default.trim()) out[name] = meta.default.trim();
+  }
+  return out;
+}
+
+/**
+ * `values` with every optional variable that has a default and was sent
+ * empty set to it. A variable that is not in `values` is left out: what was
+ * not sent is not stored.
+ */
+export function withEnvVarDefaults<T extends Record<string, unknown>>(
+  adapter: Parameters<typeof envVarDefaults>[0],
+  values: T,
+): T {
+  let out = values;
+  for (const [name, value] of Object.entries(envVarDefaults(adapter))) {
+    if (!Object.prototype.hasOwnProperty.call(values, name)) continue;
+    const current = values[name];
+    if (typeof current === 'string' && current.trim() === '') out = { ...out, [name]: value };
+  }
+  return out;
 }
 
 /**
