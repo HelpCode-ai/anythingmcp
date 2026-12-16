@@ -1,8 +1,8 @@
 {
   "slug": "fathom",
   "name": "Fathom Analytics",
-  "description": "Read Fathom Analytics (privacy-friendly web analytics) from any AI agent: aggregations, pageviews, events, sites, custom domains. 6 tools, Bearer auth.",
-  "instructions": "This connector uses the Fathom Analytics API v1 (usefathom.com/api).\n\n**Setup**:\n1. Sign in to https://app.usefathom.com → top-right avatar → **Account → API Keys → Generate a new API key**.\n2. Pick scopes: at minimum 'sites:read' + 'aggregations:read'.\n3. Set `FATHOM_API_TOKEN`.\n\n**Authentication**: `Authorization: Bearer ${FATHOM_API_TOKEN}`.\n\n**Aggregations API**: the most useful — flexible querying like Stripe Sigma. Pass `entity`, `entity_id`, `aggregates`, `date_grouping`, filters, etc. Returns rows of data.\n\n**Common queries**:\n  - Pageviews this week, by day: aggregates=`pageviews,visits,uniques` + date_from=`2025-01-01` + date_grouping=`day`\n  - Top pages: aggregates=`pageviews,uniques` + field_grouping=`pathname` + sort_by=`pageviews:desc`\n  - Top referrers: aggregates=`pageviews,uniques` + field_grouping=`referrer_hostname` + sort_by=`pageviews:desc`\n  - Events conversion: entity=`event` + entity_id=YOUR_EVENT_ID + aggregates=`conversions,uniques,value`\n\n**Rate limits**: 240 req/min per token. On 429 back off.\n\n**Out of scope here**: site CRUD (Fathom limits this), event CRUD beyond list, account billing.",
+  "description": "Read Fathom Analytics (privacy-friendly web analytics) from any AI agent: aggregations, pageviews, events, sites, custom domains. 7 tools, Bearer auth.",
+  "instructions": "This connector uses the Fathom Analytics API v1 (usefathom.com/api).\n\n**Setup**:\n1. Sign in to Fathom, open https://app.usefathom.com/api (**Settings → API**) and click **Add new**.\n2. Name the key and choose its access. Fathom offers four levels: **Full access**, **Read all sites**, **Read some sites** and **Manage some sites** (for the last two you tick the sites). **Read all sites** is enough for reports on every site.\n3. Click **Create key**, copy the token (Fathom shows it once) and set `FATHOM_API_TOKEN`.\n\n**What each key reaches**:\n  - **Read all sites**: `fathom_list_sites`, `fathom_list_events`, `fathom_aggregations` and `fathom_current_visitors` on every site.\n  - **Read some sites** / **Manage some sites**: the same reports, for the ticked sites only. Fathom refuses `fathom_list_sites` for these keys: call `fathom_get_token` instead, its `abilities` name the sites the key reaches (`read:CDBUGS` → site id `CDBUGS`).\n  - **Full access**: everything above plus `fathom_current_user`, which Fathom answers for no other key.\n  - A call the key may not make fails with 400 \"This token doesn't have permission to access this endpoint\". The key itself is fine; it needs a wider access level for that call.\n\n**Authentication**: `Authorization: Bearer ${FATHOM_API_TOKEN}`.\n\n**Aggregations API**: the most useful — flexible querying like Stripe Sigma. Pass `entity`, `entity_id`, `aggregates`, `date_grouping`, filters, etc. Returns rows of data.\n\n**Common queries**:\n  - Pageviews this week, by day: aggregates=`pageviews,visits,uniques` + date_from=`2025-01-01` + date_grouping=`day`\n  - Top pages: aggregates=`pageviews,uniques` + field_grouping=`pathname` + sort_by=`pageviews:desc`\n  - Top referrers: aggregates=`pageviews,uniques` + field_grouping=`referrer_hostname` + sort_by=`pageviews:desc`\n  - Events conversion: entity=`event` + entity_id=YOUR_EVENT_ID + aggregates=`conversions,uniques,value`\n\n**Rate limits**: per account, 600 requests per hour and 5 at the same time on Fathom's included API plan. On 429 wait the seconds given in `Retry-After`.\n\n**Out of scope here**: site CRUD (Fathom limits this), event CRUD beyond list, account billing.",
   "region": "intl",
   "category": "analytics",
   "icon": "fathom",
@@ -17,16 +17,25 @@
       "token": "{{FATHOM_API_TOKEN}}"
     }
   },
+  "probe": {
+    "tool": "fathom_get_token"
+  },
   "tools": [
     {
+      "name": "fathom_get_token",
+      "description": "Return the API key in use: its name, when it was last used and its `abilities`, the access Fathom gave it (`*` = full access, `all-sites-readonly`, `read:SITE_ID` or `manage:SITE_ID` per site). Works with every key. Use it to see which sites a key limited to some sites reaches, since `fathom_list_sites` is refused for those keys.",
+      "parameters": { "type": "object", "properties": {} },
+      "endpointMapping": { "method": "GET", "path": "/token" }
+    },
+    {
       "name": "fathom_current_user",
-      "description": "Return account info: id, name, email.",
+      "description": "Return account info: id, name, email. Needs a key with Full access; Fathom refuses every other key with 400.",
       "parameters": { "type": "object", "properties": {} },
       "endpointMapping": { "method": "GET", "path": "/account" }
     },
     {
       "name": "fathom_list_sites",
-      "description": "List Fathom sites tracked. Each has id, name, sharing setting, created_at.",
+      "description": "List Fathom sites tracked. Each has id, name, sharing setting, created_at. Needs a key with Read all sites or Full access; for a key limited to some sites, read the site ids from `fathom_get_token`.",
       "parameters": {
         "type": "object",
         "properties": {
