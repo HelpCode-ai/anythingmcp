@@ -3,9 +3,11 @@ import {
   carriedSetupValues,
   describeAdapterEnvVars,
   describeEnvVarOptions,
+  envVarDefaults,
   envVarOptions,
   labelFromName,
   setupKind,
+  withEnvVarDefaults,
 } from './env-var-meta';
 
 describe('carriedSetupValues', () => {
@@ -132,6 +134,61 @@ describe('describeAdapterEnvVars — a fixed list of choices (envVarMeta.options
     expect(describeEnvVarOptions([...countries, { value: 'eu', label: 'eu' }])).toBe(
       'France (https://fr.market.example.test), Spain (https://es.market.example.test), eu',
     );
+  });
+});
+
+describe('envVarDefaults: what an optional variable left empty stands for (envVarMeta.default)', () => {
+  const adapter = {
+    requiredEnvVars: ['ACME_KEY', 'ACME_ACCOUNT'],
+    optionalEnvVars: ['ACME_HOST', 'ACME_REGION', 'ACME_SECRET', 'ACME_PIN', 'ACME_NOTE'],
+    envVarMeta: {
+      ACME_HOST: { default: 'login.acme.example.com' },
+      ACME_REGION: { default: '  eu  ' },
+      // Never for a key, whatever the catalog says: the validator refuses these.
+      ACME_SECRET: { secret: true, default: 'x' },
+      ACME_PIN: { kind: 'credential' as const, default: '0000' },
+      ACME_ACCOUNT: { default: 'main' },
+      ACME_NOTE: { default: '   ' },
+    },
+  };
+
+  it('reads the defaults of optional, non-secret variables only', () => {
+    expect(envVarDefaults(adapter)).toEqual({ ACME_HOST: 'login.acme.example.com', ACME_REGION: 'eu' });
+    expect(envVarDefaults({ requiredEnvVars: ['A'] })).toEqual({});
+    expect(envVarDefaults(undefined)).toEqual({});
+  });
+
+  it('fills a variable sent empty, keeps a typed one and leaves out one that was not sent', () => {
+    expect(withEnvVarDefaults(adapter, { ACME_KEY: 'k', ACME_HOST: '', ACME_REGION: 'us' })).toEqual({
+      ACME_KEY: 'k',
+      ACME_HOST: 'login.acme.example.com',
+      ACME_REGION: 'us',
+    });
+    expect(withEnvVarDefaults(adapter, { ACME_HOST: '  ', ACME_SECRET: '', ACME_ACCOUNT: '' })).toEqual({
+      ACME_HOST: 'login.acme.example.com',
+      ACME_SECRET: '',
+      ACME_ACCOUNT: '',
+    });
+    const untouched = { ACME_KEY: 'k' };
+    expect(withEnvVarDefaults(adapter, untouched)).toBe(untouched);
+  });
+
+  it('is carried on the descriptor the setup form and the chat read', () => {
+    const d = describeAdapterEnvVars({ slug: 'acme', connector: { baseUrl: 'https://{{ACME_HOST}}/api' } as any, ...adapter });
+    expect(d.find((x) => x.name === 'ACME_HOST')).toMatchObject({ required: false, kind: 'address', default: 'login.acme.example.com' });
+  });
+
+  it('every default in the catalog is one its own field accepts', () => {
+    const withDefault: string[] = [];
+    for (const meta of listAdapters()) {
+      const definition = getAdapter(meta.slug)!;
+      for (const [name, value] of Object.entries(envVarDefaults(definition))) {
+        withDefault.push(`${meta.slug}:${name}`);
+        const pattern = definition.envVarMeta?.[name]?.pattern;
+        if (pattern) expect(`${meta.slug}:${name}:${new RegExp(pattern).test(value)}`).toBe(`${meta.slug}:${name}:true`);
+      }
+    }
+    expect(withDefault).toContain('hero-software:HERO_API_HOST');
   });
 });
 

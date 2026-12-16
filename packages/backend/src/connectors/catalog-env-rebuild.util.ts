@@ -1,6 +1,7 @@
 import { interpolateString } from '../common/env-interpolation.util';
 import { CALLER_CONTEXT_PREFIX } from '../common/caller-context.util';
 import { isSecretName } from './connector-secrets.util';
+import { envVarDefaults } from '../adapters/env-var-meta';
 
 /**
  * Re-resolve a catalog connector's credentials after its environment variables
@@ -28,6 +29,13 @@ import { isSecretName } from './connector-secrets.util';
  * placeholder keeps its stored value, and the variable is reported. Variables
  * the adapter declares as renamed (`envVarAliases`) are read under their old
  * name when the new one is not set.
+ *
+ * An optional variable with a default (`envVarMeta.default`: the host of a
+ * white-label instance) stands for that default while it is not stored or
+ * empty, before and after the edit. A connector installed before the
+ * variable existed, saved with the field left empty or not sent, has
+ * therefore not changed it: its address is neither reported as incomplete
+ * nor, when pointed elsewhere by hand, reset.
  */
 
 const VAR_PATTERN = /\{\{([^{}]+)\}\}/g;
@@ -42,7 +50,9 @@ export interface CatalogTemplate {
   };
   /** New variable name → names it had in earlier versions of the adapter. */
   envVarAliases?: Record<string, string[]>;
-  envVarMeta?: Record<string, { secret?: boolean }>;
+  envVarMeta?: Record<string, { secret?: boolean; kind?: string; default?: string }>;
+  requiredEnvVars?: readonly string[];
+  optionalEnvVars?: readonly string[];
 }
 
 /**
@@ -144,12 +154,18 @@ export function withAliases(
 
 export function rebuildCatalogCredentials(input: RebuildInput): RebuildResult {
   const aliasesUsed: Array<{ variable: string; from: string }> = [];
-  const previous = withAliases(input.previousEnvVars, input.adapter.envVarAliases);
-  const next = withAliases(
-    input.nextEnvVars,
-    input.adapter.envVarAliases,
-    aliasesUsed,
-  );
+  // A per-user variable never has a value on the connector, default or not.
+  const perUserNames = new Set(input.referenceVariables ?? []);
+  const defaults = Object.entries(envVarDefaults(input.adapter)).filter(([name]) => !perUserNames.has(name));
+  const withDefaults = (envVars: Record<string, string>): Record<string, string> => {
+    const out = { ...envVars };
+    for (const [name, value] of defaults) {
+      if (typeof out[name] !== 'string' || out[name].trim() === '') out[name] = value;
+    }
+    return out;
+  };
+  const previous = withAliases(withDefaults(input.previousEnvVars), input.adapter.envVarAliases);
+  const next = withAliases(withDefaults(input.nextEnvVars), input.adapter.envVarAliases, aliasesUsed);
   const changed = (name: string) => (previous[name] ?? '') !== (next[name] ?? '');
   const missing: MissingVariable[] = [];
   const authFieldVariables: Record<string, string[]> = {};
@@ -171,7 +187,8 @@ export function rebuildCatalogCredentials(input: RebuildInput): RebuildResult {
     const storedIsBroken =
       typeof stored === 'string' &&
       placeholders(stored).some((name) => !perUser.has(name) && !input.nextEnvVars[name]);
-    // Call time resolves only the variable's own name, not an alias.
+    // Call time resolves only the variable's own name, not an alias, and
+    // knows no default: both checks read the variables as they are stored.
     const keep = new Set([...keepAsReference].filter((name) => !!input.nextEnvVars[name]));
     for (const name of input.referenceVariables ?? []) keep.add(name);
     const values = Object.fromEntries(Object.entries(next).filter(([name]) => !keep.has(name)));
