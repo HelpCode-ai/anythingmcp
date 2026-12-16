@@ -678,8 +678,10 @@ export class McpServersService {
       },
     });
     // The instructions as the model gets them (with the adapter's facts this
-    // connector fills in); the variables themselves go no further.
-    const serverConnectors = rows.map((sc) => ({
+    // connector fills in); the variables themselves go no further. A row
+    // whose connector was deleted between the two queries Prisma runs for the
+    // include comes back with connector null: skip it, it is gone.
+    const serverConnectors = rows.filter((sc) => sc.connector).map((sc) => ({
       connectorId: sc.connectorId,
       connector: {
         id: sc.connector.id,
