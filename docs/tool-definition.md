@@ -73,6 +73,33 @@ one, and never combine `options` with `"secret": true`:
 }
 ```
 
+`envVarMeta.<VAR>.default` is what an optional variable is stored as when it
+is left empty, for a setting nearly everyone leaves alone but the connector
+cannot do without: the host of a white-label or regional instance inside
+`connector.baseUrl`. The default is stored like a typed value on every path
+that writes the variable (the setup form, the setup check, the install, the
+variable editor), so the editor shows the address in use; an install that
+carries no values (from a chat) resolves it into the address right away.
+A connector installed before the variable existed keeps its stored address
+until the variable is changed. Only an optional, non-secret variable may have
+one; it must match the variable's `pattern` and, with `options`, be one of
+their values. An optional variable that is part of `connector.baseUrl` must
+have a default:
+
+```json
+"optionalEnvVars": ["ACME_HOST"],
+"envVarMeta": {
+  "ACME_HOST": {
+    "label": "Login host",
+    "kind": "address",
+    "help": "Leave empty for login.acme.example.com. Only for a white-label instance: the host of its login page.",
+    "default": "login.acme.example.com",
+    "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+  }
+},
+"connector": { "baseUrl": "https://{{ACME_HOST}}/api/v1" }
+```
+
 `envVarMeta.<VAR>.lookedUp: true` marks a required variable the setup check
 finds by itself when the form leaves it empty. The form then accepts it empty
 and labels it "found for you if left empty"; the check tries the value it
