@@ -976,7 +976,13 @@ export class RestEngine {
         const hint = await this.bearerTokens.onRejected(config.authConfig, config.connectorId, error);
         if (hint) (error as AxiosError & { hint?: string }).hint = hint;
       }
-      throw restateProxyError(withLoginHeaderCollisionHint(error, loginHeaderCollision));
+      throw restateProxyError(
+        withNoRefreshTokenHint(
+          withLoginHeaderCollisionHint(error, loginHeaderCollision),
+          config.authType,
+          config.authConfig as Record<string, unknown> | undefined,
+        ),
+      );
     }
   }
 
@@ -2961,6 +2967,31 @@ export function withLoginHeaderCollisionHint(error: unknown, collision: string |
   const note =
     `The connector sets a "${collision}" header, and the Login → Token header (authConfig.headerName, default Authorization) replaces it on every call. ` +
     'If the API needs that header as well, send the token in another header (headerName / headerTemplate), or move the value to the headers for the login request when only the login needs it.';
+  e.hint = typeof e.hint === 'string' && e.hint ? `${e.hint} ${note}` : note;
+  return error;
+}
+
+/**
+ * Add a hint to a 401 of an OAuth 2 connector that was authorized in the
+ * browser (authorization code) but holds no refresh token: the provider did
+ * not issue one, so the access token cannot be renewed and the call fails as
+ * soon as it expires, with only the provider's bare "token expired". Many
+ * providers issue a refresh token only for a scope such as `offline_access`.
+ */
+export function withNoRefreshTokenHint(
+  error: unknown,
+  authType: string | undefined,
+  authConfig: Record<string, unknown> | undefined,
+): unknown {
+  if (authType !== 'OAUTH2' || !authConfig || !error || typeof error !== 'object') return error;
+  if (!authConfig.authorizationUrl || !authConfig.tokenUrl || canRenewToken(authConfig)) return error;
+  const e = error as { response?: { status?: unknown }; hint?: unknown };
+  const status = error instanceof ResponseBodyError ? error.status : e.response?.status;
+  if (status !== 401) return error;
+  const note =
+    'The provider issued no refresh token when this connector was authorized, so its access token cannot be renewed ' +
+    'and calls fail once it expires. Authorize the connector again (Authorize with Provider on its page in AnythingMCP). ' +
+    "To stay signed in, add the scope the provider needs for refresh tokens (often offline_access) to the connector's scopes before authorizing.";
   e.hint = typeof e.hint === 'string' && e.hint ? `${e.hint} ${note}` : note;
   return error;
 }

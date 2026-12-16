@@ -506,6 +506,7 @@ export const MEMBER_VISIBILITY_ROUTES: Readonly<Record<string, RouteVisibility>>
   'UsersController.listInvitations': admin(),
   'UsersController.deleteInvitation': admin(),
   'UsersController.updateRole': admin(),
+  'UsersController.updateMember': admin(),
   'UsersController.revokeUserSessions': admin(),
   'UsersController.deactivateUser': admin(),
   'UsersController.reactivateUser': admin(),
