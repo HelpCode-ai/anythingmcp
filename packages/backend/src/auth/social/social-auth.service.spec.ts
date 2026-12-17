@@ -6,7 +6,7 @@ jest.mock('openid-client', () => ({
 }));
 
 import { createHash } from 'crypto';
-import { SocialAuthError, SocialAuthService, safeReturnTo } from './social-auth.service';
+import { SocialAuthError, SocialAuthService, networkCause, safeReturnTo } from './social-auth.service';
 import type { SocialProfile } from './social-providers';
 
 const sha = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -161,6 +161,19 @@ describe('safeReturnTo', () => {
   ])('%s → %s', (input, expected) => expect(safeReturnTo(input)).toBe(expected));
 });
 
+describe('networkCause', () => {
+  it('names the code and class of a fetch failure cause', () => {
+    const cause = Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+    expect(networkCause(new TypeError('fetch failed', { cause }))).toBe(' (cause: ENOTFOUND Error)');
+  });
+
+  it('adds nothing when there is no cause', () => {
+    expect(networkCause(new Error('invalid_grant'))).toBe('');
+    expect(networkCause(undefined)).toBe('');
+    expect(networkCause(new TypeError('fetch failed', { cause: 'text' }))).toBe('');
+  });
+});
+
 describe('SocialAuthService.start', () => {
   it('stores only a hash of the browser binding and returns the provider URL', async () => {
     const { service, prisma } = setup();
@@ -224,6 +237,20 @@ describe('SocialAuthService.complete — the round trip', () => {
     await expect(complete(service, undefined, `${CALLBACK}&error=access_denied`)).rejects.toMatchObject({
       userMessage: 'Sign-in was cancelled.',
     });
+  });
+
+  it('logs the network cause of a failed token exchange, not just "fetch failed"', async () => {
+    const { service, adapter } = setup();
+    const cause = Object.assign(new Error('Connect Timeout Error (attempted address: oauth2.googleapis.com:443)'), {
+      name: 'ConnectTimeoutError',
+      code: 'UND_ERR_CONNECT_TIMEOUT',
+    });
+    adapter.complete.mockRejectedValueOnce(new TypeError('fetch failed', { cause }));
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+    await expect(complete(service)).rejects.toMatchObject({ reason: 'token_exchange_failed' });
+    expect(warn).toHaveBeenCalledWith(
+      'Social sign-in with google failed: fetch failed (cause: UND_ERR_CONNECT_TIMEOUT ConnectTimeoutError)',
+    );
   });
 
   it('ends a dashboard sign-in with a one-time code, never a token', async () => {
