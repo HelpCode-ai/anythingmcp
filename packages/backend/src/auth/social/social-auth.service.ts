@@ -256,7 +256,7 @@ export class SocialAuthService {
       });
     } catch (err: any) {
       const reason = err instanceof SocialProviderError ? err.reason : 'token_exchange_failed';
-      this.logger.warn(`Social sign-in with ${attempt.provider} failed: ${err?.message ?? err}`);
+      this.logger.warn(`Social sign-in with ${attempt.provider} failed: ${err?.message ?? err}${networkCause(err)}`);
       throw fail(reason, 'The provider could not sign you in. Please try again.');
     }
 
@@ -679,4 +679,17 @@ export class SocialAuthService {
       userAgent: ctx.userAgent,
     });
   }
+}
+
+/**
+ * Node's fetch reports every network failure as "fetch failed" and keeps the
+ * real reason (DNS, timeout, reset) in `err.cause`. Only the cause's code and
+ * class name are logged: they say what broke without echoing any request data.
+ */
+export function networkCause(err: unknown): string {
+  const cause = (err as { cause?: unknown } | null | undefined)?.cause;
+  if (!cause || typeof cause !== 'object') return '';
+  const { code, name } = cause as { code?: unknown; name?: unknown };
+  const parts = [typeof code === 'string' ? code : '', typeof name === 'string' ? name : ''].filter(Boolean);
+  return parts.length ? ` (cause: ${parts.join(' ').slice(0, 80)})` : '';
 }
