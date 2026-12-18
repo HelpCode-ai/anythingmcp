@@ -199,7 +199,7 @@ describe('alpaca adapter: static contract', () => {
     });
     expect(a.connector.healthcheckPath).toBe('/v2/account');
     expect(a.requiredEnvVars).toEqual(['ALPACA_API_URL', 'ALPACA_API_KEY_ID', 'ALPACA_API_SECRET_KEY']);
-    expect(a.envVarMeta.ALPACA_API_URL.default).toBe(PAPER);
+    expect(a.envVarMeta.ALPACA_API_URL.default).toBeUndefined();
     expect(a.envVarMeta.ALPACA_API_URL.options!.map((o) => o.value)).toEqual([PAPER, LIVE]);
     const host = new RegExp(a.envVarMeta.ALPACA_API_URL.pattern!);
     expect(host.test(PAPER)).toBe(true);
