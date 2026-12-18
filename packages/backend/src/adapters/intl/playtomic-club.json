@@ -1,0 +1,306 @@
+{
+  "slug": "playtomic-club",
+  "name": "Playtomic Club API",
+  "aliases": [
+    "Playtomic Manager",
+    "Playtomic Third Party API",
+    "Playtomic for clubs"
+  ],
+  "description": "Let your AI read your club's Playtomic data with the official Third Party API: court bookings with players and payment status, registered players with memberships, wallets and levels, and every paid or refunded payment with taxes, commission and payout. Read-only; needs a Champion or Master plan.",
+  "region": "intl",
+  "category": "sports",
+  "icon": "playtomic",
+  "docsUrl": "https://third-party.playtomic.io/",
+  "prerequisites": "A Playtomic Manager club (or chain) on a Champion or Master plan, and API credentials (Client ID and Client secret) created in Playtomic Manager under Settings, Developer tools, API credentials by an admin with Settings permission set to Edit. The API is read-only and allows about one call per minute. About 5 minutes.",
+  "requiredEnvVars": [
+    "PLAYTOMIC_CLUB_CLIENT_ID",
+    "PLAYTOMIC_CLUB_SECRET",
+    "PLAYTOMIC_CLUB_VENUE_ID"
+  ],
+  "envVarMeta": {
+    "PLAYTOMIC_CLUB_CLIENT_ID": {
+      "label": "Client ID",
+      "kind": "credential",
+      "help": "Playtomic Manager, Settings, Developer tools, API credentials, Create new API credential: copy the Client ID. A club in a chain cannot create its own: the organisation view creates one set for all clubs.",
+      "link": "https://helpmanager.playtomic.com/hc/en-gb/articles/38836515997073",
+      "pattern": "^\\S{6,200}$",
+      "patternMessage": "Paste the Client ID as Playtomic Manager shows it, without spaces."
+    },
+    "PLAYTOMIC_CLUB_SECRET": {
+      "label": "Client secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "Shown only once, when the credential is created. If it is lost, replace the credential in Developer tools: the old Client ID and secret stop working at once.",
+      "link": "https://helpmanager.playtomic.com/hc/en-gb/articles/38836515997073",
+      "pattern": "^\\S{6,500}$",
+      "patternMessage": "Paste the Client secret without spaces."
+    },
+    "PLAYTOMIC_CLUB_VENUE_ID": {
+      "label": "Club (venue) ID",
+      "kind": "setting",
+      "help": "The ID of your club in Playtomic, called tenant_id or venue_id by the API. Tools use it when no other club is named; a chain can still pass another club's ID per call. Playtomic support can tell you the Club ID of each venue.",
+      "pattern": "^[A-Za-z0-9_-]{3,64}$",
+      "patternMessage": "Paste only the club ID (letters, digits and dashes), not a link."
+    }
+  },
+  "verifyHints": {
+    "401": "Playtomic did not accept the Client ID and secret, or the token expired. Check both in Playtomic Manager, Settings, Developer tools; if the credential was replaced, paste the new pair.",
+    "403": "The credentials work but are not authorised for this club. Check PLAYTOMIC_CLUB_VENUE_ID, and that the club is on a Champion or Master plan.",
+    "404": "Nothing was found at this address: the club ID or the player ID is wrong.",
+    "rate_limited": "Playtomic allows about one API call per minute for a club. Wait a minute before trying again."
+  },
+  "probe": {
+    "tool": "playtomic_club_list_venue_players",
+    "params": {
+      "limit": 1
+    }
+  },
+  "connector": {
+    "name": "Playtomic Third Party API",
+    "type": "REST",
+    "baseUrl": "https://thirdparty.playtomic.io/api/v1",
+    "authType": "LOGIN_TOKEN",
+    "authConfig": {
+      "loginUrl": "https://thirdparty.playtomic.io/api/v1/oauth/token",
+      "loginMethod": "POST",
+      "loginHeaders": {
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      "loginBody": {
+        "client_id": "${username}",
+        "secret": "${password}"
+      },
+      "username": "{{PLAYTOMIC_CLUB_CLIENT_ID}}",
+      "password": "{{PLAYTOMIC_CLUB_SECRET}}",
+      "tokenJsonPath": "token",
+      "expiryJsonPath": "expires_in",
+      "expiryFormat": "ttl_seconds",
+      "tokenTTLSeconds": 3600,
+      "proactiveRefreshSeconds": 300,
+      "refreshOn401": true,
+      "headerName": "Authorization",
+      "headerTemplate": "Bearer ${token}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "instructions": "## Playtomic Club API\nThis connector reads a club's own data from the official **Playtomic Third Party API** (`https://thirdparty.playtomic.io/api/v1`), the API Playtomic offers to clubs and chains on a Champion or Master plan: bookings, players and payments. It is **read-only**: nothing can be booked, changed, cancelled or refunded through it. It is the club side of Playtomic, not a player's own account.\n\n**Setup (about 5 minutes)**\n1. In Playtomic Manager open **Settings, Developer tools, API credentials** and click **Create new API credential** (you need the Settings permission set to Edit). A chain does this once in the organisation view; the credential then works for every club of the chain.\n2. Copy the **Client ID** into `PLAYTOMIC_CLUB_CLIENT_ID` and the **Client secret** into `PLAYTOMIC_CLUB_SECRET`. The secret is shown only once; replacing the credential later invalidates the old pair at once.\n3. Put the club's ID into `PLAYTOMIC_CLUB_VENUE_ID` (Playtomic calls it tenant_id or venue_id). Every tool uses it when no `venue_id` is passed; a chain passes another club's ID per call.\nThe connector exchanges the ID and secret for a token valid for one hour and renews it by itself.\n\n**Rate limit: about one call per minute.** Playtomic's help centre states the API is usually limited to one call per minute; the reference lists 400 requests per 10 minutes. Plan for the slower figure: ask for what you need in one call (a wide date range, `size` or `limit` at the maximum), never loop over players or days, and after a 429 wait a full minute. Tell the user when a task needs several calls.\n\n**Where to start**\n- `playtomic_club_list_bookings`: bookings of the club between `start_booking_date` and `end_booking_date` (both required unless `booking_id` is given, at most 365 days apart). Only the **last 3 months** and the future are kept: older bookings are not returned, here or in Manager. Filter by `booking_type`, `sport_id`, `status` or a player (`participant_id`). Page with `page` (from 0) and `size` (max 200; default 100 newest first); there is no total, so a page shorter than `size` is the last one.\n- `playtomic_club_list_payments`: paid and refunded payments, filtered by service date (`start_service_date`, `end_service_date`) **or** payment date (`start_payment_date`, `end_payment_date`), never both, at most 13 months per call (no dates = the last 13 months). Older periods work in consecutive 13-month slices. Page with `cursor_id` = `next_cursor_id` until `has_more` is false. **The first call for a club can answer 202 with status PROCESSING** while Playtomic builds the club's payment snapshot: wait a few minutes and call again.\n- `playtomic_club_list_venue_players`: the club's registered players, most recent first, with `limit` (max 100) and `cursor_id`. `include` adds BENEFITS (memberships, categories), WALLETS (balances) and SPORTS (levels); each makes the call slower.\n- `playtomic_club_get_venue_player`: one player by `player_id` (from bookings or the player list), with the same `include` options.\n\n**Reading the data**\n- All times are **UTC** (`YYYY-MM-DDTHH:MM:SS`); convert to the club's time zone (Manager, Settings, Club Info) before quoting a time.\n- Money is a text `amount currency`, e.g. `24.00 EUR`. A payment's `net_transfer_amount` is the total minus Playtomic's commission and its tax.\n- Bookings: `duration` is in microseconds per the reference (the example shows milliseconds, so check against start and end). `payment_status` is PAID, PARTIAL_PAID, UNPAID, PENDING, REFUNDED, VOID or NOT_APPLICABLE; `is_canceled` marks cancellations. Tournaments and public classes appear as bookings per court.\n- A booking's `origin` (how it was created) and a payment's `product_info.origin` (payment channel) are unrelated fields that share some values; never join them.\n- `accepts_commercial_communications` tells whether a player agreed to marketing from the club: respect it before using an email or phone for marketing.\n\n**Personal data**: answers contain players' names, emails, phone numbers and birth dates. Only show what the user needs.\n\n**Errors**: 401 or 403 = wrong or replaced credentials, or a club the credential does not cover; 400 DATES_IN_WRONG_ORDER, MISSING_DATE_PARAMS, DATE_RANGE_TOO_LARGE or AMBIGUOUS_DATE_FILTER = fix the dates; 404 = unknown player; 429 = wait a minute. There is no test environment: calls read the real club data.",
+  "tools": [
+    {
+      "name": "playtomic_club_list_bookings",
+      "description": "List the club's bookings in a date range (UTC): booking_id, court (resource_id, resource_name), sport_id, booking_start_date and booking_end_date, duration, origin, price as 'amount currency', booking_type, payment_status, status, is_canceled, coach_ids, course and activity, and participant_info with each player's participant_id, name, email, accepts_commercial_communications and participant_type. Only the last 3 months and future bookings exist. Default page: 100 bookings, newest start first; a page shorter than size is the last. Read-only; about one call per minute.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "venue_id": {
+            "type": "string",
+            "description": "Club (venue/tenant) ID. Leave out to use the club set in PLAYTOMIC_CLUB_VENUE_ID.",
+            "pattern": "^[A-Za-z0-9_-]{3,64}$"
+          },
+          "start_booking_date": {
+            "type": "string",
+            "description": "Start of the range in UTC, YYYY-MM-DDTHH:MM:SS (e.g. 2026-12-01T00:00:00). Required unless booking_id is given. Not older than 3 months.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$"
+          },
+          "end_booking_date": {
+            "type": "string",
+            "description": "End of the range in UTC, YYYY-MM-DDTHH:MM:SS. Required unless booking_id is given. At most 365 days after the start.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$"
+          },
+          "booking_id": {
+            "type": "string",
+            "description": "One booking ID, or several separated by commas. When given, the other filters are ignored."
+          },
+          "participant_id": {
+            "type": "string",
+            "description": "Only bookings in which this player (participant_id / player_id) takes part."
+          },
+          "booking_type": {
+            "type": "string",
+            "enum": ["REGULAR_BOOKING", "RECURRING_BOOKING", "OPEN_MATCH", "LEAGUE_MATCH", "PRIVATE_CLASS", "COURSE_CLASS", "TOURNAMENT", "PUBLIC_CLASS", "OPEN_PLAY"],
+            "description": "Only this kind of booking."
+          },
+          "sport_id": {
+            "type": "string",
+            "enum": ["PADEL", "TENNIS", "PICKLEBALL", "FOOTBALL7", "FUTSAL", "FOOTBALL_OTHERS", "PADBOL", "SQUASH", "BADMINTON", "BEACH_TENNIS", "BEACH_VOLLEY", "BASKETBALL", "VOLLEYBALL", "CRICKET", "TABLE_TENNIS"],
+            "description": "Only bookings of this sport."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["PENDING", "IN_PROGRESS", "FINISHED", "CANCELED"],
+            "description": "PENDING = not started yet, IN_PROGRESS = running now, FINISHED = over, CANCELED = cancelled."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Bookings per page, at most 200. Default 100. Use 200 to save calls."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/bookings",
+        "envDefaults": {
+          "venue_id": "PLAYTOMIC_CLUB_VENUE_ID"
+        },
+        "queryParams": {
+          "tenant_id": "$venue_id",
+          "start_booking_date": "$start_booking_date",
+          "end_booking_date": "$end_booking_date",
+          "booking_id": "$booking_id",
+          "participant_id": "$participant_id",
+          "booking_type": "$booking_type",
+          "sport_id": "$sport_id",
+          "status": "$status",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "playtomic_club_list_payments",
+      "description": "List the club's PAID and REFUNDED payments, filtered by service date or by payment date (one of the two, at most 13 months per call; no dates = last 13 months). Each item has club_payment_id, payment_id, refund_id, company_info, user_info (payer), product_info (sport, SKU, category, service_date, price, discount, campaign, store item), payment_info (status, payment_date, total, subtotal, taxes, payment_method_type, SINGLE or SPLIT, Playtomic commission, net_transfer_amount, onsite method), customer_invoice_info and payout_info. Up to 100 per page; continue with next_cursor_id while has_more is true. The first call for a club may answer 202 PROCESSING: retry after a few minutes. Read-only; about one call per minute.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "venue_id": {
+            "type": "string",
+            "description": "Club (venue/tenant) ID. Leave out to use the club set in PLAYTOMIC_CLUB_VENUE_ID.",
+            "pattern": "^[A-Za-z0-9_-]{3,64}$"
+          },
+          "start_service_date": {
+            "type": "string",
+            "description": "Service date from (when the paid-for service takes place), UTC, YYYY-MM-DDTHH:MM:SSZ. Do not combine with payment-date filters.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+          },
+          "end_service_date": {
+            "type": "string",
+            "description": "Service date until, UTC, YYYY-MM-DDTHH:MM:SSZ.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+          },
+          "start_payment_date": {
+            "type": "string",
+            "description": "Payment date from (when the money moved), UTC, YYYY-MM-DDTHH:MM:SSZ. Do not combine with service-date filters.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+          },
+          "end_payment_date": {
+            "type": "string",
+            "description": "Payment date until, UTC, YYYY-MM-DDTHH:MM:SSZ.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+          },
+          "cursor_id": {
+            "type": "string",
+            "description": "next_cursor_id from the previous page. Leave out for the first page, and keep the same dates on later pages."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Payments per page, at most 100 (the default)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/payments",
+        "envDefaults": {
+          "venue_id": "PLAYTOMIC_CLUB_VENUE_ID"
+        },
+        "queryParams": {
+          "tenant_id": "$venue_id",
+          "start_service_date": "$start_service_date",
+          "end_service_date": "$end_service_date",
+          "start_payment_date": "$start_payment_date",
+          "end_payment_date": "$end_payment_date",
+          "cursor_id": "$cursor_id",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "playtomic_club_list_venue_players",
+      "description": "List the players registered at the club, most recent first: player_id, name, email, phone, birth_date, gender, last_registration_date and accepts_commercial_communications, plus benefits (memberships and categories with expiry), wallets (balance as 'amount currency') and sports (level per sport) when asked for in include. Up to 100 per page; continue with next_cursor_id while has_more is true. Read-only; about one call per minute.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "venue_id": {
+            "type": "string",
+            "description": "Club (venue/tenant) ID. Leave out to use the club set in PLAYTOMIC_CLUB_VENUE_ID.",
+            "pattern": "^[A-Za-z0-9_-]{3,64}$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Players per page, at most 100. Default 20. Use 100 to save calls."
+          },
+          "cursor_id": {
+            "type": "string",
+            "description": "next_cursor_id from the previous page. Leave out for the first page."
+          },
+          "include": {
+            "type": "string",
+            "description": "Extra data, comma-separated, any of BENEFITS, WALLETS, SPORTS. Each makes the answer slower.",
+            "pattern": "^(BENEFITS|WALLETS|SPORTS)(,(BENEFITS|WALLETS|SPORTS))*$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/venues/{venue_id}/players",
+        "envDefaults": {
+          "venue_id": "PLAYTOMIC_CLUB_VENUE_ID"
+        },
+        "queryParams": {
+          "limit": "$limit",
+          "cursor_id": "$cursor_id",
+          "include": "$include"
+        }
+      }
+    },
+    {
+      "name": "playtomic_club_get_venue_player",
+      "description": "Read one player of the club by player_id: name, email, phone, birth_date, gender, last_registration_date, accepts_commercial_communications, and benefits, wallets and sports levels when asked for in include. 404 when the player is not registered at this club. Read-only; about one call per minute.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "venue_id": {
+            "type": "string",
+            "description": "Club (venue/tenant) ID. Leave out to use the club set in PLAYTOMIC_CLUB_VENUE_ID.",
+            "pattern": "^[A-Za-z0-9_-]{3,64}$"
+          },
+          "player_id": {
+            "type": "string",
+            "description": "The player's ID: player_id from the player list, or participant_id / owner_id from a booking.",
+            "pattern": "^[A-Za-z0-9_:-]{1,64}$"
+          },
+          "include": {
+            "type": "string",
+            "description": "Extra data, comma-separated, any of BENEFITS, WALLETS, SPORTS.",
+            "pattern": "^(BENEFITS|WALLETS|SPORTS)(,(BENEFITS|WALLETS|SPORTS))*$"
+          }
+        },
+        "required": ["player_id"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/venues/{venue_id}/players/{player_id}",
+        "envDefaults": {
+          "venue_id": "PLAYTOMIC_CLUB_VENUE_ID"
+        },
+        "queryParams": {
+          "include": "$include"
+        }
+      }
+    }
+  ]
+}

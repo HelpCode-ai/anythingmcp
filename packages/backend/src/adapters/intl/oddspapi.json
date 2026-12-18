@@ -1,0 +1,453 @@
+{
+  "slug": "oddspapi",
+  "name": "OddsPapi",
+  "aliases": [
+    "OddsPapi API",
+    "oddspapi.io"
+  ],
+  "description": "Let your AI read sports betting odds from OddsPapi (oddspapi.io) with your own API key: sports, leagues, teams, fixtures, pre-match and live odds from hundreds of bookmakers and exchanges, odds history for closing lines, scores and settlements. Read-only data, no betting.",
+  "region": "intl",
+  "category": "sports",
+  "icon": "oddspapi",
+  "docsUrl": "https://oddspapi.io/en/docs",
+  "prerequisites": "An OddsPapi account and its v4 API key from the OddsPapi dashboard (a free plan with a monthly request quota exists; historical odds on unfinished fixtures and more requests need a paid plan). About 2 minutes.",
+  "requiredEnvVars": [
+    "ODDSPAPI_API_KEY"
+  ],
+  "envVarMeta": {
+    "ODDSPAPI_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Sign up at oddspapi.io and copy the v4 API key from your account dashboard. A key for the enterprise v5 API does not work here.",
+      "link": "https://oddspapi.io/en/docs",
+      "pattern": "^[A-Za-z0-9_-]{16,128}$",
+      "patternMessage": "Paste only the key (letters, digits and dashes), without apiKey= and without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "OddsPapi refused the key: it is missing, wrong, or belongs to the v5 API. Copy the v4 key from your oddspapi.io dashboard.",
+    "403": "The key works, but your plan does not cover this call (for example historical odds of a fixture that has not finished on the free plan) or the monthly quota is used up. Check oddspapi_get_account.",
+    "429": "OddsPapi asks for a short pause between calls (about 1 second, 3 seconds for historical odds). Wait and try again.",
+    "rate_limited": "OddsPapi asks for a short pause between calls (about 1 second, 3 seconds for historical odds). Wait and try again."
+  },
+  "probe": {
+    "tool": "oddspapi_get_account"
+  },
+  "connector": {
+    "name": "OddsPapi v4",
+    "type": "REST",
+    "baseUrl": "https://api.oddspapi.io/v4",
+    "authType": "QUERY_AUTH",
+    "authConfig": {
+      "apiKey": "{{ODDSPAPI_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    },
+    "healthcheckPath": "/account"
+  },
+  "instructions": "## OddsPapi\nThis connector reads the **OddsPapi v4 API** (`https://api.oddspapi.io/v4`, oddspapi.io): sports, tournaments (leagues), participants (teams and players), fixtures, pre-match and live odds from hundreds of bookmakers, sharp books and exchanges, the history of every price for closing lines, scores and settlements. Every tool only reads; nothing places a bet. It is a different service from **The Odds API** (the-odds-api.com) and the **Odds API** (odds-api.io) connectors.\n\n**Setup.** Create an account at https://oddspapi.io, copy the **v4** API key from the dashboard and paste it into `ODDSPAPI_API_KEY`. It is sent as the `apiKey` query parameter and is never a tool argument. Keys of the enterprise v5 API (v5.oddspapi.io) do not work here.\n\n**Quota.** Each call to a data endpoint counts as one request against the plan's monthly quota, whatever it returns; `oddspapi_get_account` (`request_limit`, `request_count`, subscription validity) is free and works even when the quota is used up. Read it when the user asks how many calls are left. OddsPapi also wants a pause between calls to the same endpoint: about 1 second for most, 3 seconds for historical odds. Never loop over many fixtures without telling the user how many requests it will use.\n\n**Where to start**\n1. `oddspapi_list_sports` for the `sportId` (football/soccer is 10) and `oddspapi_list_bookmakers` for bookmaker slugs (`pinnacle`, `bet365`, `betfair-ex` ...).\n2. `oddspapi_list_tournaments` with `sport_id` for league `tournamentId`s (and how many fixtures each has); `oddspapi_list_participants` for team ids.\n3. `oddspapi_list_fixtures` for fixtures: by `tournament_id` or `participant_id`, or by `sport_id` with a short `from` and `to` window (keep it under about 10 days without a tournament). `has_odds` true keeps fixtures with prices; `status_id` filters by state. `oddspapi_get_fixture` reads one fixture.\n4. Prices: `oddspapi_get_odds` for one fixture, `oddspapi_get_odds_by_tournaments` for whole leagues at once. Always name 1 to 3 bookmakers in `bookmakers`: all bookmakers on one fixture is a very large answer.\n5. `oddspapi_get_historical_odds` for the full price history of one fixture (opening and closing lines, line moves) from up to 3 bookmakers. History exists for fixtures from January 2026 on; on the free plan only for finished fixtures (statusId 2).\n6. Results: `oddspapi_get_scores` (score per period) and `oddspapi_get_settlements` (WIN, LOSE and other grades per market and outcome).\n7. `oddspapi_list_markets` explains market and outcome ids (`marketId`, `outcomeId`, handicap, period); `oddspapi_list_languages` lists the `language` codes for translated names.\n\n**Reading the data.** Ids are numbers for sports, tournaments and participants and strings for fixtures (e.g. `id1000001761301153`). Prices sit under `bookmakerOdds`, then the bookmaker slug, `markets`, the market id, `outcomes`, the outcome id, `players`, and `price` (decimal by default; `odds_format` switches to american or fractional). Times are ISO 8601 in UTC. Implied probability = 1 / decimal price. Quote the time of a price: odds move constantly.\n\n**Errors.** 401: key missing or wrong (the key must be in the query, never a header). 403 or a plan message: the plan does not cover the call, or the quota is used up (check `oddspapi_get_account`). 429: too fast, wait the cooldown. 400: a missing or invalid parameter, such as a fixtures window that is too long.\n\n**Responsible use.** This is market data. Do not encourage gambling, and remind the user that betting carries financial risk when they ask for picks.",
+  "tools": [
+    {
+      "name": "oddspapi_get_account",
+      "description": "Read the OddsPapi account behind the key: request_limit (monthly quota), request_count (requests used), and subscriptions with valid_until, is_active and last_request. Free: does not count against the quota and works when it is used up. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/account"
+      }
+    },
+    {
+      "name": "oddspapi_list_sports",
+      "description": "List every sport OddsPapi covers with its sportId and name (football/soccer is 10). Use the sportId in the tournament, participant and fixture tools. Counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "Two-letter language code for the names (default en). See oddspapi_list_languages.",
+            "pattern": "^[a-z]{2}$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sports",
+        "queryParams": {
+          "language": "$language"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_list_bookmakers",
+      "description": "List the bookmakers, sharp books and exchanges OddsPapi carries, with the slug to pass in bookmakers (e.g. pinnacle, bet365, betfair-ex), name and status. Counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/bookmakers"
+      }
+    },
+    {
+      "name": "oddspapi_list_markets",
+      "description": "List the market catalogue: marketId, market name, sport, period, handicap, market type and its outcomes with outcomeId and name. Use it to read the ids inside odds, historical odds and settlements. Large answer; counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "Two-letter language code for the names (default en).",
+            "pattern": "^[a-z]{2}$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/markets",
+        "queryParams": {
+          "language": "$language"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_list_languages",
+      "description": "List the language codes OddsPapi can translate team, league and market names into, for the language parameter of other tools. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/languages"
+      }
+    },
+    {
+      "name": "oddspapi_list_tournaments",
+      "description": "List the tournaments (leagues and cups) of one sport: tournamentId, tournament and category (country) names and slugs, and counts of upcoming, live and future fixtures. Prefer futureFixtures over upcomingFixtures to find active leagues. Counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sport_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "sportId from oddspapi_list_sports, e.g. 10 for football/soccer."
+          },
+          "language": {
+            "type": "string",
+            "description": "Two-letter language code for the names (default en).",
+            "pattern": "^[a-z]{2}$"
+          }
+        },
+        "required": ["sport_id"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tournaments",
+        "queryParams": {
+          "sportId": "$sport_id",
+          "language": "$language"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_list_participants",
+      "description": "List the participants (teams or players) of one sport with participantId and name, for the participant_id filter of oddspapi_list_fixtures. Large answer for big sports; counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sport_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "sportId from oddspapi_list_sports."
+          },
+          "language": {
+            "type": "string",
+            "description": "Two-letter language code for the names (default en).",
+            "pattern": "^[a-z]{2}$"
+          }
+        },
+        "required": ["sport_id"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/participants",
+        "queryParams": {
+          "sportId": "$sport_id",
+          "language": "$language"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_list_fixtures",
+      "description": "List fixtures (matches and events): fixtureId, sport, tournament, participant1 and participant2 with ids and names, startTime (UTC), statusId and hasOdds. Filter by tournament_id or participant_id (no window needed), or by sport_id with a from/to window of a few days. Counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sport_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "sportId, e.g. 10 for football/soccer. With only a sport, keep from/to under about 10 days."
+          },
+          "tournament_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "tournamentId from oddspapi_list_tournaments."
+          },
+          "participant_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "participantId of a team or player; can be the only filter."
+          },
+          "from": {
+            "type": "string",
+            "description": "Start of the window, ISO 8601 in UTC (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ)."
+          },
+          "to": {
+            "type": "string",
+            "description": "End of the window, ISO 8601 in UTC."
+          },
+          "status_id": {
+            "type": "integer",
+            "enum": [0, 1, 2, 3],
+            "description": "0 = not started, 1 = live, 2 = finished, 3 = cancelled (as listed in the fixtures reference)."
+          },
+          "has_odds": {
+            "type": "boolean",
+            "description": "true = only fixtures that have odds."
+          },
+          "language": {
+            "type": "string",
+            "description": "Two-letter language code for the names (default en).",
+            "pattern": "^[a-z]{2}$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fixtures",
+        "queryParams": {
+          "sportId": "$sport_id",
+          "tournamentId": "$tournament_id",
+          "participantId": "$participant_id",
+          "from": "$from",
+          "to": "$to",
+          "statusId": "$status_id",
+          "hasOdds": "$has_odds",
+          "language": "$language"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_get_fixture",
+      "description": "Read one fixture by fixtureId: sport, tournament, participants, startTime (UTC), status and whether odds exist. Counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fixture_id": {
+            "type": "string",
+            "description": "fixtureId from oddspapi_list_fixtures, e.g. id1000001761301153.",
+            "pattern": "^[A-Za-z0-9_-]{3,64}$"
+          },
+          "language": {
+            "type": "string",
+            "description": "Two-letter language code for the names (default en).",
+            "pattern": "^[a-z]{2}$"
+          }
+        },
+        "required": ["fixture_id"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fixture",
+        "queryParams": {
+          "fixtureId": "$fixture_id",
+          "language": "$language"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_get_odds",
+      "description": "Read the current pre-match or live odds of one fixture: fixture details plus bookmakerOdds per bookmaker slug, then markets by marketId, outcomes by outcomeId, players, with price and limits. Name 1 to 3 bookmakers: all bookmakers is a very large answer. Counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fixture_id": {
+            "type": "string",
+            "description": "fixtureId from oddspapi_list_fixtures.",
+            "pattern": "^[A-Za-z0-9_-]{3,64}$"
+          },
+          "bookmakers": {
+            "type": "string",
+            "description": "Comma-separated bookmaker slugs, e.g. pinnacle,bet365. Leave out for all bookmakers (large).",
+            "pattern": "^[a-z0-9._-]+(,[a-z0-9._-]+)*$"
+          },
+          "odds_format": {
+            "type": "string",
+            "enum": ["decimal", "american", "fractional"],
+            "description": "Price format. Default decimal."
+          },
+          "verbosity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Higher values add more detail per price."
+          },
+          "language": {
+            "type": "string",
+            "description": "Two-letter language code for the names (default en).",
+            "pattern": "^[a-z]{2}$"
+          }
+        },
+        "required": ["fixture_id"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/odds",
+        "queryParams": {
+          "fixtureId": "$fixture_id",
+          "bookmakers": "$bookmakers",
+          "oddsFormat": "$odds_format",
+          "verbosity": "$verbosity",
+          "language": "$language"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_get_odds_by_tournaments",
+      "description": "Read the current odds of every fixture in one or more tournaments at once, for the named bookmakers: per fixture, bookmakerOdds with markets, outcomes and prices. Cheaper than one oddspapi_get_odds per fixture. Counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tournament_ids": {
+            "type": "string",
+            "description": "Comma-separated tournamentIds, e.g. 17,8.",
+            "pattern": "^[0-9]+(,[0-9]+)*$"
+          },
+          "bookmakers": {
+            "type": "string",
+            "description": "Bookmaker slugs, comma-separated, at most 3 (betfair-ex only on its own), e.g. pinnacle.",
+            "pattern": "^[a-z0-9._-]+(,[a-z0-9._-]+){0,2}$"
+          },
+          "odds_format": {
+            "type": "string",
+            "enum": ["decimal", "american", "fractional"],
+            "description": "Price format. Default decimal."
+          },
+          "verbosity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Higher values add more detail per price."
+          },
+          "language": {
+            "type": "string",
+            "description": "Two-letter language code for the names (default en).",
+            "pattern": "^[a-z]{2}$"
+          }
+        },
+        "required": ["tournament_ids", "bookmakers"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/odds-by-tournaments",
+        "queryParams": {
+          "tournamentIds": "$tournament_ids",
+          "bookmakers": "$bookmakers",
+          "bookmaker": "$bookmakers",
+          "oddsFormat": "$odds_format",
+          "verbosity": "$verbosity",
+          "language": "$language"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_get_historical_odds",
+      "description": "Read the full price history of one fixture: for each bookmaker, market and outcome, every recorded price with its time, from opening to closing line. Up to 3 bookmakers per call. History covers fixtures from January 2026 and about the last 75 days before kick-off; on the free plan only finished fixtures (statusId 2). Wait about 3 seconds between calls. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fixture_id": {
+            "type": "string",
+            "description": "fixtureId from oddspapi_list_fixtures.",
+            "pattern": "^[A-Za-z0-9_-]{3,64}$"
+          },
+          "bookmakers": {
+            "type": "string",
+            "description": "Comma-separated bookmaker slugs, at most 3, e.g. pinnacle,bet365.",
+            "pattern": "^[a-z0-9._-]+(,[a-z0-9._-]+){0,2}$"
+          }
+        },
+        "required": ["fixture_id"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/historical-odds",
+        "queryParams": {
+          "fixtureId": "$fixture_id",
+          "bookmakers": "$bookmakers"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_get_scores",
+      "description": "Read the score of one fixture: per period, the score of participant 1 and participant 2, and when it was last updated. Counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fixture_id": {
+            "type": "string",
+            "description": "fixtureId from oddspapi_list_fixtures.",
+            "pattern": "^[A-Za-z0-9_-]{3,64}$"
+          }
+        },
+        "required": ["fixture_id"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/scores",
+        "queryParams": {
+          "fixtureId": "$fixture_id"
+        }
+      }
+    },
+    {
+      "name": "oddspapi_get_settlements",
+      "description": "Read how the markets of one finished fixture settled: per marketId, outcomeId and player, a result such as WIN or LOSE. Optionally narrowed to one outcome or player. Counts as one request. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fixture_id": {
+            "type": "string",
+            "description": "fixtureId from oddspapi_list_fixtures.",
+            "pattern": "^[A-Za-z0-9_-]{3,64}$"
+          },
+          "outcome_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only this outcomeId (see oddspapi_list_markets)."
+          },
+          "player_id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only this playerId (0 for markets without a player)."
+          }
+        },
+        "required": ["fixture_id"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/settlements",
+        "queryParams": {
+          "fixtureId": "$fixture_id",
+          "outcomeId": "$outcome_id",
+          "playerId": "$player_id"
+        }
+      }
+    }
+  ]
+}

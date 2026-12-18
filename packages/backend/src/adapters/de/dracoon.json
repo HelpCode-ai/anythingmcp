@@ -1,0 +1,1831 @@
+{
+  "slug": "dracoon",
+  "name": "DRACOON",
+  "aliases": [
+    "DRACOON Cloud",
+    "DRACOON Server"
+  ],
+  "description": "DRACOON secure file sharing for AI agents: browse and search rooms, folders and files, download and upload files, create folders and rooms, move and copy, share links and file requests by e-mail, room members, activity log and recycle bin. 40 tools, OAuth2.",
+  "instructions": "## DRACOON\nThis connector works with **DRACOON**, the secure file-sharing and data-room service, through its REST API v4 (`https://your-dracoon/api/v4`): browse and search rooms, folders and files, read file details, versions and comments, download files, upload new ones, create folders and rooms, move and copy, create download shares (public links) and upload shares (file requests) and e-mail them, read room members and the room activity log, and restore from the recycle bin. It works with DRACOON Cloud and DRACOON Server and acts as the DRACOON user who authorized it, with that user's room permissions.\n\n**Why OAuth**: DRACOON has no personal API keys. Every API client signs in through DRACOON's OAuth 2.0 server (authorization code with refresh token), which also works for users who log in through SSO or Active Directory.\n\n**Setup (about 5 minutes; step 1 needs a DRACOON Config Manager)**\n1. In the DRACOON web app, a Config Manager opens **Settings → Apps** (the OAuth apps list) and adds an app: name `AnythingMCP`, client type **confidential**, grant types **Authorization Code** and **Refresh Token**, redirect URI `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself. Set a refresh token validity that suits you (for example 30 days or more: when it runs out you authorize again). Copy the **client ID** and **client secret**.\n2. Put your DRACOON address into `DRACOON_URL`, up to the host, e.g. `https://yourcompany.dracoon.cloud` or your own domain such as `https://dracoon.example.com`, without `/api` and without a trailing slash. Paste the client ID into `DRACOON_CLIENT_ID` and the secret into `DRACOON_CLIENT_SECRET`, and install.\n3. On the connector page click **Authorize with Provider** and sign in with the DRACOON user the AI should act as. A dedicated user with access to only the rooms the AI needs is the safest choice.\n\n**Where to start**: `dracoon_get_my_account`, then `dracoon_list_nodes` (top-level rooms) or `dracoon_search_nodes` to find a file by name. `dracoon_get_node` and `dracoon_get_node_path` give details and the location.\n\n**Nodes**\n- Rooms, folders and files are nodes with numeric ids. Rooms hold permissions and sit at the top level or inside other rooms; folders and files live in rooms. `parent_id` 0 is the top level, where only rooms can be.\n- Filters are `FIELD:OPERATOR:VALUE` joined with `|`, e.g. `type:eq:file|name:cn:offer`; sort is `FIELD:asc|desc`, e.g. `updatedAt:desc`. Lists are paged with `offset` and `limit` (at most 500); `range.total` is the full count.\n- `dracoon_search_nodes` searches the whole tree below `parent_id` by default (`depth_level` -1); `*` is the wildcard.\n- Sizes are bytes; times are ISO 8601 in UTC. Classification: 1 public, 2 internal, 3 confidential, 4 strictly confidential.\n- Names may have up to 150 characters and none of the characters backslash, slash, colon, asterisk, question mark, quotes, angle brackets or pipe.\n\n**Changing things**: `dracoon_create_folder`, `dracoon_update_folder`, `dracoon_update_file`, `dracoon_create_room` and `dracoon_update_room` (room admin rights), `dracoon_move_nodes` and `dracoon_copy_nodes` (all items from one parent; `resolution_strategy` autorename, overwrite or fail for name clashes), `dracoon_add_comment`, `dracoon_restore_deleted_nodes` after `dracoon_list_recycle_bin`. Switched off at install: `dracoon_delete_node`, `dracoon_delete_nodes`, `dracoon_delete_download_share` and `dracoon_set_room_user_permissions`.\n\n**Downloading**: `dracoon_create_download_url` returns a `downloadUrl` that works without signing in for a short time: give it to the user, or pass its last part (the token) to `dracoon_download_file` to read the file here (up to 10 MB). `dracoon_create_zip_download_url` does the same for several items as one ZIP.\n\n**Uploading takes three calls**: `dracoon_create_upload_channel` (parent, name, size) returns a `token` and `uploadId`; `dracoon_upload_file_content` sends the file from a link or an uploaded file reference (up to the server's upload limit, 10 MB by default); `dracoon_complete_upload` creates the file. When it answers 202, poll `dracoon_get_upload_status`. Some DRACOON Server installations force uploads straight to S3 storage; there the content upload is refused and this connector cannot upload.\n\n**Sharing**: `dracoon_create_download_share` makes a public link (`dataUrl`) to a file, folder or room, optionally with password, expiry and download limit; `dracoon_send_download_share_email` mails it. `dracoon_create_upload_share` creates a file request link for a folder and `dracoon_send_upload_share_email` mails it. `dracoon_list_download_shares`, `dracoon_get_download_share` and `dracoon_list_upload_shares` show existing links.\n\n**People and audit**: `dracoon_list_room_users` and `dracoon_list_room_groups` show who has which permission in a room; `dracoon_list_users` and `dracoon_list_groups` need user-management rights; `dracoon_list_room_events` reads a room's activity log; `dracoon_list_file_versions` lists the versions of a file by its `referenceId`; `dracoon_list_comments` reads comments.\n\n**Encrypted rooms** (client-side encryption, `isEncrypted: true`): the API only handles encrypted bytes and keys. This connector cannot read file content from them, upload into them or share their files.\n\n**Errors**: 401 means the session ended (authorize again; also when the refresh token validity of the app ran out); 403 means the user lacks the permission on that room; 404 means the node or share does not exist or is not visible; 409 is a name clash (use `resolution_strategy`); 507 or a quota error means the room or account is full.\n\n**DRACOON Server on an internal network**: AnythingMCP Cloud reaches only addresses on the public internet with a valid certificate. For a DRACOON Server inside your network, host AnythingMCP yourself in that network and add the DRACOON host to `SSRF_ALLOWED_HOSTS`.",
+  "region": "de",
+  "category": "storage",
+  "icon": "dracoon",
+  "docsUrl": "https://dracoon.team/api/",
+  "requiredEnvVars": [
+    "DRACOON_URL",
+    "DRACOON_CLIENT_ID",
+    "DRACOON_CLIENT_SECRET"
+  ],
+  "envVarMeta": {
+    "DRACOON_URL": {
+      "label": "DRACOON address",
+      "kind": "address",
+      "help": "The address you open DRACOON at, up to the host: https://yourcompany.dracoon.cloud or your own domain. Without /api and without a trailing slash.",
+      "example": "https://yourcompany.dracoon.cloud",
+      "pattern": "^https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(:[0-9]{1,5})?$",
+      "patternMessage": "Only the address up to the host, e.g. https://yourcompany.dracoon.cloud, without /api or a trailing slash."
+    },
+    "DRACOON_CLIENT_ID": {
+      "label": "OAuth client ID",
+      "kind": "credential",
+      "help": "DRACOON web app → Settings → Apps (Config Manager): the client ID of the app made for AnythingMCP.",
+      "pattern": "^\\S{3,128}$",
+      "patternMessage": "Paste the client ID without spaces."
+    },
+    "DRACOON_CLIENT_SECRET": {
+      "label": "OAuth client secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "The client secret of the same app, shown when the app is created.",
+      "pattern": "^\\S{8,128}$",
+      "patternMessage": "Paste the client secret without spaces."
+    }
+  },
+  "prerequisites": "A DRACOON Cloud or DRACOON Server account and a Config Manager who can add an OAuth app (Settings → Apps) with grant types Authorization Code and Refresh Token and the redirect URI below. About 5 minutes.",
+  "probe": {
+    "tool": "dracoon_get_my_account",
+    "params": {}
+  },
+  "verifyHints": {
+    "401": "DRACOON refused the session. Click Authorize with Provider again; if the sign-in itself fails, check the client ID and secret and that the app allows the Authorization Code and Refresh Token grants with this redirect URI.",
+    "403": "DRACOON refused the call: the signed-in user lacks the permission for this room or action.",
+    "404": {
+      "hint": "Nothing answered at this address. Check DRACOON_URL: only https://yourcompany.dracoon.cloud or your own DRACOON domain, without /api.",
+      "field": "DRACOON_URL"
+    },
+    "rate_limited": "DRACOON is limiting requests. Wait a moment and try again."
+  },
+  "connector": {
+    "name": "DRACOON API v4",
+    "type": "REST",
+    "baseUrl": "{{DRACOON_URL}}/api",
+    "authType": "OAUTH2",
+    "authConfig": {
+      "clientId": "{{DRACOON_CLIENT_ID}}",
+      "clientSecret": "{{DRACOON_CLIENT_SECRET}}",
+      "authorizationUrl": "{{DRACOON_URL}}/oauth/authorize",
+      "tokenUrl": "{{DRACOON_URL}}/oauth/token",
+      "scopes": "all",
+      "tokenAuthMethod": "client_secret_basic"
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "healthcheckPath": "/v4/user/account"
+  },
+  "tools": [
+    {
+      "name": "dracoon_get_my_account",
+      "description": "Who the connector is signed in as: id, userName, firstName, lastName, email, userRoles (e.g. ROOM_MANAGER, USER_MANAGER), language, homeRoomId, isEncryptionEnabled, lastLoginSuccessAt. With more_info also userGroups.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "more_info": {
+            "type": "boolean",
+            "description": "true: also return the user's groups."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/user/account",
+        "queryParams": {
+          "more_info": "$more_info"
+        }
+      }
+    },
+    {
+      "name": "dracoon_list_nodes",
+      "description": "List the rooms, folders and files inside a room or folder (parent_id 0 or left out: the top-level rooms the user can see). Per node: id, type (room, folder, file), name, parentId, parentPath, size (bytes), classification, fileType, createdAt/By, updatedAt/By, isEncrypted, permissions, cntChildren and, for files, referenceId. Sorted by type first. Up to 500 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_id": {
+            "type": "integer",
+            "description": "Room or folder id; 0 or left out for the top level.",
+            "minimum": 0
+          },
+          "depth_level": {
+            "type": "integer",
+            "description": "0 (default): direct children only; n: also n levels below.",
+            "minimum": 0
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filter `FIELD:OPERATOR:VALUE`, several joined with `|` (AND). Fields: `type:eq:room:folder:file`, `name:cn:text` or `name:eq:text`, `perm:eq:read:create:change:delete:manage`, `encrypted:eq:true`, `timestampCreation:ge:2026-01-01`, `timestampModification:le:2026-12-31`, `referenceId:eq:123`."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`FIELD:asc|desc`, several joined with `|`: name, createdAt, createdBy, updatedAt, updatedBy, fileType, classification, size, timestampCreation, timestampModification. Example `updatedAt:desc`."
+          },
+          "room_manager": {
+            "type": "boolean",
+            "description": "true: as Room Manager, list every top-level room for administration, also rooms without own permissions."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes",
+        "queryParams": {
+          "parent_id": "$parent_id",
+          "depth_level": "$depth_level",
+          "filter": "$filter",
+          "sort": "$sort",
+          "room_manager": "$room_manager",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_search_nodes",
+      "description": "Search rooms, folders and files by name below a room or folder, or everywhere: a flat list with id, type, name, parentPath, size, classification, createdAt/By, updatedAt/By. Wildcard `*`. Searches the whole tree below parent_id by default. At most 500 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search_string": {
+            "type": "string",
+            "description": "Text to find in names; `*` is a wildcard (`*.pdf`, `invoice*`). `*` alone with a filter lists everything that matches the filter."
+          },
+          "parent_id": {
+            "type": "integer",
+            "description": "Room or folder to search in; 0 or left out: everywhere the user can see.",
+            "minimum": 0
+          },
+          "depth_level": {
+            "type": "integer",
+            "description": "-1 (default here): the whole tree below parent_id; 0: direct children only; n: n levels.",
+            "minimum": -1,
+            "default": -1
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filter `FIELD:OPERATOR:VALUE`, several joined with `|` (AND). Fields: `type:eq:file`, `fileType:eq:pdf`, `classification:eq:3`, `createdBy:cn:text`, `createdAt:ge:2026-01-01`, `updatedAt:le:2026-12-31`, `size:ge:1048576` (bytes), `isFavorite:eq:true`, `parentPath:cn:text`, `expireAt:le:2026-12-31`."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`FIELD:asc|desc`, several joined with `|`: name, createdAt, updatedAt, size, fileType, type, parentPath, classification. Example `updatedAt:desc`."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        },
+        "required": [
+          "search_string"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/search",
+        "queryParams": {
+          "search_string": "$search_string",
+          "parent_id": "$parent_id",
+          "depth_level": "$depth_level",
+          "filter": "$filter",
+          "sort": "$sort",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_get_node",
+      "description": "Get one room, folder or file: id, type, name, parentId, parentPath, size, classification, notes, expireAt, fileType, mediaType, hash, createdAt/By, updatedAt/By, isEncrypted, the user's permissions, counts of children, comments and shares, and for rooms quota, inheritPermissions and recycleBinRetentionPeriod.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "integer",
+            "description": "Node id.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "node_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/{node_id}"
+      }
+    },
+    {
+      "name": "dracoon_get_node_path",
+      "description": "Get the ancestors of a node from the top-level room down to its direct parent: id, name, type, parentId of each. Use it to show where a file lives.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "integer",
+            "description": "Node id.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "node_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/{node_id}/parents"
+      }
+    },
+    {
+      "name": "dracoon_create_folder",
+      "description": "Create a folder inside a room or folder and return it (id, name, parentPath). Folders cannot be created at the top level: the parent is a room or folder. Names: up to 150 characters, none of the characters backslash, slash, colon, asterisk, question mark, quotes, angle brackets or pipe.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_id": {
+            "type": "integer",
+            "description": "Room or folder id.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Folder name."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes, up to 255 characters."
+          },
+          "classification": {
+            "type": "integer",
+            "description": "Classification: 1 public, 2 internal, 3 confidential, 4 strictly confidential. Left out: taken from the room.",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ]
+          }
+        },
+        "required": [
+          "parent_id",
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/nodes/folders",
+        "bodyMapping": {
+          "parentId": "$parent_id",
+          "name": "$name",
+          "notes": "$notes",
+          "classification": "$classification"
+        }
+      }
+    },
+    {
+      "name": "dracoon_update_folder",
+      "description": "Rename a folder or change its notes, classification or timestamps, and return it. Only the fields sent change; an empty notes text removes the notes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "folder_id": {
+            "type": "integer",
+            "description": "Folder id.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "New name."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes, up to 255 characters; empty text removes them."
+          },
+          "classification": {
+            "type": "integer",
+            "description": "Classification: 1 public, 2 internal, 3 confidential, 4 strictly confidential. Left out: taken from the room.",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ]
+          },
+          "timestamp_creation": {
+            "type": "string",
+            "description": "Creation time on the original file system, ISO 8601.",
+            "format": "date-time"
+          },
+          "timestamp_modification": {
+            "type": "string",
+            "description": "Modification time on the original file system, ISO 8601.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "folder_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/v4/nodes/folders/{folder_id}",
+        "bodyMapping": {
+          "name": "$name",
+          "notes": "$notes",
+          "classification": "$classification",
+          "timestampCreation": "$timestamp_creation",
+          "timestampModification": "$timestamp_modification"
+        }
+      }
+    },
+    {
+      "name": "dracoon_update_file",
+      "description": "Rename a file or change its notes, classification or expiry date, and return it. Only the fields sent change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "integer",
+            "description": "File id.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "New file name, with extension."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes, up to 255 characters; empty text removes them."
+          },
+          "classification": {
+            "type": "integer",
+            "description": "Classification: 1 public, 2 internal, 3 confidential, 4 strictly confidential. Left out: taken from the room.",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ]
+          },
+          "expiration": {
+            "type": "object",
+            "description": "Expiry: `{\"enableExpiration\":true,\"expireAt\":\"2027-01-31T23:59:00Z\"}`, or `{\"enableExpiration\":false}` to remove it.",
+            "properties": {
+              "enableExpiration": {
+                "type": "boolean"
+              },
+              "expireAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "enableExpiration"
+            ]
+          }
+        },
+        "required": [
+          "file_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/v4/nodes/files/{file_id}",
+        "bodyMapping": {
+          "name": "$name",
+          "notes": "$notes",
+          "classification": "$classification",
+          "expiration": "$expiration"
+        }
+      }
+    },
+    {
+      "name": "dracoon_create_room",
+      "description": "Create a room (top level, or inside another room) and return it. Needs manage permission on the parent room, or the Room Manager role for a top-level room. A room that does not inherit permissions needs at least one admin user or group.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Room name."
+          },
+          "parent_id": {
+            "type": "integer",
+            "description": "Parent room id; leave out for a top-level room.",
+            "minimum": 1
+          },
+          "inherit_permissions": {
+            "type": "boolean",
+            "description": "Inherit the parent room's permissions (default: true inside a room, false at the top level)."
+          },
+          "admin_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "User ids to make room admins (from dracoon_list_users or dracoon_get_my_account)."
+          },
+          "admin_group_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Group ids to make room admins (from dracoon_list_groups)."
+          },
+          "quota": {
+            "type": "integer",
+            "description": "Quota in bytes; leave out for none.",
+            "minimum": 0
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes, up to 255 characters."
+          },
+          "classification": {
+            "type": "integer",
+            "description": "Classification: 1 public, 2 internal, 3 confidential, 4 strictly confidential. Left out: taken from the room.",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ]
+          },
+          "has_activities_log": {
+            "type": "boolean",
+            "description": "Keep an activities log for the room (default true)."
+          },
+          "recycle_bin_retention_period": {
+            "type": "integer",
+            "description": "Days deleted items stay in the recycle bin.",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/nodes/rooms",
+        "bodyMapping": {
+          "name": "$name",
+          "parentId": "$parent_id",
+          "inheritPermissions": "$inherit_permissions",
+          "adminIds": "$admin_ids",
+          "adminGroupIds": "$admin_group_ids",
+          "quota": "$quota",
+          "notes": "$notes",
+          "classification": "$classification",
+          "hasActivitiesLog": "$has_activities_log",
+          "recycleBinRetentionPeriod": "$recycle_bin_retention_period"
+        }
+      }
+    },
+    {
+      "name": "dracoon_update_room",
+      "description": "Rename a room or change its quota or notes, and return it. Needs room admin rights on the room above (or Room Manager for a top-level room).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "room_id": {
+            "type": "integer",
+            "description": "Room id.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "New name."
+          },
+          "quota": {
+            "type": "integer",
+            "description": "Quota in bytes; 0 for none.",
+            "minimum": 0
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes, up to 255 characters; empty text removes them."
+          }
+        },
+        "required": [
+          "room_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/v4/nodes/rooms/{room_id}",
+        "bodyMapping": {
+          "name": "$name",
+          "quota": "$quota",
+          "notes": "$notes"
+        }
+      }
+    },
+    {
+      "name": "dracoon_move_nodes",
+      "description": "Move folders and files (all from the same parent) into another room or folder and return the target. Rooms cannot be moved. Needs read and delete permission at the source and create permission at the target.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target_parent_id": {
+            "type": "integer",
+            "description": "Room or folder id to move into.",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The nodes to move or copy, all from the same parent: `[{\"id\":123},{\"id\":124,\"name\":\"new name.pdf\"}]` (name optional, renames on the way).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "resolution_strategy": {
+            "type": "string",
+            "description": "What happens when the target already holds a node with the same name: autorename (default, adds a number), overwrite (the old one goes to the recycle bin) or fail.",
+            "enum": [
+              "autorename",
+              "overwrite",
+              "fail"
+            ],
+            "default": "autorename"
+          },
+          "keep_share_links": {
+            "type": "boolean",
+            "description": "true: existing download share links of an overwritten node point to the new one (default false)."
+          }
+        },
+        "required": [
+          "target_parent_id",
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/nodes/{target_parent_id}/move_to",
+        "bodyMapping": {
+          "items": "$items",
+          "resolutionStrategy": "$resolution_strategy",
+          "keepShareLinks": "$keep_share_links"
+        }
+      }
+    },
+    {
+      "name": "dracoon_copy_nodes",
+      "description": "Copy folders and files (all from the same parent) into another room or folder and return the target. Rooms cannot be copied. Needs read permission at the source and create permission at the target.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target_parent_id": {
+            "type": "integer",
+            "description": "Room or folder id to copy into.",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The nodes to move or copy, all from the same parent: `[{\"id\":123},{\"id\":124,\"name\":\"new name.pdf\"}]` (name optional, renames on the way).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "resolution_strategy": {
+            "type": "string",
+            "description": "What happens when the target already holds a node with the same name: autorename (default, adds a number), overwrite (the old one goes to the recycle bin) or fail.",
+            "enum": [
+              "autorename",
+              "overwrite",
+              "fail"
+            ],
+            "default": "autorename"
+          },
+          "keep_share_links": {
+            "type": "boolean",
+            "description": "true: existing download share links of an overwritten node point to the new one (default false)."
+          }
+        },
+        "required": [
+          "target_parent_id",
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/nodes/{target_parent_id}/copy_to",
+        "bodyMapping": {
+          "items": "$items",
+          "resolutionStrategy": "$resolution_strategy",
+          "keepShareLinks": "$keep_share_links"
+        }
+      }
+    },
+    {
+      "name": "dracoon_create_download_url",
+      "description": "Create a download link for one file: downloadUrl, which works without signing in for a short time. Give it to the user to download the file, or pass the token after /downloads/ to dracoon_download_file to read the file here. For a lasting link to share, use dracoon_create_download_share.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "integer",
+            "description": "File id.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "file_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/nodes/files/{file_id}/downloads"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dracoon_download_file",
+      "description": "Download a file's content with a token from dracoon_create_download_url (the last part of downloadUrl). Images come back as an image, other files (PDF, Office, ZIP) as an attached file with name and type; files over 10 MB are only described. Files of encrypted rooms arrive encrypted and cannot be read.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Download token: the last part of downloadUrl after /downloads/.",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/downloads/{token}",
+        "timeoutMs": 120000
+      },
+      "responseMapping": {
+        "binary": {
+          "maxBytes": 10485760
+        }
+      }
+    },
+    {
+      "name": "dracoon_create_zip_download_url",
+      "description": "Create one download link for several folders and files packed as a ZIP archive: downloadUrl, valid without signing in for a short time. The nodes must be in the same parent. DRACOON marks this call as deprecated but still serves it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer"
+            },
+            "description": "Folder and file ids to include."
+          }
+        },
+        "required": [
+          "node_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/nodes/zip",
+        "bodyMapping": {
+          "nodeIds": "$node_ids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dracoon_create_upload_channel",
+      "description": "Upload step 1 of 3: open an upload for a new file in a room or folder. Returns uploadId, token and uploadUrl. Then send the content with dracoon_upload_file_content and finish with dracoon_complete_upload. Not possible in encrypted rooms.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_id": {
+            "type": "integer",
+            "description": "Room or folder id to upload into.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "File name with extension, e.g. Offer 2026-12.pdf."
+          },
+          "size": {
+            "type": "integer",
+            "description": "File size in bytes, if known, so the quota is checked first.",
+            "minimum": 0
+          },
+          "classification": {
+            "type": "integer",
+            "description": "Classification: 1 public, 2 internal, 3 confidential, 4 strictly confidential. Left out: taken from the room.",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes, up to 255 characters."
+          },
+          "expiration": {
+            "type": "object",
+            "description": "Expiry: `{\"enableExpiration\":true,\"expireAt\":\"2027-01-31T23:59:00Z\"}`, or `{\"enableExpiration\":false}` to remove it.",
+            "properties": {
+              "enableExpiration": {
+                "type": "boolean"
+              },
+              "expireAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "enableExpiration"
+            ]
+          }
+        },
+        "required": [
+          "parent_id",
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/nodes/files/uploads",
+        "bodyMapping": {
+          "parentId": "$parent_id",
+          "name": "$name",
+          "size": "$size",
+          "classification": "$classification",
+          "notes": "$notes",
+          "expiration": "$expiration"
+        }
+      }
+    },
+    {
+      "name": "dracoon_upload_file_content",
+      "description": "Upload step 2 of 3: send the file's content to the upload opened with dracoon_create_upload_channel. The file is fetched from a link or an uploaded file reference (up to the server's upload limit, 10 MB by default). Returns size and hash of what arrived.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token returned by dracoon_create_upload_channel.",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "file": {
+            "type": "string",
+            "description": "Link to the file (https) or an uploaded file reference.",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "token",
+          "file"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/uploads/{token}",
+        "bodyEncoding": "form-data",
+        "bodyMapping": {
+          "file": {
+            "__file": "$file"
+          }
+        },
+        "timeoutMs": 120000
+      }
+    },
+    {
+      "name": "dracoon_complete_upload",
+      "description": "Upload step 3 of 3: finish the upload and create the file. Returns the new file node (id, name, size). If a file with that name exists, resolution_strategy decides. When DRACOON answers 202 the file is still being stored: check dracoon_get_upload_status with the uploadId.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token returned by dracoon_create_upload_channel.",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "resolution_strategy": {
+            "type": "string",
+            "description": "What happens when the target already holds a node with the same name: autorename (default, adds a number), overwrite (the old one goes to the recycle bin) or fail.",
+            "enum": [
+              "autorename",
+              "overwrite",
+              "fail"
+            ],
+            "default": "autorename"
+          },
+          "keep_share_links": {
+            "type": "boolean",
+            "description": "true: existing download share links of an overwritten node point to the new one (default false)."
+          },
+          "file_name": {
+            "type": "string",
+            "description": "Store under this name instead of the one given in step 1."
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/v4/uploads/{token}",
+        "bodyMapping": {
+          "resolutionStrategy": "$resolution_strategy",
+          "keepShareLinks": "$keep_share_links",
+          "fileName": "$file_name"
+        }
+      }
+    },
+    {
+      "name": "dracoon_get_upload_status",
+      "description": "Status of an upload that is still being stored (after dracoon_complete_upload answered 202): status transfer, finishing, done or error, and the file node once done.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "upload_id": {
+            "type": "string",
+            "description": "uploadId from dracoon_create_upload_channel.",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        "required": [
+          "upload_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/files/uploads/{upload_id}"
+      }
+    },
+    {
+      "name": "dracoon_list_file_versions",
+      "description": "List the versions of a file, newest first, including versions in the recycle bin the user may see: id, name, referenceId, deleted flag. Versions share the file's referenceId (from dracoon_get_node).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reference_id": {
+            "type": "integer",
+            "description": "referenceId of the file.",
+            "minimum": 1
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        },
+        "required": [
+          "reference_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/files/versions/{reference_id}",
+        "queryParams": {
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_list_comments",
+      "description": "List the comments on a room, folder or file, oldest first: id, text, createdAt, createdBy (name, email), updatedAt, isChanged, isDeleted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "integer",
+            "description": "Node id.",
+            "minimum": 1
+          },
+          "hide_deleted": {
+            "type": "boolean",
+            "description": "true: leave out deleted comments."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        },
+        "required": [
+          "node_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/{node_id}/comments",
+        "queryParams": {
+          "hide_deleted": "$hide_deleted",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_add_comment",
+      "description": "Add a comment to a room, folder or file and return it. Everyone with read permission sees it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "integer",
+            "description": "Node id.",
+            "minimum": 1
+          },
+          "text": {
+            "type": "string",
+            "description": "Comment text, up to 65,535 characters."
+          }
+        },
+        "required": [
+          "node_id",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/nodes/{node_id}/comments",
+        "bodyMapping": {
+          "text": "$text"
+        }
+      }
+    },
+    {
+      "name": "dracoon_list_download_shares",
+      "description": "List download shares (links that let people outside DRACOON download a file, folder or room): id, name, nodeId, nodePath, accessKey, dataUrl (the link), expireAt, isProtected (password), maxDownloads, cntDownloads, createdAt/By.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter `FIELD:OPERATOR:VALUE` joined with `|`: `nodeId:eq:123`, `name:cn:text`, `createdBy:cn:text`, `createdAt:ge:2026-01-01`, `accessKey:cn:text`."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`name`, `expireAt`, `createdAt`, `createdBy` or `classification` with `:asc` or `:desc`."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/shares/downloads",
+        "queryParams": {
+          "filter": "$filter",
+          "sort": "$sort",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_get_download_share",
+      "description": "Get one download share: name, nodeId, nodePath, dataUrl (the public link), accessKey, expireAt, isProtected, maxDownloads, cntDownloads, notes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "share_id": {
+            "type": "integer",
+            "description": "Share id.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "share_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/shares/downloads/{share_id}"
+      }
+    },
+    {
+      "name": "dracoon_create_download_share",
+      "description": "Create a download share (a public link) for a file, folder or room and return it with dataUrl, the link to hand out. Optional password, expiry and download limit. Send the link by e-mail with dracoon_send_download_share_email. Not for files in encrypted rooms.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "integer",
+            "description": "File, folder or room id to share.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name shown to recipients (default: the node's name)."
+          },
+          "password": {
+            "type": "string",
+            "description": "Access password, up to 72 characters, without spaces, ampersand or apostrophe."
+          },
+          "expiration": {
+            "type": "object",
+            "description": "Expiry: `{\"enableExpiration\":true,\"expireAt\":\"2027-01-31T23:59:00Z\"}`, or `{\"enableExpiration\":false}` to remove it.",
+            "properties": {
+              "enableExpiration": {
+                "type": "boolean"
+              },
+              "expireAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "enableExpiration"
+            ]
+          },
+          "max_downloads": {
+            "type": "integer",
+            "description": "Allowed downloads; leave out for unlimited.",
+            "minimum": 1
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes shown to recipients, up to 255 characters."
+          },
+          "internal_notes": {
+            "type": "string",
+            "description": "Internal notes, only for DRACOON users."
+          },
+          "show_creator_name": {
+            "type": "boolean",
+            "description": "Show your name to recipients."
+          },
+          "show_creator_username": {
+            "type": "boolean",
+            "description": "Show your e-mail address to recipients."
+          },
+          "hide_download": {
+            "type": "boolean",
+            "description": "true: recipients can preview but not download."
+          },
+          "receiver_language": {
+            "type": "string",
+            "description": "Language of the recipient pages, e.g. de-DE or en-US."
+          }
+        },
+        "required": [
+          "node_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/shares/downloads",
+        "bodyMapping": {
+          "nodeId": "$node_id",
+          "name": "$name",
+          "password": "$password",
+          "expiration": "$expiration",
+          "maxDownloads": "$max_downloads",
+          "notes": "$notes",
+          "internalNotes": "$internal_notes",
+          "showCreatorName": "$show_creator_name",
+          "showCreatorUsername": "$show_creator_username",
+          "hideDownload": "$hide_download",
+          "receiverLanguage": "$receiver_language"
+        }
+      }
+    },
+    {
+      "name": "dracoon_send_download_share_email",
+      "description": "E-mail the link of an existing download share to one or more recipients, with your message. DRACOON sends the mail; the password, if any, is not included.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "share_id": {
+            "type": "integer",
+            "description": "Download share id.",
+            "minimum": 1
+          },
+          "recipients": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "format": "email"
+            },
+            "description": "Recipient e-mail addresses."
+          },
+          "body": {
+            "type": "string",
+            "description": "Message text shown in the e-mail."
+          },
+          "receiver_language": {
+            "type": "string",
+            "description": "Language of the e-mail, e.g. de-DE or en-US."
+          }
+        },
+        "required": [
+          "share_id",
+          "recipients",
+          "body"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/shares/downloads/{share_id}/email",
+        "bodyMapping": {
+          "recipients": "$recipients",
+          "body": "$body",
+          "receiverLanguage": "$receiver_language"
+        }
+      }
+    },
+    {
+      "name": "dracoon_delete_download_share",
+      "description": "Delete a download share: its link stops working. The shared file or folder stays. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "share_id": {
+            "type": "integer",
+            "description": "Download share id.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "share_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/v4/shares/downloads/{share_id}"
+      },
+      "enabled": false
+    },
+    {
+      "name": "dracoon_list_upload_shares",
+      "description": "List upload shares (file requests: links that let people outside DRACOON upload into a room or folder): id, name, targetId, targetPath, accessKey, dataUrl, expireAt, isProtected, maxSlots, maxSize, cntFiles, cntUploads, createdAt/By.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter `FIELD:OPERATOR:VALUE` joined with `|`: `targetId:eq:123`, `name:cn:text`, `createdBy:cn:text`, `createdAt:ge:2026-01-01`."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`name`, `expireAt`, `createdAt` or `createdBy` with `:asc` or `:desc`."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/shares/uploads",
+        "queryParams": {
+          "filter": "$filter",
+          "sort": "$sort",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_create_upload_share",
+      "description": "Create an upload share (file request) for a room or folder and return it with dataUrl, the link people use to upload files to you. Optional password, expiry, file count and size limits.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target_id": {
+            "type": "integer",
+            "description": "Room or folder id that receives the uploads.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name shown to uploaders (default: the folder's name)."
+          },
+          "password": {
+            "type": "string",
+            "description": "Access password, up to 72 characters, without spaces, ampersand or apostrophe."
+          },
+          "expiration": {
+            "type": "object",
+            "description": "Expiry: `{\"enableExpiration\":true,\"expireAt\":\"2027-01-31T23:59:00Z\"}`, or `{\"enableExpiration\":false}` to remove it.",
+            "properties": {
+              "enableExpiration": {
+                "type": "boolean"
+              },
+              "expireAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "enableExpiration"
+            ]
+          },
+          "files_expiry_period": {
+            "type": "integer",
+            "description": "Days after which uploaded files expire.",
+            "minimum": 1
+          },
+          "max_slots": {
+            "type": "integer",
+            "description": "Maximum number of files.",
+            "minimum": 1
+          },
+          "max_size": {
+            "type": "integer",
+            "description": "Maximum total size in bytes.",
+            "minimum": 1
+          },
+          "show_uploaded_files": {
+            "type": "boolean",
+            "description": "Let uploaders see the files already uploaded."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes shown to uploaders, up to 255 characters."
+          },
+          "internal_notes": {
+            "type": "string",
+            "description": "Internal notes."
+          }
+        },
+        "required": [
+          "target_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/shares/uploads",
+        "bodyMapping": {
+          "targetId": "$target_id",
+          "name": "$name",
+          "password": "$password",
+          "expiration": "$expiration",
+          "filesExpiryPeriod": "$files_expiry_period",
+          "maxSlots": "$max_slots",
+          "maxSize": "$max_size",
+          "showUploadedFiles": "$show_uploaded_files",
+          "notes": "$notes",
+          "internalNotes": "$internal_notes"
+        }
+      }
+    },
+    {
+      "name": "dracoon_send_upload_share_email",
+      "description": "E-mail the link of an existing upload share (file request) to one or more recipients, with your message.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "share_id": {
+            "type": "integer",
+            "description": "Upload share id.",
+            "minimum": 1
+          },
+          "recipients": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "format": "email"
+            },
+            "description": "Recipient e-mail addresses."
+          },
+          "body": {
+            "type": "string",
+            "description": "Message text shown in the e-mail."
+          },
+          "receiver_language": {
+            "type": "string",
+            "description": "Language of the e-mail, e.g. de-DE or en-US."
+          }
+        },
+        "required": [
+          "share_id",
+          "recipients",
+          "body"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/shares/uploads/{share_id}/email",
+        "bodyMapping": {
+          "recipients": "$recipients",
+          "body": "$body",
+          "receiverLanguage": "$receiver_language"
+        }
+      }
+    },
+    {
+      "name": "dracoon_list_room_users",
+      "description": "List the users of a room with their permissions: userInfo (id, firstName, lastName, email, userName), isGranted and permissions (manage, read, create, change, delete, manageDownloadShare, manageUploadShare, readRecycleBin, restoreRecycleBin, deleteRecycleBin).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "room_id": {
+            "type": "integer",
+            "description": "Room id.",
+            "minimum": 1
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filter joined with `|`: `user:cn:text`, `userId:eq:12`, `permissionsManage:eq:true`, `effectivePerm:eq:true` (also inherited), `effectivePerm:eq:any` (also through groups), `isGranted:eq:any` (room admins: also users without access)."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`user:asc` or `user:desc`."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        },
+        "required": [
+          "room_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/rooms/{room_id}/users",
+        "queryParams": {
+          "filter": "$filter",
+          "sort": "$sort",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_list_room_groups",
+      "description": "List the groups of a room with their permissions: id, name, isGranted and permissions (manage, read, create, change, delete, share and recycle-bin rights).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "room_id": {
+            "type": "integer",
+            "description": "Room id.",
+            "minimum": 1
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filter joined with `|`: `name:cn:text`, `groupId:eq:5`, `isGranted:eq:any`, `effectivePerm:eq:true`."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        },
+        "required": [
+          "room_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/rooms/{room_id}/groups",
+        "queryParams": {
+          "filter": "$filter",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_set_room_user_permissions",
+      "description": "Grant users access to a room or change their permissions there. Needs room admin rights. Every permission must be given as true or false. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "room_id": {
+            "type": "integer",
+            "description": "Room id.",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "description": "One entry per user: `{\"id\":12,\"permissions\":{\"manage\":false,\"read\":true,\"create\":true,\"change\":true,\"delete\":false,\"manageDownloadShare\":true,\"manageUploadShare\":false,\"readRecycleBin\":false,\"restoreRecycleBin\":false,\"deleteRecycleBin\":false}}`. Read only: read true, all others false.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "permissions": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "permissions"
+              ]
+            }
+          }
+        },
+        "required": [
+          "room_id",
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/v4/nodes/rooms/{room_id}/users",
+        "bodyMapping": {
+          "items": "$items"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "dracoon_list_room_events",
+      "description": "Read a room's activity log, newest first: time, userName, operationName (e.g. file uploaded, file downloaded, node moved, share created), objectName1/2, status, userIp. Needs read permission and an activities log on the room.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "room_id": {
+            "type": "integer",
+            "description": "Room id.",
+            "minimum": 1
+          },
+          "date_start": {
+            "type": "string",
+            "description": "From this time, e.g. 2026-12-01T00:00:00."
+          },
+          "date_end": {
+            "type": "string",
+            "description": "Until this time, e.g. 2026-12-18T23:59:59."
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "Only events of this user.",
+            "minimum": 1
+          },
+          "status": {
+            "type": "integer",
+            "description": "0 success, 2 error.",
+            "enum": [
+              0,
+              2
+            ]
+          },
+          "sort": {
+            "type": "string",
+            "description": "`time:desc` (default) or `time:asc`."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        },
+        "required": [
+          "room_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/rooms/{room_id}/events",
+        "queryParams": {
+          "date_start": "$date_start",
+          "date_end": "$date_end",
+          "user_id": "$user_id",
+          "status": "$status",
+          "sort": "$sort",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_list_recycle_bin",
+      "description": "List what was deleted in a room (only rooms have a recycle bin): per item name, type, parentPath, cntVersions, firstDeletedAt, lastDeletedAt and lastDeletedNodeId, the id to restore.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "room_id": {
+            "type": "integer",
+            "description": "Room id.",
+            "minimum": 1
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filter joined with `|`: `type:eq:file:folder`, `name:cn:text`, `parentPath:cn:text`."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`lastDeletedAt:desc`, `name:asc`, `parentPath:asc`, `cntVersions:desc`..."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        },
+        "required": [
+          "room_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/nodes/{room_id}/deleted_nodes",
+        "queryParams": {
+          "filter": "$filter",
+          "sort": "$sort",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_restore_deleted_nodes",
+      "description": "Restore files or folders from a room's recycle bin, to where they were or into another folder. Needs create and restore-recycle-bin permission.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "deleted_node_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer"
+            },
+            "description": "lastDeletedNodeId values from dracoon_list_recycle_bin."
+          },
+          "parent_id": {
+            "type": "integer",
+            "description": "Restore into this room or folder instead of the original place.",
+            "minimum": 1
+          },
+          "resolution_strategy": {
+            "type": "string",
+            "description": "What happens when the target already holds a node with the same name: autorename (default, adds a number), overwrite (the old one goes to the recycle bin) or fail.",
+            "enum": [
+              "autorename",
+              "overwrite",
+              "fail"
+            ],
+            "default": "autorename"
+          },
+          "keep_share_links": {
+            "type": "boolean",
+            "description": "true: existing download share links of an overwritten node point to the new one (default false)."
+          }
+        },
+        "required": [
+          "deleted_node_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/nodes/deleted_nodes/actions/restore",
+        "bodyMapping": {
+          "deletedNodeIds": "$deleted_node_ids",
+          "parentId": "$parent_id",
+          "resolutionStrategy": "$resolution_strategy",
+          "keepShareLinks": "$keep_share_links"
+        }
+      }
+    },
+    {
+      "name": "dracoon_delete_nodes",
+      "description": "Delete several rooms, folders or files that are in the same parent. Files and folders go to the room's recycle bin; deleting a room deletes all its content. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer"
+            },
+            "description": "Ids of the nodes to delete, all in the same parent."
+          }
+        },
+        "required": [
+          "node_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/v4/nodes",
+        "bodyMapping": {
+          "nodeIds": "$node_ids"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "dracoon_delete_node",
+      "description": "Delete one room, folder or file. Files and folders go to the room's recycle bin; deleting a room deletes all its content. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "integer",
+            "description": "Node id.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "node_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/v4/nodes/{node_id}"
+      },
+      "enabled": false
+    },
+    {
+      "name": "dracoon_list_users",
+      "description": "List the users of the DRACOON account: id, userName, firstName, lastName, email, isLocked, lastLoginSuccessAt, expireAt and, with include_roles, their roles. Needs the right to read users (User Manager, or room admin with the non-member viewer role).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter joined with `|`: `email:cn:text`, `userName:cn:text`, `firstName:cn:text`, `lastName:cn:text`, `isLocked:eq:false`, `hasRole:eq:ROOM_MANAGER`."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`lastName:asc`, `email:asc`, `lastLoginSuccessAt:desc`, `createdAt:desc`..."
+          },
+          "include_roles": {
+            "type": "boolean",
+            "description": "true: also return each user's roles."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/users",
+        "queryParams": {
+          "filter": "$filter",
+          "sort": "$sort",
+          "include_roles": "$include_roles",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "dracoon_list_groups",
+      "description": "List the user groups of the DRACOON account: id, name, cntUsers, createdAt, expireAt. Needs the right to read groups.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "`name:cn:text`, or `hasRole:eq:ROOM_MANAGER`."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`name:asc`, `cntUsers:desc`, `createdAt:desc`..."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Entries to skip, for paging (default 0).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Entries per page, at most 500 (default 100). range.total in the answer is the full count.",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v4/groups",
+        "queryParams": {
+          "filter": "$filter",
+          "sort": "$sort",
+          "offset": "$offset",
+          "limit": "$limit"
+        }
+      }
+    }
+  ]
+}

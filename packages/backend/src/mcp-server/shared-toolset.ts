@@ -193,8 +193,21 @@ export function sharedEndpointMode(): 'fixed' | 'direct' {
 //
 // Betting odds: OpenAI's app guidelines prohibit apps that facilitate
 // sportsbook wagers, so the ChatGPT profile does not serve odds connectors.
-// The default profile does: the Claude directory policy does not exclude
-// sports data.
+// Since December 2026 the default profile does not serve them either: they are
+// in the catalog for the workspaces that add them on a server's own URL, but
+// not offered through the Claude directory connector.
+//
+// Trading: connectors that can place orders on a brokerage account (stocks,
+// options) execute financial transactions, which the Claude directory policy
+// rules out; neither profile serves them.
+//
+// Unofficial APIs: connectors that rely on a website's or app's undocumented
+// internal API (no public API from the vendor) are not served on either
+// profile; directories expect the vendor's own terms to allow the use.
+//
+// Claude directory exclusions: connectors kept off the default profile by
+// decision even though no rule above names them (Playtomic's club API sits
+// with the consumer Playtomic connectors). The ChatGPT profile serves them.
 const MONEY_CATEGORIES = new Set(['payments', 'banking']);
 const MONEY_ADAPTERS = ['payone'];
 const CRYPTO_ADAPTERS = [
@@ -214,6 +227,7 @@ export const GENERATIVE_MEDIA_ADAPTERS = [
   'genapi',
   'heygen',
   'higgsfield',
+  'fal-ai',
   'kie-ai',
   'kling-ai',
   'replicate',
@@ -254,7 +268,10 @@ export const GENERATIVE_MEDIA_DOMAINS = [
   'stability.ai',
   'suno.com',
 ];
-const BETTING_ODDS_ADAPTERS = ['odds-api', 'oddsrelay', 'the-odds-api'];
+const BETTING_ODDS_ADAPTERS = ['odds-api', 'oddspapi', 'oddsrelay', 'the-odds-api'];
+const TRADING_ADAPTERS = ['alpaca'];
+const UNOFFICIAL_API_ADAPTERS = ['playtomic', 'playtomic-public', 'vinted'];
+const CLAUDE_EXCLUDED_ADAPTERS = ['playtomic-club'];
 
 /** How much of a catalog connector the shared endpoint serves. */
 export type SharedEndpointAccess = 'all' | 'read' | 'none';
@@ -270,13 +287,16 @@ function moneyAdapterSlugs(): Set<string> {
   return moneySlugs;
 }
 
-type WithheldKind = 'money' | 'crypto' | 'media' | 'odds';
+type WithheldKind = 'money' | 'crypto' | 'media' | 'odds' | 'trading' | 'unofficial' | 'claude';
 
 /** Why a connector is (partly) withheld, for the answers that name it. */
 function withheldKind(slug: string): WithheldKind | null {
   if (CRYPTO_ADAPTERS.includes(slug)) return 'crypto';
   if (GENERATIVE_MEDIA_ADAPTERS.includes(slug)) return 'media';
   if (BETTING_ODDS_ADAPTERS.includes(slug)) return 'odds';
+  if (TRADING_ADAPTERS.includes(slug)) return 'trading';
+  if (UNOFFICIAL_API_ADAPTERS.includes(slug)) return 'unofficial';
+  if (CLAUDE_EXCLUDED_ADAPTERS.includes(slug)) return 'claude';
   return moneyAdapterSlugs().has(slug) ? 'money' : null;
 }
 
@@ -285,11 +305,10 @@ export function sharedEndpointAccess(slug: string, profile: SharedToolsetProfile
   const kind = withheldKind(slug);
   if (!kind) return 'all';
   if (profile === 'chatgpt') {
-    if (kind === 'media') return 'all';
+    if (kind === 'media' || kind === 'claude') return 'all';
     if (kind === 'crypto') return slug === 'sorare' ? 'none' : 'all';
     return 'none';
   }
-  if (kind === 'odds') return 'all';
   return kind === 'money' ? 'read' : 'none';
 }
 
@@ -373,6 +392,12 @@ function withheldReason(tool: RegisteredTool): string {
       return `'${tool.name}' belongs to an image, video or audio generation connector. Those are not served on this shared connection`;
     case 'odds':
       return `'${tool.name}' belongs to a betting odds connector. Those are not served on this shared connection`;
+    case 'trading':
+      return `'${tool.name}' belongs to a trading connector that can place orders. Those are not served on this shared connection`;
+    case 'unofficial':
+      return `'${tool.name}' belongs to a connector that uses an unofficial API. Those are not served on this shared connection`;
+    case 'claude':
+      return `'${tool.name}' belongs to a connector that is not offered on this shared connection`;
     default:
       return `'${tool.name}' belongs to a payment or banking connector and can move money or change payment data. On this shared connection those connectors serve at most their read tools`;
   }
@@ -1186,8 +1211,8 @@ export function registerSharedToolset(
               notServedHere,
               notServedHereReason:
                 profile === 'chatgpt'
-                  ? 'Payment, banking, trading and betting odds connectors are only served on their server\'s own URL.'
-                  : 'Cryptocurrency connectors and image, video or audio generation connectors are only served on their server\'s own URL.',
+                  ? 'Payment, banking, trading, betting odds and unofficial-API connectors are only served on their server\'s own URL.'
+                  : 'Cryptocurrency, trading, betting odds, image, video or audio generation and unofficial-API connectors, and a few others kept out of the Claude directory, are only served on their server\'s own URL.',
             }
           : {}),
         ...(generationToolsNotServedHere.length

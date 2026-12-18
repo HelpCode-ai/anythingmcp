@@ -1,0 +1,1874 @@
+{
+  "slug": "buk",
+  "name": "Buk",
+  "description": "Buk HR and payroll (Chile, Peru, Colombia, Mexico, Brazil): employees and jobs, hires and terminations, areas and job titles, leaves, absence requests and vacations with balances, pay stubs per period, payroll items, credits, overtime and the payroll accounting export. Two vacation and absence writes are installed switched off. API key from Settings, API Access.",
+  "instructions": "## Buk\nThis connector reads **Buk**, the HR and payroll platform used in Chile, Peru, Colombia, Mexico and Brazil, through the **Buk Data Access API** (`https://<your company>.buk.cl/api/v1/<country>`): employees and their jobs, hires, terminations and job movements, areas, job titles and cost centers, leaves, absence requests, time off and vacations, pay stubs per period, payroll items and credits, overtime, worked days and the payroll accounting export.\n\n**Setup (about 5 minutes)**\n1. Sign in to Buk with an administrator or super administrator profile and open **Configuracion, Acceso API** (Settings, API Access).\n2. Create an **API Key** and give it the read permissions this connector needs: employees, organisational structure, attendance and absences, vacations, items, accounting, and **Permitir ver informacion sensible** (sensitive information) for pay stubs. Copy the key into `BUK_API_KEY`.\n3. In `BUK_HOST` enter the address you open Buk at, without `https://`: for example `mycompany.buk.cl` in Chile, `mycompany.buk.pe` in Peru, `mycompany.buk.co` in Colombia, `mycompany.buk.mx` in Mexico or `mycompany.buk.com.br` in Brazil.\n4. Pick the country of the account in `BUK_COUNTRY`: the API path and the fields (RUT, DNI, CURP, CPF) follow it. Save the connector. You can also try the key at `https://<your host>/apidocs`.\n\n**Where to start**: `buk_list_companies` checks the connection. Then `buk_list_employees` or `buk_list_active_employees` for the headcount, and `buk_get_employee` for one person.\n\n**People and jobs**: `buk_list_employees`, `buk_list_active_employees`, `buk_get_employee`, `buk_list_employee_jobs` (all contracts of one person). Monthly movement reports: `buk_list_hires`, `buk_list_terminations` (with termination_reason) and `buk_list_job_movements`, each for a start_date to end_date period. Structure: `buk_list_areas`, `buk_list_roles`, `buk_list_cost_centers`, `buk_list_companies`.\n\n**Absences**: `buk_list_licences` (leaves, for example medical), `buk_list_absence_requests` (permisos), `buk_list_time_off` (unjustified absences), `buk_list_all_absences` (all kinds in one list), with the types in `buk_list_licence_types` and `buk_list_absence_request_types`. Attendance: `buk_list_overtime`, `buk_list_non_worked_hours`, `buk_list_working_days`.\n\n**Vacations**: `buk_list_vacations` (approved), `buk_list_vacation_requests` (any status, for pending approvals), `buk_get_vacation_balance` (days left for one person) and `buk_list_vacation_balances` (everyone, one month).\n\n**Payroll**: `buk_list_payroll` lists the pay stubs (liquidaciones) of one period for everyone, `buk_get_employee_payroll` those of one person over a range; `buk_list_process_periods` shows which month is open. `buk_list_items` and `buk_list_employee_items` cover bonuses and deductions, `buk_list_credits` the loans deducted from pay, `buk_get_accounting_export` the payroll accounting of a month, and `buk_list_accounting_structure_assignments` with `buk_get_accounting_structure_export` the same month in the layout of the company's accounting structure.\n\n**Writes, installed switched off**: `buk_create_vacation` and `buk_create_absence_request` change balances and the payroll. Turn them on per tool on the connector page only when the AI should register them. No tool deletes records, runs a payroll or pays anyone.\n\n**Field notes**: answers are wrapped in `data`, lists also carry `pagination` (`next`, `previous`, `count`, `total_pages`). Ask with `page` from 1 and `page_size` between 25 and 100. Dates are `YYYY-MM-DD`, except the `date` of `buk_list_payroll` and `buk_get_vacation_balance` and the `start` and `end` of `buk_get_employee_payroll`, which are `DD-MM-YYYY` (for example `01-11-2026` for November 2026). An employee is named by id or by document number without dots or hyphens. Amounts are in the company currency (CLP, PEN, COP, MXN or BRL). Pay stubs and personal data are sensitive: answer only what was asked.\n\n**Errors**: 401 means a wrong or deleted key, or a key of another Buk account; 403 means the key lacks the permission of that module; 429 means the request quota of the account and key is used up.",
+  "aliases": [
+    "Buk HR",
+    "Buk.cl"
+  ],
+  "region": "intl",
+  "category": "hr",
+  "icon": "buk",
+  "docsUrl": "https://demo.buk.cl/apidocs",
+  "prerequisites": "A Buk account and an API key created by an administrator in Settings, API Access, with read permissions for the modules you want the AI to see (and sensitive information for pay stubs).",
+  "requiredEnvVars": [
+    "BUK_HOST",
+    "BUK_COUNTRY",
+    "BUK_API_KEY"
+  ],
+  "envVarMeta": {
+    "BUK_HOST": {
+      "label": "Buk address",
+      "kind": "address",
+      "help": "The host you open Buk at, without https:// and without a path: for example mycompany.buk.cl, mycompany.buk.pe, mycompany.buk.co, mycompany.buk.mx or mycompany.buk.com.br.",
+      "pattern": "^[a-z0-9][a-z0-9-]*\\.buk\\.(cl|pe|co|mx|com\\.br)$",
+      "patternMessage": "Enter only the host in lower case, for example mycompany.buk.cl: no https://, no slash, no /api."
+    },
+    "BUK_COUNTRY": {
+      "label": "Country",
+      "kind": "setting",
+      "help": "The country of your Buk account. It selects the API path and the country fields (RUT, DNI, CURP, CPF).",
+      "options": [
+        {
+          "value": "chile",
+          "label": "Chile"
+        },
+        {
+          "value": "peru",
+          "label": "Peru"
+        },
+        {
+          "value": "colombia",
+          "label": "Colombia"
+        },
+        {
+          "value": "mexico",
+          "label": "Mexico"
+        },
+        {
+          "value": "brasil",
+          "label": "Brazil"
+        }
+      ]
+    },
+    "BUK_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Buk, Configuracion, Acceso API (Settings, API Access): create an API key with read permissions for the modules you need. Buk sends it in the auth_token header.",
+      "link": "https://demo.buk.cl/apidocs",
+      "pattern": "^\\S{10,200}$",
+      "patternMessage": "Paste the API key alone, without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "Buk refused the API key: it is wrong, was deleted, or belongs to another Buk account. Create a key in Configuracion, Acceso API of the account at BUK_HOST.",
+      "field": "BUK_API_KEY"
+    },
+    "403": "The key works but lacks the permission for this module. In Configuracion, Acceso API give the key read access to it (pay stubs also need the sensitive information permission).",
+    "404": {
+      "hint": "Buk found nothing at this address. Check BUK_HOST (the host you open Buk at, for example mycompany.buk.cl) and that BUK_COUNTRY is the country of the account.",
+      "field": "BUK_HOST"
+    },
+    "unreachable": {
+      "hint": "No Buk account answers at this host. Enter the host you open Buk at, for example mycompany.buk.cl.",
+      "field": "BUK_HOST"
+    },
+    "rate_limited": "Buk's request quota for this account and key is used up. Wait a moment and try again."
+  },
+  "probe": {
+    "tool": "buk_list_companies",
+    "params": {}
+  },
+  "connector": {
+    "name": "Buk Data Access API",
+    "type": "REST",
+    "baseUrl": "https://{{BUK_HOST}}/api/v1/{{BUK_COUNTRY}}",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "auth_token",
+      "apiKey": "{{BUK_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "buk_list_companies",
+      "description": "List the companies (empresas) of the Buk account: id, name, rut (tax id), address, commune, city, company_business, legal_agents, company_banks and custom_attributes. The company id filters employees and the accounting export. No special permission needed: a cheap call to check the connection.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/companies",
+        "queryParams": {
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_employees",
+      "description": "List employees (colaboradores) with their personal record: id, person_id, full_name, first_name, surname, rut or document number, email, personal_email, phone, birthday, gender, nationality, address, status, active_since, active_until, code_sheet, health and pension data, bank account, custom_attributes and current_job (company, area, role, boss, start_date, base_wage). Filter by status, document number, file code, company or email. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "activo (active), inactivo (inactive) or pendiente (hired, not started yet).",
+            "enum": [
+              "activo",
+              "inactivo",
+              "pendiente"
+            ]
+          },
+          "document_number": {
+            "type": "string",
+            "description": "Document number of the employee (RUT, DNI, cedula, CURP, CPF), without dots or hyphens."
+          },
+          "code_sheet": {
+            "type": "string",
+            "description": "Employee file code (ficha)."
+          },
+          "company_id": {
+            "type": "string",
+            "description": "Only employees of this company (id from buk_list_companies)."
+          },
+          "email": {
+            "type": "string",
+            "description": "Work email of the employee."
+          },
+          "update_start_date": {
+            "type": "string",
+            "description": "With company_id: the date whose active job decides what is shown. Defaults to today. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sort": {
+            "type": "string",
+            "description": "id sorts by employee id; left out, Buk sorts by name.",
+            "enum": [
+              "id"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/employees",
+        "queryParams": {
+          "status": "$status",
+          "document_number": "$document_number",
+          "code_sheet": "$code_sheet",
+          "company_id": "$company_id",
+          "email": "$email",
+          "update_start_date": "$update_start_date",
+          "sort": "$sort",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_active_employees",
+      "description": "List the employees with an active plan and job on a date (default today): same fields as buk_list_employees, including current_job. Use it for the headcount on a given day. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Date on which the employees must have an active contract. Defaults to today in the open month of Buk. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "exclude_pending": {
+            "type": "boolean",
+            "description": "true leaves out employees whose contract has not started yet."
+          },
+          "code_sheet": {
+            "type": "string",
+            "description": "Employee file code (ficha)."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/employees/active",
+        "queryParams": {
+          "date": "$date",
+          "exclude_pending": "$exclude_pending",
+          "code_sheet": "$code_sheet",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_get_employee",
+      "description": "Get one employee by id or document number: personal data, contact, address, status, active_since and active_until, health and pension institutions, bank and payment data, family responsibilities, custom_attributes and current_job (company, area, role, boss, contract type, weekly hours, base_wage, cost centers).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "description": "Employee id (numeric, from buk_list_employees) or the document number without dots or hyphens (for example the RUT in Chile).",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/employees/{employee_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_employee_jobs",
+      "description": "List all jobs (contracts) of one employee, current and past: company_id, area_id, role (name, code), contract_type, start_date, end_date, weekly_hours, periodicity, cost_centers, location_id, currency_code, base_wage, boss and custom_attributes. Shows the career inside the company.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "description": "Employee id (numeric, from buk_list_employees).",
+            "pattern": "^\\d+$"
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/employees/{employee_id}/jobs"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_hires",
+      "description": "List hires (altas): jobs that start in the period. Each row: id, employee_id, company_id, area_id, role_id, supervisor_id, start_date, contract_term, weekly_hours, weekly_days, currency, base_wage and custom_attributes. The monthly hires report starts here. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "Start of the period. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "End of the period. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sort": {
+            "type": "string",
+            "description": "id sorts by record id; left out, Buk sorts by name.",
+            "enum": [
+              "id"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/jobs/events/hires",
+        "queryParams": {
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "sort": "$sort",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_terminations",
+      "description": "List terminations (bajas): jobs whose end_date falls in the period. Each row: id, employee_id, company_id, area_id, role_id, supervisor_id, start_date, end_date, termination_reason, contract_term, base_wage and custom_attributes. The monthly turnover report starts here. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "Start of the period. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "End of the period. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sort": {
+            "type": "string",
+            "description": "id sorts by record id; left out, Buk sorts by name.",
+            "enum": [
+              "id"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/jobs/events/terminations",
+        "queryParams": {
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "sort": "$sort",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_job_movements",
+      "description": "List job movements in the period: changes to an existing job such as a new role, area, wage, boss or contract renewal, and undone or cancelled terminations. Each row: id, employee_id, company_id, area_id, role_id, supervisor_id, start_date, contract_term, weekly_hours, base_wage and custom_attributes after the change. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "Start of the period. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "End of the period. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sort": {
+            "type": "string",
+            "description": "id sorts by record id; left out, Buk sorts by name.",
+            "enum": [
+              "id"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/jobs/events/movements",
+        "queryParams": {
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "sort": "$sort",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_areas",
+      "description": "List the organisational areas (departments) at every level: id, name, address, depth, parent_area, children_area, first_level_id and name, second_level_id and name, cost_center, status, city and custom_attributes. area_id in jobs points here. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "active, inactive or both (default both).",
+            "enum": [
+              "active",
+              "inactive",
+              "both"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/organization/areas/",
+        "queryParams": {
+          "status": "$status",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_roles",
+      "description": "List job titles (cargos): id, code, name, description, requirements, role_family, area_ids and custom_attributes. role_id in jobs points here. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Part of the job title name."
+          },
+          "code": {
+            "type": "string",
+            "description": "Job title code."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/roles",
+        "queryParams": {
+          "search": "$search",
+          "code": "$code",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_cost_centers",
+      "description": "List the cost center definitions: id, code, previred_code (Chile) and custom_attributes. Needs accounting read permission on the API key. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/centro_costo_definitions",
+        "queryParams": {
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_licences",
+      "description": "List leaves (licencias), for example medical leave, in an optional date range: id, employee_id, licence_type_id, licence_type_code, type, start_date, end_date, days_count, day_percent, contribution_days, application_date, status, justification, licence_number, medic_name and medic_rut. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Start of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "description": "End of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/absences/licence",
+        "queryParams": {
+          "from": "$from",
+          "to": "$to",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_licence_types",
+      "description": "List the leave types (tipos de licencia) set up in Buk: id, code, name, description, kind, with_pay, time_measure and requestable. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "with_pay": {
+            "type": "boolean",
+            "description": "true only paid leave types, false only unpaid."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/absences/licence/types",
+        "queryParams": {
+          "with_pay": "$with_pay",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_absence_requests",
+      "description": "List absence requests (permisos), paid or unpaid, in an optional date range: id, employee_id, permission_type_id, permission_type_code, paid, start_date, end_date, days_count, day_percent, time_measure, start_time, end_time, status and justification. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Start of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "description": "End of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "time_measure": {
+            "type": "string",
+            "description": "per_day, per_hour or both.",
+            "enum": [
+              "per_day",
+              "per_hour",
+              "both"
+            ]
+          },
+          "start_time": {
+            "type": "string",
+            "description": "Hourly requests from this time, HH:MM.",
+            "pattern": "^\\d{2}:\\d{2}$"
+          },
+          "end_time": {
+            "type": "string",
+            "description": "Hourly requests until this time, HH:MM.",
+            "pattern": "^\\d{2}:\\d{2}$"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/absences/permission",
+        "queryParams": {
+          "from": "$from",
+          "to": "$to",
+          "time_measure": "$time_measure",
+          "start_time": "$start_time",
+          "end_time": "$end_time",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_absence_request_types",
+      "description": "List the absence request types (tipos de permiso): id, code, name, description, with_pay, time_measure and requestable. The id is the permission_type_id of buk_create_absence_request. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "with_pay": {
+            "type": "boolean",
+            "description": "true only paid types, false only unpaid."
+          },
+          "time_measure": {
+            "type": "string",
+            "description": "per_day, per_hour or both.",
+            "enum": [
+              "per_day",
+              "per_hour",
+              "both"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/absences/permission/types",
+        "queryParams": {
+          "with_pay": "$with_pay",
+          "time_measure": "$time_measure",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_time_off",
+      "description": "List unjustified time off (ausencias) in an optional date range: id, employee_id, start_date, end_date, days_count, day_percent, workday_stage, application_date, status and justification. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Start of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "description": "End of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/absences/absence",
+        "queryParams": {
+          "from": "$from",
+          "to": "$to",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_all_absences",
+      "description": "List every kind of absence in one call (leaves, time off, unpaid and paid absence requests) in an optional date range, optionally of one type: id, employee_id, start_date, end_date, days_count, day_percent, application_date, justification and status. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Start of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "description": "End of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "type": {
+            "type": "string",
+            "description": "licence (leave), absence (time off), leave (unpaid absence request) or paid_leave (paid absence request). Left out: all four.",
+            "enum": [
+              "licence",
+              "absence",
+              "leave",
+              "paid_leave"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/absences",
+        "queryParams": {
+          "from": "$from",
+          "to": "$to",
+          "type": "$type",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_vacations",
+      "description": "List approved vacations: id, employee_id, approved_by_id, start_date, end_date, working_days, calendar_days, workday_stage, type, status, requested_at and approved_at. Combine start_before and end_after to find who is on vacation during a period. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Only vacations that start on this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Only vacations that started before this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_after": {
+            "type": "string",
+            "description": "Only vacations that ended after this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "start_before": {
+            "type": "string",
+            "description": "Only vacations that started before this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vacations",
+        "queryParams": {
+          "date": "$date",
+          "end_date": "$end_date",
+          "end_after": "$end_after",
+          "start_before": "$start_before",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_vacation_requests",
+      "description": "List vacation requests in any status (submitted, pre_approved, approved, rejected, signature_required) with the same fields as buk_list_vacations. Use it for requests still waiting for approval. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Only vacations that start on this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Only vacations that started before this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_after": {
+            "type": "string",
+            "description": "Only vacations that ended after this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "start_before": {
+            "type": "string",
+            "description": "Only vacations that started before this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "status": {
+            "type": "string",
+            "description": "submitted, approved, rejected, pre_approved or signature_required.",
+            "enum": [
+              "submitted",
+              "approved",
+              "rejected",
+              "pre_approved",
+              "signature_required"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vacations/requested",
+        "queryParams": {
+          "date": "$date",
+          "end_date": "$end_date",
+          "end_after": "$end_after",
+          "start_before": "$start_before",
+          "status": "$status",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_get_vacation_balance",
+      "description": "Get the vacation days still available to one employee: employee data, current_job and vacations (available days per type, for example legal and progressive). By default on the last day of the open month.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "description": "Employee id (numeric, from buk_list_employees) or the document number without dots or hyphens (for example the RUT in Chile).",
+            "minLength": 1
+          },
+          "date": {
+            "type": "string",
+            "description": "Date the balance is calculated for. Defaults to the last day of the open month. Format DD-MM-YYYY (day first).",
+            "pattern": "^\\d{2}-\\d{2}-\\d{4}$"
+          },
+          "discount": {
+            "type": "boolean",
+            "description": "true deducts vacations already scheduled in the future."
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/employees/{employee_id}/vacations_available",
+        "queryParams": {
+          "date": "$date",
+          "discount": "$discount"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_vacation_balances",
+      "description": "List the vacation balance of every employee for one month: employee_id, initial_vacation_balance, final_vacation_balance and difference (days). Needs accounting read permission on the API key. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "description": "Year, for example 2026.",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "month": {
+            "type": "integer",
+            "description": "Month 1 to 12.",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "employee_id": {
+            "type": "integer",
+            "description": "Only this employee (optional).",
+            "minimum": 1
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "year",
+          "month"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/accounting/vacations/balance",
+        "queryParams": {
+          "year": "$year",
+          "month": "$month",
+          "employee_id": "$employee_id",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_payroll",
+      "description": "List the pay stubs (liquidaciones) of all employees for one pay period: liquidacion_id, employee_id, person_id, rut, month, year, worked_days, noworked_days, income_gross, income_net, total_income_taxable, total_income_notaxable, total_legal_discounts, total_other_discounts, liquid_reach, taxable_base, closed and lines_settlement (each line: type, name, code, item_code, amount, taxable, imponible). Amounts in the company currency. The API key needs the sensitive information permission. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Any day of the pay period, for example 01-11-2026 for November 2026. Format DD-MM-YYYY (day first).",
+            "pattern": "^\\d{2}-\\d{2}-\\d{4}$"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          },
+          "period": {
+            "type": "string",
+            "description": "month for monthly payroll (most companies), semi_month for fortnightly, week for weekly.",
+            "enum": [
+              "month",
+              "semi_month",
+              "week"
+            ]
+          }
+        },
+        "required": [
+          "period"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/payroll_detail/{period}",
+        "queryParams": {
+          "date": "$date",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_get_employee_payroll",
+      "description": "Get the pay stubs of one employee: without a range the current period, with start and end every period in between. Same fields as buk_list_payroll, with the employee's personal data. The API key needs the sensitive information permission. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "period_type": {
+            "type": "string",
+            "description": "weekly, semi_monthly or monthly (default monthly).",
+            "enum": [
+              "weekly",
+              "semi_monthly",
+              "monthly"
+            ]
+          },
+          "start": {
+            "type": "string",
+            "description": "First pay period of the range. Format DD-MM-YYYY (day first).",
+            "pattern": "^\\d{2}-\\d{2}-\\d{4}$"
+          },
+          "end": {
+            "type": "string",
+            "description": "Last pay period of the range. Format DD-MM-YYYY (day first).",
+            "pattern": "^\\d{2}-\\d{2}-\\d{4}$"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          },
+          "employee_id": {
+            "type": "string",
+            "description": "Employee id or document number without dots (a RUT may keep its hyphen). With a document number Buk uses the employee's first file.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/employees/{employee_id}/payroll_detail",
+        "queryParams": {
+          "period_type": "$period_type",
+          "start": "$start",
+          "end": "$end",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_process_periods",
+      "description": "List the payroll periods: id, month (first day), end_date and status (open or closed). Only one period is open at a time; it decides what today means in Buk. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/process_periods",
+        "queryParams": {
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_items",
+      "description": "List payroll items (bonuses, allowances, deductions): id, name, code, type, amount, amount_type, currency, income_tax, taxable, calculation_method, formula, start_date and end_date. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Only items in force on this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "name": {
+            "type": "string",
+            "description": "Item name."
+          },
+          "code": {
+            "type": "string",
+            "description": "Item code."
+          },
+          "type": {
+            "type": "string",
+            "description": "haber (earning), descuento (deduction), anticipo (advance), aporte (employer contribution) or informativo.",
+            "enum": [
+              "haber",
+              "descuento",
+              "anticipo",
+              "aporte",
+              "informativo"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/items",
+        "queryParams": {
+          "date": "$date",
+          "name": "$name",
+          "code": "$code",
+          "type": "$type",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_employee_items",
+      "description": "List the payroll items currently assigned to one employee: assignment id, item, amount, start_date, end_date and description. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Only assignments in force on this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          },
+          "employee_id": {
+            "type": "string",
+            "description": "Employee id (numeric, from buk_list_employees).",
+            "pattern": "^\\d+$"
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/employees/{employee_id}/assigns",
+        "queryParams": {
+          "date": "$date",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_credits",
+      "description": "List the credits and payroll-deducted loans in force on a date: id, employee_id, name, type, amount, term, current_fee, paid_amount, remaining_balance, start_date, end_date, status and currency. Read only. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Only credits in force on this date. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "name": {
+            "type": "string",
+            "description": "Credit name."
+          },
+          "type": {
+            "type": "string",
+            "description": "credito_personal, dental, leasing, seguro_vida or credito_otro.",
+            "enum": [
+              "credito_personal",
+              "dental",
+              "leasing",
+              "seguro_vida",
+              "credito_otro"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/credits",
+        "queryParams": {
+          "date": "$date",
+          "name": "$name",
+          "type": "$type",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_get_accounting_export",
+      "description": "Get the payroll accounting (centralizacion contable) of one month as JSON, as Buk exports it for the general ledger: the entries per company with accounts and amounts. Needs accounting read permission on the API key. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "integer",
+            "description": "Month 1 to 12.",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "year": {
+            "type": "integer",
+            "description": "Year, for example 2026.",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "company_id": {
+            "type": "string",
+            "description": "Company id or tax id (optional)."
+          },
+          "subprocess_id": {
+            "type": "integer",
+            "description": "Payroll sub-process id (optional).",
+            "minimum": 1
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "month",
+          "year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/accounting/export",
+        "queryParams": {
+          "month": "$month",
+          "year": "$year",
+          "company_id": "$company_id",
+          "subprocess_id": "$subprocess_id",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_accounting_structure_assignments",
+      "description": "List the accounting structures assigned to a company: assignment id, accounting_structure (id, codigo, nombre, separador, extension_archivo) and empresa (id, nombre, rut). The assignment id is what buk_get_accounting_structure_export needs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "empresa_id": {
+            "type": "integer",
+            "description": "Company id (from buk_list_companies). Give this or accounting_structure_id.",
+            "minimum": 1
+          },
+          "accounting_structure_id": {
+            "type": "integer",
+            "description": "Accounting structure id. Give this or empresa_id.",
+            "minimum": 1
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/accounting_structure/assignments",
+        "queryParams": {
+          "empresa_id": "$empresa_id",
+          "accounting_structure_id": "$accounting_structure_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_get_accounting_structure_export",
+      "description": "Export the payroll accounting of one month in the layout of an accounting structure (the file format the company's ledger imports): data maps each company tax id to its rows, each row a set of columns (account, description, amount, cost center as the structure defines them). Needs accounting read permission on the API key. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "accounting_structure_assignment_id": {
+            "type": "integer",
+            "description": "Assignment id (from buk_list_accounting_structure_assignments).",
+            "minimum": 1
+          },
+          "month": {
+            "type": "integer",
+            "description": "Month 1 to 12.",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "year": {
+            "type": "integer",
+            "description": "Year, for example 2026.",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "accounting_structure_assignment_id",
+          "month",
+          "year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/accounting_structure/export",
+        "queryParams": {
+          "accounting_structure_assignment_id": "$accounting_structure_assignment_id",
+          "month": "$month",
+          "year": "$year",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_overtime",
+      "description": "List overtime records in a date range: id, employee_id, day, month, year, hours, type_id, centro_costo, centro_costo_code and hours_to_bank. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Start of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "description": "End of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/attendances/overtime",
+        "queryParams": {
+          "from": "$from",
+          "to": "$to",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_non_worked_hours",
+      "description": "List non-worked hours records in a date range: id, employee_id, day, month, year, hours and type_id. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Start of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "description": "End of the date range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sort": {
+            "type": "string",
+            "description": "id sorts by record id.",
+            "enum": [
+              "id"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/attendances/non-worked-hours",
+        "queryParams": {
+          "from": "$from",
+          "to": "$to",
+          "sort": "$sort",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_list_working_days",
+      "description": "List the days worked per employee in a date range: employee_id, rut or document number, code, working_days and working_days_dates. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Start of the range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "description": "End of the range (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "document_number": {
+            "type": "string",
+            "description": "Only this employee, by document number."
+          },
+          "code": {
+            "type": "string",
+            "description": "Only this employee, by file code."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number from 1. pagination.total_pages says how many pages there are.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Rows per page, 25 to 100 (Buk's default 25).",
+            "minimum": 25,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/working_days",
+        "queryParams": {
+          "from": "$from",
+          "to": "$to",
+          "document_number": "$document_number",
+          "code": "$code",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "buk_create_vacation",
+      "description": "Register an approved vacation for an employee. Returns the vacation with its id, working_days and status. Changes the vacation balance and the payroll: installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "description": "Employee id (from buk_list_employees).",
+            "minimum": 1
+          },
+          "type": {
+            "type": "string",
+            "description": "legales (statutory), progresivas (progressive) or dias_administrativos (administrative days, when enabled).",
+            "enum": [
+              "legales",
+              "progresivas",
+              "dias_administrativos"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day of the vacation. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day of the vacation. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "percent_day": {
+            "type": "number",
+            "description": "Part of the last day taken: 1 for a full day, 0.5 for half a day.",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "default": 1
+          },
+          "workday_stage": {
+            "type": "string",
+            "description": "With a partial last day: start_working_day or end_working_day. full_working_day when percent_day is 1. Left out, Buk sets it.",
+            "enum": [
+              "full_working_day",
+              "start_working_day",
+              "end_working_day"
+            ]
+          }
+        },
+        "required": [
+          "employee_id",
+          "type",
+          "start_date",
+          "end_date",
+          "percent_day"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/vacations",
+        "bodyMapping": {
+          "employee_id": "$employee_id",
+          "type": "$type",
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "percent_day": "$percent_day",
+          "workday_stage": "$workday_stage"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "buk_create_absence_request",
+      "description": "Register an absence request (permiso) for an employee, paid or unpaid. Only types counted in calendar days are accepted. Returns a confirmation message. Affects the payroll: installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "description": "Employee id (from buk_list_employees).",
+            "minimum": 1
+          },
+          "permission_type_id": {
+            "type": "integer",
+            "description": "Absence request type id (from buk_list_absence_request_types).",
+            "minimum": 1
+          },
+          "paid": {
+            "type": "boolean",
+            "description": "true for a paid absence, false for unpaid."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day of the absence. Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "days_count": {
+            "type": "integer",
+            "description": "Number of days.",
+            "minimum": 1
+          },
+          "day_percent": {
+            "type": "string",
+            "description": "1 for full days (default), 0.5 for half a day.",
+            "enum": [
+              "1",
+              "0.5"
+            ]
+          },
+          "workday_stage": {
+            "type": "string",
+            "description": "full_working_day with day_percent 1; start_working_day or end_working_day with 0.5.",
+            "enum": [
+              "full_working_day",
+              "start_working_day",
+              "end_working_day"
+            ]
+          },
+          "time_measure": {
+            "type": "string",
+            "description": "per_day or per_hour.",
+            "enum": [
+              "per_day",
+              "per_hour",
+              "both"
+            ]
+          },
+          "start_time": {
+            "type": "string",
+            "description": "For hourly requests: time out, HH:MM.",
+            "pattern": "^\\d{2}:\\d{2}$"
+          },
+          "end_time": {
+            "type": "string",
+            "description": "For hourly requests: time back, HH:MM.",
+            "pattern": "^\\d{2}:\\d{2}$"
+          },
+          "application_date": {
+            "type": "string",
+            "description": "Date the absence is applied in the payroll (optional). Format YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "justification": {
+            "type": "string",
+            "description": "Reason (optional)."
+          }
+        },
+        "required": [
+          "employee_id",
+          "permission_type_id",
+          "paid",
+          "start_date",
+          "days_count"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/absences/permission",
+        "bodyMapping": {
+          "employee_id": "$employee_id",
+          "permission_type_id": "$permission_type_id",
+          "paid": "$paid",
+          "start_date": "$start_date",
+          "days_count": "$days_count",
+          "day_percent": "$day_percent",
+          "workday_stage": "$workday_stage",
+          "time_measure": "$time_measure",
+          "start_time": "$start_time",
+          "end_time": "$end_time",
+          "application_date": "$application_date",
+          "justification": "$justification"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    }
+  ]
+}

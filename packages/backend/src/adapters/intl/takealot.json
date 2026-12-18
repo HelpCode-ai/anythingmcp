@@ -1,0 +1,1446 @@
+{
+  "slug": "takealot",
+  "name": "Takealot",
+  "aliases": [
+    "Takealot Seller API",
+    "Takealot Marketplace API",
+    "Takealot Seller Portal"
+  ],
+  "description": "Takealot Marketplace API for sellers on South Africa's largest online marketplace: seller account, offers with price and stock updates, offer fees, sales, transactions and balance, shipments to Takealot warehouses and customer returns. Batch offer uploads included but switched off. API key.",
+  "instructions": "## Takealot\nThis connector works with the **Takealot Marketplace API** (`https://marketplace-api.takealot.com/v1`) for sellers on Takealot, the largest online marketplace of South Africa: seller account, offers with price and stock, offer fees, sales, transactions and balance, shipments to Takealot warehouses and customer returns.\n\n**Setup (about 2 minutes)**\n1. Sign in to the Takealot Seller Portal (https://seller.takealot.com) as the **account owner**.\n2. Open **API Access** (Seller API) and generate a new API key. Only one key is active per seller account: generating a new one switches the old one off, so other tools that use the old key stop working.\n3. Paste the key into `TAKEALOT_API_KEY`. The connector sends it in the `X-API-Key` header. The key reaches every endpoint of your own seller account; there are no scopes.\n\n**Where to start**: `takealot_get_seller` (account and warehouses), `takealot_list_sales` (what sold, with fees), `takealot_list_offers` (your listings). Find one offer with `takealot_get_offer`, `takealot_get_offer_by_sku` or `takealot_get_offer_by_barcode`.\n\n**Offers**: `takealot_list_offers` filters by status (buyable, not_buyable, disabled_by_seller, disabled_by_takealot), SKU or barcode. Stock is only included with `expands` (`seller_warehouse_stock` for your own warehouses, `takealot_warehouse_stock` for stock at Takealot). `takealot_get_offer_charges` estimates the success and fulfilment fee at a given price. `takealot_create_offer` lists a product that is already in the Takealot catalogue (by barcode).\n\n**Price and stock updates**: `takealot_update_offer`, `takealot_update_offer_by_sku` and `takealot_update_offer_by_barcode` change selling price, RRP, leadtime days or own-warehouse stock of one offer and stay switched on, because keeping price and stock current is what sellers use the API for. Prices are whole rand (ZAR, VAT included); the warehouse ids come from `takealot_get_seller` with `expands` warehouses. `takealot_create_offer_batch` (many offers at once, can disable listings) is installed switched off; follow a batch with `takealot_get_offer_batch`.\n\n**Money**: `takealot_list_sales` (order items with fees), `takealot_list_transactions` (charges, payments, reversals and disbursements, default last 30 days, at most 180 days per call) and `takealot_get_balances` (current, available, held back) only read. Nothing in this connector moves money.\n\n**Shipments and returns**: `takealot_list_shipments` and `takealot_get_shipment` show replenishment and customer-order shipments to the CPT, JHB and DBN warehouses (`takealot_list_enabled_regions`). `takealot_list_returns` and `takealot_get_return` show customer returns with reason and outcome.\n\n**Paging**: list answers carry `items`, `limit` and, when more rows exist, `continuation_token`. Pass it back as `continuation_token` to read the next page; other filters are then ignored. `include_count` adds the total (slower).\n\n**Field notes**: sales dates are in SAST (UTC+2); transaction filters take ISO date-times with offset. A missing offer or return answers 404 with an empty body. Use `fields` to keep large lists small.",
+  "region": "intl",
+  "category": "e-commerce",
+  "icon": "takealot",
+  "docsUrl": "https://marketplace-api.takealot.com/v1/docs",
+  "prerequisites": "A Takealot seller account and access to the Seller Portal as the account owner, to generate the API key under API Access. About 2 minutes.",
+  "requiredEnvVars": [
+    "TAKEALOT_API_KEY"
+  ],
+  "envVarMeta": {
+    "TAKEALOT_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Seller Portal, API Access: generate the API key as the account owner and copy it. Only one key is active at a time; a new key replaces the old one.",
+      "link": "https://seller.takealot.com/api/seller-api",
+      "pattern": "^\\S{16,512}$",
+      "patternMessage": "Paste the API key only, without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "Takealot refused the API key. Generate a new key under API Access in the Seller Portal (as the account owner) and paste it; generating a key switches the previous one off.",
+      "field": "TAKEALOT_API_KEY"
+    },
+    "403": {
+      "hint": "Takealot received no valid API key. Paste the key from API Access in the Seller Portal.",
+      "field": "TAKEALOT_API_KEY"
+    },
+    "404": "Takealot found no offer, shipment, return or batch with this id.",
+    "rate_limited": "Takealot is limiting requests for this seller. Wait a minute and try again, and page with continuation_token instead of repeating calls."
+  },
+  "probe": {
+    "tool": "takealot_get_seller",
+    "params": {
+      "fields": [
+        "seller_id"
+      ]
+    }
+  },
+  "connector": {
+    "name": "Takealot Marketplace API",
+    "type": "REST",
+    "baseUrl": "https://marketplace-api.takealot.com/v1",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "X-API-Key",
+      "apiKey": "{{TAKEALOT_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    }
+  },
+  "tools": [
+    {
+      "name": "takealot_get_seller",
+      "description": "Read your seller account: seller_id, display and legal name, status, leadtime and drop-ship settings, vacation mode, VAT registration and verification flags. With expands also warehouses (ids for stock updates), leadtime details, vacations and countries. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields (all when left out), e.g. seller_id, display_name, legal_name, on_vacation, leadtime_enabled.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each answer: warehouses, leadtime_details, vacations, countries.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "warehouses",
+                "leadtime_details",
+                "vacations",
+                "countries"
+              ]
+            }
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/seller",
+        "queryParams": {
+          "fields": "$fields",
+          "expands": "$expands"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_list_offers",
+      "description": "List your offers (offer_id, tsin_id, sku, barcode, title, status (buyable, not_buyable, disabled_by_seller, disabled_by_takealot), selling_price and rrp in ZAR, minimum_leadtime_days, created_at and updated_at; stock only with expands). Filter by status, SKU, barcode or offer ids; up to 1000 per page with continuation_token paging. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Only offers with this status.",
+            "enum": [
+              "buyable",
+              "not_buyable",
+              "disabled_by_seller",
+              "disabled_by_takealot"
+            ]
+          },
+          "sku": {
+            "type": "string",
+            "description": "Only the offer with this SKU."
+          },
+          "barcode": {
+            "type": "string",
+            "description": "Only the offer with this barcode."
+          },
+          "offer_ids": {
+            "type": "array",
+            "description": "Only these offer ids.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "offer_id_gt": {
+            "type": "integer",
+            "description": "Only offers with an id greater than this."
+          },
+          "offer_id_lt": {
+            "type": "integer",
+            "description": "Only offers with an id lower than this."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "offer_id (default, ascending) or -offer_id (newest first).",
+            "enum": [
+              "offer_id",
+              "-offer_id"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each offer (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "offer_id",
+                "tsin_id",
+                "sku",
+                "barcode",
+                "product_label",
+                "selling_price",
+                "rrp",
+                "minimum_leadtime_days",
+                "status",
+                "title",
+                "discount_percentage",
+                "storage_fee_eligible",
+                "created_at",
+                "updated_at",
+                "affected_by_vacation",
+                "disabled_by_seller",
+                "disabled_by_takealot",
+                "conversion_percentage_30_days",
+                "conversion_percentage_previous_30_days",
+                "page_views_30_days",
+                "quantity_returned_30_days",
+                "condition",
+                "image_url",
+                "productline_id",
+                "width_cm",
+                "length_cm",
+                "height_cm",
+                "weight_grams",
+                "is_conveyable",
+                "benchmark_price",
+                "total_wishlist",
+                "wishlist_30_days",
+                "listing_quality"
+              ]
+            }
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each offer: seller_warehouse_stock, takealot_warehouse_stock, replenishment_blocks.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "seller_warehouse_stock",
+                "takealot_warehouse_stock",
+                "replenishment_blocks"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "continuation_token": {
+            "type": "string",
+            "description": "continuation_token from the previous answer, to read the next page. All other filters are then ignored."
+          },
+          "include_count": {
+            "type": "boolean",
+            "description": "true: add `count`, the total number of matching items (slower on large lists)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/offers",
+        "queryParams": {
+          "status": "$status",
+          "sku": "$sku",
+          "barcode": "$barcode",
+          "offer_id__in": "$offer_ids",
+          "offer_id__gt": "$offer_id_gt",
+          "offer_id__lt": "$offer_id_lt",
+          "order_by": "$order_by",
+          "fields": "$fields",
+          "expands": "$expands",
+          "limit": "$limit",
+          "continuation_token": "$continuation_token",
+          "include_count": "$include_count"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_get_offer",
+      "description": "Read one offer by its offer id: offer_id, tsin_id, sku, barcode, title, status (buyable, not_buyable, disabled_by_seller, disabled_by_takealot), selling_price and rrp in ZAR, minimum_leadtime_days, created_at and updated_at; stock only with expands. Add expands seller_warehouse_stock or takealot_warehouse_stock for stock levels. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "offer_id": {
+            "type": "integer",
+            "description": "Takealot offer id, e.g. 123456 (offer_id of takealot_list_offers).",
+            "minimum": 1
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each offer (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "offer_id",
+                "tsin_id",
+                "sku",
+                "barcode",
+                "product_label",
+                "selling_price",
+                "rrp",
+                "minimum_leadtime_days",
+                "status",
+                "title",
+                "discount_percentage",
+                "storage_fee_eligible",
+                "created_at",
+                "updated_at",
+                "affected_by_vacation",
+                "disabled_by_seller",
+                "disabled_by_takealot",
+                "conversion_percentage_30_days",
+                "conversion_percentage_previous_30_days",
+                "page_views_30_days",
+                "quantity_returned_30_days",
+                "condition",
+                "image_url",
+                "productline_id",
+                "width_cm",
+                "length_cm",
+                "height_cm",
+                "weight_grams",
+                "is_conveyable",
+                "benchmark_price",
+                "total_wishlist",
+                "wishlist_30_days",
+                "listing_quality"
+              ]
+            }
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each offer: seller_warehouse_stock, takealot_warehouse_stock, replenishment_blocks.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "seller_warehouse_stock",
+                "takealot_warehouse_stock",
+                "replenishment_blocks"
+              ]
+            }
+          }
+        },
+        "required": [
+          "offer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/offers/{offer_id}",
+        "queryParams": {
+          "fields": "$fields",
+          "expands": "$expands"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_get_offer_by_sku",
+      "description": "Read one offer by your SKU: offer_id, tsin_id, sku, barcode, title, status (buyable, not_buyable, disabled_by_seller, disabled_by_takealot), selling_price and rrp in ZAR, minimum_leadtime_days, created_at and updated_at; stock only with expands. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Your SKU of the offer, e.g. SKU-ABC123.",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each offer (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "offer_id",
+                "tsin_id",
+                "sku",
+                "barcode",
+                "product_label",
+                "selling_price",
+                "rrp",
+                "minimum_leadtime_days",
+                "status",
+                "title",
+                "discount_percentage",
+                "storage_fee_eligible",
+                "created_at",
+                "updated_at",
+                "affected_by_vacation",
+                "disabled_by_seller",
+                "disabled_by_takealot",
+                "conversion_percentage_30_days",
+                "conversion_percentage_previous_30_days",
+                "page_views_30_days",
+                "quantity_returned_30_days",
+                "condition",
+                "image_url",
+                "productline_id",
+                "width_cm",
+                "length_cm",
+                "height_cm",
+                "weight_grams",
+                "is_conveyable",
+                "benchmark_price",
+                "total_wishlist",
+                "wishlist_30_days",
+                "listing_quality"
+              ]
+            }
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each offer: seller_warehouse_stock, takealot_warehouse_stock, replenishment_blocks.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "seller_warehouse_stock",
+                "takealot_warehouse_stock",
+                "replenishment_blocks"
+              ]
+            }
+          }
+        },
+        "required": [
+          "sku"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/offers/by_sku/{sku}",
+        "queryParams": {
+          "fields": "$fields",
+          "expands": "$expands"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_get_offer_by_barcode",
+      "description": "Read one offer by product barcode: offer_id, tsin_id, sku, barcode, title, status (buyable, not_buyable, disabled_by_seller, disabled_by_takealot), selling_price and rrp in ZAR, minimum_leadtime_days, created_at and updated_at; stock only with expands. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string",
+            "description": "Barcode of the product (as on the Takealot catalogue), e.g. 6001234567890.",
+            "minLength": 1
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each offer (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "offer_id",
+                "tsin_id",
+                "sku",
+                "barcode",
+                "product_label",
+                "selling_price",
+                "rrp",
+                "minimum_leadtime_days",
+                "status",
+                "title",
+                "discount_percentage",
+                "storage_fee_eligible",
+                "created_at",
+                "updated_at",
+                "affected_by_vacation",
+                "disabled_by_seller",
+                "disabled_by_takealot",
+                "conversion_percentage_30_days",
+                "conversion_percentage_previous_30_days",
+                "page_views_30_days",
+                "quantity_returned_30_days",
+                "condition",
+                "image_url",
+                "productline_id",
+                "width_cm",
+                "length_cm",
+                "height_cm",
+                "weight_grams",
+                "is_conveyable",
+                "benchmark_price",
+                "total_wishlist",
+                "wishlist_30_days",
+                "listing_quality"
+              ]
+            }
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each offer: seller_warehouse_stock, takealot_warehouse_stock, replenishment_blocks.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "seller_warehouse_stock",
+                "takealot_warehouse_stock",
+                "replenishment_blocks"
+              ]
+            }
+          }
+        },
+        "required": [
+          "barcode"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/offers/by_barcode/{barcode}",
+        "queryParams": {
+          "fields": "$fields",
+          "expands": "$expands"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_get_offer_charges",
+      "description": "Estimate the Takealot fees of an offer, for in-stock (Takealot warehouse) and leadtime (your warehouse) orders: estimated success fee, fulfilment fee and other costs in ZAR, at the current or a given selling price. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "offer_id": {
+            "type": "integer",
+            "description": "Takealot offer id, e.g. 123456 (offer_id of takealot_list_offers).",
+            "minimum": 1
+          },
+          "selling_price": {
+            "type": "number",
+            "description": "Price in ZAR to evaluate the fees at (default: the current selling price).",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "offer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/offers/{offer_id}/charges",
+        "queryParams": {
+          "selling_price": "$selling_price"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_create_offer",
+      "description": "Create an offer for a product that already exists in the Takealot catalogue, by barcode: your SKU, selling price and RRP in whole rand, leadtime days and stock in your warehouses. Returns the new offer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string",
+            "description": "Barcode of the product (as on the Takealot catalogue), e.g. 6001234567890.",
+            "minLength": 1
+          },
+          "sku": {
+            "type": "string",
+            "description": "Your SKU for the offer (letters, digits, - _ / .).",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[a-zA-Z0-9-_/.]+$"
+          },
+          "selling_price": {
+            "type": "integer",
+            "description": "New selling price in whole South African rand (ZAR), e.g. 345.",
+            "minimum": 1
+          },
+          "rrp": {
+            "type": "integer",
+            "description": "New recommended retail price in whole rand.",
+            "minimum": 1
+          },
+          "minimum_leadtime_days": {
+            "type": "integer",
+            "description": "Days you need to ship the item to a Takealot warehouse when sold from your own stock.",
+            "minimum": 1
+          },
+          "seller_warehouse_stock": {
+            "type": "array",
+            "description": "Stock in your own warehouses (leadtime stock): each item `seller_warehouse_id` (from takealot_get_seller with expands warehouses) and `quantity_available`. Replaces the stock of the warehouses listed.",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "barcode"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/offers",
+        "bodyMapping": {
+          "barcode": "$barcode",
+          "sku": "$sku",
+          "selling_price": "$selling_price",
+          "rrp": "$rrp",
+          "minimum_leadtime_days": "$minimum_leadtime_days",
+          "seller_warehouse_stock": "$seller_warehouse_stock"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "takealot_update_offer",
+      "description": "Update the price, RRP, leadtime, SKU or own-warehouse stock of one offer by offer id. Send only what changes; returns the updated offer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "offer_id": {
+            "type": "integer",
+            "description": "Takealot offer id, e.g. 123456 (offer_id of takealot_list_offers).",
+            "minimum": 1
+          },
+          "selling_price": {
+            "type": "integer",
+            "description": "New selling price in whole South African rand (ZAR), e.g. 345.",
+            "minimum": 1
+          },
+          "rrp": {
+            "type": "integer",
+            "description": "New recommended retail price in whole rand.",
+            "minimum": 1
+          },
+          "minimum_leadtime_days": {
+            "type": "integer",
+            "description": "Days you need to ship the item to a Takealot warehouse when sold from your own stock.",
+            "minimum": 1
+          },
+          "seller_warehouse_stock": {
+            "type": "array",
+            "description": "Stock in your own warehouses (leadtime stock): each item `seller_warehouse_id` (from takealot_get_seller with expands warehouses) and `quantity_available`. Replaces the stock of the warehouses listed.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "new_sku": {
+            "type": "string",
+            "description": "Change the SKU of the offer to this value.",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[a-zA-Z0-9-_/.]+$"
+          }
+        },
+        "required": [
+          "offer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/offers/{offer_id}",
+        "bodyMapping": {
+          "selling_price": "$selling_price",
+          "rrp": "$rrp",
+          "minimum_leadtime_days": "$minimum_leadtime_days",
+          "seller_warehouse_stock": "$seller_warehouse_stock",
+          "sku": "$new_sku"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "takealot_update_offer_by_sku",
+      "description": "Update the price, RRP, leadtime, SKU or own-warehouse stock of one offer found by your current SKU. Send only what changes; returns the updated offer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Your SKU of the offer, e.g. SKU-ABC123.",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "selling_price": {
+            "type": "integer",
+            "description": "New selling price in whole South African rand (ZAR), e.g. 345.",
+            "minimum": 1
+          },
+          "rrp": {
+            "type": "integer",
+            "description": "New recommended retail price in whole rand.",
+            "minimum": 1
+          },
+          "minimum_leadtime_days": {
+            "type": "integer",
+            "description": "Days you need to ship the item to a Takealot warehouse when sold from your own stock.",
+            "minimum": 1
+          },
+          "seller_warehouse_stock": {
+            "type": "array",
+            "description": "Stock in your own warehouses (leadtime stock): each item `seller_warehouse_id` (from takealot_get_seller with expands warehouses) and `quantity_available`. Replaces the stock of the warehouses listed.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "new_sku": {
+            "type": "string",
+            "description": "Change the SKU of the offer to this value.",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[a-zA-Z0-9-_/.]+$"
+          }
+        },
+        "required": [
+          "sku"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/offers/by_sku/{sku}",
+        "bodyMapping": {
+          "selling_price": "$selling_price",
+          "rrp": "$rrp",
+          "minimum_leadtime_days": "$minimum_leadtime_days",
+          "seller_warehouse_stock": "$seller_warehouse_stock",
+          "sku": "$new_sku"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "takealot_update_offer_by_barcode",
+      "description": "Update the price, RRP, leadtime, SKU or own-warehouse stock of one offer found by barcode. Send only what changes; returns the updated offer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string",
+            "description": "Barcode of the product (as on the Takealot catalogue), e.g. 6001234567890.",
+            "minLength": 1
+          },
+          "selling_price": {
+            "type": "integer",
+            "description": "New selling price in whole South African rand (ZAR), e.g. 345.",
+            "minimum": 1
+          },
+          "rrp": {
+            "type": "integer",
+            "description": "New recommended retail price in whole rand.",
+            "minimum": 1
+          },
+          "minimum_leadtime_days": {
+            "type": "integer",
+            "description": "Days you need to ship the item to a Takealot warehouse when sold from your own stock.",
+            "minimum": 1
+          },
+          "seller_warehouse_stock": {
+            "type": "array",
+            "description": "Stock in your own warehouses (leadtime stock): each item `seller_warehouse_id` (from takealot_get_seller with expands warehouses) and `quantity_available`. Replaces the stock of the warehouses listed.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "new_sku": {
+            "type": "string",
+            "description": "Change the SKU of the offer to this value.",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[a-zA-Z0-9-_/.]+$"
+          }
+        },
+        "required": [
+          "barcode"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/offers/by_barcode/{barcode}",
+        "bodyMapping": {
+          "selling_price": "$selling_price",
+          "rrp": "$rrp",
+          "minimum_leadtime_days": "$minimum_leadtime_days",
+          "seller_warehouse_stock": "$seller_warehouse_stock",
+          "sku": "$new_sku"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "takealot_create_offer_batch",
+      "description": "Create or update many offers in one batch: per offer offer_id or barcode, sku, selling_price, rrp, leadtime_days, leadtime_stock (merchant_warehouse_id and quantity) and status_action (Disable or Re-enable). Returns batch_id; check it with takealot_get_offer_batch. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "offers": {
+            "type": "array",
+            "description": "Offers to create or update. Each item: `offer_id` or `barcode`, and any of `sku`, `selling_price`, `rrp`, `leadtime_days` (-1 removes leadtime), `leadtime_stock` (list of `merchant_warehouse_id` and `quantity`), `status_action` (Disable or Re-enable).",
+            "items": {
+              "type": "object"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "offers"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/offers/batch",
+        "bodyMapping": {
+          "offers": "$offers"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "takealot_get_offer_batch",
+      "description": "Read the status of an offer batch (e.g. completed) and the result for each offer in it. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "batch_id": {
+            "type": "integer",
+            "description": "Batch id returned by takealot_create_offer_batch.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "batch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/offers/batch/{batch_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_list_sales",
+      "description": "List your sales, one row per order item: order_item_id, order_id, order_date (SAST), sale_status, offer_id, sku, selling_price, quantity, success, fulfilment, courier collection and stock transfer fees, total_fees (ZAR), sales and stock source region. Filter by order or order date; up to 100 per page. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Only the items of this order.",
+            "minimum": 1
+          },
+          "order_date_from": {
+            "type": "string",
+            "description": "First order date, YYYY-MM-DD (SAST), inclusive. Send with order_date_to.",
+            "format": "date"
+          },
+          "order_date_to": {
+            "type": "string",
+            "description": "Last order date, YYYY-MM-DD (SAST), inclusive. Send with order_date_from.",
+            "format": "date"
+          },
+          "stock_source_region": {
+            "type": "string",
+            "description": "Only sales shipped from this Takealot region.",
+            "enum": [
+              "CPT",
+              "JHB",
+              "DBN"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each sale (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "order_item_id",
+                "order_id",
+                "order_date",
+                "sale_status",
+                "offer_id",
+                "tsin_id",
+                "sku",
+                "selling_price",
+                "quantity",
+                "success_fee",
+                "fulfillment_fee",
+                "courier_collection_fee",
+                "total_fees",
+                "stock_transfer_fee",
+                "sales_region",
+                "stock_source_region"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page, 1 to 100 (default 20).",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "continuation_token": {
+            "type": "string",
+            "description": "continuation_token from the previous answer, to read the next page. All other filters are then ignored."
+          },
+          "include_count": {
+            "type": "boolean",
+            "description": "true: add `count`, the total number of matching items (slower on large lists)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sales",
+        "queryParams": {
+          "order_id": "$order_id",
+          "order_date__gte": "$order_date_from",
+          "order_date__lte": "$order_date_to",
+          "stock_source_region": "$stock_source_region",
+          "fields": "$fields",
+          "limit": "$limit",
+          "continuation_token": "$continuation_token",
+          "include_count": "$include_count"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_list_transactions",
+      "description": "List the transactions of your seller account, newest first: transaction_id, transaction_type (charges such as success or storage fees, customer order payments, reversals, disbursements), amount_incl_vat in ZAR, vat_multiplier and created_at. Default the last 30 days, at most 180 days per call. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "created_from": {
+            "type": "string",
+            "description": "Start, ISO date-time, e.g. 2026-11-01T00:00:00+02:00 (default 30 days ago). Not in the future.",
+            "format": "date-time"
+          },
+          "created_to": {
+            "type": "string",
+            "description": "End, ISO date-time (default now). At most 180 days after created_from.",
+            "format": "date-time"
+          },
+          "transaction_types": {
+            "type": "array",
+            "description": "Only these transaction types, e.g. charge-success-fee, payment-customer-order, disbursement-disbursement.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "charge-subscription-fee",
+                "charge-fulfilment-fee",
+                "charge-storage-fee",
+                "charge-success-fee",
+                "reversal-success-fee",
+                "payment-customer-order",
+                "reversal-customer-order",
+                "disbursement-disbursement",
+                "reversal-disbursement",
+                "payment-eft-payment",
+                "charge-manual",
+                "disbursement-manual",
+                "reversal-manual",
+                "payment-manual",
+                "payment-debit-order",
+                "reversal-debit-order",
+                "payment-storage-fee-rebate",
+                "reversal-storage-fee-rebate-reversal",
+                "charge-order-cancellation-penalty",
+                "charge-courier-collection-fee",
+                "charge-removal-order",
+                "charge-stock-transfer-fee",
+                "charge-ad-credit-purchase",
+                "reversal-fulfilment-fee",
+                "reversal-courier-collection-fee",
+                "reversal-removal-order-fee-reversal",
+                "payment-stock-loss-payment",
+                "reversal-stock-loss-reversal",
+                "charge-stock-loss-success-fee",
+                "reversal-stock-loss-success-fee-reversal",
+                "charge-stock-loss-fulfilment-fee",
+                "reversal-stock-loss-fulfilment-fee-reversal",
+                "payment-return-dispute-payment",
+                "charge-removal-order-fee",
+                "charge-takealot-removal-order-fee",
+                "charge-returns-removal-order-fee",
+                "funding-repayment-funding-repayment-seller-capital"
+              ]
+            }
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each transaction (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "transaction_id",
+                "transaction_type",
+                "amount_incl_vat",
+                "vat_multiplier",
+                "created_at"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page, 1 to 100 (default 20).",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "continuation_token": {
+            "type": "string",
+            "description": "continuation_token from the previous answer, to read the next page. All other filters are then ignored."
+          },
+          "include_count": {
+            "type": "boolean",
+            "description": "true: add `count`, the total number of matching items (slower on large lists)."
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each transaction: references (the order, offer or other source of the transaction).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "references"
+              ]
+            }
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/transactions",
+        "queryParams": {
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "transaction_type__in": "$transaction_types",
+          "fields": "$fields",
+          "limit": "$limit",
+          "continuation_token": "$continuation_token",
+          "include_count": "$include_count",
+          "expands": "$expands"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_get_balances",
+      "description": "Read your seller balance: current, available for disbursement and held back amounts in ZAR. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/balances"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_list_shipments",
+      "description": "List your shipments to Takealot warehouses (newest first): shipment_id, reference, destination_region (CPT, JHB, DBN), shipment_type, purchase order number and state, due_date, shipped, cancelled, archived, created_at and tracking_info. Expand with shipment_items or booking. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment_ids": {
+            "type": "array",
+            "description": "Only these shipment ids.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "shipment_types": {
+            "type": "array",
+            "description": "Only these types: customer_order, replenishment or mixed.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customer_order",
+                "replenishment",
+                "mixed"
+              ]
+            }
+          },
+          "shipped": {
+            "type": "boolean",
+            "description": "true: only shipped, false: only not yet shipped."
+          },
+          "cancelled": {
+            "type": "boolean",
+            "description": "true: only cancelled, false: only active shipments."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "-shipment_id (default, newest first) or shipment_id.",
+            "enum": [
+              "-shipment_id",
+              "shipment_id"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each shipment (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "shipment_id",
+                "reference",
+                "destination_region",
+                "shipped",
+                "archived",
+                "purchase_order_number",
+                "cancelled",
+                "due_date",
+                "created_at",
+                "purchase_order_state",
+                "shipment_type",
+                "due_date_last_modified",
+                "date_unloaded",
+                "destination_facility_id",
+                "tracking_info"
+              ]
+            }
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each shipment: shipment_items, booking.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "shipment_items",
+                "booking"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "continuation_token": {
+            "type": "string",
+            "description": "continuation_token from the previous answer, to read the next page. All other filters are then ignored."
+          },
+          "include_count": {
+            "type": "boolean",
+            "description": "true: add `count`, the total number of matching items (slower on large lists)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments",
+        "queryParams": {
+          "shipment_id__in": "$shipment_ids",
+          "shipment_type__in": "$shipment_types",
+          "shipped": "$shipped",
+          "cancelled": "$cancelled",
+          "order_by": "$order_by",
+          "fields": "$fields",
+          "expands": "$expands",
+          "limit": "$limit",
+          "continuation_token": "$continuation_token",
+          "include_count": "$include_count"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_get_shipment",
+      "description": "Read one shipment: reference, destination region and facility, type, purchase order, due date, shipped, cancelled and tracking info; with expands its items and delivery booking. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment_id": {
+            "type": "integer",
+            "description": "Shipment id from takealot_list_shipments.",
+            "minimum": 1
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each shipment (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "shipment_id",
+                "reference",
+                "destination_region",
+                "shipped",
+                "archived",
+                "purchase_order_number",
+                "cancelled",
+                "due_date",
+                "created_at",
+                "purchase_order_state",
+                "shipment_type",
+                "due_date_last_modified",
+                "date_unloaded",
+                "destination_facility_id",
+                "tracking_info"
+              ]
+            }
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each shipment: shipment_items, booking.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "shipment_items",
+                "booking"
+              ]
+            }
+          }
+        },
+        "required": [
+          "shipment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments/{shipment_id}",
+        "queryParams": {
+          "fields": "$fields",
+          "expands": "$expands"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_list_returns",
+      "description": "List customer returns of your products, newest first: seller_return_id, order_id, offer_id, sku, quantity, return_reason, customer_comment, return_region, return_date and return reference number (RRN); expands add outcomes and transactions. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "return_date_from": {
+            "type": "string",
+            "description": "Only returns from this date, YYYY-MM-DD.",
+            "format": "date"
+          },
+          "return_date_to": {
+            "type": "string",
+            "description": "Only returns until this date, YYYY-MM-DD.",
+            "format": "date"
+          },
+          "order_id": {
+            "type": "integer",
+            "description": "Only returns of this order."
+          },
+          "sku": {
+            "type": "string",
+            "description": "Only returns of this SKU."
+          },
+          "return_reference_number": {
+            "type": "string",
+            "description": "Only the return with this RRN, e.g. RRN-QBYQ7-E67K."
+          },
+          "return_reasons": {
+            "type": "array",
+            "description": "Only these reasons.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "changed_my_mind",
+                "customer_cancellation",
+                "defective_or_damaged",
+                "exception",
+                "exchange_for_a_different_size_colour",
+                "failed_delivery",
+                "not_what_i_ordered"
+              ]
+            }
+          },
+          "outcomes": {
+            "type": "array",
+            "description": "Only these outcomes.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pending_removal_order",
+                "removal_order",
+                "pending_sellable_stock",
+                "sellable_stock"
+              ]
+            }
+          },
+          "return_regions": {
+            "type": "array",
+            "description": "Only returns processed in these regions.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CPT",
+                "JHB",
+                "DBN"
+              ]
+            }
+          },
+          "order_by": {
+            "type": "string",
+            "description": "-return_date (default, newest first) or return_date.",
+            "enum": [
+              "-return_date",
+              "return_date"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each return (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customer_comment",
+                "offer_id",
+                "order_id",
+                "quantity",
+                "return_region",
+                "return_date",
+                "return_reason",
+                "return_reference_number",
+                "seller_return_id",
+                "sku",
+                "tsin_id"
+              ]
+            }
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each return: outcomes, transactions.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "outcomes",
+                "transactions"
+              ]
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page, 1 to 100 (default 10).",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "continuation_token": {
+            "type": "string",
+            "description": "continuation_token from the previous answer, to read the next page. All other filters are then ignored."
+          },
+          "include_count": {
+            "type": "boolean",
+            "description": "true: add `count`, the total number of matching items (slower on large lists)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/returns",
+        "queryParams": {
+          "return_date__gte": "$return_date_from",
+          "return_date__lte": "$return_date_to",
+          "order_id": "$order_id",
+          "sku": "$sku",
+          "return_reference_number": "$return_reference_number",
+          "return_reason__in": "$return_reasons",
+          "outcome__in": "$outcomes",
+          "return_region__in": "$return_regions",
+          "order_by": "$order_by",
+          "fields": "$fields",
+          "expands": "$expands",
+          "limit": "$limit",
+          "continuation_token": "$continuation_token",
+          "include_count": "$include_count"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_get_return",
+      "description": "Read one customer return by its seller return id: order, offer, sku, quantity, reason, customer comment, region and date; with expands its outcomes and transactions. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "return_id": {
+            "type": "integer",
+            "description": "seller_return_id from takealot_list_returns.",
+            "minimum": 1
+          },
+          "fields": {
+            "type": "array",
+            "description": "Return only these fields of each return (all when left out).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customer_comment",
+                "offer_id",
+                "order_id",
+                "quantity",
+                "return_region",
+                "return_date",
+                "return_reason",
+                "return_reference_number",
+                "seller_return_id",
+                "sku",
+                "tsin_id"
+              ]
+            }
+          },
+          "expands": {
+            "type": "array",
+            "description": "Add related data to each return: outcomes, transactions.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "outcomes",
+                "transactions"
+              ]
+            }
+          }
+        },
+        "required": [
+          "return_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/returns/{return_id}",
+        "queryParams": {
+          "fields": "$fields",
+          "expands": "$expands"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "takealot_list_enabled_regions",
+      "description": "List the Takealot warehouse regions enabled for shipments: id and code (CPT Cape Town, JHB Johannesburg, DBN Durban). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/facilities/get_enabled_regions"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}
