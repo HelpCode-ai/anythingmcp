@@ -121,6 +121,7 @@ x-backend: &backend
     # below PostgreSQL's max_connections (100).
     - DATABASE_POOL_MAX=${DATABASE_POOL_MAX:-20}
     - DATABASE_POOL_MAX_WAIT_MS=${DATABASE_POOL_MAX_WAIT_MS:-5000}
+    - DATABASE_POOL_ACQUIRE_TIMEOUT_MS=${DATABASE_POOL_ACQUIRE_TIMEOUT_MS:-30000}
     # Carries REDIS_PASSWORD when it is set (see the redis service).
     - REDIS_URL=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}redis:6379
     # Code mode: the out-of-process code-runner the backend connects to over
@@ -240,6 +241,12 @@ x-backend: &backend
     # a private docker IP, which the guard blocks by default). Harmless on
     # self-host (no such host on their network).
     - SSRF_ALLOWED_HOSTS=${SSRF_ALLOWED_HOSTS:-motis}
+    # Knowledge Graph — learning from tool calls. After a tool call, a
+    # workspace's graph is refreshed at most once per cooldown, with at most
+    # this many refreshes running at once; it pauses while database queries
+    # wait for a connection.
+    - KG_OBSERVE_COOLDOWN_SEC=${KG_OBSERVE_COOLDOWN_SEC:-300}
+    - KG_OBSERVE_MAX_CONCURRENT=${KG_OBSERVE_MAX_CONCURRENT:-2}
     # Knowledge Graph — AI (LLM) features. Off unless KG_LLM_ENABLED=true AND a
     # provider key are set; the per-workspace toggle still gates actual usage.
     - KG_LLM_ENABLED=${KG_LLM_ENABLED:-false}

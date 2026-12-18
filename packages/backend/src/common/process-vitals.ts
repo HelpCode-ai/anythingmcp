@@ -273,6 +273,20 @@ export class ProcessGauges {
     return this.counters.get(name) ?? 0;
   }
 
+  /**
+   * A counter or a provider's current value (0 when neither exists or the
+   * provider throws), for code that adapts to load, not only reports it.
+   */
+  value(name: string): number {
+    const provider = this.providers.get(name);
+    if (!provider) return this.get(name);
+    try {
+      return provider();
+    } catch {
+      return 0;
+    }
+  }
+
   register(name: string, provider: () => number): void {
     this.providers.set(name, provider);
   }

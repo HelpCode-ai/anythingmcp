@@ -6,6 +6,7 @@ import { extractEntity } from './static/entity-extraction';
 import { fkCandidate } from './static/fk-inference';
 import { deriveSlug, KgStaticService } from './kg-static.service';
 import { extractFieldNames, extractIdentifiers, hashValue } from './identifier';
+import { dbPoolUnderPressure } from './kg-load';
 
 const MAX_INVOCATIONS_PER_RUN = 2000;
 const MAX_PAIRS_PER_HASH = 6; // cap fan-out per shared value
@@ -296,6 +297,14 @@ export class KgObservationalService {
       await this.advanceWatermarks(organizationId, maxTsByConnector);
 
       if (page.length < PAGE_SIZE) break;
+      // Requests are waiting for a database connection: stop here and let a
+      // later run continue from the watermark just committed.
+      if (dbPoolUnderPressure()) {
+        this.logger.debug(
+          `KG observational ${organizationId}: stopped after ${processed} invocations, database pool busy`,
+        );
+        break;
+      }
     } // while pages
 
     // Apply references edges mined from response shapes.
