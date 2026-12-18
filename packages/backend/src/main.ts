@@ -145,6 +145,7 @@ async function bootstrap() {
   );
 
   // CORS — never use wildcard with credentials. In production an explicit
+  
   // CORS_ORIGIN list is required. In development a sensible localhost default
   // is used when CORS_ORIGIN is not set.
   const corsOrigin = resolveCorsOrigin(configService, isProduction);
