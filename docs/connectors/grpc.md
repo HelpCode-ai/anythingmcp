@@ -31,7 +31,7 @@ receives one response. Import skips client, server and bidirectional streams.
 Both self-hosted and Cloud connectors verify the server certificate and use
 HTTP/2 over TLS. On Cloud, use a publicly reachable server. On a self-hosted
 instance, an administrator can allow an internal server by adding its hostname
-to the outbound allowlist in **Admin → Settings** or `SSRF_ALLOWED_HOSTS`.
+to the outbound allowlist in **Settings → Administration** or `SSRF_ALLOWED_HOSTS`.
 
 ## Example
 

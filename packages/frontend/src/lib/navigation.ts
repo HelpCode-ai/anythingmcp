@@ -94,7 +94,7 @@ export const SIDEBAR_SECTIONS: SettingsSection[] = [
       // showing the entry there would lead an admin to a page that 404s.
       { id: 'identityProviders', href: '/settings/identity-providers', label: 'Single sign-on', description: 'Microsoft, Google, Okta', adminOnly: true, selfHostedOnly: true, keywords: ['single sign-on', 'sso', 'saml', 'oidc', 'microsoft', 'google', 'okta', 'identity'] },
       { id: 'license', href: '/settings/license', label: 'License', description: 'Plan, billing, subscription', adminOnly: true, keywords: ['license', 'billing', 'plan', 'subscription'] },
-      { id: 'admin', href: '/settings/admin', label: 'Administration', description: 'SMTP, alerts, footer links', adminOnly: true, keywords: ['administration', 'admin', 'smtp', 'alerts', 'footer', 'email', 'system'] },
+      { id: 'admin', href: '/settings/admin', label: 'Administration', description: 'SMTP, alerts, footer links', adminOnly: true, keywords: ['administration', 'admin', 'smtp', 'alerts', 'footer', 'email', 'system', 'ssrf', 'allowlist', 'allowed hosts', 'private network'] },
     ],
   },
 ];

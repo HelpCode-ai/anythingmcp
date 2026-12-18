@@ -67,7 +67,7 @@ The connector's base URL (`imaps://host:993`) is what the connector list shows; 
 
 | | AnythingMCP Cloud | Self-hosted |
 |---|---|---|
-| Mail server on a private, loopback or link-local address | Refused by the outbound SSRF guard | Refused by default; allowed once an administrator adds the host to the outbound allowlist (Admin → Settings, or `SSRF_ALLOWED_HOSTS`) |
+| Mail server on a private, loopback or link-local address | Refused by the outbound SSRF guard | Refused by default; allowed once an administrator adds the host to the outbound allowlist (Settings → Administration, or `SSRF_ALLOWED_HOSTS`) |
 | Encryption | SSL/TLS or STARTTLS only | Also plaintext, for a server on the internal network |
 | Certificate | Must be valid for the host name | May be self-signed with "Accept self-signed certificate" |
 | Ports | IMAP 993/143, SMTP 465/587/2525 (no 25: direct delivery from the Cloud's address would get it blocklisted) | Any |
