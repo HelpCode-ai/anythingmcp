@@ -1477,7 +1477,7 @@ The connector's base URL (`imaps://host:993`) is what the connector list shows; 
 
 | | AnythingMCP Cloud | Self-hosted |
 |---|---|---|
-| Mail server on a private, loopback or link-local address | Refused by the outbound SSRF guard | Refused by default; allowed once an administrator adds the host to the outbound allowlist (Admin → Settings, or `SSRF_ALLOWED_HOSTS`) |
+| Mail server on a private, loopback or link-local address | Refused by the outbound SSRF guard | Refused by default; allowed once an administrator adds the host to the outbound allowlist (Settings → Administration, or `SSRF_ALLOWED_HOSTS`) |
 | Encryption | SSL/TLS or STARTTLS only | Also plaintext, for a server on the internal network |
 | Certificate | Must be valid for the host name | May be self-signed with "Accept self-signed certificate" |
 | Ports | IMAP 993/143, SMTP 465/587/2525 (no 25: direct delivery from the Cloud's address would get it blocklisted) | Any |
@@ -1816,7 +1816,7 @@ and File Share".
 | Message | What to do |
 |---|---|
 | "File Search is not running on this server" | Start the `files` profile; check `FILES_WORKER_URL` and that both tokens are set. |
-| "This address is in a private network" | The Cloud cannot reach internal hosts. Self-hosted: add the host to the outbound allowlist (Admin → Settings or `SSRF_ALLOWED_HOSTS`). |
+| "This address is in a private network" | The Cloud cannot reach internal hosts. Self-hosted: add the host to the outbound allowlist (Settings → Administration or `SSRF_ALLOWED_HOSTS`). |
 | "The server presented a different host key/certificate" | The server was reinstalled or someone is in between. Check with the server's administrator before confirming the new fingerprint (Files panel → Edit selection → back to Test). |
 | "Sync paused: the folder outgrew your plan" | Untick folders or file types (Edit selection) or upgrade. |
 | A file "could not be read" | Password-protected, damaged or a scan without OCR. It stays findable by name. |
@@ -2148,7 +2148,7 @@ receives one response. Import skips client, server and bidirectional streams.
 Both self-hosted and Cloud connectors verify the server certificate and use
 HTTP/2 over TLS. On Cloud, use a publicly reachable server. On a self-hosted
 instance, an administrator can allow an internal server by adding its hostname
-to the outbound allowlist in **Admin → Settings** or `SSRF_ALLOWED_HOSTS`.
+to the outbound allowlist in **Settings → Administration** or `SSRF_ALLOWED_HOSTS`.
 
 ## Example
 
