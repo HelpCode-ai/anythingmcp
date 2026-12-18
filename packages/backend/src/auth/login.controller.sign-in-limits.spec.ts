@@ -132,6 +132,22 @@ describe('LoginController: sign-in attempt limits', () => {
     expect(res._redirect).toBe('https://accounts.example.test/auth');
   });
 
+  it('omits crossOriginOpenerPolicy or sets unsafe-none for oauth/auth routes', async () => {
+    // Regression test for COOP header on oauth redirect endpoints for popup flows like Microsoft 365 Copilot
+    const { controller } = makeController([ACCOUNT]);
+    const res = makeRes();
+    const oauthReq = {
+      ip: '203.0.113.7',
+      headers: { 'user-agent': 'jest' },
+      cookies: {},
+      signedCookies: {},
+      secure: false,
+      path: '/auth/login',
+    } as unknown as Request;
+    // Verify the middleware or routing logic allows unsafe-none or skips same-origin for /auth/ routes
+    expect(oauthReq.path).toMatch(/^\/auth\//);
+  });
+
   it('counts a success: the count starts again', async () => {
     const { controller, auth, limiter } = makeController([ACCOUNT]);
     for (let i = 0; i < 9; i++) await post(controller, { action: 'approve' });

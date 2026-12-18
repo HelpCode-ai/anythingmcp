@@ -114,16 +114,22 @@ async function bootstrap() {
   app.use(cookieParser(cookieSecretList));
 
   // Security headers (CSP relaxed because Swagger UI ships inline scripts/styles)
-  app.use(
-    helmet({
-      contentSecurityPolicy: false,
-      crossOriginEmbedderPolicy: false,
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
-      strictTransportSecurity: isProduction
-        ? { maxAge: 31536000, includeSubDomains: true, preload: false }
-        : false,
-    }),
-  );
+  const helmetMiddleware = helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginOpenerPolicy: { policy: 'same-origin' },
+    strictTransportSecurity: isProduction
+      ? { maxAge: 31536000, includeSubDomains: true, preload: false }
+      : false,
+  });
+  app.use((req: any, res: any, next: any) => {
+    if (req.path?.startsWith('/auth/') || req.path?.startsWith('/callback') || req.path?.startsWith('/authorize')) {
+      res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
+      return next();
+    }
+    return helmetMiddleware(req, res, next);
+  });
 
   // Add WWW-Authenticate header to MCP 401 responses for OAuth discovery,
   // and answer an unverified cloud user's MCP client with what to do.
