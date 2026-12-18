@@ -1,4 +1,8 @@
-import { resolveProviderRedirectUri, resolveRestAuthorizeSettings } from './oauth-authorize-settings';
+import {
+  resolveProviderRedirectUri,
+  resolveRestAuthorizeSettings,
+  resolveScopeList,
+} from './oauth-authorize-settings';
 import { getAdapter } from '../adapters/catalog';
 
 const etsyCatalog = getAdapter('etsy')!.connector.authConfig!;
@@ -82,6 +86,89 @@ describe('resolveRestAuthorizeSettings', () => {
 
     // Without a history on the adapter nothing is widened.
     expect(resolveRestAuthorizeSettings(row, null, etsyCatalog).adopted).toEqual({});
+  });
+
+  describe('scopes the catalog dropped (Mercado Libre)', () => {
+    const meli = getAdapter('mercado-libre')!;
+    const meliCatalog = meli.connector.authConfig!;
+    const env = {
+      MERCADO_LIBRE_CLIENT_ID: '1234567890123456',
+      MERCADO_LIBRE_CLIENT_SECRET: 's'.repeat(32),
+      MERCADO_LIBRE_SITE_DOMAIN: 'mercadolivre.com.br',
+    };
+    // As an install copies it: the adapter's authConfig, placeholders kept.
+    const installed = (scopes?: string) => ({
+      clientId: '{{MERCADO_LIBRE_CLIENT_ID}}',
+      clientSecret: '{{MERCADO_LIBRE_CLIENT_SECRET}}',
+      authorizationUrl: 'https://auth.{{MERCADO_LIBRE_SITE_DOMAIN}}/authorization',
+      tokenUrl: 'https://api.mercadolibre.com/oauth/token',
+      ...(scopes !== undefined ? { scopes } : {}),
+    });
+
+    it('declares no scopes and lists the set it used to ask for', () => {
+      expect(meliCatalog.scopes).toBeUndefined();
+      expect(meli.previousOAuthScopes).toEqual(['offline_access read write']);
+    });
+
+    it('asks a new connector for no scope', () => {
+      const settings = resolveRestAuthorizeSettings(
+        { ...meliCatalog },
+        env,
+        meliCatalog,
+        meli.previousOAuthScopes,
+      );
+      expect(settings.scope).toBeUndefined();
+      expect(settings.adopted).toEqual({});
+      expect(settings.authorizationUrl).toBe('https://auth.mercadolivre.com.br/authorization');
+    });
+
+    it('drops the old set from a connector installed with it, in any order', () => {
+      for (const scopes of ['offline_access read write', 'write read offline_access', 'offline_access,read,write']) {
+        const settings = resolveRestAuthorizeSettings(
+          installed(scopes),
+          env,
+          meliCatalog,
+          meli.previousOAuthScopes,
+        );
+        expect(settings.scope).toBeUndefined();
+        // Stored as empty once the authorization succeeds, as the OAuth
+        // settings form stores a cleared field.
+        expect(settings.adopted).toEqual({ scopes: '' });
+      }
+    });
+
+    it('leaves a scope list edited by hand as it is', () => {
+      for (const scopes of ['offline_access read', 'offline_access read write urn:ml:all']) {
+        const settings = resolveRestAuthorizeSettings(
+          installed(scopes),
+          env,
+          meliCatalog,
+          meli.previousOAuthScopes,
+        );
+        expect(settings.scope).toBe(scopes);
+        expect(settings.adopted).toEqual({});
+      }
+    });
+
+    it('stays without scope once the empty value is stored', () => {
+      const settings = resolveRestAuthorizeSettings(
+        installed(''),
+        env,
+        meliCatalog,
+        meli.previousOAuthScopes,
+      );
+      expect(settings.scope).toBeUndefined();
+      expect(settings.adopted).toEqual({});
+    });
+
+    it('drops nothing without the catalog adapter or its history', () => {
+      const row = installed('offline_access read write');
+      expect(resolveRestAuthorizeSettings(row, env).scope).toBe('offline_access read write');
+      expect(resolveRestAuthorizeSettings(row, env, meliCatalog).scope).toBe('offline_access read write');
+      expect(
+        resolveRestAuthorizeSettings(row, env, undefined, meli.previousOAuthScopes).scope,
+      ).toBe('offline_access read write');
+    });
   });
 
   it('resolves placeholders from the env vars', () => {
@@ -204,6 +291,41 @@ describe('resolveRestAuthorizeSettings', () => {
   });
 });
 
+
+describe('resolveScopeList (optional scope variables)', () => {
+  it('returns a list without placeholders or stray separators unchanged', () => {
+    for (const list of ['a b c', 'boards:read,boards:write', 'talk_message,profile_nickname', 'openid']) {
+      expect(resolveScopeList(list, {})).toBe(list);
+    }
+    expect(resolveScopeList(undefined, {})).toBeUndefined();
+    expect(resolveScopeList(42, {})).toBeUndefined();
+  });
+
+  it('resolves a variable and leaves out one that is unset or empty, without stray spaces', () => {
+    expect(resolveScopeList('a b {{EXTRA}}', { EXTRA: 'c' })).toBe('a b c');
+    expect(resolveScopeList('a b {{EXTRA}}', {})).toBe('a b');
+    expect(resolveScopeList('a b {{EXTRA}}', null)).toBe('a b');
+    expect(resolveScopeList('a b {{EXTRA}}', { EXTRA: '' })).toBe('a b');
+    expect(resolveScopeList('a {{EXTRA}} b', { EXTRA: '  ' })).toBe('a b');
+    // What an install stores for an empty option.
+    expect(resolveScopeList('a b ', {})).toBe('a b');
+  });
+
+  it('keeps a comma-separated list comma-separated', () => {
+    expect(resolveScopeList('{{KAKAO_SCOPES}}', { KAKAO_SCOPES: 'talk_message,friends' })).toBe('talk_message,friends');
+    expect(resolveScopeList('x,y,{{EXTRA}}', {})).toBe('x,y');
+    expect(resolveScopeList('x,{{EXTRA}},y', { EXTRA: '' })).toBe('x,y');
+  });
+
+  it('is empty when nothing is left, so no scope is sent', () => {
+    expect(resolveScopeList('{{EXTRA}}', {})).toBe('');
+    const settings = resolveRestAuthorizeSettings(
+      { clientId: 'cid', authorizationUrl: 'https://x.example/auth', tokenUrl: 'https://x.example/token', scopes: '{{EXTRA}}' },
+      {},
+    );
+    expect(settings.scope).toBeUndefined();
+  });
+});
 
 describe('providerRedirectUri (eBay RuName)', () => {
   const own = {

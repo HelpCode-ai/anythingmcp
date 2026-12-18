@@ -53,6 +53,7 @@ const a = adapter as unknown as {
   slug: string;
   description: string;
   instructions: string;
+  previousOAuthScopes?: string[];
   connector: { baseUrl: string; authType: string; authConfig: Record<string, string> };
   tools: Tool[];
 };
@@ -103,10 +104,16 @@ const LISTING = {
 describe('mercado-libre adapter: static spec conformance', () => {
   beforeEach(() => mockedAxios.mockReset());
 
-  it('signs in with OAuth2 and asks for write, which the listing tools need', () => {
+  it('signs in with OAuth2 and sends no scope, so the token carries all of the app permissions', () => {
     expect(a.connector.baseUrl).toBe(BASE);
     expect(a.connector.authType).toBe('OAUTH2');
-    expect(a.connector.authConfig.scopes.split(' ')).toEqual(expect.arrayContaining(['offline_access', 'read', 'write']));
+    // Mercado Libre's authorization URL takes no scope. Sent anyway, it
+    // narrows the token of an app with functional permissions to the scopes
+    // named, and items, orders and promotions answer 403
+    // PA_UNAUTHORIZED_RESULT_FROM_POLICIES.
+    expect(a.connector.authConfig).not.toHaveProperty('scopes');
+    // Connectors installed with the old set drop it on their next authorization.
+    expect(a.previousOAuthScopes).toEqual(['offline_access read write']);
   });
 
   it('keeps the read tools and adds the listing tools, all prefixed', () => {

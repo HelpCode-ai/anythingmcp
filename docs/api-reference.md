@@ -120,6 +120,34 @@ verification code is sent to the address, and the account is limited like any
 unverified one until the code is entered (`POST /api/auth/verify-email`). On a
 self-hosted instance the new account is verified straight away, as before.
 
+### Edit a member's name and description (Admin)
+
+**Settings → Users → Edit** next to the name, or the API:
+
+```bash
+curl -s -X PATCH http://localhost:4000/api/users/$USER_ID \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ana Rossi","description":"Accounting, works with client A"}'
+```
+
+Send `name`, `description` or both; a field left out is not changed.
+
+- `description` is a note for admins (role, department, the company the person
+  works with), at most 500 characters. It belongs to the membership, so a
+  person can have a different note in each workspace. Only `GET /api/users`
+  (admins) returns it; the member never sees it. An empty string clears it.
+- `name` (at most 100 characters) belongs to the account and is the name every
+  workspace of that person shows. Self-hosted, an admin can always change it.
+  On Cloud, only when the member belongs to no other workspace (a
+  deactivated membership counts too); otherwise the answer is 409 with `code: "name_shared"`, and the member
+  changes the name in Settings. For a member provisioned by SCIM the answer is
+  409 with `code: "name_scim_managed"`: change the name in the identity
+  provider.
+
+Each change is logged as `MEMBER_PROFILE_CHANGED` with the names of the
+changed fields, not their text.
+
 ### Create a workspace
 
 `POST /api/organizations` with `{"name":"..."}` creates a workspace and makes
@@ -622,7 +650,8 @@ curl -s http://localhost:4000/api/mcp-keys \
 A key created with `mcpServerId` (as the dashboard does, from a server's page)
 works only for that server: on `/mcp/<that server>`, and on the shared `/mcp`
 with that server's tools. Other servers answer `403`. The server must be one of
-an organization you belong to, and deleting it deactivates its keys. A key
+an organization you belong to, and deleting it deactivates its keys. While the
+server is deactivated its keys reach no tools, on either endpoint. A key
 created without `mcpServerId` reaches every server of your organization.
 
 ### CLI
@@ -649,11 +678,21 @@ MCP with an MCP API key.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/settings/smtp` | Get SMTP configuration |
-| PUT | `/api/settings/smtp` | Update SMTP configuration |
-| POST | `/api/settings/smtp/test` | Test SMTP connection |
-| GET | `/api/settings/footer-links` | Get footer link configuration |
-| PUT | `/api/settings/footer-links` | Update footer links |
+| GET | `/api/admin/settings/smtp` | Get the workspace SMTP configuration (never returns the password) |
+| PUT | `/api/admin/settings/smtp` | Update the workspace SMTP configuration |
+| DELETE | `/api/admin/settings/smtp` | Remove it; mail goes through the platform sender again |
+| POST | `/api/admin/settings/smtp/test` | Test the workspace SMTP connection (5 calls a minute) |
+| GET | `/api/admin/settings/footer-links` | Get footer link configuration |
+| PUT | `/api/admin/settings/footer-links` | Update footer links |
+
+On Cloud, the workspace SMTP host goes through the outbound SSRF guard, both
+when it is saved and on every connection, and the connection uses the address
+that was checked: private, loopback and link-local addresses are refused.
+Self-hosted, the workspace admin is the operator, so the host is used as
+entered and an internal relay keeps working. On both, the password is stored
+encrypted with `ENCRYPTION_KEY`, mail sent through the workspace SMTP cannot
+attach local files or URLs, and a failed test reports the kind of failure
+(refused, timed out, authentication, TLS) without the server's reply.
 
 ---
 

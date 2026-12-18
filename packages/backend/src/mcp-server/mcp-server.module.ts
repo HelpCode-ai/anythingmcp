@@ -12,6 +12,7 @@ import { McpCombinedAuthGuard } from '../auth/mcp-combined-auth.guard';
 import { McpPrincipalRateLimitGuard } from '../auth/mcp-principal-rate-limit.guard';
 import { RestEngine } from '../connectors/engines/rest.engine';
 import { GraphqlEngine } from '../connectors/engines/graphql.engine';
+import { GrpcEngine } from '../connectors/engines/grpc.engine';
 import { SoapEngine } from '../connectors/engines/soap.engine';
 import { McpClientEngine } from '../connectors/engines/mcp-client.engine';
 import { DatabaseEngine } from '../connectors/engines/database.engine';
@@ -38,6 +39,7 @@ import { FileSearchCoreModule } from '../file-search/file-search-core.module';
 const ENGINES = [
   RestEngine,
   GraphqlEngine,
+  GrpcEngine,
   SoapEngine,
   McpClientEngine,
   DatabaseEngine,

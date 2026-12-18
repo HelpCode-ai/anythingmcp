@@ -12,7 +12,7 @@ import type { ClientAssertionSettings } from './engines/client-assertion.util';
 import { tokenEndpointUserAgent } from './engines/oauth2-token.service';
 import { tokenResponsePathOf } from './engines/token-response.util';
 import { mcpPathOf } from './mcp-connector-config.util';
-import { ClientRegistrationError } from './mcp-oauth.service';
+import { ClientRegistrationError, PushedAuthorizationError } from './mcp-oauth.service';
 import type { McpOAuthService, PendingOAuthFlow } from './mcp-oauth.service';
 import {
   DYNAMIC_CLIENT_KEY,
@@ -90,6 +90,10 @@ export async function startConnectorAuthorization(
   // REST/GraphQL only: the object of the token answer that holds the token
   // fields, for a provider that wraps them (authConfig.tokenResponsePath).
   let tokenResponsePath: string | undefined;
+  // The pushed authorization request endpoint (RFC 9126), when the
+  // authorization request has to go there first: a REST/GraphQL connector
+  // that sets `parUrl`, or an MCP server whose metadata requires it.
+  let parUrl: string | undefined;
 
   if (connector.type === 'MCP') {
     // MCP: discover OAuth metadata from the remote server, then pick the
@@ -124,6 +128,14 @@ export async function startConnectorAuthorization(
     tokenEndpoint = metadata.token_endpoint;
     scope = plan.scope;
     resource = plan.resource;
+    // Only when the server refuses anything else: a plain authorization URL
+    // keeps working everywhere else, as it always has.
+    if (
+      metadata.require_pushed_authorization_requests === true &&
+      metadata.pushed_authorization_request_endpoint
+    ) {
+      parUrl = metadata.pushed_authorization_request_endpoint;
+    }
 
     if (plan.client.source === 'register') {
       let registration;
@@ -198,6 +210,7 @@ export async function startConnectorAuthorization(
     clientAssertion = settings.clientAssertion;
     pkce = settings.pkce;
     providerRedirectUri = settings.providerRedirectUri;
+    parUrl = settings.parUrl;
     // Read from the row alone, as the renewals do (OAuth2TokenService).
     tokenResponsePath = tokenResponsePathOf(authConfig.tokenResponsePath);
     // The client id/secret stay as stored (placeholders included, so a
@@ -252,6 +265,42 @@ export async function startConnectorAuthorization(
     createdAt: Date.now(),
   }, { returnTo: opts.returnTo });
 
+  if (parUrl) {
+    // RFC 9126: the parameters go to the provider in a back-channel POST,
+    // authenticated like the code exchange; the browser only carries the
+    // request_uri it hands back.
+    let pushed;
+    try {
+      pushed = await deps.mcpOAuthService.pushAuthorizationRequest({
+        parUrl,
+        clientId,
+        clientSecret,
+        tokenAuthMethod,
+        clientAssertion,
+        redirectUri,
+        codeChallenge,
+        state,
+        scope,
+        resource,
+        ...(userAgent ? { userAgent } : {}),
+      });
+    } catch (err) {
+      // The provider said no: its reason goes back to the user, like a
+      // refused registration, and is not logged as our error.
+      if (!(err instanceof PushedAuthorizationError)) throw err;
+      deps.logger.log(`Pushed authorization request refused for connector ${connector.id}: ${err.message}`);
+      return { error: err.message };
+    }
+    return {
+      authorizationUrl: deps.mcpOAuthService.buildPushedAuthorizationUrl({
+        authorizationEndpoint,
+        clientId,
+        requestUri: pushed.requestUri,
+      }),
+      state,
+    };
+  }
+
   // Build authorization URL
   const authorizationUrl = deps.mcpOAuthService.buildAuthorizationUrl({
     authorizationEndpoint,
@@ -263,4 +312,5 @@ export async function startConnectorAuthorization(
     resource,
   });
 
-  return { authorizationUrl, state };}
+  return { authorizationUrl, state };
+}

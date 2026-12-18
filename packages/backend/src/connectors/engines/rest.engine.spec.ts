@@ -2501,6 +2501,20 @@ describe('RestEngine — bodyTemplate that will not parse', () => {
     expect(err.message).toMatch(/produced invalid JSON after interpolation \(it is not valid JSON\)/);
     expect(err.message).not.toMatch(/sk_live/);
   });
+
+  it('points an XML template without bodyEncoding "xml" at the setting', async () => {
+    const err: any = await call('<?xml version="1.0"?><order><id>${id}</id></order>', {
+      id: 'A-1',
+    }).catch((e) => e);
+    expect(err.message).toMatch(/produced invalid JSON after interpolation/);
+    expect(err.message).toMatch(/looks like XML: set the tool's bodyEncoding to "xml"/);
+    expect(err.message).not.toMatch(/A-1/);
+  });
+
+  it('does not suggest XML for a malformed JSON template', async () => {
+    const err: any = await call('{"a": ${given},,}', { given: 1 }).catch((e) => e);
+    expect(err.message).not.toMatch(/looks like XML/);
+  });
 });
 
 describe('parseRetryAfterMs', () => {

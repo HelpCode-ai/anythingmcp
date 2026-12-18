@@ -121,7 +121,10 @@ function build(
       create: jest.fn().mockResolvedValue({ id: 'cr1' }),
       count: jest.fn().mockResolvedValue(opts.codeRunCount ?? 0),
     },
-    mcpServerConfig: { findUnique: jest.fn().mockResolvedValue({ codeMode: 'tools' }) },
+    mcpServerConfig: {
+      findUnique: jest.fn().mockResolvedValue({ codeMode: 'tools' }),
+      findFirst: jest.fn().mockResolvedValue({ id: 'srv1' }),
+    },
   };
   const executor = new DynamicMcpTools(
     registry as any,
@@ -177,6 +180,24 @@ describe('DynamicMcpTools — code tools', () => {
     });
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toContain('turned off');
+    expect(prisma.codeRun.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses on the shared endpoint when no active server of the tool has code mode on', async () => {
+    const { executor, prisma } = build([codeTool(), innerRead], (b) => b.run('inner_read', {}));
+    prisma.mcpServerConfig.findFirst.mockResolvedValueOnce(null);
+    const res = await executor.executeTool('summary', {}, {
+      userId: 'u1',
+      organizationId: 'org1',
+      allowedToolIds: ['code-1', 'read-1'],
+    });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain('turned off');
+    expect(prisma.mcpServerConfig.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ isActive: true, codeMode: { not: 'off' } }),
+      }),
+    );
     expect(prisma.codeRun.create).not.toHaveBeenCalled();
   });
 

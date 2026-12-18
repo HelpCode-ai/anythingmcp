@@ -48,15 +48,17 @@ export function toolTimeoutMs(perTool: unknown): number {
 
 /**
  * The upstream body limit of one call of a tool, from its
- * `endpointMapping.maxResponseBytes`. Without one: `TOOL_MAX_RESPONSE_BYTES`.
+ * `endpointMapping.maxResponseBytes`. Without one, use `TOOL_MAX_RESPONSE_BYTES`
+ * or a lower engine default for responses that expand substantially on decode.
  * A tool may set a lower limit than the global one.
  */
 export function toolResponseLimitBytes(
   perTool: unknown,
   env: NodeJS.ProcessEnv = process.env,
+  defaultCap = Infinity,
 ): number {
   const global = toolMaxResponseBytes(env);
   const value = positiveInteger(perTool);
-  if (value === null) return global;
+  if (value === null) return Math.min(global, defaultCap);
   return Math.min(value, Math.max(MAX_TOOL_RESPONSE_BYTES_OVERRIDE, global));
 }

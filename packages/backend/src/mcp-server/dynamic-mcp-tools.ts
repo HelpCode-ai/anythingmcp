@@ -18,6 +18,7 @@ import {
 import { deriveToolAnnotations } from './tool-annotations';
 import { RestEngine } from '../connectors/engines/rest.engine';
 import { GraphqlEngine } from '../connectors/engines/graphql.engine';
+import { GrpcEngine } from '../connectors/engines/grpc.engine';
 import { SoapEngine } from '../connectors/engines/soap.engine';
 import { McpClientEngine } from '../connectors/engines/mcp-client.engine';
 import { DatabaseEngine, assertSafeSqlIdentifierVars } from '../connectors/engines/database.engine';
@@ -67,6 +68,7 @@ import { egressIps } from '../connectors/egress';
 import { envVarsForMcpTool, resolveMcpFixedArguments } from '../connectors/mcp-connector-config.util';
 import { processGauges } from '../common/process-vitals';
 import { recordToolCall } from '../common/metrics';
+import { annotateToolCallSpan, withToolCallSpan } from './tool-call-span';
 import { applyEnvDefaults, applySchemaDefaults } from '../common/schema-defaults.util';
 import { applyEnvAllowlist, applyEnvAllowlistResponse } from '../common/env-allowlist.util';
 import { renderStaticResponse } from '../connectors/static-response.util';
@@ -261,6 +263,7 @@ export class DynamicMcpTools {
     @Inject(ToolRateLimitService) private readonly toolRateLimits?: ToolRateLimitService,
     @Optional() private readonly authStatus?: ConnectorAuthStatusService,
     @Optional() private readonly workspaceLimits?: WorkspaceCallLimiter,
+    private readonly grpcEngine?: GrpcEngine,
   ) {
     this.blockedCalls = new TrialBlockedCallRecorder(prisma, productEvents);
   }
@@ -341,6 +344,14 @@ export class DynamicMcpTools {
     upstreamStatus?: number,
   ): void {
     const resultBytes = renderedText ? Buffer.byteLength(renderedText) : 0;
+    // The OpenTelemetry span of this call (tool-call-span.ts): ids and the
+    // outcome only, never a value, a body, a URL or a header.
+    annotateToolCallSpan({
+      connectorId: tool.connectorId,
+      connectorType: tool.connectorType,
+      status,
+      upstreamStatus,
+    });
     recordToolCall({
       connectorType: tool.connectorType,
       status: status === 'SUCCESS' ? 'success' : 'error',
@@ -445,15 +456,34 @@ export class DynamicMcpTools {
    * Handles caching, audit logging, env interpolation, and engine dispatch.
    *
    * Every call first passes the per-workspace limits (workspace-call-limits.ts):
-   * counted in `dry-run`, refused only in `on`.
+   * counted in `dry-run`; in `on` a call over the concurrency limit waits for
+   * a free slot and a call over the per-minute or per-hour limit is refused.
+   *
+   * Each call runs in a `tools/call {tool}` OpenTelemetry span when OTLP is
+   * configured (tool-call-span.ts, #990); otherwise the span is a no-op.
    */
   async executeTool(
     toolName: string,
     params: Record<string, unknown>,
     context?: ExecuteToolContext,
   ): Promise<ExecuteToolResult> {
+    return withToolCallSpan(
+      { toolName, organizationId: context?.organizationId, mcpServerId: context?.mcpServerId },
+      () => this.executeToolAdmitted(toolName, params, context),
+    );
+  }
+
+  private async executeToolAdmitted(
+    toolName: string,
+    params: Record<string, unknown>,
+    context?: ExecuteToolContext,
+  ): Promise<ExecuteToolResult> {
+    // A call made from inside a code run never waits for a slot: the code run
+    // that made it holds one, so the workspace could end up waiting on itself.
     const admission = this.workspaceLimits
-      ? await this.workspaceLimits.admit(context?.organizationId)
+      ? await this.workspaceLimits.admit(context?.organizationId, undefined, {
+          wait: !context?.inCodeRun,
+        })
       : null;
     if (admission && !admission.allowed && admission.refusal) {
       const result: { content: ToolResultContent; isError: true } = {
@@ -897,12 +927,14 @@ export class DynamicMcpTools {
 
       // Inject env vars as parameter defaults (env var values fill in params
       // that match by name, so they don't need to be provided by the caller)
-      // A remote MCP server gets the variables as tool arguments, so only
+      // A remote MCP or gRPC server gets the variables as tool arguments, so only
       // those its schema names: every variable, credentials included, used
       // to be sent with every bridged tool call.
       const paramsWithEnv = this.injectEnvVars(
         params,
-        tool.connectorType === 'MCP' ? envVarsForMcpTool(envVars, tool.parameters) : envVars,
+        tool.connectorType === 'MCP' || tool.connectorType === 'GRPC'
+          ? envVarsForMcpTool(envVars, tool.parameters)
+          : envVars,
       );
 
       // Apply JSON Schema defaults for missing params
@@ -1795,6 +1827,7 @@ export class DynamicMcpTools {
     tool: RegisteredTool,
     params: Record<string, unknown>,
     context?: CodeExecContext,
+    opts: { ownerTest?: boolean } = {},
   ): Promise<{ content: ToolResultContent; isError?: boolean; structured?: unknown }> {
     const startTime = Date.now();
     const spec = parseCodeToolMapping(tool.endpointMapping);
@@ -1810,8 +1843,9 @@ export class DynamicMcpTools {
 
     // Per-server master switch. Code mode is off by default; a code tool reached
     // through a server whose codeMode is 'off' does not run. Calls without a
-    // server (an instance-level operator credential on a single-tenant box)
-    // have no switch to consult and are allowed, like every other tool there.
+    // server and without a user (an instance-level operator credential on a
+    // single-tenant box) have no switch to consult and are allowed, like every
+    // other tool there; so is the owner's test run from the dashboard.
     if (context?.mcpServerId) {
       const server = await this.prisma.mcpServerConfig.findUnique({
         where: { id: context.mcpServerId },
@@ -1819,6 +1853,24 @@ export class DynamicMcpTools {
       });
       if (!server || server.codeMode === 'off') {
         return fail('Code mode is turned off for this MCP server.', 'CodeModeOff');
+      }
+    } else if (context?.userId && !opts.ownerTest) {
+      // A signed-in user with no server: the global /mcp. The switch still
+      // applies there: the code tool runs only while an active server of its
+      // workspace that carries its connector has code mode on. Otherwise
+      // turning code mode off on every server would leave the shared endpoint
+      // as a way around it.
+      const server = await this.prisma.mcpServerConfig.findFirst({
+        where: {
+          organizationId: tool.organizationId,
+          isActive: true,
+          codeMode: { not: 'off' },
+          connectors: { some: { connectorId: tool.connectorId } },
+        },
+        select: { id: true },
+      });
+      if (!server) {
+        return fail('Code mode is turned off for the MCP servers of this tool.', 'CodeModeOff');
       }
     }
 
@@ -1942,7 +1994,7 @@ export class DynamicMcpTools {
     params: Record<string, unknown>,
     context?: CodeExecContext,
   ): Promise<{ content: ToolResultContent; isError?: boolean; structured?: unknown }> {
-    return this.executeCodeTool(tool as unknown as RegisteredTool, params, context);
+    return this.executeCodeTool(tool as unknown as RegisteredTool, params, context, { ownerTest: true });
   }
 
   /** Whether a code-runner is configured, so code mode can run at all. */
@@ -2341,6 +2393,9 @@ export class DynamicMcpTools {
         return {
           body: await this.soapEngine.execute(config, endpointMapping, params),
         };
+      case 'GRPC':
+        if (!this.grpcEngine) throw new Error('The gRPC engine is not available.');
+        return { body: await this.grpcEngine.execute(config, endpointMapping, params) };
       case 'MCP':
         return {
           body: await this.mcpClientEngine.execute(config, endpointMapping, params),

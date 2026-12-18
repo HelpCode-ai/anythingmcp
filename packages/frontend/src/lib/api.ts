@@ -245,6 +245,16 @@ export const users = {
     request<any[]>('/api/users', { token }),
   updateRole: (id: string, role: string, token: string) =>
     request(`/api/users/${id}/role`, { method: 'PUT', body: { role }, token }),
+  /**
+   * Admin: change a member's name and/or the admin-only description. A field
+   * left out is not changed; an empty description clears it. 409 with
+   * `code` `name_shared` (Cloud, other workspaces) or `name_scim_managed`.
+   */
+  updateMember: (id: string, data: { name?: string; description?: string }, token: string) =>
+    request<{ id: string; name: string | null; description: string | null; changed: string[] }>(
+      `/api/users/${id}`,
+      { method: 'PATCH', body: data, token },
+    ),
   delete: (id: string, token: string) =>
     request(`/api/users/${id}`, { method: 'DELETE', token }),
   /** Ends sessions, revokes MCP keys and removes access to this workspace. Reversible. */
@@ -588,6 +598,8 @@ export const connectors = {
       tokenAuthMethod: string;
       /** Whether "Authorize with Provider" sends PKCE (on unless turned off). */
       pkce: boolean;
+      /** Pushed authorization request endpoint (RFC 9126); '' = not used. */
+      parUrl?: string;
       hasClientSecret: boolean;
       hasUsername: boolean;
       hasPassword: boolean;
@@ -611,6 +623,7 @@ export const connectors = {
       scopes?: string;
       tokenAuthMethod?: string;
       pkce?: boolean;
+      parUrl?: string;
     },
     token: string,
   ) =>

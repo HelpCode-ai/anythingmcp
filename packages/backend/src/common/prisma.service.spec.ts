@@ -1,4 +1,4 @@
-import { PrismaService } from './prisma.service';
+import { databasePoolSettings, PrismaService } from './prisma.service';
 
 describe('PrismaService.tenantTx', () => {
   it('sets app.current_org transaction-locally, then runs the callback', async () => {
@@ -33,5 +33,25 @@ describe('PrismaService.tenantTx', () => {
     const tx = jest.spyOn(svc as any, '$transaction');
     await expect(svc.tenantTx('', async () => 'x')).rejects.toThrow(/organizationId/);
     expect(tx).not.toHaveBeenCalled();
+  });
+});
+
+describe('databasePoolSettings', () => {
+  it('defaults to 20 connections and a 5 s wait for one', () => {
+    expect(databasePoolSettings({})).toEqual({ max: 20, maxWaitMs: 5000 });
+  });
+
+  it('reads DATABASE_POOL_MAX and DATABASE_POOL_MAX_WAIT_MS', () => {
+    expect(
+      databasePoolSettings({ DATABASE_POOL_MAX: '30', DATABASE_POOL_MAX_WAIT_MS: '8000' }),
+    ).toEqual({ max: 30, maxWaitMs: 8000 });
+  });
+
+  it('ignores values that are not positive integers', () => {
+    for (const bad of ['0', '-5', 'abc', '2.5', '']) {
+      expect(
+        databasePoolSettings({ DATABASE_POOL_MAX: bad, DATABASE_POOL_MAX_WAIT_MS: bad }),
+      ).toEqual({ max: 20, maxWaitMs: 5000 });
+    }
   });
 });

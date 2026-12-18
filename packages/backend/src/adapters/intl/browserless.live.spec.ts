@@ -188,7 +188,7 @@ describe('browserless adapter: static spec conformance', () => {
     for (const name of names) expect(`${name}:${a.instructions.includes(`\`${name}\``)}`).toBe(`${name}:true`);
     const mentioned = [...a.instructions.matchAll(/\bbrowserless_[a-z_]+/g), ...a.tools.flatMap((t) => [...t.description.matchAll(/\bbrowserless_[a-z_]+/g)])].map((m) => m[0]);
     for (const name of mentioned) expect(names).toContain(name);
-    expect(a.instructions).toContain('https://mcp.browserless.io/mcp');
+    expect(a.instructions).not.toMatch(/MCP server/);
     for (const host of ['production-sfo.browserless.io', 'production-lon.browserless.io', 'production-ams.browserless.io']) expect(a.instructions).toContain(host);
     expect(JSON.stringify(adapter)).not.toMatch(/—/);
   });

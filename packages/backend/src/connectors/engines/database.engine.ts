@@ -432,11 +432,16 @@ export class DatabaseEngine {
    *   - mssql://user:pass@host:1433/database       (with explicit port)
    *   - mssql://host/database + authConfig          (auth via connector config)
    *
+   *   - mssql://host/database?encrypt=true&trustServerCertificate=false
+   *
    * authConfig fields:
    *   - username, password        → SQL Server Auth
    *   - username, password, domain → Windows / NTLM Auth
+   *
+   * TLS: see mssqlTlsOptions. Azure SQL hosts encrypt and verify the
+   * certificate by default; other hosts keep the unencrypted default.
    */
-  private buildMssqlConfig(config: {
+  buildMssqlConfig(config: {
     baseUrl: string;
     authType: string;
     authConfig?: Record<string, unknown>;
@@ -455,13 +460,15 @@ export class DatabaseEngine {
       (auth.password as string) || decodeURIComponent(url.password) || undefined;
     const domain = auth.domain as string | undefined;
 
+    const { encrypt, trustServerCertificate } = mssqlTlsOptions(server, url.searchParams);
+
     const baseConfig: mssql.config = {
       server,
       port,
       database,
       options: {
-        encrypt: false,
-        trustServerCertificate: true,
+        encrypt,
+        trustServerCertificate,
       },
       requestTimeout: 30000,
       connectionTimeout: 15000,
@@ -1781,6 +1788,68 @@ export function assertSafeSqlIdentifierVars(
  * database and login, and the first to finish closed the pool for both
  * ("Connection is closed."). Callers close the pool when they are done.
  */
+/**
+ * Azure SQL Database, Managed Instance, Synapse and Fabric endpoints. They
+ * refuse unencrypted connections and present a certificate that verifies.
+ */
+const AZURE_SQL_HOST_SUFFIXES = [
+  '.database.windows.net',
+  '.database.usgovcloudapi.net',
+  '.database.chinacloudapi.cn',
+  '.sql.azuresynapse.net',
+  '.datawarehouse.fabric.microsoft.com',
+];
+
+export function isAzureSqlHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  return AZURE_SQL_HOST_SUFFIXES.some((suffix) => h.endsWith(suffix));
+}
+
+/**
+ * TLS settings for SQL Server, read from the connection string's query
+ * (`encrypt`, `trustServerCertificate`; names are case-insensitive, as in
+ * an ADO.NET connection string).
+ *
+ * Defaults:
+ *   - Azure SQL hosts: encrypt, verify the certificate.
+ *   - Other hosts: no encryption (unchanged behaviour). With `encrypt=true`
+ *     and no `trustServerCertificate`, the certificate is trusted, since an
+ *     on-premises SQL Server usually presents a self-signed one.
+ *
+ * `encrypt=strict` selects TDS 8.0 (TLS before the login handshake).
+ */
+export function mssqlTlsOptions(
+  host: string,
+  query: URLSearchParams,
+): { encrypt: boolean | 'strict'; trustServerCertificate: boolean } {
+  const get = (name: string): string | undefined => {
+    for (const [key, value] of query) {
+      if (key.toLowerCase() === name.toLowerCase()) return value.trim();
+    }
+    return undefined;
+  };
+  const parseBool = (name: string, raw: string): boolean => {
+    if (/^(true|1|yes|on|mandatory)$/i.test(raw)) return true;
+    if (/^(false|0|no|off|optional)$/i.test(raw)) return false;
+    throw new Error(`${name} must be true or false, got "${raw}".`);
+  };
+
+  const azure = isAzureSqlHost(host);
+  const rawEncrypt = get('encrypt');
+  let encrypt: boolean | 'strict';
+  if (rawEncrypt === undefined || rawEncrypt === '') encrypt = azure;
+  else if (/^strict$/i.test(rawEncrypt)) encrypt = 'strict';
+  else encrypt = parseBool('encrypt', rawEncrypt);
+
+  const rawTrust = get('trustServerCertificate');
+  const trustServerCertificate =
+    rawTrust === undefined || rawTrust === ''
+      ? !azure
+      : parseBool('trustServerCertificate', rawTrust);
+
+  return { encrypt, trustServerCertificate };
+}
+
 export async function openMssqlPool(config: mssql.config): Promise<mssql.ConnectionPool> {
   const pool = new mssql.ConnectionPool(config);
   try {

@@ -1254,6 +1254,29 @@
     "assigning": "Assegnazione...",
     "assign": "Assegna al server MCP"
   },
+  "grpc": {
+    "endpoint": "URL del server gRPC (solo HTTPS, senza percorso)",
+    "source": "Importa metodi gRPC",
+    "reflection": "Riflessione del server",
+    "file": "Carica un file .proto",
+    "later": "Importa più tardi",
+    "chooseFile": "Scegli un file .proto (fino a 1 MiB)",
+    "fileError": "Scegli un file .proto non vuoto di dimensione massima pari a 1 MiB.",
+    "unary": "Ogni RPC unaria diventa uno strumento. I metodi di streaming vengono ignorati.",
+    "tls": "Certificati TLS (PEM)",
+    "tlsHint": "Se usi una CA privata, incolla il suo certificato. Per l'autenticazione TLS reciproca, inserisci anche il certificato del client e la relativa chiave privata.",
+    "replace": "Lascia vuoti tutti i campi per mantenere i certificati salvati. Per sostituirli, inserisci il set completo.",
+    "remove": "Rimuovi i certificati e la chiave privata salvati",
+    "ca": "Certificato CA",
+    "cert": "Certificato del client",
+    "key": "Chiave privata del client",
+    "pairError": "Inserisci insieme il certificato del client e la chiave privata.",
+    "metadata": "Metadati gRPC",
+    "metadataHint": "Le intestazioni di testo vengono inviate a ogni chiamata. Usa variabili come {variable} per i valori segreti.",
+    "overrideHint": "Queste intestazioni sostituiscono i metadati del connettore per questo metodo. Usa {variable} per i valori segreti.",
+    "requestSchema": "Schema della richiesta",
+    "schema": "Per modificare la RPC o i campi della richiesta, importa di nuovo la definizione del servizio."
+  },
   "connectorNew": {
     "back": "Connettori",
     "title": "Nuovo connettore",
@@ -1275,6 +1298,10 @@
       "GRAPHQL": {
         "name": "GraphQL",
         "description": "Collegati ad API GraphQL con introspezione dello schema."
+      },
+      "GRPC": {
+        "name": "gRPC",
+        "description": "Importa RPC unarie da un file .proto o tramite la riflessione del server su TLS."
       },
       "ODATA": {
         "name": "OData",
@@ -1558,6 +1585,8 @@
       "basicHint": "Passa a HTTP Basic se lo scambio del token fallisce con 401: Datto RMM e DATEV lo richiedono. Vale anche per i rinnovi. Dopo la modifica autorizza di nuovo.",
       "pkce": "Usa PKCE durante l'autorizzazione",
       "pkceHint": "Attivo per impostazione predefinita. Disattivalo solo se il provider rifiuta PKCE: il flusso web standard di LinkedIn risponde 401 invalid_client. Dopo la modifica autorizza di nuovo.",
+      "parUrl": "URL della pushed authorization request (facoltativo)",
+      "parUrlHint": "Solo per i provider che richiedono PAR (RFC 9126), come alcune API sanitarie o bancarie basate su FAPI. Se impostato, la richiesta di autorizzazione viene inviata prima a questo indirizzo e il browser riceve solo un request_uri. Lascialo vuoto negli altri casi.",
       "keepNote": "Lascia vuoti Client ID / Client Secret per mantenere i valori salvati. Gli endpoint sono mostrati come configurati e qui si possono correggere: utile quando un connettore è stato passato a OAuth2 dopo la creazione e non ne ha ancora."
     },
     "oauth1": {
@@ -2462,6 +2491,12 @@
       "memory": "Memoria:",
       "eraseMemory": "Cancella la memoria personale"
     },
+    "search": {
+      "placeholder": "Cerca per nome, email o descrizione",
+      "label": "Cerca utenti",
+      "count": "{shown} di {total} utenti",
+      "noMatch": "Nessun utente corrisponde a \"{query}\"."
+    },
     "loading": "Caricamento...",
     "table": {
       "selectAll": "Seleziona tutti gli utenti",
@@ -2494,9 +2529,26 @@
       "expired": "Scaduto",
       "default": "Predefinito",
       "expires": "Scade: {date}",
-      "revoke": "Revoca"
+      "revoke": "Revoca",
+      "edit": "Modifica",
+      "editMember": "Modifica nome e descrizione di {email}"
     },
-    "footer": "{users, plural, one {# utente} other {# utenti}}{invites, plural, =0 {} one {, # invito in sospeso} other {, # inviti in sospeso}} in totale. Il primo utente registrato diventa automaticamente ADMIN."
+    "footer": "{users, plural, one {# utente} other {# utenti}}{invites, plural, =0 {} one {, # invito in sospeso} other {, # inviti in sospeso}} in totale. Il primo utente registrato diventa automaticamente ADMIN.",
+    "memberUpdated": "Dati di {email} salvati.",
+    "editDialog": {
+      "title": "Modifica membro",
+      "name": "Nome",
+      "description": "Descrizione",
+      "descriptionPlaceholder": "Ruolo, reparto, azienda per cui lavora …",
+      "descriptionHint": "Solo gli amministratori di questo workspace vedono questa nota.",
+      "nameRequired": "Il nome non può essere vuoto.",
+      "nameShared": "Questa persona appartiene anche ad altri workspace, dove viene mostrato lo stesso nome. Può cambiare il proprio nome nelle Impostazioni. La descrizione si può comunque salvare: lascia il nome com'era.",
+      "nameScim": "Questo nome arriva dal tuo identity provider. Cambialo lì; viene aggiornato alla prossima sincronizzazione.",
+      "failed": "Impossibile salvare.",
+      "cancel": "Annulla",
+      "saving": "Salvataggio…",
+      "save": "Salva"
+    }
   },
   "settingsRoles": {
     "error": "Errore: {message}",
@@ -2536,6 +2588,7 @@
       "title": "Scegli gli strumenti a cui questo ruolo può accedere",
       "body": "Solo gli strumenti selezionati saranno disponibili per gli utenti con questo ruolo. Se non selezioni nessuno strumento, il ruolo non ha accesso agli strumenti MCP.",
       "noTools": "Nessuno strumento disponibile. Crea prima connettori e strumenti.",
+      "loadFailed": "Non è stato possibile caricare l'elenco degli strumenti, quindi al momento non si possono modificare qui. Ricarica la pagina e riprova.",
       "selectAll": "Seleziona tutti ({count})",
       "deselectAll": "Deseleziona tutti",
       "selected": "{selected}/{total} selezionati",

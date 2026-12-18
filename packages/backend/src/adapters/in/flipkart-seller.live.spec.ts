@@ -120,20 +120,27 @@ describe('flipkart-seller adapter: static spec conformance', () => {
       clientSecret: '{{FLIPKART_APP_SECRET}}',
       tokenUrl: TOKEN_URL,
       tokenAuthMethod: 'client_secret_basic',
+      tokenRequestMethod: 'GET',
       scope: 'Seller_Api',
     });
     expect(needsBrowserAuthorization(a as never)).toBe(false);
     expect(a.envVarMeta.FLIPKART_APP_SECRET.secret).toBe(true);
   });
 
-  it('asks the token endpoint with the app id and secret as HTTP Basic', async () => {
+  // Flipkart documents the token request as a GET with grant_type and scope in
+  // the query (curl -u <appid>:<app-secret> ".../oauth/token?grant_type=...").
+  it('asks the token endpoint with a GET, the app id and secret as HTTP Basic', async () => {
     const service = new OAuth2TokenService({} as PrismaService, { get: () => 'test-encryption-key-32-chars!!!!' } as unknown as ConfigService);
-    const post = jest.spyOn(axios, 'post').mockResolvedValue({ data: { access_token: 'tok-1', token_type: 'bearer', expires_in: 3330779, scope: 'Seller_Api' } } as never);
+    const get = jest.spyOn(axios, 'get').mockResolvedValue({ data: { access_token: 'tok-1', token_type: 'bearer', expires_in: 3330779, scope: 'Seller_Api' } } as never);
+    const post = jest.spyOn(axios, 'post');
     await expect(service.getAccessToken(interpolateDeep({ ...a.connector.authConfig }, ENV))).resolves.toBe('tok-1');
-    const [url, body, options] = post.mock.calls[0] as unknown as [string, string, { headers: Record<string, string> }];
-    expect(url).toBe(TOKEN_URL);
-    expect(Object.fromEntries(new URLSearchParams(body))).toEqual({ grant_type: 'client_credentials', scope: 'Seller_Api' });
+    expect(post).not.toHaveBeenCalled();
+    const [url, options] = get.mock.calls[0] as unknown as [string, { headers: Record<string, string>; data?: unknown }];
+    expect(url).toBe(`${TOKEN_URL}?grant_type=client_credentials&scope=Seller_Api`);
     expect(options.headers.Authorization).toBe(`Basic ${Buffer.from(`myapp1234:${SECRET}`).toString('base64')}`);
+    expect(options.data).toBeUndefined();
+    expect(url).not.toContain(SECRET);
+    get.mockRestore();
     post.mockRestore();
   });
 

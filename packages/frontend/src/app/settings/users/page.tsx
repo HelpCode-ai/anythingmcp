@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth-context';
 import {
   users,
   auth,
+  ApiError,
   planLimitOf,
   roles,
   knowledgeGraph,
@@ -47,6 +48,19 @@ function learningOptions(tu: UsersT, workspaceDefault: boolean) {
     { value: 'on', label: tu('on') },
     { value: 'off', label: tu('off') },
   ];
+}
+
+/** Lower case without accents, so "agne" finds "Agnė". */
+function foldForSearch(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/** Whether a member matches the search box: every word in name, email or description. */
+function memberMatches(member: any, query: string): boolean {
+  const words = foldForSearch(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const text = foldForSearch([member.name, member.email, member.description].filter(Boolean).join(' '));
+  return words.every((w) => text.includes(w));
 }
 
 function getInvitationStatus(invite: any): 'pending' | 'expired' {
@@ -91,9 +105,19 @@ export default function SettingsUsersPage() {
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
+  // Edit name / admin-only description dialog (per user)
+  const [editTarget, setEditTarget] = useState<{ id: string; email: string } | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editInitialName, setEditInitialName] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
   // Skill learning: whose requests may feed AI skill suggestions.
   const [learningDefault, setLearningDefault] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Search box above the table; filters the list already loaded.
+  const [search, setSearch] = useState('');
   const [eraseIntents, setEraseIntents] = useState(false);
   const [learningSaving, setLearningSaving] = useState(false);
 
@@ -192,6 +216,22 @@ export default function SettingsUsersPage() {
     }
   };
 
+  const visibleUsers = userList.filter((u) => memberMatches(u, search));
+  const visibleInvitations = invitationList.filter((inv) => memberMatches({ email: inv.email }, search));
+  const allVisibleSelected = visibleUsers.length > 0 && visibleUsers.every((u) => selected.has(u.id));
+  // Select all acts on the members shown, and leaves the selection of
+  // members hidden by the search as it was.
+  const toggleSelectVisible = (checked: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const u of visibleUsers) {
+        if (checked) next.add(u.id);
+        else next.delete(u.id);
+      }
+      return next;
+    });
+  };
+
   const toggleSelected = (userId: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -229,6 +269,61 @@ export default function SettingsUsersPage() {
       reloadEdition();
     } catch (err: any) {
       setMsg(t('error', { message: err.message }));
+    }
+  };
+
+  const openEditDialog = (u: any) => {
+    setEditTarget({ id: u.id, email: u.email });
+    setEditName(u.name ?? '');
+    setEditInitialName(u.name ?? '');
+    setEditDescription(u.description ?? '');
+    setEditError(null);
+    setEditSaving(false);
+  };
+
+  const closeEditDialog = () => {
+    setEditTarget(null);
+    setEditSaving(false);
+    setEditError(null);
+  };
+
+  const handleSaveMember = async () => {
+    if (!token || !editTarget) return;
+    const name = editName.trim();
+    if (!name) {
+      setEditError(t('editDialog.nameRequired'));
+      return;
+    }
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      // Send the name only when it changed: on Cloud an unchanged name of a
+      // member of several workspaces must not block saving the description.
+      const result = await users.updateMember(
+        editTarget.id,
+        {
+          ...(name !== editInitialName ? { name } : {}),
+          description: editDescription.trim(),
+        },
+        token,
+      );
+      setUserList((prev) =>
+        prev.map((u) =>
+          u.id === editTarget.id ? { ...u, name: result.name, description: result.description } : u,
+        ),
+      );
+      setMsg(t('memberUpdated', { email: editTarget.email }));
+      closeEditDialog();
+    } catch (err: any) {
+      const code = err instanceof ApiError ? err.body?.code : undefined;
+      setEditError(
+        code === 'name_shared'
+          ? t('editDialog.nameShared')
+          : code === 'name_scim_managed'
+            ? t('editDialog.nameScim')
+            : err?.message || t('editDialog.failed'),
+      );
+      setEditSaving(false);
     }
   };
 
@@ -335,6 +430,58 @@ export default function SettingsUsersPage() {
 
   return (
     <div className="space-y-6">
+      <Dialog.Root open={editTarget !== null} onOpenChange={(open) => { if (!open) closeEditDialog(); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-black/50 z-50" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[85dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow)]">
+            <Dialog.Title className="text-base font-semibold text-[var(--text)] mb-2">{t('editDialog.title')}</Dialog.Title>
+            <Dialog.Description className="text-sm text-[var(--text-2)] mb-4 break-all">
+              {editTarget?.email}
+            </Dialog.Description>
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSaveMember();
+              }}
+            >
+              <div>
+                <label htmlFor="edit-member-name" className={labelClass}>{t('editDialog.name')}</label>
+                <input
+                  id="edit-member-name"
+                  className={inputClass}
+                  value={editName}
+                  maxLength={100}
+                  onChange={(e) => setEditName(e.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-member-description" className={labelClass}>{t('editDialog.description')}</label>
+                <textarea
+                  id="edit-member-description"
+                  className={`${inputClass} h-auto min-h-[80px] py-2`}
+                  value={editDescription}
+                  maxLength={500}
+                  placeholder={t('editDialog.descriptionPlaceholder')}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                />
+                <p className="mt-1 text-xs text-[var(--text-3)]">{t('editDialog.descriptionHint')}</p>
+              </div>
+              {editError && (
+                <p className="text-sm text-[var(--danger)]" data-testid="edit-member-error">{editError}</p>
+              )}
+              <div className="flex gap-2 justify-end">
+                <Dialog.Close asChild>
+                  <Button type="button" variant="secondary">{t('editDialog.cancel')}</Button>
+                </Dialog.Close>
+                <Button type="submit" variant="primary" disabled={editSaving}>
+                  {editSaving ? t('editDialog.saving') : t('editDialog.save')}
+                </Button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
       <Dialog.Root open={revokeTarget !== null} onOpenChange={(open) => { if (!open) closeRevokeDialog(); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 bg-black/50 z-50" />
@@ -552,6 +699,24 @@ export default function SettingsUsersPage() {
       {loading ? (
         <p className="text-center text-[var(--text-3)] py-16">{t('loading')}</p>
       ) : (
+        <>
+        {userList.length + invitationList.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('search.placeholder')}
+              aria-label={t('search.label')}
+              className="h-9 w-full max-w-sm rounded-[9px] border border-[var(--border)] px-3 text-sm bg-[var(--surface)] text-[var(--text)] outline-none focus:border-[var(--brand)]"
+            />
+            {search.trim() && (
+              <span className="text-xs text-[var(--text-3)]" data-testid="member-search-count">
+                {t('search.count', { shown: visibleUsers.length, total: userList.length })}
+              </span>
+            )}
+          </div>
+        )}
         <Card className="overflow-x-auto">
           <table className="w-full min-w-[840px] text-sm">
             <thead className="bg-[var(--surface-2)]">
@@ -560,10 +725,8 @@ export default function SettingsUsersPage() {
                   <input
                     type="checkbox"
                     aria-label={t('table.selectAll')}
-                    checked={userList.length > 0 && selected.size === userList.length}
-                    onChange={(e) =>
-                      setSelected(e.target.checked ? new Set(userList.map((u) => u.id)) : new Set())
-                    }
+                    checked={allVisibleSelected}
+                    onChange={(e) => toggleSelectVisible(e.target.checked)}
                   />
                 </th>
                 <th className="text-left px-4 py-3 font-semibold">{t('table.email')}</th>
@@ -590,7 +753,14 @@ export default function SettingsUsersPage() {
               </tr>
             </thead>
             <tbody>
-              {userList.map((u) => (
+              {visibleUsers.length === 0 && visibleInvitations.length === 0 && (
+                <tr className="border-t border-[var(--border)]">
+                  <td colSpan={memoryDefault ? 10 : 9} className="px-4 py-6 text-center text-[var(--text-3)]">
+                    {t('search.noMatch', { query: search.trim() })}
+                  </td>
+                </tr>
+              )}
+              {visibleUsers.map((u) => (
                 <tr key={u.id} className="border-t border-[var(--border)]">
                   <td className="pl-4 py-3">
                     <input
@@ -606,7 +776,29 @@ export default function SettingsUsersPage() {
                       <Badge tone="brand" className="ml-2">{t('table.you')}</Badge>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-[var(--text)]">{u.name || '—'}</td>
+                  <td className="px-4 py-3 text-[var(--text)] max-w-[260px]">
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0">
+                        <div>{u.name || '—'}</div>
+                        {u.description && (
+                          <div
+                            className="text-xs text-[var(--text-3)] whitespace-pre-line break-words"
+                            data-testid="member-description"
+                          >
+                            {u.description}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="shrink-0 text-xs text-[var(--brand)] hover:underline"
+                        aria-label={t('table.editMember', { email: u.email })}
+                        onClick={() => openEditDialog(u)}
+                      >
+                        {t('table.edit')}
+                      </button>
+                    </div>
+                  </td>
                   <td className="px-4 py-3">
                     {u.deactivatedAt ? (
                       <StatusPill tone="danger" dot="var(--danger, #dc2626)">{t('table.deactivated')}</StatusPill>
@@ -702,7 +894,7 @@ export default function SettingsUsersPage() {
                   </td>
                 </tr>
               ))}
-              {invitationList.map((inv) => {
+              {visibleInvitations.map((inv) => {
                 const status = getInvitationStatus(inv);
                 return (
                   <tr key={`inv-${inv.id}`} className="border-t border-[var(--border)] opacity-75">
@@ -748,6 +940,7 @@ export default function SettingsUsersPage() {
             </tbody>
           </table>
         </Card>
+        </>
       )}
 
       <p className="text-xs text-[var(--text-3)]">

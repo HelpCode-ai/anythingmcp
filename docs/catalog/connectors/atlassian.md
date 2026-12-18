@@ -2,7 +2,7 @@
 
 # Atlassian (Jira, Confluence) MCP connector
 
-Work with Jira and Confluence from Claude, ChatGPT or Copilot through Atlassian's official Rovo MCP server: search and update work items, read and write pages, run JQL and CQL, and ask Rovo search … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 193 MCP tools for Atlassian (Jira, Confluence): 104 read and 89 can change data.
+Work with Jira and Confluence from Claude, ChatGPT or Copilot with Atlassian Rovo: search and update work items, read and write pages, run JQL and CQL, and ask Rovo search … The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 193 MCP tools for Atlassian (Jira, Confluence): 104 read and 89 can change data.
 
 [![Open Atlassian (Jira, Confluence) in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Datlassian&utm_source=github&utm_medium=catalog&utm_campaign=atlassian)
 
@@ -255,7 +255,7 @@ No parameters.
 
 ### `atlassian_discover`
 
-Natural-language search over the Atlassian Rovo MCP server's deferred tool catalogue. Returns potentially related tools, their tool schema and the operation names to run with executeRead, executeWrite or executeDestructive.
+Natural-language search over Atlassian Rovo's deferred tool catalogue. Returns potentially related tools, their tool schema and the operation names to run with executeRead, executeWrite or executeDestructive.
 
 **Access:** read · **Call:** `discover /mcp`
 

@@ -1,0 +1,1275 @@
+{
+  "slug": "dhl-express",
+  "name": "DHL Express",
+  "aliases": [
+    "MyDHL API",
+    "DHL Express MyDHL",
+    "MyDHL"
+  ],
+  "description": "DHL Express MyDHL API: rates and transit times, available products, landed cost with duties and taxes, address capability check, tracking of one or 200 shipments, proof of delivery, shipment documents, service points and reference data. Shipment creation and pickups included but switched off. API key and secret.",
+  "instructions": "## DHL Express\nThis connector calls the **DHL Express MyDHL API** (`https://express.api.dhl.com/mydhlapi`, interface version 3.3.1) with your DHL Express account: rates and transit times, available products, landed cost (duties and taxes), address capability checks, tracking of one or many shipments, proof of delivery, shipment documents, service points and reference data. Creating shipments (labels) and booking, changing or cancelling pickups are included but switched off.\n\n**Setup (DHL approval needed)**\n1. You need a DHL Express customer account number. Register at https://developer.dhl.com, open **DHL Express - MyDHL API** and request access (choose the services and the expected monthly calls). A DHL Express IT representative of your country reviews the request and sends credentials for the **test** environment; production credentials follow after DHL validates your integration. Without a DHL Express account, write to DHL Express in your country first.\n2. Put the **API Key** (username) into `DHL_EXPRESS_API_KEY` and the **API Secret** (password) into `DHL_EXPRESS_API_SECRET`.\n3. Put your 9-digit DHL Express account number into `DHL_EXPRESS_ACCOUNT_NUMBER`. Rates, products, landed cost, proof of delivery and documents use it unless a call passes another.\n4. `DHL_EXPRESS_API_URL`: **Test** for test credentials (sample answers, 500 calls a day), **Production** for production credentials. Credentials of one environment do not work in the other.\n\n**Authentication**: HTTP Basic with the API key and secret, on every call. The connector also sends `x-version: 3.3.1`.\n\n**Where to start**\n- Prices: `dhl_express_get_rates` for one package (origin, destination, weight, dimensions, date); `dhl_express_get_rates_multi_piece` for several packages, insurance or other value-added services; `dhl_express_list_products` for the services on a lane without prices.\n- International costs: `dhl_express_get_landed_cost` estimates duties, taxes and fees per item.\n- Before shipping: `dhl_express_validate_address` checks that DHL picks up or delivers at a place; `dhl_express_find_service_points` finds drop-off points.\n- After shipping: `dhl_express_track_shipment` (one waybill), `dhl_express_track_shipments` (up to 200, or by your reference), `dhl_express_get_proof_of_delivery`, `dhl_express_get_document_image`.\n- Codes: `dhl_express_get_reference_data` explains product codes, service codes, event codes, package types and country rules.\n\n**Switched off at install**: `dhl_express_create_shipment` (books a real shipment that DHL bills), `dhl_express_create_pickup`, `dhl_express_update_pickup` and `dhl_express_cancel_pickup`. An administrator can switch them on per connector; even then, show the shipment or pickup details and wait for the user's confirmation. The shipment and pickup tools take the request body in DHL's own model as one object.\n\n**Reading the data**\n- Product codes: P Express Worldwide (non-documents), D Express Worldwide (documents), U Express Worldwide within the EU, K Express 9:00, T Express 12:00, Y Express 12:00 documents, N domestic express. Value-added service codes include II (insurance) and DD (duties and taxes paid); `dhl_express_get_reference_data` with productCode or serviceCode lists all of them.\n- `is_customs_declarable`: true for goods that need customs (outside a customs union), false for documents or shipments inside one.\n- Units follow `unit_of_measurement`: metric means kg and cm, imperial lb and in. `planned_shipping_date` is YYYY-MM-DD; the multi-piece and shipment requests want date, time and GMT offset (`2026-12-15T13:00:00GMT+01:00`).\n- Tracking event codes: PU picked up, PL processed, DF departed facility, AF arrived at facility, WC with delivery courier, OK delivered; `dhl_express_get_reference_data` with trackingEventCode lists all.\n\n**Limits and errors**: the test environment allows 500 calls a day per key; production limits are set by DHL per customer. `401` means a wrong key or secret or credentials for the other environment; `400` and `422` answers carry DHL's reason in `detail` and `additionalDetails` (for example an unknown city or a date in the past); `404` on tracking means DHL does not know the waybill yet.\n",
+  "region": "intl",
+  "category": "logistics",
+  "icon": "dhl",
+  "docsUrl": "https://developer.dhl.com/api-reference/dhl-express-mydhl-api",
+  "prerequisites": "A DHL Express customer account number and MyDHL API credentials (API key and secret) issued by DHL Express after an access request on developer.dhl.com; test credentials first, production after DHL's validation.",
+  "requiredEnvVars": [
+    "DHL_EXPRESS_API_URL",
+    "DHL_EXPRESS_API_KEY",
+    "DHL_EXPRESS_API_SECRET",
+    "DHL_EXPRESS_ACCOUNT_NUMBER"
+  ],
+  "envVarMeta": {
+    "DHL_EXPRESS_API_URL": {
+      "label": "Environment",
+      "kind": "address",
+      "help": "Production for production credentials, Test for test credentials (sample answers, 500 calls a day).",
+      "options": [
+        {
+          "value": "https://express.api.dhl.com/mydhlapi",
+          "label": "Production"
+        },
+        {
+          "value": "https://express.api.dhl.com/mydhlapi/test",
+          "label": "Test"
+        }
+      ]
+    },
+    "DHL_EXPRESS_API_KEY": {
+      "label": "API key (username)",
+      "kind": "credential",
+      "help": "The MyDHL API key DHL Express sent you (the Basic auth username).",
+      "link": "https://developer.dhl.com/api-reference/dhl-express-mydhl-api",
+      "pattern": "^\\S{4,100}$",
+      "patternMessage": "Paste the API key without spaces."
+    },
+    "DHL_EXPRESS_API_SECRET": {
+      "label": "API secret (password)",
+      "kind": "credential",
+      "secret": true,
+      "help": "The MyDHL API secret that goes with the key (the Basic auth password).",
+      "link": "https://developer.dhl.com/api-reference/dhl-express-mydhl-api",
+      "pattern": "^\\S{4,100}$",
+      "patternMessage": "Paste the API secret without spaces."
+    },
+    "DHL_EXPRESS_ACCOUNT_NUMBER": {
+      "label": "DHL Express account number",
+      "kind": "setting",
+      "help": "Your DHL Express shipper account number, usually 9 digits (on your DHL Express invoices).",
+      "example": "123456789",
+      "pattern": "^[0-9]{6,12}$",
+      "patternMessage": "Write the account number in digits only."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "DHL refused the API key and secret. Check both, and that the environment matches the credentials (test credentials only work with Test, production ones with Production).",
+      "field": "DHL_EXPRESS_API_KEY"
+    },
+    "403": "DHL did not allow this service for your credentials. Ask DHL Express (developer.dhl.com, your MyDHL API app) to enable it.",
+    "404": "DHL found nothing for this request, e.g. a waybill not yet in the system.",
+    "rate_limited": "DHL limits calls per key (500 a day in the test environment). Wait and try again, or ask DHL for a higher limit."
+  },
+  "probe": {
+    "tool": "dhl_express_validate_address",
+    "params": {
+      "type": "delivery",
+      "country_code": "DE",
+      "postal_code": "53113",
+      "city_name": "Bonn",
+      "strict_validation": false
+    }
+  },
+  "connector": {
+    "name": "DHL Express MyDHL API",
+    "type": "REST",
+    "baseUrl": "{{DHL_EXPRESS_API_URL}}",
+    "authType": "BASIC_AUTH",
+    "authConfig": {
+      "username": "{{DHL_EXPRESS_API_KEY}}",
+      "password": "{{DHL_EXPRESS_API_SECRET}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "x-version": "3.3.1"
+    }
+  },
+  "tools": [
+    {
+      "name": "dhl_express_get_rates",
+      "description": "Rates and transit times for a one-piece DHL Express shipment between two places: per product productName, productCode (e.g. P Express Worldwide, U Express Worldwide EU, D Express Worldwide documents, K Express 9:00, T Express 12:00, N domestic), totalPrice with currency and breakdown (fuel surcharge, remote area and other charges), weight used for billing, deliveryCapabilities with estimatedDeliveryDateAndTime and totalTransitDays, and the latest pickup and booking cutoff times. Prices follow your account's agreement.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account_number": {
+            "type": "string",
+            "pattern": "^[0-9]{6,12}$",
+            "description": "DHL Express account number. Leave out to use DHL_EXPRESS_ACCOUNT_NUMBER."
+          },
+          "origin_country_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "Origin country, ISO 3166 two-letter code (e.g. DE, GB, US)."
+          },
+          "origin_postal_code": {
+            "type": "string",
+            "description": "Origin postal code (needed in countries with postal codes)."
+          },
+          "origin_city_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Origin city."
+          },
+          "destination_country_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "Destination country, ISO 3166 two-letter code (e.g. DE, GB, US)."
+          },
+          "destination_postal_code": {
+            "type": "string",
+            "description": "Destination postal code (needed in countries with postal codes)."
+          },
+          "destination_city_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Destination city."
+          },
+          "weight": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Gross weight including packaging, in kg (or lb with imperial)."
+          },
+          "length": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Length including packaging, in cm (or in)."
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Width including packaging, in cm (or in)."
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Height including packaging, in cm (or in)."
+          },
+          "planned_shipping_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Date you plan to ship, YYYY-MM-DD (today or later)."
+          },
+          "is_customs_declarable": {
+            "type": "boolean",
+            "description": "true for dutiable goods (customs declaration needed), false for documents or shipments within a customs union."
+          },
+          "unit_of_measurement": {
+            "type": "string",
+            "enum": [
+              "metric",
+              "imperial"
+            ],
+            "default": "metric",
+            "description": "metric (kg and cm, default) or imperial (lb and in)."
+          },
+          "next_business_day": {
+            "type": "boolean",
+            "description": "true: when nothing is available on the planned date, show products of the next pickup day."
+          },
+          "strict_validation": {
+            "type": "boolean",
+            "description": "true: validate addresses and product combinations strictly."
+          },
+          "get_all_value_added_services": {
+            "type": "boolean",
+            "description": "true: also list every value-added service (insurance, signature, duties paid and so on) with its price."
+          },
+          "request_estimated_delivery_date": {
+            "type": "boolean",
+            "description": "Return the estimated delivery date. Default true."
+          },
+          "estimated_delivery_date_type": {
+            "type": "string",
+            "enum": [
+              "QDDF",
+              "QDDC"
+            ],
+            "description": "QDDF: fastest transit time as quoted (default). QDDC: includes customs clearance delays."
+          }
+        },
+        "required": [
+          "origin_country_code",
+          "origin_city_name",
+          "destination_country_code",
+          "destination_city_name",
+          "weight",
+          "length",
+          "width",
+          "height",
+          "planned_shipping_date",
+          "is_customs_declarable"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/rates",
+        "queryParams": {
+          "accountNumber": "$account_number",
+          "originCountryCode": "$origin_country_code",
+          "originPostalCode": "$origin_postal_code",
+          "originCityName": "$origin_city_name",
+          "destinationCountryCode": "$destination_country_code",
+          "destinationPostalCode": "$destination_postal_code",
+          "destinationCityName": "$destination_city_name",
+          "weight": "$weight",
+          "length": "$length",
+          "width": "$width",
+          "height": "$height",
+          "plannedShippingDate": "$planned_shipping_date",
+          "isCustomsDeclarable": "$is_customs_declarable",
+          "unitOfMeasurement": "$unit_of_measurement",
+          "nextBusinessDay": "$next_business_day",
+          "strictValidation": "$strict_validation",
+          "getAllValueAddedServices": "$get_all_value_added_services",
+          "requestEstimatedDeliveryDate": "$request_estimated_delivery_date",
+          "estimatedDeliveryDateType": "$estimated_delivery_date_type"
+        },
+        "envDefaults": {
+          "account_number": "DHL_EXPRESS_ACCOUNT_NUMBER"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_get_rates_multi_piece",
+      "description": "Rates for a shipment with several packages, optional value-added services (insurance, duties and taxes paid and so on) and declared or insured value: per product productCode, productName, totalPrice with breakdown and delivery estimate. Nothing is booked.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account_number": {
+            "type": "string",
+            "pattern": "^[0-9]{6,12}$",
+            "description": "DHL Express account number. Leave out to use DHL_EXPRESS_ACCOUNT_NUMBER."
+          },
+          "shipper_details": {
+            "type": "object",
+            "description": "Origin. Address for rating: `postalCode`, `cityName`, `countryCode` (two letters), optional `provinceCode`, `addressLine1`, `countyName`."
+          },
+          "receiver_details": {
+            "type": "object",
+            "description": "Destination. Address for rating: `postalCode`, `cityName`, `countryCode` (two letters), optional `provinceCode`, `addressLine1`, `countyName`."
+          },
+          "planned_shipping_date_and_time": {
+            "type": "string",
+            "description": "When the shipment is handed over, with time and GMT offset, e.g. `2026-12-15T13:00:00GMT+01:00`."
+          },
+          "is_customs_declarable": {
+            "type": "boolean",
+            "description": "true for dutiable goods (customs declaration needed), false for documents or shipments within a customs union."
+          },
+          "unit_of_measurement": {
+            "type": "string",
+            "enum": [
+              "metric",
+              "imperial"
+            ],
+            "default": "metric",
+            "description": "metric (kg and cm, default) or imperial (lb and in)."
+          },
+          "packages": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            },
+            "description": "Packages, each with `weight` and `dimensions` (`length`, `width`, `height`), e.g. `[{\"weight\": 2.5, \"dimensions\": {\"length\": 30, \"width\": 20, \"height\": 15}}]`."
+          },
+          "product_code": {
+            "type": "string",
+            "maxLength": 3,
+            "description": "Only this DHL Express product code, e.g. P."
+          },
+          "value_added_services": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Services to include, each with `serviceCode` (e.g. II insurance, DD duties and taxes paid; dhl_express_get_reference_data with serviceCode lists them) and for insurance `value` and `currency`."
+          },
+          "monetary_amount": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Values for customs or insurance: `typeCode` declaredValue or insuredValue, `value`, `currency`."
+          },
+          "next_business_day": {
+            "type": "boolean",
+            "description": "true: show products of the next pickup day when none are available on the planned date."
+          },
+          "product_type_code": {
+            "type": "string",
+            "enum": [
+              "all",
+              "dayDefinite",
+              "timeDefinite"
+            ],
+            "description": "Which products: all, dayDefinite or timeDefinite."
+          },
+          "strict_validation": {
+            "type": "boolean",
+            "description": "true: validate addresses and product combinations strictly."
+          }
+        },
+        "required": [
+          "shipper_details",
+          "receiver_details",
+          "planned_shipping_date_and_time",
+          "is_customs_declarable",
+          "packages"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/rates",
+        "queryParams": {
+          "strictValidation": "$strict_validation"
+        },
+        "bodyMapping": {
+          "customerDetails": {
+            "shipperDetails": "$shipper_details",
+            "receiverDetails": "$receiver_details"
+          },
+          "accounts": [
+            {
+              "typeCode": "shipper",
+              "number": "$account_number"
+            }
+          ],
+          "productCode": "$product_code",
+          "plannedShippingDateAndTime": "$planned_shipping_date_and_time",
+          "unitOfMeasurement": "$unit_of_measurement",
+          "isCustomsDeclarable": "$is_customs_declarable",
+          "packages": "$packages",
+          "valueAddedServices": "$value_added_services",
+          "monetaryAmount": "$monetary_amount",
+          "nextBusinessDay": "$next_business_day",
+          "productTypeCode": "$product_type_code"
+        },
+        "envDefaults": {
+          "account_number": "DHL_EXPRESS_ACCOUNT_NUMBER"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_list_products",
+      "description": "DHL Express products available between two places for a one-piece shipment on a date, without prices: productName, productCode, localProductCode, network type, weight limits, pickup cutoff and estimated delivery. Use it to see which services serve a lane.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account_number": {
+            "type": "string",
+            "pattern": "^[0-9]{6,12}$",
+            "description": "DHL Express account number. Leave out to use DHL_EXPRESS_ACCOUNT_NUMBER."
+          },
+          "origin_country_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "Origin country, ISO 3166 two-letter code (e.g. DE, GB, US)."
+          },
+          "origin_postal_code": {
+            "type": "string",
+            "description": "Origin postal code (needed in countries with postal codes)."
+          },
+          "origin_city_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Origin city."
+          },
+          "destination_country_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "Destination country, ISO 3166 two-letter code (e.g. DE, GB, US)."
+          },
+          "destination_postal_code": {
+            "type": "string",
+            "description": "Destination postal code (needed in countries with postal codes)."
+          },
+          "destination_city_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Destination city."
+          },
+          "weight": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Gross weight including packaging, in kg (or lb with imperial)."
+          },
+          "length": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Length including packaging, in cm (or in)."
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Width including packaging, in cm (or in)."
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Height including packaging, in cm (or in)."
+          },
+          "planned_shipping_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Date you plan to ship, YYYY-MM-DD (today or later)."
+          },
+          "is_customs_declarable": {
+            "type": "boolean",
+            "description": "true for dutiable goods (customs declaration needed), false for documents or shipments within a customs union."
+          },
+          "unit_of_measurement": {
+            "type": "string",
+            "enum": [
+              "metric",
+              "imperial"
+            ],
+            "default": "metric",
+            "description": "metric (kg and cm, default) or imperial (lb and in)."
+          },
+          "next_business_day": {
+            "type": "boolean",
+            "description": "true: when nothing is available on the planned date, show products of the next pickup day."
+          },
+          "strict_validation": {
+            "type": "boolean",
+            "description": "true: validate addresses and product combinations strictly."
+          },
+          "request_estimated_delivery_date": {
+            "type": "boolean",
+            "description": "Return the estimated delivery date. Default true."
+          },
+          "estimated_delivery_date_type": {
+            "type": "string",
+            "enum": [
+              "QDDF",
+              "QDDC"
+            ],
+            "description": "QDDF: fastest transit time as quoted (default). QDDC: includes customs clearance delays."
+          }
+        },
+        "required": [
+          "origin_country_code",
+          "origin_city_name",
+          "destination_country_code",
+          "destination_city_name",
+          "weight",
+          "length",
+          "width",
+          "height",
+          "planned_shipping_date",
+          "is_customs_declarable"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products",
+        "queryParams": {
+          "accountNumber": "$account_number",
+          "originCountryCode": "$origin_country_code",
+          "originPostalCode": "$origin_postal_code",
+          "originCityName": "$origin_city_name",
+          "destinationCountryCode": "$destination_country_code",
+          "destinationPostalCode": "$destination_postal_code",
+          "destinationCityName": "$destination_city_name",
+          "weight": "$weight",
+          "length": "$length",
+          "width": "$width",
+          "height": "$height",
+          "plannedShippingDate": "$planned_shipping_date",
+          "isCustomsDeclarable": "$is_customs_declarable",
+          "unitOfMeasurement": "$unit_of_measurement",
+          "nextBusinessDay": "$next_business_day",
+          "strictValidation": "$strict_validation",
+          "requestEstimatedDeliveryDate": "$request_estimated_delivery_date",
+          "estimatedDeliveryDateType": "$estimated_delivery_date_type"
+        },
+        "envDefaults": {
+          "account_number": "DHL_EXPRESS_ACCOUNT_NUMBER"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_get_landed_cost",
+      "description": "Estimate the total landed cost of an international shipment: freight, import duties, taxes and fees per item and in total, in the requested currency. Nothing is booked.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account_number": {
+            "type": "string",
+            "pattern": "^[0-9]{6,12}$",
+            "description": "DHL Express account number. Leave out to use DHL_EXPRESS_ACCOUNT_NUMBER."
+          },
+          "shipper_details": {
+            "type": "object",
+            "description": "Origin. Address for rating: `postalCode`, `cityName`, `countryCode` (two letters), optional `provinceCode`, `addressLine1`, `countyName`."
+          },
+          "receiver_details": {
+            "type": "object",
+            "description": "Destination. Address for rating: `postalCode`, `cityName`, `countryCode` (two letters), optional `provinceCode`, `addressLine1`, `countyName`."
+          },
+          "currency_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency of item prices and of the result, e.g. EUR."
+          },
+          "is_customs_declarable": {
+            "type": "boolean",
+            "description": "true for dutiable goods (customs declaration needed), false for documents or shipments within a customs union."
+          },
+          "unit_of_measurement": {
+            "type": "string",
+            "enum": [
+              "metric",
+              "imperial"
+            ],
+            "default": "metric",
+            "description": "metric (kg and cm, default) or imperial (lb and in)."
+          },
+          "packages": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            },
+            "description": "Packages, each with `weight` and `dimensions` (`length`, `width`, `height`), e.g. `[{\"weight\": 2.5, \"dimensions\": {\"length\": 30, \"width\": 20, \"height\": 15}}]`."
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object"
+            },
+            "description": "Goods, each with `number` (line 1, 2, ...), `name`, `description`, `manufacturerCountry` (two letters), `partNumber`, `quantity`, `quantityType` (prt or box), `unitPrice`, `unitPriceCurrencyCode`, `commodityCode` (HS code), `weight` and `weightUnitOfMeasurement`."
+          },
+          "product_code": {
+            "type": "string",
+            "maxLength": 3,
+            "description": "DHL Express product code, e.g. P."
+          },
+          "get_cost_breakdown": {
+            "type": "boolean",
+            "default": true,
+            "description": "Return the cost breakdown per item. Default true."
+          },
+          "shipment_purpose": {
+            "type": "string",
+            "enum": [
+              "commercial",
+              "personal"
+            ],
+            "description": "commercial (B2B) or personal (B2C)."
+          },
+          "is_dtp_requested": {
+            "type": "boolean",
+            "description": "true: duties and taxes paid by the shipper."
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Extra charges to include: `typeCode` freight, additional or insurance, `amount`, `currencyCode`."
+          }
+        },
+        "required": [
+          "shipper_details",
+          "receiver_details",
+          "currency_code",
+          "is_customs_declarable",
+          "packages",
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/landed-cost",
+        "bodyMapping": {
+          "customerDetails": {
+            "shipperDetails": "$shipper_details",
+            "receiverDetails": "$receiver_details"
+          },
+          "accounts": [
+            {
+              "typeCode": "shipper",
+              "number": "$account_number"
+            }
+          ],
+          "productCode": "$product_code",
+          "unitOfMeasurement": "$unit_of_measurement",
+          "currencyCode": "$currency_code",
+          "isCustomsDeclarable": "$is_customs_declarable",
+          "isDTPRequested": "$is_dtp_requested",
+          "getCostBreakdown": "$get_cost_breakdown",
+          "shipmentPurpose": "$shipment_purpose",
+          "charges": "$charges",
+          "packages": "$packages",
+          "items": "$items"
+        },
+        "envDefaults": {
+          "account_number": "DHL_EXPRESS_ACCOUNT_NUMBER"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_validate_address",
+      "description": "Check whether DHL Express can pick up from (type pickup) or deliver to (type delivery) a place: matching addresses with countryCode, postalCode, cityName, countyName and serviceArea (code, description, GMT offset). An empty list with strict validation means no exact match.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "pickup",
+              "delivery"
+            ],
+            "description": "pickup (origin) or delivery (destination)."
+          },
+          "country_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "The country, ISO 3166 two-letter code (e.g. DE, GB, US)."
+          },
+          "postal_code": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "city_name": {
+            "type": "string",
+            "description": "City."
+          },
+          "county_name": {
+            "type": "string",
+            "description": "County or suburb."
+          },
+          "strict_validation": {
+            "type": "boolean",
+            "description": "true (DHL's default): return nothing unless there is an exact match."
+          }
+        },
+        "required": [
+          "type",
+          "country_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/address-validate",
+        "queryParams": {
+          "type": "$type",
+          "countryCode": "$country_code",
+          "postalCode": "$postal_code",
+          "cityName": "$city_name",
+          "countyName": "$county_name",
+          "strictValidation": "$strict_validation"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_track_shipment",
+      "description": "Track one DHL Express shipment by waybill number: status, origin and destination service areas, shipper and receiver city, product, number of pieces, weight, estimated delivery and the events (date, time, location, typeCode such as PU picked up, PL processed, AF arrived, DF departed, WC with courier, OK delivered, and description).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment_tracking_number": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{8,39}$",
+            "description": "DHL Express waybill (shipment tracking) number, usually 10 digits."
+          },
+          "tracking_view": {
+            "type": "string",
+            "enum": [
+              "all-checkpoints",
+              "all-checkpoints-with-remarks",
+              "last-checkpoint",
+              "shipment-details-only",
+              "advance-shipment",
+              "bbx-children"
+            ],
+            "default": "all-checkpoints",
+            "description": "How much to return: all-checkpoints (default), all-checkpoints-with-remarks, last-checkpoint, shipment-details-only, advance-shipment or bbx-children."
+          },
+          "level_of_detail": {
+            "type": "string",
+            "enum": [
+              "shipment",
+              "piece",
+              "all"
+            ],
+            "default": "shipment",
+            "description": "Events per shipment (default), per piece, or both."
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{3}$",
+            "description": "Three-letter language code for event texts, e.g. eng (default), deu, fra, spa."
+          },
+          "request_gmt_offset_per_event": {
+            "type": "boolean",
+            "description": "true: add the GMT offset to every event."
+          }
+        },
+        "required": [
+          "shipment_tracking_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments/{shipment_tracking_number}/tracking",
+        "queryParams": {
+          "trackingView": "$tracking_view",
+          "levelOfDetail": "$level_of_detail",
+          "requestGMTOffsetPerEvent": "$request_gmt_offset_per_event"
+        },
+        "headers": {
+          "Accept-Language": "$language"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_track_shipments",
+      "description": "Track up to 200 DHL Express shipments at once by waybill or piece numbers, or find shipments by your shipment reference within a date range: per shipment status, product, pieces, estimated delivery and events.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment_tracking_numbers": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "Waybill numbers, up to 200."
+          },
+          "piece_tracking_numbers": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "Piece (license plate) numbers, up to 200."
+          },
+          "shipment_reference": {
+            "type": "string",
+            "description": "Your shipment reference given when the label was created; needs shipper_account_number or payer_account_number and a date range."
+          },
+          "shipment_reference_type": {
+            "type": "string",
+            "description": "Type of that reference, e.g. CU (customer reference)."
+          },
+          "shipper_account_number": {
+            "type": "string",
+            "description": "Shipper account number, for reference searches."
+          },
+          "payer_account_number": {
+            "type": "string",
+            "description": "Payer account number, for reference searches."
+          },
+          "date_range_from": {
+            "type": "string",
+            "format": "date",
+            "description": "Start of the period for a reference search, YYYY-MM-DD."
+          },
+          "date_range_to": {
+            "type": "string",
+            "format": "date",
+            "description": "End of the period for a reference search, YYYY-MM-DD."
+          },
+          "tracking_view": {
+            "type": "string",
+            "enum": [
+              "all-checkpoints",
+              "all-checkpoints-with-remarks",
+              "last-checkpoint",
+              "shipment-details-only",
+              "advance-shipment",
+              "bbx-children"
+            ],
+            "default": "all-checkpoints",
+            "description": "How much to return: all-checkpoints (default), all-checkpoints-with-remarks, last-checkpoint, shipment-details-only, advance-shipment or bbx-children."
+          },
+          "level_of_detail": {
+            "type": "string",
+            "enum": [
+              "shipment",
+              "piece",
+              "all"
+            ],
+            "default": "shipment",
+            "description": "Events per shipment (default), per piece, or both."
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{3}$",
+            "description": "Three-letter language code for event texts, e.g. eng (default), deu, fra, spa."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tracking",
+        "queryParams": {
+          "shipmentTrackingNumber": "$shipment_tracking_numbers",
+          "pieceTrackingNumber": "$piece_tracking_numbers",
+          "shipmentReference": "$shipment_reference",
+          "shipmentReferenceType": "$shipment_reference_type",
+          "shipperAccountNumber": "$shipper_account_number",
+          "payerAccountNumber": "$payer_account_number",
+          "dateRangeFrom": "$date_range_from",
+          "dateRangeTo": "$date_range_to",
+          "trackingView": "$tracking_view",
+          "levelOfDetail": "$level_of_detail"
+        },
+        "headers": {
+          "Accept-Language": "$language"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_get_proof_of_delivery",
+      "description": "Electronic proof of delivery of a delivered shipment as a base64 PDF document (summary, detail or table, optionally with the signature). Only for shipments of your own account.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment_tracking_number": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{8,39}$",
+            "description": "DHL Express waybill (shipment tracking) number, usually 10 digits."
+          },
+          "account_number": {
+            "type": "string",
+            "pattern": "^[0-9]{6,12}$",
+            "description": "DHL Express account number. Leave out to use DHL_EXPRESS_ACCOUNT_NUMBER."
+          },
+          "content": {
+            "type": "string",
+            "enum": [
+              "epod-summary",
+              "epod-detail",
+              "epod-detail-esig",
+              "epod-summary-esig",
+              "epod-table",
+              "epod-table-detail",
+              "epod-table-esig"
+            ],
+            "default": "epod-summary",
+            "description": "Document kind. Default epod-summary; -esig variants include the signature."
+          }
+        },
+        "required": [
+          "shipment_tracking_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments/{shipment_tracking_number}/proof-of-delivery",
+        "queryParams": {
+          "shipperAccountNumber": "$account_number",
+          "content": "$content"
+        },
+        "envDefaults": {
+          "account_number": "DHL_EXPRESS_ACCOUNT_NUMBER"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_get_document_image",
+      "description": "Download documents of an existing shipment as base64 PDF or TIFF: waybill, commercial invoice, customs entry and others, for the month of pickup.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment_tracking_number": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z]{8,39}$",
+            "description": "DHL Express waybill (shipment tracking) number, usually 10 digits."
+          },
+          "account_number": {
+            "type": "string",
+            "pattern": "^[0-9]{6,12}$",
+            "description": "Shipper account number. Leave out to use DHL_EXPRESS_ACCOUNT_NUMBER."
+          },
+          "type_code": {
+            "type": "string",
+            "enum": [
+              "waybill",
+              "commercial-invoice",
+              "customs-entry",
+              "transport-accompanying-document",
+              "generic-entry-summary",
+              "dhl-issued-proforma-invoice"
+            ],
+            "description": "Document type."
+          },
+          "pickup_year_and_month": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}$",
+            "description": "Month of pickup, YYYY-MM."
+          },
+          "encoding_format": {
+            "type": "string",
+            "enum": [
+              "pdf",
+              "tiff"
+            ],
+            "default": "pdf",
+            "description": "pdf (default) or tiff."
+          },
+          "all_in_one_pdf": {
+            "type": "boolean",
+            "description": "true: all images in one PDF."
+          }
+        },
+        "required": [
+          "shipment_tracking_number",
+          "type_code",
+          "pickup_year_and_month"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments/{shipment_tracking_number}/get-image",
+        "queryParams": {
+          "shipperAccountNumber": "$account_number",
+          "typeCode": "$type_code",
+          "pickupYearAndMonth": "$pickup_year_and_month",
+          "encodingFormat": "$encoding_format",
+          "allInOnePDF": "$all_in_one_pdf"
+        },
+        "envDefaults": {
+          "account_number": "DHL_EXPRESS_ACCOUNT_NUMBER"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_find_service_points",
+      "description": "Find DHL Express service points (shops, stations, partner stores, 24/7 lockers) near an address or coordinates, or look one up by id: id, name, type, address, distance, opening hours and capabilities (drop-off, collection, payment).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Address to search near, e.g. \"Kaiser-Joseph-Strasse 1, 79098 Freiburg\". Needs country_code."
+          },
+          "country_code": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$",
+            "description": "Two-letter country code; required with address."
+          },
+          "latitude": {
+            "type": "string",
+            "description": "Latitude, instead of address."
+          },
+          "longitude": {
+            "type": "string",
+            "description": "Longitude, instead of address."
+          },
+          "service_point_id": {
+            "type": "string",
+            "description": "Six-character service point id, to look up one point."
+          },
+          "service_point_results": {
+            "type": "string",
+            "pattern": "^[0-9]{1,2}$",
+            "default": "10",
+            "description": "Maximum number of results (at most 50). Default 10."
+          },
+          "service_point_types": {
+            "type": "string",
+            "description": "Comma-separated types: CTY (DHL city shop), STN (DHL station), PRT (partner store), 247 (24/7 locker)."
+          },
+          "capability": {
+            "type": "string",
+            "description": "Comma-separated capability codes, e.g. 81,74 (I have a DHL account and a printed label) or 78,79 (collect a parcel)."
+          },
+          "max_distance": {
+            "type": "string",
+            "description": "Maximum distance in km."
+          },
+          "language": {
+            "type": "string",
+            "description": "Language code of the texts, e.g. eng."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/servicepoints",
+        "queryParams": {
+          "address": "$address",
+          "countryCode": "$country_code",
+          "latitude": "$latitude",
+          "longitude": "$longitude",
+          "servicePointID": "$service_point_id",
+          "servicePointResults": "$service_point_results",
+          "servicePointTypes": "$service_point_types",
+          "capability": "$capability",
+          "maxDistance": "$max_distance",
+          "language": "$language"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_get_reference_data",
+      "description": "DHL Express reference data: countries, postal code formats, product codes, value-added service codes, package type codes, document type codes, incoterms, reference types, tracking event codes, commodity categories, dangerous goods and more. Filter with filter_by_attribute and filter_by_value to keep the answer small.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dataset_name": {
+            "type": "string",
+            "enum": [
+              "country",
+              "countryPostalcodeFormat",
+              "dangerousGoods",
+              "incoterm",
+              "productCode",
+              "serviceCode",
+              "packageTypeCode",
+              "documentTypeCode",
+              "customerShipmentReferenceType",
+              "customerPackageReferenceType",
+              "invoiceReferenceType",
+              "invoiceItemReferenceType",
+              "registrationNumberTypeCode",
+              "commodityCategory",
+              "returnStatusMessage",
+              "trackingEventCode",
+              "unitOfMeasurement",
+              "languageCode",
+              "outputImageTemplate",
+              "all"
+            ],
+            "description": "Data set to read."
+          },
+          "filter_by_attribute": {
+            "type": "string",
+            "description": "Attribute to filter on, e.g. countryCode for country or productCode, serviceCode for serviceCode."
+          },
+          "filter_by_value": {
+            "type": "string",
+            "description": "Value of that attribute, e.g. DE."
+          },
+          "comparison_operator": {
+            "type": "string",
+            "enum": [
+              "equal",
+              "notEqual",
+              "contains"
+            ],
+            "description": "How to compare. Default equal."
+          },
+          "query_string": {
+            "type": "string",
+            "description": "Up to three extra filters as attribute:value:operator, comma-separated."
+          }
+        },
+        "required": [
+          "dataset_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/reference-data",
+        "queryParams": {
+          "datasetName": "$dataset_name",
+          "filterByAttribute": "$filter_by_attribute",
+          "filterByValue": "$filter_by_value",
+          "comparisonOperator": "$comparison_operator",
+          "queryString": "$query_string"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "dhl_express_create_shipment",
+      "description": "Create a DHL Express shipment and its label: books the transport on your account (DHL bills it) and returns shipmentTrackingNumber, piece numbers, the label and other documents as base64 and, if asked, rate estimates. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment": {
+            "type": "object",
+            "description": "The shipment request in the MyDHL API model: plannedShippingDateAndTime, pickup (isRequested), productCode, accounts, customerDetails (shipperDetails and receiverDetails with postalAddress and contactInformation), content (packages, isCustomsDeclarable, declaredValue, declaredValueCurrency, description, incoterm, unitOfMeasurement, exportDeclaration for customs), optional valueAddedServices, outputImageProperties and customerReferences.",
+            "required": [
+              "plannedShippingDateAndTime",
+              "productCode",
+              "customerDetails",
+              "content"
+            ]
+          },
+          "strict_validation": {
+            "type": "boolean",
+            "description": "true: validate addresses and product combinations strictly."
+          }
+        },
+        "required": [
+          "shipment"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/shipments",
+        "queryParams": {
+          "strictValidation": "$strict_validation"
+        },
+        "bodyMapping": {
+          "__merge": "$shipment"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "dhl_express_create_pickup",
+      "description": "Book a DHL Express courier pickup for shipments: returns dispatchConfirmationNumbers, readyByTime and nextPickupDate. Pickups can be charged by DHL. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pickup": {
+            "type": "object",
+            "description": "The pickup request in the MyDHL API model: plannedPickupDateAndTime, closeTime, location, locationType, accounts, specialInstructions, remark, customerDetails (shipperDetails, pickupDetails) and shipmentDetails (productCode, isCustomsDeclarable, unitOfMeasurement, packages).",
+            "required": [
+              "plannedPickupDateAndTime",
+              "accounts",
+              "customerDetails",
+              "shipmentDetails"
+            ]
+          }
+        },
+        "required": [
+          "pickup"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/pickups",
+        "bodyMapping": {
+          "__merge": "$pickup"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "dhl_express_update_pickup",
+      "description": "Change a booked DHL Express pickup (time, location, instructions, shipments). Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dispatch_confirmation_number": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Pickup confirmation number, e.g. PRG999126012345."
+          },
+          "pickup": {
+            "type": "object",
+            "description": "The changed pickup in the MyDHL API model, as in dhl_express_create_pickup, plus originalShipperAccountNumber."
+          }
+        },
+        "required": [
+          "dispatch_confirmation_number",
+          "pickup"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/pickups/{dispatch_confirmation_number}",
+        "bodyMapping": {
+          "__merge": "$pickup"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "dhl_express_cancel_pickup",
+      "description": "Cancel a booked DHL Express pickup. Cannot be undone. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dispatch_confirmation_number": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Pickup confirmation number, e.g. PRG999126012345."
+          },
+          "requestor_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of the person cancelling."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why the pickup is cancelled."
+          }
+        },
+        "required": [
+          "dispatch_confirmation_number",
+          "requestor_name",
+          "reason"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/pickups/{dispatch_confirmation_number}",
+        "queryParams": {
+          "requestorName": "$requestor_name",
+          "reason": "$reason"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    }
+  ]
+}

@@ -110,6 +110,7 @@ export class UsersService {
       learningMode: m.learningMode,
       learningOptOut: m.learningOptOut,
       memoryAccess: m.memoryAccess,
+      description: m.description,
     }));
   }
 

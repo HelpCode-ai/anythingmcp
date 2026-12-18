@@ -195,6 +195,50 @@ curl http://localhost:4000/health
 
 The container runs `prisma migrate deploy` on startup, then launches both backend and frontend.
 
+### Updating to a new release
+
+`deploy/selfhosted/update.sh` updates a Docker install to a release tag, with a database dump first and an automatic rollback:
+
+```bash
+cd /path/to/anythingmcp            # the checkout with docker-compose.yml and .env
+deploy/selfhosted/update.sh --version v0.55.36 --dry-run   # checks only
+deploy/selfhosted/update.sh --version v0.55.36
+```
+
+What it does:
+
+1. **Checks first, and changes nothing if one fails.** The image must exist on Docker Hub, at least 5 GB must be free, and the app must be healthy now.
+2. **Backs up.** It dumps the database with `pg_dump -Fc` to `/root/backups` (`./backups` when not root) and keeps the newest five dumps. It also copies `docker-compose.override.yml` and `.env` to `*.bak.pre-<version>-<time>`.
+3. **Moves a clean git checkout to the release tag**, so `docker-compose.yml` matches the image. When the release changed the bundled code runner, it rebuilds it. A checkout with local changes to tracked files is left where it is.
+4. **Pins the version and restarts.** It sets `image: helpcodeai/anythingmcp:<version>` in `docker-compose.override.yml`, creating the file when it is missing, then pulls and restarts. Migrations run at start-up.
+5. **Smoke-tests the new version:**
+   - the app container is healthy and runs the target image;
+   - `/health` and `/.well-known/oauth-authorization-server` answer 200;
+   - `POST /mcp` without credentials answers 401.
+
+   This runs on the local port and, with `--url https://your.domain`, on the public address too.
+6. **Rolls back on failure.** It restores the previous pin and checkout and restarts. It restores the dump only when the migrations changed and the previous version still does not come up.
+
+Other options:
+
+| Option | Use it when |
+|---|---|
+| `--dir` | the install is not the current directory |
+| `--project` | the install was started with `docker compose -p` |
+| `--backup-unit` | your own off-site backup service (a systemd unit) should run before the update |
+| `--no-git` | the checkout should stay where it is |
+
+The script prints `KEY=VALUE` lines for automation, ending with `result=updated`, `unchanged`, `dry-run`, `preflight-failed`, `rolled-back` or `rollback-failed`. The exit codes are:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | updated, or already on that version |
+| 1 | a check failed and nothing changed |
+| 2 | the update failed and was rolled back |
+| 3 | the rollback failed: look at the app now; the dump path is in the output |
+
+Downtime is the app container restart, about 15 seconds. Update during a quiet hour.
+
 ### Build provenance
 
 When building the image yourself, pass the commit and build date so the UI and startup log show real values instead of `dev`:
@@ -350,6 +394,10 @@ Configure `MCP_AUTH_MODE` in `.env`:
 | `both` | Accepts OAuth2 tokens, per-user MCP API keys, and the legacy static tokens when they are set |
 | `none` | No authentication (development only) |
 
+When `MCP_AUTH_MODE` is unset or empty, the backend uses `oauth2`. `none` must be set explicitly; the backend then logs a warning at startup, because every MCP server of every workspace is reachable by its id without signing in. It logs the same warning when `MCP_ALLOW_ANONYMOUS=true`.
+
+OAuth access tokens are accepted only by the instance that issued them: the token's issuer must be this instance's `SERVER_URL` and its audience `SERVER_URL/mcp`. Changing `SERVER_URL` therefore signs out every connected AI client, which then signs in again. Give each instance its own `JWT_SECRET` as well.
+
 ### Legacy Auth
 
 Set in `.env`:
@@ -392,6 +440,8 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `DATABASE_POOL_MAX` | No | Database connections per backend process (default: 20) |
+| `DATABASE_POOL_MAX_WAIT_MS` | No | How long a query waits for a free connection before it fails (default: 5000) |
 | `JWT_SECRET` | Yes | JWT signing secret (min 32 chars) |
 | `ENCRYPTION_KEY` | Yes | AES-256-GCM key (exactly 32 chars) |
 | `PORT` | No | Backend port (default: 4000) |
@@ -405,9 +455,9 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | `DEPLOYMENT_MODE` | No | `self-hosted` (default) or `cloud`. Anything other than `cloud` is self-hosted, so an operator who never sets it keeps every self-hosted feature — including [single sign-on](sso.md) |
 | `MCP_BEARER_TOKEN` | No | Bearer token for legacy MCP auth |
 | `MCP_API_KEY` | No | API key for legacy MCP auth |
-| `SERVER_URL` | No | Server URL for OAuth2 metadata (default: `http://localhost:4000`) |
+| `SERVER_URL` | No | Server URL for OAuth2 metadata and the issuer of OAuth access tokens (default: `http://localhost:4000`) |
 | `MCP_RATE_LIMIT_PER_MINUTE` | No | Rate limit per client (default: 60) |
-| `MCP_WORKSPACE_LIMITS` | No | Per-workspace tool-call limits by plan (calls per minute, per hour, at once): `off`, `dry-run` (count and log only) or `on` (refuse). Default: `dry-run` on Cloud, `off` self-hosted |
+| `MCP_WORKSPACE_LIMITS` | No | Per-workspace tool-call limits by plan (calls per minute, per hour, at once): `off`, `dry-run` (count and log only) or `on`. With `on`, a call over the per-minute or per-hour limit is refused with a tool error that says when to retry; a call over the limit of calls running at once waits for one of the workspace's calls to end, up to 30 s, and is refused only if no slot frees up in that time or if three times the limit are already waiting. Calls made from inside a code tool do not wait. The limits follow the workspace's plan (trial, Starter, Team, Business); Enterprise and workspaces without a licence are never limited. Default: `dry-run` on Cloud, `off` self-hosted |
 | `MCP_GRANT_SERVER_SCOPE` | No | Whether what a person allowed an AI client while connecting it also limits which MCP servers that client opens by their own URL (`/mcp/<serverId>`). `enforce` (default): a client connected to one server, or to the servers picked on the authorization page, gets a 401 on any other server of the workspace and runs the authorization again for that URL; allowing it adds the server to what the client may reach. `report`: nothing is refused, the backend logs one warning (`MCP grant scope (report only)…`) for each client, user and server it would refuse, at most once in ten minutes. `off`: no check. It applies to OAuth connections only: API keys, the static credentials and connections without a stored choice (made before September 2026, or through single sign-on before this version) are not affected. Same on Cloud and self-hosted; a change needs a restart of the backend. |
 | `TOOL_MAX_RESPONSE_BYTES` | No | Largest upstream response body, in bytes after decompression, that one tool call reads from a REST, JSON-RPC, OData, GraphQL or SOAP API (default: `10485760`, 10 MB, on Cloud and self-hosted). A bigger response fails the call with code `TOOL_RESPONSE_TOO_LARGE` and a message that asks the model to narrow the request. The same limit applies to the text sent to the MCP client, for every connector type (database and MCP connectors too): a result over it is sent as compact JSON, and if that is still too big the call fails with the same code |
 | `DISPOSABLE_EMAIL_CHECK` | No | `on` / `off`: refuse throwaway inboxes (yopmail, mailinator and the rest of the vendored [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) list) when a new account is created: sign-up, a new account from an invitation and, on Cloud, social sign-in. Forwarding services that deliver to a real inbox (Apple Hide My Email, SimpleLogin, Firefox Relay, DuckDuckGo) are not on the list. Default: `on` on Cloud, `off` on self-hosted |

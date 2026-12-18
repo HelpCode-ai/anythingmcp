@@ -23,8 +23,8 @@
       "kind": "credential",
       "help": "SendPulse, Settings, tab API, Client credentials: the ID.",
       "link": "https://login.sendpulse.com/settings/#api",
-      "pattern": "^[A-Za-z0-9]{16,64}$",
-      "patternMessage": "Paste the ID only, letters and digits without spaces."
+      "pattern": "^[A-Za-z0-9_-]{16,128}$",
+      "patternMessage": "Paste the ID only, without spaces. New IDs start with sp_id_."
     },
     "SENDPULSE_CLIENT_SECRET": {
       "label": "Client secret",
@@ -32,8 +32,8 @@
       "secret": true,
       "help": "SendPulse, Settings, tab API, Client credentials: the Secret.",
       "link": "https://login.sendpulse.com/settings/#api",
-      "pattern": "^[A-Za-z0-9]{16,64}$",
-      "patternMessage": "Paste the Secret only, letters and digits without spaces."
+      "pattern": "^[A-Za-z0-9_-]{16,128}$",
+      "patternMessage": "Paste the Secret only, without spaces."
     }
   },
   "verifyHints": {

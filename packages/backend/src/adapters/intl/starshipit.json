@@ -1,0 +1,1413 @@
+{
+  "slug": "starshipit",
+  "name": "Starshipit",
+  "aliases": [
+    "Starship IT",
+    "StarShipIT API"
+  ],
+  "description": "Starshipit shipping software for online stores: unshipped, printed, shipped and delivered orders, order search and summaries, tracking, courier rates and delivery services, order create and update, address book, manifests and product catalogue. Label printing and manifesting included but switched off. API key and subscription key.",
+  "instructions": "## Starshipit\nThis connector calls the **Starshipit API** (`https://api.starshipit.com/api`) of Starshipit, the shipping software for online stores in Australia, New Zealand, the UK and the US: unshipped, printed, shipped and delivered orders, order search and summaries, tracking, rate quotes and delivery services from your couriers, the address book, manifests and the product catalogue. Label printing, manifesting and other actions that book or bill a courier are included but switched off.\n\n**Setup (about 3 minutes)**\n1. Log in to Starshipit at https://app.starshipit.com and open **Settings > API**.\n2. Copy (or generate) the **API Key** into `STARSHIPIT_API_KEY`. It is sent as the `StarShipIT-Api-Key` header.\n3. Copy (or generate) the **Subscription Key** into `STARSHIPIT_SUBSCRIPTION_KEY`. It is sent as the `Ocp-Apim-Subscription-Key` header.\n4. Rates and delivery services need at least one courier enabled in Starshipit.\n\n**Where to start**\n- Today's work: `starshipit_list_orders_unshipped` (new orders), `starshipit_list_printed_shipments` (printed, not yet manifested), `starshipit_list_orders_shipped`. They default to orders changed in the last 24 hours: pass `since_last_updated` for a longer window.\n- One order: `starshipit_find_orders` (order number, tracking number, reference or name), then `starshipit_get_orders` with `order_id` and `include` for items, packages and events. `starshipit_get_orders_summary` lists up to 500 orders in one status with filters.\n- Where is a parcel: `starshipit_get_tracking` with the tracking number or order number; `starshipit_list_orders_delivered` for delivered orders by reference.\n- Prices: `starshipit_get_rates` (quick quote for a destination and parcels) or `starshipit_list_delivery_services` (all services with options, also for an existing order).\n- Changing orders: `starshipit_create_order`, `starshipit_update_order`, `starshipit_restore_order`; `starshipit_list_mergeable_orders` shows orders to the same address.\n- Reference data: `starshipit_list_addresses`, `starshipit_add_address`, `starshipit_update_address`, `starshipit_list_products`, `starshipit_add_product`, `starshipit_update_product`, `starshipit_list_manifests`, `starshipit_get_manifest_files`.\n\n**Switched off at install**: `starshipit_print_label` (books the shipment with the courier, who charges for it), `starshipit_manifest_orders` (hands printed orders to the courier for billing), `starshipit_archive_order`, `starshipit_merge_orders` and `starshipit_create_tracking_only_orders` (can send tracking emails to customers). An administrator can switch them on per connector; even then, name the orders and wait for the user's confirmation.\n\n**Reading the data**\n- `order_id` is Starshipit's numeric id; `order_number` is the number from the sales channel (e.g. #1234). Tools that change an order need `order_id`.\n- Weights are kilograms; parcel height, width and length are **metres** (0.3 = 30 cm). Country is a full name on orders and addresses (Australia) but a two-letter code in rate requests (AU).\n- Dates are UTC. Filters on order summaries and order lists use `Column:::value`, e.g. `Country:::New Zealand` or `Date:::>=1 MAY 2026`.\n- Every answer carries `success` and `errors` (message, details); `success: false` is reported as a failed call.\n\n**Limits and errors**: the standard (developer) subscription allows 2 calls a second, a production subscription 20 a second after approval by Starshipit; faster calls answer `429`. `401` means a wrong API key or subscription key (both are needed), `403` a key without access to this endpoint.\n",
+  "region": "intl",
+  "category": "logistics",
+  "icon": "starshipit",
+  "docsUrl": "https://api-docs.starshipit.com/",
+  "prerequisites": "A Starshipit account with access to Settings > API to copy the API key and the subscription key, and at least one courier enabled for rates. About 3 minutes.",
+  "requiredEnvVars": [
+    "STARSHIPIT_API_KEY",
+    "STARSHIPIT_SUBSCRIPTION_KEY"
+  ],
+  "envVarMeta": {
+    "STARSHIPIT_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Starshipit, Settings > API: the API Key (StarShipIT-Api-Key). Generate one there if none is shown.",
+      "link": "https://api-docs.starshipit.com/",
+      "pattern": "^\\S{16,200}$",
+      "patternMessage": "Paste the API key without spaces."
+    },
+    "STARSHIPIT_SUBSCRIPTION_KEY": {
+      "label": "Subscription key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Starshipit, Settings > API: the Subscription Key (Ocp-Apim-Subscription-Key), shown on the same page as the API key.",
+      "link": "https://api-docs.starshipit.com/",
+      "pattern": "^[A-Za-z0-9]{16,64}$",
+      "patternMessage": "Paste the subscription key, letters and digits without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "Starshipit refused the keys. Copy both the API Key and the Subscription Key again from Settings > API in Starshipit; both are needed.",
+    "403": "Starshipit did not allow this call for the subscription key. Check the keys under Settings > API.",
+    "404": "Starshipit found no order or record with this id.",
+    "rate_limited": "Starshipit allows 2 calls a second on the standard subscription. Wait a moment and try again."
+  },
+  "probe": {
+    "tool": "starshipit_list_orders_unshipped",
+    "params": {
+      "limit": 1
+    }
+  },
+  "connector": {
+    "name": "Starshipit API",
+    "type": "REST",
+    "baseUrl": "https://api.starshipit.com",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "StarShipIT-Api-Key",
+      "apiKey": "{{STARSHIPIT_API_KEY}}",
+      "extraHeaders": {
+        "Ocp-Apim-Subscription-Key": "{{STARSHIPIT_SUBSCRIPTION_KEY}}"
+      }
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "config": {
+      "errorWhen": [
+        {
+          "path": "success",
+          "equals": false,
+          "messagePath": "errors[0].message",
+          "status": 400
+        }
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "starshipit_list_orders_unshipped",
+      "description": "List unshipped orders (new orders not yet printed), by default those updated in the last 24 hours: per order order_id, order_number, order_date, reference, carrier, carrier_service_code, shipping_method, destination, items and packages. With ids_only only order_ids come back. total_pages tells how many pages there are.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "since_order_date": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only orders created after this time (UTC, ISO 8601 such as 2026-05-27T06:00:00Z)."
+          },
+          "since_last_updated": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only orders updated after this time (UTC, ISO 8601 such as 2026-05-27T06:00:00Z)."
+          },
+          "ids_only": {
+            "type": "boolean",
+            "description": "true: return only the order_ids of all unshipped orders."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 250,
+            "default": 50,
+            "description": "Orders per page, 1 to 250. Default 50."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1; total_pages in the answer tells how many there are."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/orders/unshipped",
+        "queryParams": {
+          "since_order_date": "$since_order_date",
+          "since_last_updated": "$since_last_updated",
+          "ids_only": "$ids_only",
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_list_orders_shipped",
+      "description": "List shipped orders, by default those updated in the last 24 hours: per order order_id, order_number, shipped_date, carrier_name, tracking_number, tracking_url, destination, items and packages. With ids_only only order_ids come back.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "since_last_updated": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only orders updated after this time (UTC, ISO 8601 such as 2026-05-27T06:00:00Z)."
+          },
+          "ids_only": {
+            "type": "boolean",
+            "description": "true: return only the order_ids."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 250,
+            "default": 50,
+            "description": "Orders per page, 1 to 250. Default 50."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1; total_pages in the answer tells how many there are."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/orders/shipped",
+        "queryParams": {
+          "since_last_updated": "$since_last_updated",
+          "ids_only": "$ids_only",
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_list_printed_shipments",
+      "description": "List orders whose label was printed recently (recently_printed) or that are printed but not yet manifested to the courier (unmanifested): order_id, order_number, carrier, tracking numbers, label date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "recently_printed",
+              "unmanifested"
+            ],
+            "default": "recently_printed",
+            "description": "recently_printed (default) or unmanifested."
+          },
+          "since_created_date": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only shipments created after this time (UTC, ISO 8601 such as 2026-05-27T06:00:00Z)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 250,
+            "default": 50,
+            "description": "Orders per page, 1 to 250. Default 50."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1; total_pages in the answer tells how many there are."
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/orders/shipments",
+        "queryParams": {
+          "status": "$status",
+          "since_created_date": "$since_created_date",
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_list_orders_delivered",
+      "description": "List delivered orders that carry a given order reference: order details with tracking and delivery state.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Order reference to look up."
+          }
+        },
+        "required": [
+          "order_ref"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/orders/delivered",
+        "queryParams": {
+          "order_ref": "$order_ref"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_get_orders_summary",
+      "description": "Compact list of orders in one status (new, shipped, printed or archived), up to 500 per page, with filters and sorting: order_id, order_number, name, country, carrier, service, status, dates and weight. Filters are `Column:::value`, comma-separated, e.g. `Country:::Australia,Carrier:::StarTrack` or `Date:::>=MAY 2026`; prefix ! to negate (`!Country:::Australia`). Columns: Order, Name, Address, Date, Source, State, Country, Carrier, Service, Status, SKU, SingleSKU.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "shipped",
+              "printed",
+              "archived"
+            ],
+            "default": "new",
+            "description": "Which orders to summarise. Default new (unshipped)."
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filters in Starshipit's `Column:::value` form, comma-separated."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "Address",
+              "Carrier",
+              "Name",
+              "Country",
+              "Date",
+              "Items",
+              "Manifest",
+              "Order",
+              "Product",
+              "Quantity",
+              "ShippedDate",
+              "ShippingDescription",
+              "ShippingMethod",
+              "SKU",
+              "StockOnHand",
+              "Platform",
+              "State",
+              "Status",
+              "Weight",
+              "Writeback"
+            ],
+            "description": "Column to sort by."
+          },
+          "sort_direction": {
+            "type": "string",
+            "enum": [
+              "Ascending",
+              "Descending"
+            ],
+            "description": "Sort direction."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1; total_pages in the answer tells how many there are."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100,
+            "description": "Orders per page, at most 500. Default 100."
+          }
+        },
+        "required": [
+          "order_status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/orders/summary",
+        "queryParams": {
+          "order_status": "$order_status",
+          "filter": "$filter",
+          "sort": "$sort",
+          "sort_direction": "$sort_direction",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_find_orders",
+      "description": "Search orders by order number, tracking number, their reference or recipient name: per match order_id, order_number, status, name, carrier, tracking_number and dates.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "phrase": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Text to search for, e.g. an order number, tracking number or \"John Smith\"."
+          },
+          "fields": {
+            "type": "string",
+            "enum": [
+              "All",
+              "Order_Number",
+              "TheirRef"
+            ],
+            "default": "All",
+            "description": "Where to search: All (order number, tracking number, reference and name; default), Order_Number or TheirRef."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "All",
+              "Unshipped",
+              "Shipped"
+            ],
+            "default": "All",
+            "description": "Order status filter. Default All."
+          },
+          "include_child_accounts": {
+            "type": "boolean",
+            "description": "true: also search orders of child accounts."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 250,
+            "default": 50,
+            "description": "Orders per page, 1 to 250. Default 50."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1; total_pages in the answer tells how many there are."
+          }
+        },
+        "required": [
+          "phrase"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/orders/search",
+        "queryParams": {
+          "phrase": "$phrase",
+          "fields": "$fields",
+          "status": "$status",
+          "include_child_accounts": "$include_child_accounts",
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_get_orders",
+      "description": "Get one order by order_id or order_number with every detail (destination, items, packages, sender, events, shipping price), or, without either, the orders matching status and filter. include adds sections to the answer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Starshipit order id."
+          },
+          "order_number": {
+            "type": "string",
+            "description": "Order number from the sales channel, e.g. #1234."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Unshipped",
+              "Shipped",
+              "Printed"
+            ],
+            "description": "Status of the orders to list when no order_id or order_number is given. Default Unshipped."
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filters in Starshipit's `Column:::value` form, e.g. `Order:::#1234`."
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "Account_Summary",
+                "Shipment_Attributes",
+                "Sender_Details",
+                "Destination",
+                "Items",
+                "Packages",
+                "Metadatas",
+                "Events",
+                "Shipping_Price"
+              ]
+            },
+            "description": "Extra sections to include, e.g. [\"Items\", \"Packages\", \"Events\"]."
+          },
+          "sort_column": {
+            "type": "string",
+            "description": "Column to sort by, e.g. Date, Order, Name, Country, Carrier, Status."
+          },
+          "sort_direction": {
+            "type": "string",
+            "enum": [
+              "Ascending",
+              "Descending"
+            ],
+            "description": "Sort direction. Default Descending."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page number. Default 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 50,
+            "description": "Orders per page, at most 500. Default 50."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/orders",
+        "queryParams": {
+          "order_id": "$order_id",
+          "order_number": "$order_number",
+          "status": "$status",
+          "filter": "$filter",
+          "include": "$include",
+          "sort_column": "$sort_column",
+          "sort_direction": "$sort_direction",
+          "page_number": "$page_number",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_get_tracking",
+      "description": "Tracking of a shipped order by tracking number or order number: order_status, carrier_name, carrier_service, shipment_date, tracking_status, tracking_url and the tracking events with dates, status and location.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_number": {
+            "type": "string",
+            "description": "Carrier tracking number."
+          },
+          "order_number": {
+            "type": "string",
+            "description": "Order number from the sales channel. Give this or tracking_number."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/track",
+        "queryParams": {
+          "tracking_number": "$tracking_number",
+          "order_number": "$order_number"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_list_mergeable_orders",
+      "description": "Unshipped orders that go to the same person at the same address and could be merged: primary_order_id and the orders of each group.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 250,
+            "default": 50,
+            "description": "Orders per page, 1 to 250. Default 50."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1; total_pages in the answer tells how many there are."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/orders/mergeable",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_get_rates",
+      "description": "Quote shipping rates from the couriers enabled in the account for a destination and parcels: per rate service_name, service_code and total_price. Without sender the pickup address from the Starshipit settings is used.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": "object",
+            "description": "Address with street, suburb, city, state, post_code and country_code (two letters, e.g. AU, NZ, GB, US).",
+            "properties": {
+              "street": {
+                "type": "string"
+              },
+              "suburb": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "post_code": {
+                "type": "string"
+              },
+              "country_code": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              }
+            }
+          },
+          "sender": {
+            "type": "object",
+            "description": "Address with street, suburb, city, state, post_code and country_code (two letters, e.g. AU, NZ, GB, US).",
+            "properties": {
+              "street": {
+                "type": "string"
+              },
+              "suburb": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "post_code": {
+                "type": "string"
+              },
+              "country_code": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              }
+            }
+          },
+          "packages": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Parcels: weight in kilograms, and optionally height, width and length in metres (not centimetres), e.g. `[{\"weight\": 1.2, \"height\": 0.1, \"width\": 0.2, \"length\": 0.3}]`.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weight": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "height": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "length": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "weight"
+              ]
+            }
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "Currency of the order value, e.g. AUD."
+          }
+        },
+        "required": [
+          "destination",
+          "packages"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/rates",
+        "bodyMapping": {
+          "sender": "$sender",
+          "destination": "$destination",
+          "packages": "$packages",
+          "currency": "$currency"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_list_delivery_services",
+      "description": "Delivery services available for a shipment, from all enabled couriers: carrier, carrier_name, service_name, service_code, total_price (with include_pricing) and extra options (metafields), plus default_service. Pass an order_id to use that order's addresses and parcels.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Starshipit order id whose addresses and parcels to use."
+          },
+          "destination": {
+            "type": "object",
+            "description": "Address with street, suburb, city, state, post_code and country_code (two letters, e.g. AU, NZ, GB, US).",
+            "properties": {
+              "street": {
+                "type": "string"
+              },
+              "suburb": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "post_code": {
+                "type": "string"
+              },
+              "country_code": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              }
+            }
+          },
+          "sender": {
+            "type": "object",
+            "description": "Address with street, suburb, city, state, post_code and country_code (two letters, e.g. AU, NZ, GB, US).",
+            "properties": {
+              "street": {
+                "type": "string"
+              },
+              "suburb": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "post_code": {
+                "type": "string"
+              },
+              "country_code": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              }
+            }
+          },
+          "packages": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Parcels: weight in kilograms, and optionally height, width and length in metres (not centimetres), e.g. `[{\"weight\": 1.2, \"height\": 0.1, \"width\": 0.2, \"length\": 0.3}]`.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weight": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "height": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "length": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "weight"
+              ]
+            }
+          },
+          "include_pricing": {
+            "type": "boolean",
+            "default": true,
+            "description": "Return prices. Default true."
+          },
+          "declared_value": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Value of the shipment."
+          },
+          "return_order": {
+            "type": "boolean",
+            "description": "true for a return shipment."
+          },
+          "signature_required": {
+            "type": "boolean",
+            "description": "Signature on delivery."
+          },
+          "authority_to_leave": {
+            "type": "boolean",
+            "description": "Parcel may be left without signature."
+          },
+          "dangerous_goods": {
+            "type": "boolean",
+            "description": "Shipment contains dangerous goods."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/deliveryservices",
+        "bodyMapping": {
+          "order_id": "$order_id",
+          "sender": "$sender",
+          "destination": "$destination",
+          "packages": "$packages",
+          "include_pricing": "$include_pricing",
+          "declared_value": "$declared_value",
+          "return_order": "$return_order",
+          "signature_required": "$signature_required",
+          "authority_to_leave": "$authority_to_leave",
+          "dangerous_goods": "$dangerous_goods"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_create_order",
+      "description": "Create a new unshipped order in Starshipit (for example from another sales channel or a manual order). Returns the order with its order_id. Labels are printed separately.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "object",
+            "description": "Order in Starshipit's order model: order_number (required, at most 50 characters), order_date, reference, carrier, carrier_service_code, shipping_method, shipping_description, signature_required, return_order, currency, sender_details, destination (name, phone, email, company, building, street, suburb, city, state, post_code, country as a name, delivery_instructions), items (description, sku, quantity, weight in kg, value per unit, tariff_code, country_of_origin) and packages (weight in kg; height, width, length in metres).",
+            "required": [
+              "order_number",
+              "destination"
+            ]
+          }
+        },
+        "required": [
+          "order"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/orders",
+        "bodyMapping": {
+          "order": "$order"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "starshipit_update_order",
+      "description": "Update an order. Unshipped orders accept every field of the order model (order_id required, plus the fields to change, e.g. destination, items, packages, carrier, carrier_service_code); printed or shipped orders only accept a status change. Returns the updated order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "object",
+            "description": "Order with order_id and the fields to change. Order in Starshipit's order model: order_number (required, at most 50 characters), order_date, reference, carrier, carrier_service_code, shipping_method, shipping_description, signature_required, return_order, currency, sender_details, destination (name, phone, email, company, building, street, suburb, city, state, post_code, country as a name, delivery_instructions), items (description, sku, quantity, weight in kg, value per unit, tariff_code, country_of_origin) and packages (weight in kg; height, width, length in metres).",
+            "required": [
+              "order_id"
+            ]
+          }
+        },
+        "required": [
+          "order"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/orders",
+        "bodyMapping": {
+          "order": "$order"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "starshipit_restore_order",
+      "description": "Restore an archived order so it appears again in its order list (undoes an archive).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Starshipit order id."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/orders/restore",
+        "bodyMapping": {
+          "order_id": "$order_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "starshipit_archive_order",
+      "description": "Archive a printed or shipped order (it leaves the lists; starshipit_restore_order brings it back). Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Starshipit order id."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/orders/archive",
+        "bodyMapping": {
+          "order_id": "$order_id"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "starshipit_merge_orders",
+      "description": "Merge unshipped child orders into a parent order going to the same address (see starshipit_list_mergeable_orders). Cannot be undone from the API. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Order that keeps the merged items."
+          },
+          "child_order_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer"
+            },
+            "description": "Orders to merge into the parent."
+          }
+        },
+        "required": [
+          "parent_order_id",
+          "child_order_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/orders/merge",
+        "bodyMapping": {
+          "parent_order_id": "$parent_order_id",
+          "child_order_ids": "$child_order_ids"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "starshipit_print_label",
+      "description": "Create the courier shipment and label for an order: books it with the carrier (the courier charges for it) and returns tracking_numbers and labels as base64 PDF. reprint true returns labels already generated. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Starshipit order id."
+          },
+          "order_number": {
+            "type": "string",
+            "description": "Order number, when order_id is not known."
+          },
+          "carrier": {
+            "type": "string",
+            "description": "Carrier code, e.g. AusPost, StarTrack, NZPost, CourierPost, DHL."
+          },
+          "carrier_service_code": {
+            "type": "string",
+            "description": "Carrier service code from starshipit_list_delivery_services."
+          },
+          "packages": {
+            "type": "array",
+            "description": "Parcels: weight in kg, height, width and length in metres, optional packaging_type.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "reprint": {
+            "type": "boolean",
+            "description": "true: return the labels already generated for a printed order."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/orders/shipment",
+        "bodyMapping": {
+          "order_id": "$order_id",
+          "order_number": "$order_number",
+          "carrier": "$carrier",
+          "carrier_service_code": "$carrier_service_code",
+          "packages": "$packages",
+          "reprint": "$reprint"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "starshipit_manifest_orders",
+      "description": "Manifest printed orders: sends their details to the courier for collection and billing and returns the manifest as base64 PDF. Cannot be undone. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer"
+            },
+            "description": "Printed order ids to manifest."
+          }
+        },
+        "required": [
+          "order_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/orders/manifest",
+        "bodyMapping": {
+          "order_ids": "$order_ids"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "starshipit_create_tracking_only_orders",
+      "description": "Add orders shipped outside Starshipit so they are tracked and notified like the others: each with carrier (e.g. AusPost), tracking_number and optional name, order_number, country, postcode and carrier_service_code. Returns the new order ids with their tracking numbers. Switched off at install because it can send tracking emails to customers.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Shipped orders to track.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "carrier": {
+                  "type": "string"
+                },
+                "tracking_number": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "order_number": {
+                  "type": "string"
+                },
+                "country": {
+                  "type": "string"
+                },
+                "postcode": {
+                  "type": "string"
+                },
+                "carrier_service_code": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "carrier",
+                "tracking_number"
+              ]
+            }
+          }
+        },
+        "required": [
+          "orders"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/orders/shipped",
+        "bodyMapping": {
+          "orders": "$orders"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "starshipit_list_manifests",
+      "description": "List manifests sent to couriers, newest first: id, name, date, number, numberarticles (packages), numberconsigments, carrierid and file names.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 250,
+            "default": 50,
+            "description": "Orders per page, 1 to 250. Default 50."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number, starting at 1; total_pages in the answer tells how many there are."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/manifests",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_get_manifest_files",
+      "description": "The files of one manifest: file_name and file_data (base64 PDF; large).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "manifest_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Manifest id from starshipit_list_manifests."
+          }
+        },
+        "required": [
+          "manifest_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/manifests/files/",
+        "queryParams": {
+          "manifest_id": "$manifest_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_list_addresses",
+      "description": "List the address book: per contact id, code, name, company, building, street, suburb, post_code, city, state, country, telephone and email, plus total_count.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number. Default 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 250,
+            "default": 50,
+            "description": "Contacts per page. Default 50."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "None",
+              "Name",
+              "Company",
+              "Street",
+              "Suburb",
+              "PostCode",
+              "City",
+              "State",
+              "Country",
+              "Code",
+              "Phone",
+              "Email"
+            ],
+            "description": "Column to sort by."
+          },
+          "sort_direction": {
+            "type": "string",
+            "enum": [
+              "None",
+              "Ascending",
+              "Descending"
+            ],
+            "description": "Sort direction."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/addressbook/filtered",
+        "queryParams": {
+          "page": "$page",
+          "page_size": "$page_size",
+          "sort": "$sort",
+          "sort_direction": "$sort_direction"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_add_address",
+      "description": "Save a new contact (receiver or sender) in the address book. Returns its id and the stored address.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "object",
+            "description": "Contact: code (your own id), name, company, building, street, suburb, city, state, post_code, country (name), phone, email, instructions, carrier, signature_required.",
+            "required": [
+              "name",
+              "street",
+              "country"
+            ]
+          }
+        },
+        "required": [
+          "address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/addressbook/",
+        "bodyMapping": {
+          "address": "$address"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "starshipit_update_address",
+      "description": "Change a saved contact in the address book. Pass every field to keep: the address replaces the stored one.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Contact id from starshipit_list_addresses."
+          },
+          "address": {
+            "type": "object",
+            "description": "Contact fields as in starshipit_add_address."
+          }
+        },
+        "required": [
+          "id",
+          "address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/addressbook/update",
+        "bodyMapping": {
+          "id": "$id",
+          "address": "$address"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "starshipit_list_products",
+      "description": "List the product catalogue used for customs and packing: id, sku, title, description, customs_description, weight (kg), height, width, length (m), hs_code, country, price, barcode and bin_location.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search_term": {
+            "type": "string",
+            "description": "Text to search in SKU and title."
+          },
+          "page_number": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Page number. Default 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 250,
+            "default": 50,
+            "description": "Products per page. Default 50."
+          },
+          "sort_column": {
+            "type": "string",
+            "description": "Column to sort by, e.g. Sku or Title. Default Sku."
+          },
+          "sort_direction": {
+            "type": "string",
+            "enum": [
+              "Ascending",
+              "Descending"
+            ],
+            "description": "Sort direction."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/products",
+        "queryParams": {
+          "search_term": "$search_term",
+          "page_number": "$page_number",
+          "page_size": "$page_size",
+          "sort_column": "$sort_column",
+          "sort_direction": "$sort_direction"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "starshipit_add_product",
+      "description": "Add a product to the catalogue (used for customs data and packing).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": "object",
+            "description": "Product: sku (required), title, description, customs_description, country (of origin), weight in kg, height, length, width in metres, hs_code, price, color, size, barcode, bin_location, brand, material, model.",
+            "required": [
+              "sku"
+            ]
+          }
+        },
+        "required": [
+          "product"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/products",
+        "bodyMapping": {
+          "product": "$product"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "starshipit_update_product",
+      "description": "Update a catalogue product. Pass the product id and the full product with the changes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Product id from starshipit_list_products."
+          },
+          "product": {
+            "type": "object",
+            "description": "Product with id and every field to keep, as in starshipit_add_product."
+          }
+        },
+        "required": [
+          "id",
+          "product"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/api/products/update",
+        "bodyMapping": {
+          "id": "$id",
+          "product": "$product"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    }
+  ]
+}

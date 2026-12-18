@@ -130,7 +130,21 @@ export function assertNoResponseBodyError(body: unknown, rules: unknown): void {
   }
 }
 
-function valueMatches(value: unknown, rule: ErrorWhenRule): boolean {
+/**
+ * Whether the value at `rule.path` of a parsed body satisfies the rule's
+ * `equals` / `in` / `matches` (a bare path: the field is there and says
+ * something). For rules that read a body the way `errorWhen` does.
+ */
+export function bodyMatchesRule(
+  body: unknown,
+  rule: Pick<ErrorWhenRule, 'path' | 'equals' | 'in' | 'matches'>,
+): boolean {
+  if (body === null || typeof body !== 'object') return false;
+  const value = readPath(body, rule.path);
+  return value !== undefined && valueMatches(value, rule);
+}
+
+function valueMatches(value: unknown, rule: Pick<ErrorWhenRule, 'equals' | 'in' | 'matches'>): boolean {
   const hasEquals = Object.prototype.hasOwnProperty.call(rule, 'equals');
   if (hasEquals && !sameScalar(value, rule.equals)) return false;
   if (Array.isArray(rule.in) && !rule.in.some((candidate) => sameScalar(value, candidate))) {

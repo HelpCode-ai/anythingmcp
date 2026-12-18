@@ -777,7 +777,13 @@ export class McpOAuthCallbackController {
       throw err;
     }
 
-    this.logger.log(`OAuth tokens obtained for connector ${flow.connectorId}`);
+    // Whether a refresh token came back decides if the connector keeps
+    // working after the access token expires: say so in the log.
+    this.logger.log(
+      `OAuth tokens obtained for connector ${flow.connectorId} ` +
+        `(refresh token: ${tokens.refreshToken ? 'issued' : 'none'}, ` +
+        `expires in: ${tokens.expiresIn ? `${tokens.expiresIn} s` : 'not stated'})`,
+    );
 
     // 2. Store tokens (encrypted) in the connector's authConfig. Merge, don't
     // replace — preserves static config (authorizationUrl, scopes) needed for

@@ -2,7 +2,7 @@
 
 # GitHub MCP connector
 
-Work with GitHub from Claude, ChatGPT or Copilot through GitHub's official MCP server: read code and commits, search repositories, triage issues, and open and review pull requests. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 46 MCP tools for GitHub: 28 read and 18 can change data.
+Work with GitHub from Claude, ChatGPT or Copilot: read code and commits, search repositories, triage issues, and open and review pull requests. The AnythingMCP connector gives Claude, ChatGPT, Microsoft Copilot, Cursor and Gemini 46 MCP tools for GitHub: 28 read and 18 can change data.
 
 [![Open GitHub in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dgithub&utm_source=github&utm_medium=catalog&utm_campaign=github)
 

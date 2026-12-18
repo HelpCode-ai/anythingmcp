@@ -341,6 +341,36 @@ Notes:
   only `hasClientSecret` / `hasAccessToken` / `hasRefreshToken` booleans.
 - After switching the method, re-run **Authorize with Provider** so a token is fetched the new way.
 
+#### Pushed authorization requests (`parUrl`)
+
+Some providers accept the authorization request only through a **pushed authorization request** endpoint
+(PAR, RFC 9126): FAPI profiles and several healthcare and banking APIs refuse a plain authorization URL.
+Set the endpoint in the connector form under **Pushed authorization request URL**, or directly:
+
+```bash
+curl -s -X PATCH http://localhost:4000/api/connectors/$CONNECTOR_ID/oauth-config \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"parUrl": "https://auth.example.com/oauth2/par"}'
+```
+
+With `parUrl` set, **Authorize with Provider** works in two steps:
+
+1. The backend posts `response_type`, `client_id`, `redirect_uri`, `state`, `scope` and the PKCE challenge
+   to `parUrl`, authenticated like the code exchange (`tokenAuthMethod`: body credentials, HTTP Basic or
+   `private_key_jwt`).
+2. The browser is sent to `authorizationUrl` with only `client_id` and the `request_uri` the provider returned.
+
+Notes:
+
+- The callback, the code exchange and the refreshes do not change.
+- When the provider refuses the push, the button shows the provider's `error` and `error_description`
+  (a redirect URI the app does not list, a scope it may not request) instead of opening a broken page.
+- `parUrl` accepts a `{{VAR}}` placeholder (a tenant in the host, for example); until the variable has a
+  value, the sign-in asks for it instead of starting.
+- Send `""` to turn it off. Without `parUrl` nothing changes: the parameters go in the authorization URL.
+- A catalog adapter can declare `parUrl` in its `authConfig` next to `authorizationUrl` and `tokenUrl`.
+
 #### Grants without a sign-in (`client_credentials`, `password`)
 
 Some APIs issue a token from stored credentials and expect the client to ask again when it expires,

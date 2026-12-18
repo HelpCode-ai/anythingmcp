@@ -26,6 +26,13 @@ export interface OAuthMetadata {
   scopes_supported?: string[];
   code_challenge_methods_supported?: string[];
   token_endpoint_auth_methods_supported?: string[];
+  /** RFC 9126 pushed authorization request endpoint. */
+  pushed_authorization_request_endpoint?: string;
+  /**
+   * RFC 9126 §5: the server accepts authorization requests only through its
+   * pushed authorization request endpoint.
+   */
+  require_pushed_authorization_requests?: boolean;
   /**
    * Set when the server published an RFC 9728 protected-resource document:
    * its `resource` identifier (what an RFC 8707 `resource` parameter must
@@ -167,6 +174,31 @@ export class TokenExchangeError extends Error {
     super(message);
     this.name = 'TokenExchangeError';
   }
+}
+
+/**
+ * The provider's pushed authorization request endpoint (RFC 9126) refused
+ * the request. Like a refused code exchange, the cause is almost always a
+ * setting the user can fix (client credentials, a redirect URI the app does
+ * not list, a scope it may not ask for).
+ */
+export class PushedAuthorizationError extends Error {
+  constructor(
+    message: string,
+    /** HTTP status the endpoint answered with; 0 when the answer was unusable. */
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'PushedAuthorizationError';
+  }
+}
+
+/** How a client authenticates at the provider's token (and PAR) endpoint. */
+interface ClientAuthParams {
+  clientId: string;
+  clientSecret?: string;
+  tokenAuthMethod?: string;
+  clientAssertion?: ClientAssertionSettings;
 }
 
 /**
@@ -412,6 +444,11 @@ export class McpOAuthService {
     if (metadata.registration_endpoint) {
       metadata.registration_endpoint = rebase(metadata.registration_endpoint);
     }
+    if (metadata.pushed_authorization_request_endpoint) {
+      metadata.pushed_authorization_request_endpoint = rebase(
+        metadata.pushed_authorization_request_endpoint,
+      );
+    }
 
     return metadata;
   }
@@ -560,11 +597,6 @@ export class McpOAuthService {
     refreshToken?: string;
     expiresIn?: number;
   }> {
-    const useBasic =
-      params.tokenAuthMethod === 'basic' ||
-      params.tokenAuthMethod === 'client_secret_basic';
-    const privateKeyJwt = isPrivateKeyJwt(params.tokenAuthMethod);
-
     const body: Record<string, string> = {
       grant_type: 'authorization_code',
       code: params.code,
@@ -580,38 +612,13 @@ export class McpOAuthService {
     };
     if (params.userAgent) headers['User-Agent'] = params.userAgent;
 
-    if (privateKeyJwt) {
-      // private_key_jwt (RFC 7523 §2.2): a JWT signed with the client's own
-      // key replaces the secret. The client id is the assertion's `sub`;
-      // Revolut Business documents the exchange without a client_id field.
-      if (!params.clientAssertion) {
-        throw new Error(
-          'Token exchange failed: private_key_jwt is configured but no client assertion settings were found',
-        );
-      }
-      delete body.client_id;
-      Object.assign(body, clientAssertionParams(params.clientAssertion));
-    } else if (useBasic && params.clientSecret) {
-      // client_secret_basic (RFC 6749 §2.3.1): credentials go in the
-      // Authorization header, NOT the body. Providers like DATEV reject a
-      // body-supplied client_secret for confidential clients with 401, and
-      // Okta servers (Constant Contact) refuse a body client_id next to the
-      // header as "multiple client credentials". The client authenticates,
-      // so client_id is not needed in the body (RFC 6749 §4.1.3), and the
-      // MCP SDK leaves it out the same way.
-      delete body.client_id;
-      const basic = Buffer.from(
-        `${params.clientId}:${params.clientSecret}`,
-      ).toString('base64');
-      headers.Authorization = `Basic ${basic}`;
-    } else if (params.clientSecret && params.tokenAuthMethod !== 'none') {
-      // client_secret_post (default): credentials in the body. A public
-      // client ('none') sends its client_id only.
-      body.client_secret = params.clientSecret;
-    }
+    const auth = this.applyClientAuth(body, headers, params, {
+      keepClientId: false,
+      failurePrefix: 'Token exchange failed',
+    });
 
     this.logger.debug(
-      `Exchanging auth code at ${urlForLog(params.tokenUrl)} (auth=${privateKeyJwt ? 'private_key_jwt' : useBasic ? 'basic' : params.tokenAuthMethod === 'none' ? 'none' : 'post'})`,
+      `Exchanging auth code at ${urlForLog(params.tokenUrl)} (auth=${auth})`,
     );
 
     await assertSafeOutboundUrl(params.tokenUrl);
@@ -686,6 +693,177 @@ export class McpOAuthService {
       refreshToken: data.refresh_token,
       expiresIn: data.expires_in,
     };
+  }
+
+  /**
+   * Add the client authentication to a token or PAR request, in place, and
+   * return the method used (for the log line).
+   *
+   *  - private_key_jwt (RFC 7523 §2.2): a JWT signed with the client's own
+   *    key replaces the secret. The client id is the assertion's `sub`;
+   *    Revolut Business documents the exchange without a client_id field.
+   *  - client_secret_basic (RFC 6749 §2.3.1): credentials go in the
+   *    Authorization header, NOT the body. Providers like DATEV reject a
+   *    body-supplied client_secret for confidential clients with 401, and
+   *    Okta servers (Constant Contact) refuse a body client_id next to the
+   *    header as "multiple client credentials". The client authenticates,
+   *    so client_id is not needed in a token request body (RFC 6749 §4.1.3),
+   *    and the MCP SDK leaves it out the same way.
+   *  - client_secret_post (default): credentials in the body. A public
+   *    client ('none') sends its client_id only.
+   *
+   * `keepClientId` keeps `client_id` in the body whatever the method: a
+   * pushed authorization request carries the authorization request's own
+   * parameters, `client_id` among them (RFC 9126 §2.1).
+   */
+  private applyClientAuth(
+    body: Record<string, string>,
+    headers: Record<string, string>,
+    auth: ClientAuthParams,
+    opts: { keepClientId: boolean; failurePrefix: string },
+  ): 'private_key_jwt' | 'basic' | 'none' | 'post' {
+    const useBasic =
+      auth.tokenAuthMethod === 'basic' ||
+      auth.tokenAuthMethod === 'client_secret_basic';
+
+    if (isPrivateKeyJwt(auth.tokenAuthMethod)) {
+      if (!auth.clientAssertion) {
+        throw new Error(
+          `${opts.failurePrefix}: private_key_jwt is configured but no client assertion settings were found`,
+        );
+      }
+      if (!opts.keepClientId) delete body.client_id;
+      Object.assign(body, clientAssertionParams(auth.clientAssertion));
+      return 'private_key_jwt';
+    }
+    if (useBasic && auth.clientSecret) {
+      if (!opts.keepClientId) delete body.client_id;
+      const basic = Buffer.from(
+        `${auth.clientId}:${auth.clientSecret}`,
+      ).toString('base64');
+      headers.Authorization = `Basic ${basic}`;
+      return 'basic';
+    }
+    if (auth.clientSecret && auth.tokenAuthMethod !== 'none') {
+      body.client_secret = auth.clientSecret;
+      return 'post';
+    }
+    return auth.tokenAuthMethod === 'none' ? 'none' : 'post';
+  }
+
+  /**
+   * Send the authorization request to the provider's pushed authorization
+   * request endpoint (RFC 9126) and return the `request_uri` it issues.
+   *
+   * The parameters that would otherwise sit in the authorization URL go in a
+   * back-channel POST, authenticated like the code exchange; the browser is
+   * then sent to the authorization endpoint with `client_id` and
+   * `request_uri` only (see buildPushedAuthorizationUrl). Providers that
+   * require it (FAPI profiles, some healthcare and banking APIs) refuse a
+   * plain authorization URL.
+   */
+  async pushAuthorizationRequest(params: {
+    parUrl: string;
+    clientId: string;
+    clientSecret?: string;
+    tokenAuthMethod?: string;
+    clientAssertion?: ClientAssertionSettings;
+    redirectUri: string;
+    codeChallenge?: string;
+    state: string;
+    scope?: string;
+    /** RFC 8707 resource indicator (MCP servers). */
+    resource?: string;
+    /** Sent as User-Agent, like the code exchange. */
+    userAgent?: string;
+  }): Promise<{ requestUri: string; expiresIn?: number }> {
+    const body: Record<string, string> = {
+      response_type: 'code',
+      client_id: params.clientId,
+      redirect_uri: params.redirectUri,
+      state: params.state,
+    };
+    if (params.codeChallenge) {
+      body.code_challenge = params.codeChallenge;
+      body.code_challenge_method = 'S256';
+    }
+    if (params.scope) body.scope = params.scope;
+    if (params.resource) body.resource = params.resource;
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+    };
+    if (params.userAgent) headers['User-Agent'] = params.userAgent;
+
+    const auth = this.applyClientAuth(body, headers, params, {
+      keepClientId: true,
+      failurePrefix: 'Pushed authorization request failed',
+    });
+
+    this.logger.debug(
+      `Pushing authorization request to ${urlForLog(params.parUrl)} (auth=${auth})`,
+    );
+
+    await assertSafeOutboundUrl(params.parUrl);
+    let response;
+    try {
+      response = await axios.post(
+        params.parUrl,
+        new URLSearchParams(body).toString(),
+        {
+          headers,
+          timeout: 10000,
+          ...outboundAxiosOptions({ credentialsInBody: true }),
+        },
+      );
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (typeof status === 'number') {
+        const reason = providerReason(err?.response?.data);
+        throw new PushedAuthorizationError(
+          `Pushed authorization request failed: HTTP ${status}${reason.length ? `: ${reason.join(': ')}` : ''}`,
+          status,
+        );
+      }
+      throw err;
+    }
+
+    const data = response.data;
+    const requestUri = data && typeof data === 'object' ? data.request_uri : undefined;
+    if (typeof requestUri !== 'string' || requestUri.trim() === '') {
+      const reason = providerReason(data);
+      throw new PushedAuthorizationError(
+        `Pushed authorization request failed: the answer carries no request_uri${reason.length ? ` (${reason.join(': ')})` : ''}`,
+        response.status ?? 0,
+      );
+    }
+    const expiresIn = Number(data.expires_in);
+    return {
+      requestUri,
+      ...(Number.isFinite(expiresIn) && expiresIn > 0 ? { expiresIn } : {}),
+    };
+  }
+
+  /**
+   * The authorization URL after a pushed authorization request: `client_id`
+   * and the issued `request_uri` only (RFC 9126 §4). Every other parameter
+   * was sent in the push.
+   */
+  buildPushedAuthorizationUrl(params: {
+    authorizationEndpoint: string;
+    clientId: string;
+    requestUri: string;
+  }): string {
+    const url = new URL(params.authorizationEndpoint);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      throw new Error(
+        `The authorization endpoint ${url.protocol}// is not a web address`,
+      );
+    }
+    url.searchParams.set('client_id', params.clientId);
+    url.searchParams.set('request_uri', params.requestUri);
+    return url.toString();
   }
 
   // --- PKCE Helpers ---

@@ -284,8 +284,9 @@ export class RestEngine {
       timeoutMs?: unknown;
       maxResponseBytes?: unknown;
       // The API answers with a link to the data (Amazon report documents):
-      // fetch it on the server, decompress and page it. See
-      // download-follow.util.ts.
+      // fetch it on the server, decompress and page it. Or, with
+      // `source: "body"`, the answer is the file (eBay ad reports): decompress
+      // and page that. See download-follow.util.ts.
       download?: unknown;
       // JSON body fields, by path (`infoList[].goodsId`), whose digit-string
       // values go out as number literals with exactly those digits: for an
@@ -532,6 +533,12 @@ export class RestEngine {
                 : '') +
               (settings.length
                 ? ` The connector setting${settings.length > 1 ? 's' : ''} ${settings.map((s) => `\`${s}\``).join(', ')} ${settings.length > 1 ? 'have' : 'has'} no value: fill ${settings.length > 1 ? 'them' : 'it'} in on the connector page.`
+                : '') +
+              // A markup body sent without the XML encoding is parsed as
+              // JSON and fails on its first character. Only the shape of the
+              // template is checked; nothing from it is repeated.
+              (template.trimStart().startsWith('<')
+                ? ' The body template looks like XML: set the tool\'s bodyEncoding to "xml" to send it as XML.'
                 : '');
             throw new Error(
               `bodyTemplate produced invalid JSON after interpolation (${jsonParseErrorKind(e)}).${hint}`,
@@ -969,7 +976,13 @@ export class RestEngine {
         const hint = await this.bearerTokens.onRejected(config.authConfig, config.connectorId, error);
         if (hint) (error as AxiosError & { hint?: string }).hint = hint;
       }
-      throw restateProxyError(withLoginHeaderCollisionHint(error, loginHeaderCollision));
+      throw restateProxyError(
+        withNoRefreshTokenHint(
+          withLoginHeaderCollisionHint(error, loginHeaderCollision),
+          config.authType,
+          config.authConfig as Record<string, unknown> | undefined,
+        ),
+      );
     }
   }
 
@@ -2954,6 +2967,31 @@ export function withLoginHeaderCollisionHint(error: unknown, collision: string |
   const note =
     `The connector sets a "${collision}" header, and the Login → Token header (authConfig.headerName, default Authorization) replaces it on every call. ` +
     'If the API needs that header as well, send the token in another header (headerName / headerTemplate), or move the value to the headers for the login request when only the login needs it.';
+  e.hint = typeof e.hint === 'string' && e.hint ? `${e.hint} ${note}` : note;
+  return error;
+}
+
+/**
+ * Add a hint to a 401 of an OAuth 2 connector that was authorized in the
+ * browser (authorization code) but holds no refresh token: the provider did
+ * not issue one, so the access token cannot be renewed and the call fails as
+ * soon as it expires, with only the provider's bare "token expired". Many
+ * providers issue a refresh token only for a scope such as `offline_access`.
+ */
+export function withNoRefreshTokenHint(
+  error: unknown,
+  authType: string | undefined,
+  authConfig: Record<string, unknown> | undefined,
+): unknown {
+  if (authType !== 'OAUTH2' || !authConfig || !error || typeof error !== 'object') return error;
+  if (!authConfig.authorizationUrl || !authConfig.tokenUrl || canRenewToken(authConfig)) return error;
+  const e = error as { response?: { status?: unknown }; hint?: unknown };
+  const status = error instanceof ResponseBodyError ? error.status : e.response?.status;
+  if (status !== 401) return error;
+  const note =
+    'The provider issued no refresh token when this connector was authorized, so its access token cannot be renewed ' +
+    'and calls fail once it expires. Authorize the connector again (Authorize with Provider on its page in AnythingMCP). ' +
+    "To stay signed in, add the scope the provider needs for refresh tokens (often offline_access) to the connector's scopes before authorizing.";
   e.hint = typeof e.hint === 'string' && e.hint ? `${e.hint} ${note}` : note;
   return error;
 }

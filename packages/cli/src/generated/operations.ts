@@ -552,7 +552,7 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "action": "importTools",
     "method": "POST",
     "path": "/api/connectors/:id/import",
-    "summary": "Import tools from any source: OpenAPI, Postman, cURL, HAR, WSDL, GraphQL",
+    "summary": "Import tools from any source: OpenAPI, Postman, cURL, HAR, WSDL, GraphQL, gRPC",
     "admin": false,
     "pathParams": [
       "id"
@@ -2516,6 +2516,18 @@ export const OPERATIONS: readonly ApiOperation[] = [
       "id"
     ],
     "hasBody": false
+  },
+  {
+    "resource": "users",
+    "action": "updateMember",
+    "method": "PATCH",
+    "path": "/api/users/:id",
+    "summary": "Change a member's name or admin-only description (ADMIN only)",
+    "admin": true,
+    "pathParams": [
+      "id"
+    ],
+    "hasBody": true
   },
   {
     "resource": "users",

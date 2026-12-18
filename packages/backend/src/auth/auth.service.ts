@@ -41,8 +41,34 @@ export function isDashboardToken(payload: Record<string, unknown> | null | undef
  * profile tokens (`type: 'user'`) are signed with the same secret and are not
  * accepted as a bearer token on /mcp.
  */
-export function isMcpAccessToken(payload: Record<string, unknown> | null | undefined): boolean {
-  return !!payload && payload.type === 'access' && payload.tokenUse === undefined;
+export function isMcpAccessToken(
+  payload: Record<string, unknown> | null | undefined,
+  serverUrl: string = mcpOAuthServerUrl(),
+): boolean {
+  return (
+    !!payload &&
+    payload.type === 'access' &&
+    payload.tokenUse === undefined &&
+    // Issued by THIS instance's authorization server, for THIS instance's MCP
+    // resource. The signature alone does not say so: two instances that share
+    // a JWT_SECRET (a dedicated instance set up from a copy, say) would accept
+    // each other's tokens. Same check as the authorization server applies to
+    // its refresh tokens (issuer = serverUrl, audience = serverUrl + '/mcp').
+    payload.iss === serverUrl &&
+    audienceIncludes(payload.aud, `${serverUrl}/mcp`)
+  );
+}
+
+/**
+ * The URL the MCP authorization server is configured with in app.module.ts
+ * (`serverUrl`, also its token issuer; the resource is `${serverUrl}/mcp`).
+ */
+export function mcpOAuthServerUrl(): string {
+  return process.env.SERVER_URL || 'http://localhost:4000';
+}
+
+function audienceIncludes(aud: unknown, expected: string): boolean {
+  return Array.isArray(aud) ? aud.includes(expected) : aud === expected;
 }
 
 /**

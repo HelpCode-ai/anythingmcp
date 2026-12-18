@@ -629,6 +629,64 @@ test('envVarMeta options are a list of 2 to 20 unique value and label pairs', ()
   }
 });
 
+test('an envVarMeta default belongs to an optional, non-secret variable and passes its own checks', () => {
+  const rest = { type: 'REST', authType: 'API_KEY', baseUrl: 'https://{{GOOD_HOST}}/api' };
+  const check = (meta, extra = {}) => validateAdapter(adapter({
+    optionalEnvVars: ['GOOD_HOST'], connector: rest, envVarMeta: { GOOD_HOST: meta }, ...extra,
+  }), 'good.json', 'de').errors;
+  const paths = (meta, extra) => check(meta, extra).map((e) => `${e.rule} ${e.path}`);
+  const host = '^[a-z0-9-]+(\\.[a-z0-9-]+)+$';
+
+  assert.deepEqual(check({ kind: 'address', pattern: host, default: 'login.example.test' }), []);
+  const choices = [{ value: 'eu.example.test', label: 'Europe' }, { value: 'us.example.test', label: 'United States' }];
+  assert.deepEqual(check({ options: choices, default: 'eu.example.test' }), []);
+
+  for (const value of ['', '   ', 7, null, ['login.example.test']]) {
+    assert.deepEqual(paths({ default: value }), [
+      // Without a usable default the variable still leaves a hole in the address.
+      'optional-env-address optionalEnvVars[0]',
+      'env-meta-default envVarMeta.GOOD_HOST.default',
+    ]);
+  }
+  assert.deepEqual(paths({ default: ' login.example.test' }), ['env-meta-default envVarMeta.GOOD_HOST.default']);
+  assert.deepEqual(paths({ default: '{{OTHER_HOST}}' }), ['env-meta-default envVarMeta.GOOD_HOST.default']);
+  assert.deepEqual(paths({ pattern: host, default: 'https://login.example.test' }), ['env-meta-default envVarMeta.GOOD_HOST.default']);
+  assert.deepEqual(paths({ options: choices, default: 'asia.example.test' }), ['env-meta-default envVarMeta.GOOD_HOST.default']);
+  // A broken pattern is reported once, by its own rule.
+  assert.deepEqual(paths({ pattern: '(', default: 'login.example.test' }), ['env-meta-pattern envVarMeta.GOOD_HOST.pattern']);
+
+  // A key is typed by its owner: never shipped in the catalog.
+  for (const meta of [{ secret: true }, { kind: 'credential' }]) {
+    const secret = check({ ...meta, default: 'login.example.test' });
+    assert.deepEqual(secret.map((e) => `${e.rule} ${e.path}`), ['env-meta-default envVarMeta.GOOD_HOST.default']);
+    assert.match(secret[0].message, /secret or credential/);
+  }
+  // A required variable is always typed.
+  const required = check({ default: 'login.example.test' }, { optionalEnvVars: undefined, requiredEnvVars: ['GOOD_KEY', 'GOOD_HOST'] });
+  assert.deepEqual(required.map((e) => `${e.rule} ${e.path}`), ['env-meta-default envVarMeta.GOOD_HOST.default']);
+  assert.match(required[0].message, /not an optional variable/);
+
+  for (const e of [...required, ...check({ default: '' })]) {
+    assert.ok(e.fix && e.fix.length > 20, 'every default error says how to fix it');
+    assert.equal(e.docs, 'adapter-fields');
+  }
+});
+
+test('an optional variable inside connector.baseUrl needs a default', () => {
+  const check = (connector, meta) => validateAdapter(adapter({
+    optionalEnvVars: ['GOOD_HOST'], connector, ...(meta ? { envVarMeta: { GOOD_HOST: meta } } : {}),
+  }), 'good.json', 'de').errors.map((e) => `${e.rule} ${e.path}`);
+  const rest = (baseUrl) => ({ type: 'REST', authType: 'API_KEY', baseUrl });
+
+  assert.deepEqual(check(rest('https://{{GOOD_HOST}}/api')), ['optional-env-address optionalEnvVars[0]']);
+  assert.deepEqual(check(rest('{{ GOOD_HOST }}/api'), { label: 'Host' }), ['optional-env-address optionalEnvVars[0]']);
+  assert.deepEqual(check(rest('https://{{GOOD_HOST}}/api'), { default: 'login.example.test' }), []);
+  // Used elsewhere (a header), empty is its meaning: no default needed.
+  assert.deepEqual(check({ ...rest('https://api.example.test'), headers: { 'X-Host': '{{GOOD_HOST}}' } }), []);
+  // A connection string is put together by its own engine.
+  assert.deepEqual(check({ type: 'DATABASE', authType: 'CONNECTION_STRING', baseUrl: 'postgres://db.example.test/{{GOOD_HOST}}' }), []);
+});
+
 test('connector.config.errorWhen rules are checked', () => {
   const good = validateAdapter(adapter({
     connector: { type: 'REST', authType: 'API_KEY', config: { errorWhen: [

@@ -406,6 +406,18 @@ drain() {
   done
 }
 
+# Every cron unit here is Type=oneshot, and a oneshot unit that is still
+# running is "activating", not "active": `systemctl is-active` exits 3 for
+# it. The check used is-active, so it never waited, and the release of
+# 2026-12-10 09:38 UTC cut a 20-minute onboarding-cron run in the middle
+# (its curl got a 502). Read the state instead.
+cron_running() {
+  case "$(systemctl show -p ActiveState --value "$1" 2>/dev/null)" in
+    active|activating|deactivating|reloading) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # A cron run in progress holds one long request on a backend; stopping the
 # old colour under it cuts the run halfway. Wait for it, up to
 # CRON_WAIT_TIMEOUT. Hosts without systemd (and the test stack) skip this.
@@ -414,7 +426,7 @@ wait_for_crons() {
   local u deadline=$((SECONDS + CRON_WAIT_TIMEOUT)) said
   for u in $CRON_UNITS; do
     said=0
-    while systemctl is-active --quiet "$u" 2>/dev/null; do
+    while cron_running "$u"; do
       if [ "$SECONDS" -ge "$deadline" ]; then
         echo "::warning::$u still running after ${CRON_WAIT_TIMEOUT}s; stopping the old colour anyway"
         return 0

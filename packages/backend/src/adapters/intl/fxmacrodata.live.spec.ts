@@ -61,8 +61,21 @@ const a = adapter as unknown as {
 };
 
 const CURRENCIES = [
-  'aud', 'brl', 'cad', 'chf', 'cnh', 'cny', 'dkk', 'eur', 'gbp', 'huf', 'ils',
-  'jpy', 'krw', 'myr', 'ngn', 'nok', 'nzd', 'pen', 'sek', 'thb', 'twd', 'usd',
+  'aed', 'all', 'amd', 'ars', 'aud', 'bdt', 'bhd', 'bob', 'brl', 'cad', 'chf',
+  'clp', 'cnh', 'cny', 'cop', 'czk', 'dkk', 'dzd', 'egp', 'eur', 'gbp', 'gel',
+  'ghs', 'hkd', 'huf', 'idr', 'ils', 'inr', 'isk', 'jod', 'jpy', 'kes', 'krw',
+  'kzt', 'mad', 'mdl', 'mxn', 'myr', 'ngn', 'nok', 'nzd', 'pen', 'php', 'pkr',
+  'pln', 'qar', 'ron', 'rsd', 'sar', 'sek', 'sgd', 'thb', 'try', 'ttd', 'twd',
+  'tzs', 'uah', 'usd', 'uyu', 'vnd', 'zar', 'zmw',
+];
+
+// The release calendar covers a subset of the catalogue currencies.
+const CALENDAR_CURRENCIES = [
+  'all', 'amd', 'ars', 'aud', 'brl', 'cad', 'chf', 'clp', 'cnh', 'cny',
+  'cop', 'czk', 'dkk', 'egp', 'eur', 'gbp', 'gel', 'ghs', 'hkd',
+  'huf', 'ils', 'inr', 'isk', 'jpy', 'krw', 'kzt', 'mxn', 'myr', 'ngn', 'nok',
+  'nzd', 'pen', 'php', 'pln', 'rsd', 'sar', 'sek', 'sgd', 'thb', 'try', 'ttd',
+  'twd', 'uah', 'usd', 'uyu', 'zar', 'zmw',
 ];
 
 const tool = (name: string) => {
@@ -189,7 +202,9 @@ describe('fxmacrodata adapter - static spec conformance', () => {
     for (const t of a.tools) {
       const properties = t.parameters.properties;
       for (const [key, property] of Object.entries(properties)) {
-        if (['currency', 'base', 'quote'].includes(key)) expect(property.enum).toEqual(CURRENCIES);
+        if (['currency', 'base', 'quote'].includes(key)) {
+          expect(property.enum).toEqual(t.name === 'fxmacrodata_release_calendar' ? CALENDAR_CURRENCIES : CURRENCIES);
+        }
         if (key.endsWith('_date')) expect(property.pattern).toBe('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
         if (key === 'limit') expect([property.minimum, property.maximum]).toEqual([1, 100]);
       }

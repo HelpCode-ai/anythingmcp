@@ -1,4 +1,4 @@
-import { describeAdapterEnvVars, describeEnvVarOptions, EnvVarDescriptor } from './env-var-meta';
+import { describeAdapterEnvVars, describeEnvVarOptions, EnvVarDescriptor, withEnvVarDefaults } from './env-var-meta';
 import { addressFix, describeAddressFix, withMissingScheme } from './address-fix';
 import { normalizeWooCommerceUrl } from './woocommerce-setup';
 
@@ -42,6 +42,16 @@ const PLACEHOLDER_HOSTS = new Set([
 /** `your-host`, `yourdomain`, `your_company`: a label written for the reader to replace. */
 const YOUR_LABEL =
   /^your[-_]?(?:host(?:name)?|domain|server|company|store|shop|instance|tenant|subdomain|site|org(?:anization)?|account|portal|url|ip)s?$/i;
+
+/**
+ * Real domains whose labels look like a placeholder: Hetzner runs its mail
+ * and web hosting on your-server.de (mail.your-server.de, wwwNNN.your-server.de).
+ */
+const REAL_YOUR_DOMAINS = ['your-server.de'];
+
+function isRealYourDomain(host: string): boolean {
+  return REAL_YOUR_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+}
 
 /** Whole values that are a note, not a value. */
 const PLACEHOLDER_VALUE =
@@ -88,7 +98,7 @@ export function placeholderReason(value: string, field: 'address' | 'credential'
   if (PLACEHOLDER_HOSTS.has(host)) {
     return `points at ${host}, the example from the instructions, not the real address`;
   }
-  if (host.split('.').some((label) => YOUR_LABEL.test(label))) {
+  if (!isRealYourDomain(host) && host.split('.').some((label) => YOUR_LABEL.test(label))) {
     return `points at ${host}, the example from the instructions, not the real address`;
   }
   return undefined;
@@ -162,6 +172,13 @@ const NORMALISERS: Record<string, Record<string, (value: string) => string>> = {
   shopify: {
     SHOPIFY_STORE: normalizeShopifyStore,
   },
+  // The host of a white-label HERO instance, pasted as the login page or the
+  // whole API address (`https://login.sonepar-hero.de/api/external/v7/graphql`),
+  // cut back to the host the API address is built from. https and the API
+  // path come from the adapter, never from the value.
+  'hero-software': {
+    HERO_API_HOST: (v) => hostOf(v) ?? v,
+  },
 };
 
 /**
@@ -192,8 +209,11 @@ function isPlainAddress(d: Pick<EnvVarDescriptor, 'name' | 'kind' | 'secret'>): 
  * These values with the adapter's clean-ups applied (NORMALISERS) and, when
  * given the adapter rather than its slug, `https://` put in front of an
  * address typed without it where the field's pattern wants one
- * (`acme.odoo.com`, address-fix.ts). Values of other variables, and of
- * adapters without clean-ups, come back unchanged.
+ * (`acme.odoo.com`, address-fix.ts), and an optional variable sent empty set
+ * to its default (`envVarMeta.<VAR>.default`), so what is stored and shown
+ * in the editor is what is used. A variable that was not sent is left out.
+ * Values of other variables, and of adapters without clean-ups, come back
+ * unchanged.
  */
 export function normalizeAdapterEnvValues<T extends Record<string, unknown>>(
   adapter: string | CheckedAdapter | undefined,
@@ -211,6 +231,7 @@ export function normalizeAdapterEnvValues<T extends Record<string, unknown>>(
     ) as T;
   }
   if (adapter && typeof adapter !== 'string') {
+    out = withEnvVarDefaults(adapter, out);
     for (const d of describeAdapterEnvVars(adapter)) {
       const value = out[d.name];
       if (typeof value !== 'string' || !value || !isPlainAddress(d)) continue;

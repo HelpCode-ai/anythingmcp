@@ -1254,6 +1254,29 @@
     "assigning": "Wird zugewiesen...",
     "assign": "MCP-Server zuweisen"
   },
+  "grpc": {
+    "endpoint": "gRPC-Server-URL (nur HTTPS, ohne Pfad)",
+    "source": "gRPC-Methoden importieren",
+    "reflection": "Server-Reflection",
+    "file": ".proto-Datei hochladen",
+    "later": "Später importieren",
+    "chooseFile": ".proto-Datei auswählen (bis zu 1 MiB)",
+    "fileError": "Wählen Sie eine nicht leere .proto-Datei mit höchstens 1 MiB aus.",
+    "unary": "Jeder unäre RPC wird zu einem Tool. Streaming-Methoden werden übersprungen.",
+    "tls": "TLS-Zertifikate (PEM)",
+    "tlsHint": "Fügen Sie bei einer privaten Zertifizierungsstelle deren Zertifikat ein. Geben Sie für gegenseitige TLS-Authentifizierung auch das Client-Zertifikat und den privaten Schlüssel an.",
+    "replace": "Lassen Sie alle Felder leer, um die gespeicherten Zertifikate zu behalten. Geben Sie zum Ersetzen den vollständigen Satz ein.",
+    "remove": "Gespeicherte Zertifikate und privaten Schlüssel entfernen",
+    "ca": "CA-Zertifikat",
+    "cert": "Client-Zertifikat",
+    "key": "Privater Schlüssel des Clients",
+    "pairError": "Geben Sie das Client-Zertifikat und den privaten Schlüssel zusammen an.",
+    "metadata": "gRPC-Metadaten",
+    "metadataHint": "Text-Header werden bei jedem Aufruf mitgesendet. Verwenden Sie für vertrauliche Werte Variablen wie {variable}.",
+    "overrideHint": "Diese Header überschreiben die Konnektor-Metadaten für diese Methode. Verwenden Sie für vertrauliche Werte {variable}.",
+    "requestSchema": "Anfrageschema",
+    "schema": "Importieren Sie die Dienstdefinition erneut, um den RPC oder seine Anfragefelder zu ändern."
+  },
   "connectorNew": {
     "back": "Connectors",
     "title": "Neuer Connector",
@@ -1275,6 +1298,10 @@
       "GRAPHQL": {
         "name": "GraphQL",
         "description": "Verbindung zu GraphQL-APIs mit Schema-Introspection."
+      },
+      "GRPC": {
+        "name": "gRPC",
+        "description": "Importieren Sie unäre RPCs aus einer .proto-Datei oder per Server-Reflection über TLS."
       },
       "ODATA": {
         "name": "OData",
@@ -1558,6 +1585,8 @@
       "basicHint": "Wechseln Sie zu HTTP Basic, wenn der Token-Austausch mit 401 fehlschlägt – Datto RMM und DATEV verlangen das. Gilt auch für Erneuerungen. Autorisieren Sie nach der Änderung erneut.",
       "pkce": "PKCE bei der Autorisierung verwenden",
       "pkceHint": "Standardmäßig an. Schalten Sie es nur aus, wenn der Anbieter PKCE ablehnt: Der Standard-Web-Flow von LinkedIn antwortet darauf mit 401 invalid_client. Autorisieren Sie nach der Änderung erneut.",
+      "parUrl": "URL für Pushed Authorization Requests (optional)",
+      "parUrlHint": "Nur für Anbieter, die PAR (RFC 9126) verlangen, etwa FAPI-basierte Gesundheits- oder Banking-APIs. Wenn gesetzt, wird die Autorisierungsanfrage zuerst dorthin gesendet und der Browser erhält nur eine request_uri. Für alle anderen leer lassen.",
       "keepNote": "Lassen Sie Client-ID / Client-Secret leer, um die gespeicherten Werte zu behalten. Die Endpunkte werden wie konfiguriert angezeigt und lassen sich hier korrigieren – nützlich, wenn ein Connector nach dem Anlegen auf OAuth2 umgestellt wurde und noch keine hat."
     },
     "oauth1": {
@@ -2462,6 +2491,12 @@
       "memory": "Gedächtnis:",
       "eraseMemory": "Persönliches Gedächtnis löschen"
     },
+    "search": {
+      "placeholder": "Nach Name, E-Mail oder Beschreibung suchen",
+      "label": "Benutzer suchen",
+      "count": "{shown} von {total} Benutzern",
+      "noMatch": "Kein Benutzer passt zu \"{query}\"."
+    },
     "loading": "Wird geladen...",
     "table": {
       "selectAll": "Alle Benutzer auswählen",
@@ -2494,9 +2529,26 @@
       "expired": "Abgelaufen",
       "default": "Standard",
       "expires": "Läuft ab: {date}",
-      "revoke": "Widerrufen"
+      "revoke": "Widerrufen",
+      "edit": "Bearbeiten",
+      "editMember": "Name und Beschreibung von {email} bearbeiten"
     },
-    "footer": "Insgesamt {users, plural, one {# Benutzer} other {# Benutzer}}{invites, plural, =0 {} one {, # offene Einladung} other {, # offene Einladungen}}. Der erste registrierte Benutzer wird automatisch ADMIN."
+    "footer": "Insgesamt {users, plural, one {# Benutzer} other {# Benutzer}}{invites, plural, =0 {} one {, # offene Einladung} other {, # offene Einladungen}}. Der erste registrierte Benutzer wird automatisch ADMIN.",
+    "memberUpdated": "Die Angaben zu {email} wurden gespeichert.",
+    "editDialog": {
+      "title": "Mitglied bearbeiten",
+      "name": "Name",
+      "description": "Beschreibung",
+      "descriptionPlaceholder": "Rolle, Abteilung, betreute Firma …",
+      "descriptionHint": "Nur Administratoren dieses Workspaces sehen diese Notiz.",
+      "nameRequired": "Der Name darf nicht leer sein.",
+      "nameShared": "Diese Person gehört auch zu anderen Workspaces, in denen derselbe Name angezeigt wird. Sie kann ihren Namen selbst in den Einstellungen ändern. Die Beschreibung lässt sich trotzdem speichern: Lassen Sie den Namen unverändert.",
+      "nameScim": "Dieser Name kommt von Ihrem Identity Provider. Ändern Sie ihn dort; er wird bei der nächsten Synchronisierung übernommen.",
+      "failed": "Speichern fehlgeschlagen.",
+      "cancel": "Abbrechen",
+      "saving": "Wird gespeichert…",
+      "save": "Speichern"
+    }
   },
   "settingsRoles": {
     "error": "Fehler: {message}",
@@ -2536,6 +2588,7 @@
       "title": "Tools auswählen, auf die diese Rolle zugreifen kann",
       "body": "Nur die markierten Tools stehen Benutzern mit dieser Rolle zur Verfügung. Ist kein Tool ausgewählt, hat die Rolle keinen Zugriff auf MCP-Tools.",
       "noTools": "Keine Tools verfügbar. Legen Sie zuerst Connectors und Tools an.",
+      "loadFailed": "Die Liste der Tools konnte nicht geladen werden, daher lassen sich die Tools hier gerade nicht ändern. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
       "selectAll": "Alle auswählen ({count})",
       "deselectAll": "Auswahl aufheben",
       "selected": "{selected}/{total} ausgewählt",

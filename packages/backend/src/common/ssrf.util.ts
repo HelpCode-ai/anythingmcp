@@ -294,10 +294,11 @@ export async function assertSafeOutboundHost(
 export async function resolveSafeOutboundHost(
   hostname: string,
   env: NodeJS.ProcessEnv = process.env,
+  opts: VetHostOptions = {},
 ): Promise<LookupAddress[] | null> {
   const policy = readPolicy(env);
   if (!policy.enabled) return null;
-  return vetHost(hostname, policy);
+  return vetHost(hostname, policy, opts);
 }
 
 /**

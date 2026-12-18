@@ -12,7 +12,7 @@
   "category": "e-commerce",
   "icon": "lightspeed-retail",
   "docsUrl": "https://x-series-api.lightspeedhq.com/docs/introduction",
-  "instructions": "## Lightspeed Retail (X-Series)\nThis connector uses the **Lightspeed Retail (X-Series) API** (formerly Vend), date version `2026-10`, of one store: `https://<domain_prefix>.retail.lightspeed.app/api/2026-10`. It reads outlets, registers, payment types, taxes, staff and shifts; the catalog (products and product families, categories, brands, tags, suppliers, price books, promotions); stock levels, stock adjustments, consignments and purchase orders; sales; customers, customer groups, store credit and gift cards. It can create and update products, customers, suppliers, consignments and stock adjustments and record sales. It does not cover Lightspeed Retail R-Series or Lightspeed Restaurant, which have other APIs.\n\n**Setup (2 minutes)**\n1. Personal tokens need the Plus plan or above. As an admin open the Retail POS back office, **Setup**, **Personal tokens**, click **Add personal token**, give it a name (and, if you like, an expiry date), generate it and copy the token.\n2. Paste it into `LIGHTSPEED_PERSONAL_TOKEN`. It is sent as `Authorization: Bearer <token>` and acts as the user who created it.\n3. Set `LIGHTSPEED_DOMAIN_PREFIX` to the first part of your store address: for `https://mystore.retail.lightspeed.app` it is `mystore`.\n4. Run `lightspeed_retail_get_retailer` to check the setup.\n\n**Workflow**\n- Store setup: `lightspeed_retail_get_retailer`, `lightspeed_retail_get_current_user`, `lightspeed_retail_list_outlets`, `lightspeed_retail_get_outlet`, `lightspeed_retail_list_registers`, `lightspeed_retail_get_register`, `lightspeed_retail_get_register_payments_summary` (till totals of the open shift), `lightspeed_retail_list_payment_types`, `lightspeed_retail_list_taxes`, `lightspeed_retail_get_tax`, `lightspeed_retail_list_users`, `lightspeed_retail_get_user`, `lightspeed_retail_list_shifts`.\n- Sales: for a period, a register, a customer or an invoice number use `lightspeed_retail_search` with `type: sales` and `date_from`/`date_to` (the plain list ignores dates). `lightspeed_retail_list_sales` walks all sales by version (for syncing), `lightspeed_retail_get_sale` reads one. `lightspeed_retail_create_sale` records a sale, `lightspeed_retail_update_sale` changes or completes a parked one, `lightspeed_retail_return_sale` starts a return.\n- Catalog: `lightspeed_retail_list_products` (or `sku` for one product), `lightspeed_retail_get_product`, `lightspeed_retail_get_product_family`, `lightspeed_retail_get_product_family_of_product`. Since 2026-10 a product family holds the shared data (name, brand, category, tags) and each product the per-variant data (codes, prices, suppliers): create with `lightspeed_retail_create_product_family`, add variants with `lightspeed_retail_add_products_to_family`, change shared data with `lightspeed_retail_update_product_family` and per-product data with `lightspeed_retail_update_product`; `lightspeed_retail_delete_product` removes one product. Reference data: `lightspeed_retail_list_product_categories`, `lightspeed_retail_list_product_types`, `lightspeed_retail_list_brands`, `lightspeed_retail_list_tags`, `lightspeed_retail_list_suppliers`, `lightspeed_retail_get_supplier`, `lightspeed_retail_create_supplier`, `lightspeed_retail_list_price_books`, `lightspeed_retail_list_promotions`, `lightspeed_retail_get_promotion`.\n- Stock: `lightspeed_retail_list_inventory_levels` (per outlet, filter and sort; `to_be_procured_only` for reorder lists), `lightspeed_retail_get_product_inventory_levels`, `lightspeed_retail_list_inventory_records`, `lightspeed_retail_list_stock_adjustments`, `lightspeed_retail_create_stock_adjustments`. Orders, transfers and stocktakes: `lightspeed_retail_list_consignments`, `lightspeed_retail_get_consignment`, `lightspeed_retail_list_consignment_products`, `lightspeed_retail_create_consignment`, `lightspeed_retail_list_purchase_orders`, `lightspeed_retail_get_purchase_order`.\n- Customers: find one with `lightspeed_retail_search` (`type: customers`, `email` or names), then `lightspeed_retail_get_customer`; `lightspeed_retail_list_customers`, `lightspeed_retail_create_customer`, `lightspeed_retail_update_customer`, `lightspeed_retail_delete_customer`, `lightspeed_retail_list_customer_groups`, `lightspeed_retail_get_customer_store_credit`. Gift cards: `lightspeed_retail_list_gift_cards`, `lightspeed_retail_get_gift_card`.\n\n**Switched off at install**: `lightspeed_retail_return_sale`, `lightspeed_retail_delete_product` and `lightspeed_retail_delete_customer`; they cannot be undone, so an admin switches them on when the team needs them.\n\n**Before writing**: sales, returns and stock adjustments change stock and the reports at once; show the user the lines and totals and wait for a yes. `lightspeed_retail_update_sale` replaces the whole sale.\n\n**Reading the answers**: answers wrap records in `data`. Ids are UUIDs. Money is a decimal number in the store currency. A sale has `totals` (`price` excluding tax, `tax`, `price_incl_tax`); on each line `pricing.price` is the unit price excluding tax, `pricing.total` the line total after discount, `pricing.cost_total` the cost, and `tax.amount` and `tax.total` the unit and line tax. Tax rates are fractions (0.2 = 20%). Times are UTC (ISO 8601); `date_from`/`date_to` take UTC, `time_from`/`time_to` local time with `timezone`. A sale `state` is closed, parked, pending (on account or layby) or voided.\n\n**Paging**: most lists page by version: the answer has `version: {min, max}`; pass `max` as `after` for the next page and stop when `data` is empty. `lightspeed_retail_search` and `lightspeed_retail_list_inventory_levels` page with `offset`; gift cards with `before`.\n\n**Limits and errors**: about 300 requests per 5 minutes per register plus 50 (429 with `Retry-After`). 401 means a wrong or expired token or a wrong domain prefix, 403 a user without the right (personal tokens act as their user), 404 a wrong id, 422 a validation error with the field named.",
+  "instructions": "## Lightspeed Retail (X-Series)\nThis connector uses the **Lightspeed Retail (X-Series) API** (formerly Vend), date version `2026-10`, of one store: `https://<domain_prefix>.retail.lightspeed.app/api/2026-10`. It reads outlets, registers, payment types, taxes, staff and shifts; the catalog (products and product families, categories, brands, tags, suppliers, price books, promotions); stock levels, stock adjustments, consignments and purchase orders; sales; customers, customer groups, store credit and gift cards. It can create and update products, customers, suppliers, consignments and stock adjustments and record sales. It does not cover Lightspeed Retail R-Series or Lightspeed Restaurant, which have other APIs.\n\n**Setup (2 minutes)**\n1. Personal tokens need the Plus plan or above. As an admin open the Retail POS back office, **Setup**, **Personal tokens**, click **Add personal token**, give it a name (and, if you like, an expiry date), generate it and copy the token.\n2. Paste it into `LIGHTSPEED_PERSONAL_TOKEN`. It is sent as `Authorization: Bearer <token>` and acts as the user who created it.\n3. Set `LIGHTSPEED_DOMAIN_PREFIX` to the first part of your store address: for `https://mystore.retail.lightspeed.app` it is `mystore`.\n4. Run `lightspeed_retail_get_retailer` to check the setup.\n\n**Workflow**\n- Store setup: `lightspeed_retail_get_retailer`, `lightspeed_retail_get_current_user`, `lightspeed_retail_list_outlets`, `lightspeed_retail_get_outlet`, `lightspeed_retail_list_registers`, `lightspeed_retail_get_register`, `lightspeed_retail_get_register_payments_summary` (till totals of the open shift), `lightspeed_retail_list_payment_types`, `lightspeed_retail_list_taxes`, `lightspeed_retail_get_tax`, `lightspeed_retail_list_users`, `lightspeed_retail_get_user`, `lightspeed_retail_list_shifts`.\n- Sales: for a period, a register, a customer or an invoice number use `lightspeed_retail_search` with `type: sales` and `date_from`/`date_to` (the plain list ignores dates). `lightspeed_retail_list_sales` walks all sales by version (for syncing), `lightspeed_retail_get_sale` reads one. `lightspeed_retail_create_sale` records a sale, `lightspeed_retail_update_sale` changes or completes a parked one, `lightspeed_retail_return_sale` starts a return.\n- Catalog: `lightspeed_retail_list_products` (or `sku` for one product), `lightspeed_retail_get_product`, `lightspeed_retail_get_product_family`, `lightspeed_retail_get_product_family_of_product`. Since 2026-10 a product family holds the shared data (name, brand, category, tags) and each product the per-variant data (codes, prices, suppliers): create with `lightspeed_retail_create_product_family`, add variants with `lightspeed_retail_add_products_to_family`, change shared data with `lightspeed_retail_update_product_family` and per-product data with `lightspeed_retail_update_product`; `lightspeed_retail_delete_product` removes one product. Reference data: `lightspeed_retail_list_product_categories`, `lightspeed_retail_list_product_types`, `lightspeed_retail_list_brands`, `lightspeed_retail_list_tags`, `lightspeed_retail_list_suppliers`, `lightspeed_retail_get_supplier`, `lightspeed_retail_create_supplier`, `lightspeed_retail_list_price_books`, `lightspeed_retail_list_promotions`, `lightspeed_retail_get_promotion`.\n- Stock: `lightspeed_retail_list_inventory_levels` (per outlet, filter and sort; `to_be_procured_only` for reorder lists), `lightspeed_retail_get_product_inventory_levels`, `lightspeed_retail_list_inventory_records`, `lightspeed_retail_list_stock_adjustments`, `lightspeed_retail_create_stock_adjustments`. Orders, transfers and stocktakes: `lightspeed_retail_list_consignments`, `lightspeed_retail_get_consignment`, `lightspeed_retail_list_consignment_products`, `lightspeed_retail_create_consignment`, `lightspeed_retail_add_consignment_product`, `lightspeed_retail_update_consignment_product`, `lightspeed_retail_update_consignment`, `lightspeed_retail_list_purchase_orders`, `lightspeed_retail_get_purchase_order`.\n- Customers: find one with `lightspeed_retail_search` (`type: customers`, `email` or names), then `lightspeed_retail_get_customer`; `lightspeed_retail_list_customers`, `lightspeed_retail_create_customer`, `lightspeed_retail_update_customer`, `lightspeed_retail_delete_customer`, `lightspeed_retail_list_customer_groups`, `lightspeed_retail_get_customer_store_credit`. Gift cards: `lightspeed_retail_list_gift_cards`, `lightspeed_retail_get_gift_card`.\n\n**Supplier orders**: a supplier order is a consignment of type SUPPLIER. Create it with `lightspeed_retail_create_consignment` and add each line with `lightspeed_retail_add_consignment_product` (`count` is the ordered quantity, `cost` the unit cost; both are strings such as `\"10\"` and `\"4.50\"`). The status moves OPEN, SENT, DISPATCHED, RECEIVED with `lightspeed_retail_update_consignment`; SENT is optional, an order can go from OPEN straight to DISPATCHED. To receive a delivery, keep the order of Lightspeed's tutorial: first set the status to DISPATCHED, then read the lines with `lightspeed_retail_list_consignment_products` and set `received` on each delivered line with `lightspeed_retail_update_consignment_product`, then set the status to RECEIVED. Set `received` only once the order is DISPATCHED: Lightspeed ignores it on an OPEN order, and on a SENT order it did not move a live store's order to DISPATCHED, although the API reference says it does. RECEIVED needs at least one line with a received quantity above zero; after it neither the lines nor the status can be changed. Lightspeed finishes large orders in the background, so the status can still read SENT or DISPATCHED for a few minutes. If the RECEIVED call fails with `server error`, repeat it at most once; then read the order again after a minute and, if it is still not RECEIVED, tell the user to finish it with Receive in Lightspeed and give them the `reference` of the error for Lightspeed's support.\n\n**Switched off at install**: `lightspeed_retail_return_sale`, `lightspeed_retail_delete_product` and `lightspeed_retail_delete_customer`; they cannot be undone, so an admin switches them on when the team needs them.\n\n**Before writing**: sales, returns, stock adjustments and receiving a supplier order change stock and the reports at once; show the user the lines and totals and wait for a yes. `lightspeed_retail_update_sale` replaces the whole sale.\n\n**Reading the answers**: answers wrap records in `data`. Ids are UUIDs. Money is a decimal number in the store currency. A sale has `totals` (`price` excluding tax, `tax`, `price_incl_tax`); on each line `pricing.price` is the unit price excluding tax, `pricing.total` the line total after discount, `pricing.cost_total` the cost, and `tax.amount` and `tax.total` the unit and line tax. Tax rates are fractions (0.2 = 20%). Times are UTC (ISO 8601); `date_from`/`date_to` take UTC, `time_from`/`time_to` local time with `timezone`. A sale `state` is closed, parked, pending (on account or layby) or voided.\n\n**Paging**: most lists page by version: the answer has `version: {min, max}`; pass `max` as `after` for the next page and stop when `data` is empty. `lightspeed_retail_search` and `lightspeed_retail_list_inventory_levels` page with `offset`; gift cards with `before`.\n\n**Limits and errors**: about 300 requests per 5 minutes per register plus 50 (429 with `Retry-After`). 401 means a wrong or expired token or a wrong domain prefix, 403 a user without the right (personal tokens act as their user), 404 a wrong id, 422 a validation error with the field named. Consignment calls answer 400 with `errors.global` and a `reference`: `user does not have permission to execute this action` means the token or its user lacks the right for that consignment type, `server error` a failure on Lightspeed's side.",
   "prerequisites": "A Lightspeed Retail X-Series store on the Plus plan or above (for personal tokens) and an admin user who creates a personal token.",
   "requiredEnvVars": [
     "LIGHTSPEED_DOMAIN_PREFIX",
@@ -1538,7 +1538,7 @@
     },
     {
       "name": "lightspeed_retail_create_consignment",
-      "description": "Create a consignment: a supplier order, an outlet transfer, a supplier return or a stocktake, in OPEN status. Products are added in Lightspeed or later.",
+      "description": "Create a consignment: a supplier order, an outlet transfer, a supplier return or a stocktake, in OPEN status. Add its products with lightspeed_retail_add_consignment_product.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1600,6 +1600,186 @@
             "reference": "$reference",
             "due_at": "$due_at",
             "status": "$status"
+          }
+        }
+      }
+    },
+    {
+      "name": "lightspeed_retail_add_consignment_product",
+      "description": "Add a product to a consignment (supplier order, transfer, return or stocktake) with the ordered quantity and the unit cost. Not possible on a RECEIVED or CANCELLED supplier order, and not for composite products.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "consignment_id": {
+            "type": "string",
+            "description": "Consignment id."
+          },
+          "product_id": {
+            "type": "string",
+            "description": "Product id (UUID)."
+          },
+          "count": {
+            "type": "string",
+            "description": "Ordered quantity as a string, e.g. \"10\"."
+          },
+          "cost": {
+            "type": "string",
+            "description": "Unit cost as a decimal string, e.g. \"4.50\"."
+          },
+          "received": {
+            "type": "string",
+            "description": "Received quantity as a string. Leave it out on an OPEN or SENT supplier order: Lightspeed ignores it on an OPEN order. Set it once the order is DISPATCHED."
+          }
+        },
+        "required": [
+          "consignment_id",
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/consignments/{consignment_id}/products",
+        "bodyMapping": {
+          "data": {
+            "product_id": "$product_id",
+            "count": "$count",
+            "cost": "$cost",
+            "received": "$received"
+          }
+        }
+      }
+    },
+    {
+      "name": "lightspeed_retail_update_consignment_product",
+      "description": "Update one product of a consignment: the ordered quantity (supplier order OPEN or SENT), the received quantity (order DISPATCHED: set that status first with lightspeed_retail_update_consignment) or the unit cost. Not possible on a RECEIVED or CANCELLED order. Read the line first with lightspeed_retail_list_consignment_products and send its count along with received.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "consignment_id": {
+            "type": "string",
+            "description": "Consignment id."
+          },
+          "product_id": {
+            "type": "string",
+            "description": "Product id (UUID) of the line to change."
+          },
+          "count": {
+            "type": "string",
+            "description": "Ordered quantity as a string, e.g. \"10\"."
+          },
+          "cost": {
+            "type": "string",
+            "description": "Unit cost as a decimal string, e.g. \"4.50\"."
+          },
+          "received": {
+            "type": "string",
+            "description": "Received quantity as a string, e.g. \"8\"."
+          }
+        },
+        "required": [
+          "consignment_id",
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/consignments/{consignment_id}/products/{product_id}",
+        "bodyMapping": {
+          "data": {
+            "product_id": "$product_id",
+            "count": "$count",
+            "cost": "$cost",
+            "received": "$received"
+          }
+        }
+      }
+    },
+    {
+      "name": "lightspeed_retail_update_consignment",
+      "description": "Update a consignment or move it to another status. A supplier order goes OPEN, SENT, DISPATCHED, RECEIVED and can be CANCELLED before it is RECEIVED. To receive a delivery set DISPATCHED first, then the received quantities on the lines, then RECEIVED. RECEIVED needs at least one product with a received quantity above zero and cannot be changed afterwards: confirm with the user first. If Lightspeed answers RECEIVED with 'server error', repeat it at most once. The consignment is sent again: read it with lightspeed_retail_get_consignment and pass name, type and outlet_id (required by the API) and the other fields you want to keep as read.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "consignment_id": {
+            "type": "string",
+            "description": "Consignment id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Consignment name, as read."
+          },
+          "type": {
+            "type": "string",
+            "description": "Consignment type, as read. A SUPPLIER order cannot change type.",
+            "enum": [
+              "SUPPLIER",
+              "OUTLET",
+              "RETURN",
+              "STOCKTAKE"
+            ]
+          },
+          "outlet_id": {
+            "type": "string",
+            "description": "Receiving outlet (or the outlet counted), as read."
+          },
+          "status": {
+            "type": "string",
+            "description": "New status.",
+            "enum": [
+              "OPEN",
+              "SENT",
+              "DISPATCHED",
+              "RECEIVED",
+              "STOCKTAKE_IN_PROGRESS",
+              "STOCKTAKE_SCHEDULED",
+              "STOCKTAKE_IN_PROGRESS_PROCESSED",
+              "STOCKTAKE_COMPLETE",
+              "CLOSED",
+              "CANCELLED"
+            ]
+          },
+          "source_outlet_id": {
+            "type": "string",
+            "description": "For OUTLET transfers: the sending outlet."
+          },
+          "supplier_id": {
+            "type": "string",
+            "description": "For SUPPLIER orders and returns: the supplier."
+          },
+          "reference": {
+            "type": "string",
+            "description": "Your reference, e.g. a purchase order number."
+          },
+          "supplier_invoice": {
+            "type": "string",
+            "description": "Supplier invoice number."
+          },
+          "due_at": {
+            "type": "string",
+            "description": "Due date, e.g. 2026-11-05T00:00:00Z."
+          }
+        },
+        "required": [
+          "consignment_id",
+          "name",
+          "type",
+          "outlet_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/consignments/{consignment_id}",
+        "bodyMapping": {
+          "data": {
+            "name": "$name",
+            "type": "$type",
+            "outlet_id": "$outlet_id",
+            "status": "$status",
+            "source_outlet_id": "$source_outlet_id",
+            "supplier_id": "$supplier_id",
+            "reference": "$reference",
+            "supplier_invoice": "$supplier_invoice",
+            "due_at": "$due_at"
           }
         }
       }

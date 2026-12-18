@@ -732,6 +732,36 @@ function envMetaOptionErrors(adapter, envVar, m, path) {
   return errors;
 }
 
+/**
+ * `envVarMeta.<VAR>.default`: what an optional variable is stored as when it
+ * is left empty (packages/backend/src/adapters/env-var-meta.ts,
+ * envVarDefaults). It is stored and used like a typed value, so it must be
+ * one the variable's own checks accept, and never a credential.
+ */
+function envMetaDefaultErrors(adapter, envVar, m, path) {
+  const errors = [];
+  const rule = 'env-meta-default';
+  const docs = 'adapter-fields';
+  const at = `${path}.default`;
+  const value = m.default;
+  if (typeof value !== 'string' || !value.trim()) {
+    errors.push(error(rule, at, 'default must be a non-empty string', 'Set it to the value an empty field stands for, e.g. "login.example.com", or remove it.', docs));
+    return errors;
+  }
+  if (value !== value.trim()) errors.push(error(rule, at, 'default starts or ends with a space; stored values are trimmed', 'Remove the surrounding whitespace.', docs));
+  if (/\{\{/.test(value)) errors.push(error(rule, at, 'default must be a literal value, not a {{VARIABLE}}', 'Write the value itself.', docs));
+  const optional = Array.isArray(adapter.optionalEnvVars) && adapter.optionalEnvVars.includes(envVar);
+  if (!optional || (adapter.requiredEnvVars || []).includes(envVar)) errors.push(error(rule, at, `"${envVar}" has a default but is not an optional variable: a required variable is always typed`, `List "${envVar}" in optionalEnvVars (and not in requiredEnvVars), or remove the default.`, docs));
+  if (m.secret === true || m.kind === 'credential') errors.push(error(rule, at, 'a secret or credential cannot have a default: it would be shipped in the catalog and stored for every workspace', 'Remove the default; a key is always entered by its owner.', docs));
+  if (typeof m.pattern === 'string') {
+    let pattern;
+    try { pattern = new RegExp(m.pattern); } catch { /* reported by env-meta-pattern */ }
+    if (pattern && !pattern.test(value.trim())) errors.push(error(rule, at, `default "${value}" does not match the variable's own pattern`, 'Fix the default or the pattern: the default is checked like a typed value.', docs));
+  }
+  if (Array.isArray(m.options) && !m.options.some((o) => o && o.value === value)) errors.push(error(rule, at, `default "${value}" is not one of the variable's options`, 'Use the value of one of the options.', docs));
+  return errors;
+}
+
 /** True when a `$param` reference is nested somewhere inside an object or array. */
 function hasNestedParamRef(value) {
   if (typeof value === 'string') return /^\$[A-Za-z_]/.test(value);
@@ -925,6 +955,33 @@ export function errorWhenProblems(value) {
 }
 
 /**
+ * Problems with `connector.config.healthcheckOkWhen`, the error answers of
+ * the test path that still prove the credentials work. Mirrors
+ * describeHealthcheckOkWhenProblems in packages/backend/src/connectors/healthcheck-ok.util.ts.
+ */
+export function healthcheckOkWhenProblems(connector) {
+  const value = connector?.config?.healthcheckOkWhen;
+  if (value === undefined) return [];
+  const problems = [];
+  if (connector.type !== 'REST') problems.push(`healthcheckOkWhen only applies to connectors of type "REST", not "${connector.type}"`);
+  const list = Array.isArray(value) ? value : [value];
+  const known = new Set(['status', 'path', 'equals', 'in', 'matches', 'note']);
+  list.forEach((rule, i) => {
+    const at = Array.isArray(value) ? `healthcheckOkWhen[${i}]` : 'healthcheckOkWhen';
+    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) { problems.push(`${at} must be an object`); return; }
+    if (!(Number.isInteger(rule.status) && rule.status >= 400 && rule.status <= 599)) problems.push(`${at}.status must be an HTTP error status (400-599)`);
+    if (typeof rule.path !== 'string' || !rule.path) problems.push(`${at}.path must be a non-empty string`);
+    if (rule.in !== undefined && !Array.isArray(rule.in)) problems.push(`${at}.in must be an array`);
+    if (rule.matches !== undefined) {
+      try { new RegExp(String(rule.matches), 'i'); } catch { problems.push(`${at}.matches is not a valid regular expression`); }
+    }
+    if (rule.note !== undefined && (typeof rule.note !== 'string' || !rule.note.trim())) problems.push(`${at}.note must be a non-empty string`);
+    for (const key of Object.keys(rule)) if (!known.has(key)) problems.push(`${at}.${key} is not a known field`);
+  });
+  return problems;
+}
+
+/**
  * Problems with `connector.config.mcpFixedArguments`, the arguments an MCP
  * bridge sends with every tool call (mcp-connector-config.util.ts). Other
  * engines never read it, and anything but an object is ignored at call time,
@@ -1084,6 +1141,10 @@ export function validateAdapter(adapter, file, region) {
       for (const [i, envVar] of adapter.optionalEnvVars.entries()) {
         if ((adapter.requiredEnvVars || []).includes(envVar)) errors.push(error('optional-env-overlap', `optionalEnvVars[${i}]`, `"${envVar}" appears in both requiredEnvVars and optionalEnvVars`, 'Keep the variable in exactly one of requiredEnvVars or optionalEnvVars.', 'adapter-fields'));
         if (!isPlaceholderReferenced(envVar, adapter)) warnings.push(warning('optional-env-reference', `optionalEnvVars[${i}]`, `optionalEnvVars contains "${envVar}" but it is not referenced via {{${envVar}}}`));
+        // Left empty it would leave a hole in the address every call goes to.
+        const inAddress = ADDRESS_NORMALISED_TYPES.has(adapter.connector?.type) && typeof adapter.connector?.baseUrl === 'string' && new RegExp(`\\{\\{\\s*${envVar}\\s*\\}\\}`).test(adapter.connector.baseUrl);
+        const fallback = adapter.envVarMeta?.[envVar]?.default;
+        if (inAddress && !(typeof fallback === 'string' && fallback.trim())) errors.push(error('optional-env-address', `optionalEnvVars[${i}]`, `"${envVar}" is optional but part of connector.baseUrl, and has no default: left empty, the address is incomplete`, `Give it a default (envVarMeta.${envVar}.default), or list it in requiredEnvVars.`, 'adapter-fields'));
       }
     }
   }
@@ -1092,7 +1153,7 @@ export function validateAdapter(adapter, file, region) {
     const meta = adapter.envVarMeta;
     const declared = [...(adapter.requiredEnvVars || []), ...(Array.isArray(adapter.optionalEnvVars) ? adapter.optionalEnvVars : [])];
     const KINDS = new Set(['address', 'credential', 'setting']);
-    const FIELDS = new Set(['label', 'kind', 'secret', 'help', 'example', 'pattern', 'patternMessage', 'link', 'advanced', 'options', 'lookedUp']);
+    const FIELDS = new Set(['label', 'kind', 'secret', 'help', 'example', 'pattern', 'patternMessage', 'link', 'advanced', 'options', 'lookedUp', 'default']);
     if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
       errors.push(error('env-meta-shape', 'envVarMeta', 'envVarMeta must map a variable name to its description', 'Use { "MY_VAR": { "label": "…", "help": "…" } }.', 'adapter-fields'));
     } else {
@@ -1105,6 +1166,7 @@ export function validateAdapter(adapter, file, region) {
         if (m.pattern !== undefined) { try { new RegExp(m.pattern); } catch { errors.push(error('env-meta-pattern', `${path}.pattern`, 'pattern is not a valid regular expression', 'Fix or remove the pattern.', 'adapter-fields')); } }
         if (m.link !== undefined && !/^https:\/\//.test(String(m.link))) errors.push(error('env-meta-link', `${path}.link`, 'link must be an https URL', 'Use the provider page where the value is created.', 'adapter-fields'));
         if (m.options !== undefined) errors.push(...envMetaOptionErrors(adapter, envVar, m, path));
+        if (m.default !== undefined) errors.push(...envMetaDefaultErrors(adapter, envVar, m, path));
         // The backend looks the value up only for these (adapters.service.ts, odooDatabaseForSetup).
         if (m.lookedUp !== undefined && !(m.lookedUp === true && ['odoo:ODOO_DB', 'odoo-jsonrpc:ODOO_DB'].includes(`${adapter.slug}:${envVar}`))) errors.push(error('env-meta-looked-up', `${path}.lookedUp`, 'lookedUp is only for a variable the backend looks up when it is left empty (ODOO_DB of the Odoo adapters)', 'Remove it, or add the lookup to the backend first and list the variable here.', 'adapter-fields'));
       }
@@ -1186,6 +1248,13 @@ export function validateAdapter(adapter, file, region) {
     }
   }
 
+  if (adapter.probe?.passStatuses !== undefined) {
+    const st = adapter.probe.passStatuses;
+    if (!Array.isArray(st) || st.length === 0 || !st.every((n) => Number.isInteger(n) && n >= 400 && n <= 499 && n !== 401 && n !== 403)) {
+      errors.push(error('probe-pass-statuses', 'probe.passStatuses', 'probe.passStatuses must list 4xx statuses other than 401 and 403', 'Name only the status a working credential gets for the probe call, e.g. [422].', 'adapter-fields'));
+    }
+  }
+
   if (adapter.derivedEnvVars !== undefined) {
     const derived = adapter.derivedEnvVars;
     if (!derived || typeof derived !== 'object' || Array.isArray(derived)) {
@@ -1261,6 +1330,10 @@ export function validateAdapter(adapter, file, region) {
 
   for (const problem of errorWhenProblems(adapter.connector?.config?.errorWhen)) {
     errors.push(error('error-when', 'connector.config.errorWhen', problem, 'Each rule needs a path and may set equals, in, matches, messagePath, messageMatches and an error status (400-599).', 'errors-inside-a-200-response'));
+  }
+
+  for (const problem of healthcheckOkWhenProblems(adapter.connector)) {
+    errors.push(error('healthcheck-ok-when', 'connector.config.healthcheckOkWhen', problem, 'Each rule needs an error status (400-599) and a body path, and may set equals, in, matches and a note. Only REST connectors read it.', 'test-answers-that-prove-the-credentials-work'));
   }
 
   for (const problem of mcpFixedArgumentsProblems(adapter.connector)) {

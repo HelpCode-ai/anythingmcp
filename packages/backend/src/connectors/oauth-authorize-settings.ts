@@ -22,8 +22,8 @@ import {
  *    installed before its adapter gained an `authorizationUrl` has none and
  *    the button could only answer "No authorization URL configured". When the
  *    row has none, the catalog adapter it was installed from supplies the
- *    authorization URL (and the scopes / token URL / token auth method, each
- *    only if the row lacks it). Nothing is written at this point: the stored
+ *    authorization URL (and the scopes / token URL / token auth method /
+ *    pushed authorization request URL, each only if the row lacks it). Nothing is written at this point: the stored
  *    config is untouched unless and until the user completes the flow.
  *
  * Values that the row already has always win over the catalog's.
@@ -49,6 +49,14 @@ export interface RestAuthorizeSettings {
    */
   providerRedirectUri?: string;
   /**
+   * The provider's pushed authorization request endpoint (RFC 9126),
+   * resolved. When set, the authorization request is pushed there first and
+   * the browser is sent to the authorization URL with `client_id` and
+   * `request_uri` only. Unset: the parameters go in the authorization URL,
+   * as always.
+   */
+  parUrl?: string;
+  /**
    * Settings taken from the catalog because the row lacked them, to be
    * written to the row's authConfig once the authorization succeeds, so the
    * OAuth settings form shows what was used and a later re-authorization
@@ -64,6 +72,7 @@ const ADOPTABLE = [
   'scopes',
   'tokenUrl',
   'tokenAuthMethod',
+  'parUrl',
 ] as const;
 
 const str = (v: unknown): string | undefined =>
@@ -152,7 +161,12 @@ export function resolveRestAuthorizeSettings(
   // mixing its endpoints with the catalog's would be a guess.
   if (!str(cfg.authorizationUrl) && catalogAuthConfig) {
     for (const key of ADOPTABLE) {
-      const fromCatalog = str(catalogAuthConfig[key]);
+      // Scopes may name an optional variable (eBay's EBAY_FINANCES_SCOPE):
+      // resolved here, an unset one left out (resolveScopeList).
+      const fromCatalog =
+        key === 'scopes'
+          ? str(resolveScopeList(catalogAuthConfig[key], envVars))
+          : str(catalogAuthConfig[key]);
       // A catalog value with a placeholder (a tenant in the host, say) would
       // need the install-time credentials to resolve; leave those alone.
       if (
@@ -173,12 +187,14 @@ export function resolveRestAuthorizeSettings(
   //    used to ask for (`previousOAuthScopes`); a row holding exactly one of
   //    them was never narrowed by hand, so it asks for the current set. Any
   //    other row, a hand-picked subset included, is left as it is.
-  const widened = widenedScopes(
-    str(cfg.scopes),
-    catalogAuthConfig ? str(catalogAuthConfig.scopes) : undefined,
-    previousScopes,
-  );
-  if (widened && !adopted.scopes) adopted.scopes = widened;
+  //
+  //    The current set may also be none at all: an adapter that stopped
+  //    sending `scope` (Mercado Libre, whose newer apps get a token narrowed
+  //    to whatever `scope` names) clears the old set, adopted as an empty
+  //    string, so the request carries no scope parameter and the row stores
+  //    the empty value once the authorization succeeds.
+  const updated = updatedScopes(str(cfg.scopes), catalogAuthConfig, previousScopes, envVars);
+  if (updated !== undefined && adopted.scopes === undefined) adopted.scopes = updated;
 
   // 4. A redirect value the provider wants instead of the callback URL
   //    (eBay's RuName). Kept as written (placeholder included) when adopted,
@@ -191,6 +207,7 @@ export function resolveRestAuthorizeSettings(
   const clientSecret = str(merged.clientSecret);
   const tokenUrl = str(merged.tokenUrl) ?? '';
   const tokenAuthMethod = str(merged.tokenAuthMethod);
+  const parUrl = str(merged.parUrl)?.trim();
 
   // private_key_jwt signs with a key instead of sending a secret, so the key
   // and the claims (Revolut's `iss` is the redirect domain) are what has to
@@ -204,11 +221,15 @@ export function resolveRestAuthorizeSettings(
     clientSecret,
     authorizationUrl: str(merged.authorizationUrl) ?? '',
     tokenUrl,
-    scope: str(merged.scopes),
+    // An install that left an optional scope variable empty stored
+    // "… sell.marketing " (trailing space); one without the variable at all
+    // still holds its placeholder. Neither reaches the provider as such.
+    scope: str(resolveScopeList(merged.scopes, envVars)),
     tokenAuthMethod,
     clientAssertion,
     pkce: resolvePkce(cfg, catalogAuthConfig),
     ...(redirect.value ? { providerRedirectUri: redirect.value } : {}),
+    ...(parUrl ? { parUrl } : {}),
     adopted,
     missingVars: findUnresolvedPlaceholders(
       [
@@ -218,6 +239,9 @@ export function resolveRestAuthorizeSettings(
         // An empty RuName would send eBay `redirect_uri=` and an error page:
         // until it resolves, its variables count as missing.
         ...(redirect.raw && !redirect.value ? [redirect.raw] : []),
+        // A PAR URL with a tenant placeholder no env var fills would be
+        // pushed to a broken address.
+        ...(parUrl ? [parUrl] : []),
       ],
     ),
   };
@@ -226,15 +250,56 @@ export function resolveRestAuthorizeSettings(
 /**
  * The catalog's current scopes when the row holds exactly one of the sets the
  * adapter used to ask for (order and separators aside), otherwise undefined.
+ * An empty string when the catalog adapter now declares no scopes: the old
+ * set is dropped and no scope is sent.
  */
-function widenedScopes(
+function updatedScopes(
   row: string | undefined,
-  catalog: string | undefined,
+  catalogAuthConfig: Record<string, unknown> | null | undefined,
   previous: readonly string[] | undefined,
+  envVars: Record<string, string> | null | undefined,
 ): string | undefined {
-  if (!row || !catalog || !previous?.length) return undefined;
+  if (!row || !catalogAuthConfig || !previous?.length) return undefined;
+  // The catalog's list as this connector would ask for it: an optional scope
+  // variable resolved from its env vars, or left out while unset.
+  const catalog = resolveScopeList(catalogAuthConfig.scopes, envVars) ?? '';
   if (findUnresolvedPlaceholders(catalog).length > 0) return undefined;
   const key = (v: string) => v.split(/[\s,]+/).filter(Boolean).sort().join(' ');
   if (key(row) === key(catalog)) return undefined;
   return previous.some((p) => key(p) === key(row)) ? catalog : undefined;
+}
+
+const PLACEHOLDER = /\{\{[^{}]+\}\}/g;
+
+/**
+ * A scope list as the provider is sent it.
+ *
+ * An adapter may add a scope that only some connectors can be granted through
+ * an optional variable. eBay grants `sell.finances` per keyset, and a keyset
+ * without it fails the whole sign-in (invalid_scope), so the eBay adapter's
+ * `authConfig.scopes` ends in `{{EBAY_FINANCES_SCOPE}}` and only a connector
+ * that sets that variable asks for it.
+ *
+ * Placeholders are resolved from the env vars; one whose variable is unset is
+ * left out (no provider has a scope called `{{EBAY_FINANCES_SCOPE}}`), and the
+ * gap an unset or empty variable leaves is closed: the provider gets "a b c",
+ * never "a b c " or "a  b", and "x,y", never "x,y,". A list that needs none of
+ * this comes back unchanged. Undefined for anything that is not a string.
+ */
+export function resolveScopeList(
+  raw: unknown,
+  envVars: Record<string, string> | null | undefined,
+): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const collapsed = interpolateString(raw, envVars ?? {})
+    .replace(PLACEHOLDER, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!collapsed.includes(',')) return collapsed;
+  const entries = collapsed.split(',');
+  if (entries.every((e) => e.trim() !== '')) return collapsed;
+  return entries
+    .map((e) => e.trim())
+    .filter(Boolean)
+    .join(',');
 }

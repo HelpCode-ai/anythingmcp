@@ -52,6 +52,9 @@ services:
       - PORT=4000
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:4000}
       - DATABASE_URL=postgresql://amcp:${POSTGRES_PASSWORD:-amcp}@postgres:5432/anythingmcp
+      # Database pool per process and wait for a free connection (see .env.example).
+      - DATABASE_POOL_MAX=${DATABASE_POOL_MAX:-20}
+      - DATABASE_POOL_MAX_WAIT_MS=${DATABASE_POOL_MAX_WAIT_MS:-5000}
       - JWT_SECRET=${JWT_SECRET:-change-me-in-production-min-32-chars}
       # Signs the cookies of the sign-in and connect flows; empty = JWT_SECRET.
       - COOKIE_SECRET=${COOKIE_SECRET:-}

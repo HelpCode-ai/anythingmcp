@@ -4,6 +4,7 @@ import * as ablefy from './de/ablefy.json';
 import * as afterbuy from './de/afterbuy.json';
 import * as apaleo from './de/apaleo.json';
 import * as autodoc from './de/autodoc.json';
+import * as beeunity from './de/beeunity.json';
 import * as billbee from './de/billbee.json';
 import * as billomat from './de/billomat.json';
 import * as buchhaltungsbutler from './de/buchhaltungsbutler.json';
@@ -15,6 +16,7 @@ import * as clockodo from './de/clockodo.json';
 import * as conrad from './de/conrad.json';
 import * as crewmeister from './de/crewmeister.json';
 import * as dVelop from './de/d-velop.json';
+import * as dachser from './de/dachser.json';
 import * as datev from './de/datev.json';
 import * as datevSandbox from './de/datev-sandbox.json';
 import * as destatisGenesis from './de/destatis-genesis.json';
@@ -81,6 +83,7 @@ import * as sistrix from './de/sistrix.json';
 import * as sistrixMcp from './de/sistrix-mcp.json';
 import * as superchat from './de/superchat.json';
 import * as teamviewer from './de/teamviewer.json';
+import * as tecart from './de/tecart.json';
 import * as timetac from './de/timetac.json';
 import * as viesVat from './de/vies-vat.json';
 import * as weclapp from './de/weclapp.json';
@@ -90,6 +93,7 @@ import * as zalandoZds from './de/zalando-zds.json';
 import * as zammad from './de/zammad.json';
 import * as znuny from './de/znuny.json';
 import * as zooplus from './de/zooplus.json';
+import * as zvoove from './de/zvoove.json';
 import * as bAndQ from './gb/b-and-q.json';
 import * as brandalley from './gb/brandalley.json';
 import * as companiesHouse from './gb/companies-house.json';
@@ -101,6 +105,7 @@ import * as oddsrelay from './gb/oddsrelay.json';
 import * as onbuy from './gb/onbuy.json';
 import * as peoplehr from './gb/peoplehr.json';
 import * as pinpoint from './gb/pinpoint.json';
+import * as reapit from './gb/reapit.json';
 import * as romanOriginals from './gb/roman-originals.json';
 import * as sage200 from './gb/sage-200.json';
 import * as superdrug from './gb/superdrug.json';
@@ -176,6 +181,7 @@ import * as bloomingdales from './intl/bloomingdales.json';
 import * as bluesky from './intl/bluesky.json';
 import * as boldsign from './intl/boldsign.json';
 import * as bonanza from './intl/bonanza.json';
+import * as bookstack from './intl/bookstack.json';
 import * as botpress from './intl/botpress.json';
 import * as box from './intl/box.json';
 import * as braveSearch from './intl/brave-search.json';
@@ -251,9 +257,11 @@ import * as deel from './intl/deel.json';
 import * as deepgram from './intl/deepgram.json';
 import * as deputy from './intl/deputy.json';
 import * as deribit from './intl/deribit.json';
+import * as dhlExpress from './intl/dhl-express.json';
 import * as dialpad from './intl/dialpad.json';
 import * as didox from './intl/didox.json';
 import * as diffbot from './intl/diffbot.json';
+import * as digikey from './intl/digikey.json';
 import * as digitalocean from './intl/digitalocean.json';
 import * as directus from './intl/directus.json';
 import * as discordBot from './intl/discord-bot.json';
@@ -271,6 +279,7 @@ import * as dynamics365Sales from './intl/dynamics365-sales.json';
 import * as dynatrace from './intl/dynatrace.json';
 import * as e2b from './intl/e2b.json';
 import * as easypost from './intl/easypost.json';
+import * as easyship from './intl/easyship.json';
 import * as ebayBrowse from './intl/ebay-browse.json';
 import * as ebaySell from './intl/ebay-sell.json';
 import * as ecwid from './intl/ecwid.json';
@@ -432,6 +441,7 @@ import * as kieAi from './intl/kie-ai.json';
 import * as kittl from './intl/kittl.json';
 import * as klarna from './intl/klarna.json';
 import * as klaviyo from './intl/klaviyo.json';
+import * as klingAi from './intl/kling-ai.json';
 import * as kohls from './intl/kohls.json';
 import * as kommo from './intl/kommo.json';
 import * as koreaInvestment from './intl/korea-investment.json';
@@ -591,6 +601,7 @@ import * as payhip from './intl/payhip.json';
 import * as paypal from './intl/paypal.json';
 import * as pazarama from './intl/pazarama.json';
 import * as pcloud from './intl/pcloud.json';
+import * as pentestTools from './intl/pentest-tools.json';
 import * as peopleDataLabs from './intl/people-data-labs.json';
 import * as perplexity from './intl/perplexity.json';
 import * as pexels from './intl/pexels.json';
@@ -642,6 +653,7 @@ import * as redmine from './intl/redmine.json';
 import * as refurbed from './intl/refurbed.json';
 import * as render from './intl/render.json';
 import * as replicate from './intl/replicate.json';
+import * as respondIo from './intl/respond-io.json';
 import * as resy from './intl/resy.json';
 import * as retellAi from './intl/retell-ai.json';
 import * as reverb from './intl/reverb.json';
@@ -710,16 +722,19 @@ import * as shortcut from './intl/shortcut.json';
 import * as signnow from './intl/signnow.json';
 import * as signwell from './intl/signwell.json';
 import * as siigo from './intl/siigo.json';
+import * as simplepay from './intl/simplepay.json';
 import * as skroutz from './intl/skroutz.json';
 import * as skuvault from './intl/skuvault.json';
 import * as slab from './intl/slab.json';
 import * as slack from './intl/slack.json';
+import * as sleekflow from './intl/sleekflow.json';
 import * as smartlead from './intl/smartlead.json';
 import * as smartsheet from './intl/smartsheet.json';
 import * as snapchat from './intl/snapchat.json';
 import * as snov from './intl/snov.json';
 import * as snowflake from './intl/snowflake.json';
 import * as snyk from './intl/snyk.json';
+import * as socketlabs from './intl/socketlabs.json';
 import * as softr from './intl/softr.json';
 import * as sonarqube from './intl/sonarqube.json';
 import * as sorare from './intl/sorare.json';
@@ -732,6 +747,7 @@ import * as spotify from './intl/spotify.json';
 import * as square from './intl/square.json';
 import * as squarespaceCommerce from './intl/squarespace-commerce.json';
 import * as stabilityAi from './intl/stability-ai.json';
+import * as starshipit from './intl/starshipit.json';
 import * as statsig from './intl/statsig.json';
 import * as statuspage from './intl/statuspage.json';
 import * as steel from './intl/steel.json';
@@ -753,6 +769,7 @@ import * as tailscale from './intl/tailscale.json';
 import * as tally from './intl/tally.json';
 import * as tamara from './intl/tamara.json';
 import * as targetPlus from './intl/target-plus.json';
+import * as taskade from './intl/taskade.json';
 import * as tavily from './intl/tavily.json';
 import * as tbank from './intl/tbank.json';
 import * as teamworkProjects from './intl/teamwork-projects.json';
@@ -804,6 +821,7 @@ import * as viber from './intl/viber.json';
 import * as vimeo from './intl/vimeo.json';
 import * as vinted from './intl/vinted.json';
 import * as virustotal from './intl/virustotal.json';
+import * as vivaWallet from './intl/viva-wallet.json';
 import * as vk from './intl/vk.json';
 import * as vkTeams from './intl/vk-teams.json';
 import * as vpndetection from './intl/vpndetection.json';
@@ -1090,8 +1108,16 @@ export interface AdapterMeta {
    *  import so a wrong credential is reported on the install form instead of
    *  by the agent days later, and by scripts/probe-keyless.mjs in CI. Params
    *  may use the literal `__TOMORROW__` for a date. Without one, the first
-   *  GET tool with no required parameters is used. */
-  probe?: { tool: string; params?: Record<string, unknown>; failWhen?: ProbeFailRule[] };
+   *  GET tool with no required parameters is used. `passStatuses` lists HTTP
+   *  statuses that still prove the credential works: an API with no call
+   *  that answers without a real record id (DACHSER: a made-up tracking
+   *  number gets 422 with a valid key, 401 with a wrong one). */
+  probe?: {
+    tool: string;
+    params?: Record<string, unknown>;
+    failWhen?: ProbeFailRule[];
+    passStatuses?: number[];
+  };
   /** Non-secret settings looked up at setup from another variable, never
    *  typed by the user: Atlassian's cloudId from the site's public
    *  tenant_info. Stored with the connector's variables at install and when
@@ -1123,7 +1149,8 @@ export interface AdapterMeta {
   /** OAuth scope sets this adapter asked for in earlier versions. A connector
    *  still holding one of them asks for the current `authConfig.scopes` the
    *  next time it is authorized (oauth-authorize-settings.ts), so tools added
-   *  later get the permissions they need. */
+   *  later get the permissions they need. An adapter that no longer declares
+   *  scopes makes such a connector send no `scope` at all. */
   previousOAuthScopes?: string[];
   /** What to tell the user when the check fails, keyed by HTTP status ("404"),
    *  failure kind ("auth_failed") or the error code in the provider's answer
@@ -1308,6 +1335,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   afterbuy as unknown as AdapterDefinition,
   apaleo as unknown as AdapterDefinition,
   autodoc as unknown as AdapterDefinition,
+  beeunity as unknown as AdapterDefinition,
   billbee as unknown as AdapterDefinition,
   billomat as unknown as AdapterDefinition,
   buchhaltungsbutler as unknown as AdapterDefinition,
@@ -1319,6 +1347,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   conrad as unknown as AdapterDefinition,
   crewmeister as unknown as AdapterDefinition,
   dVelop as unknown as AdapterDefinition,
+  dachser as unknown as AdapterDefinition,
   datev as unknown as AdapterDefinition,
   datevSandbox as unknown as AdapterDefinition,
   destatisGenesis as unknown as AdapterDefinition,
@@ -1385,6 +1414,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   sistrixMcp as unknown as AdapterDefinition,
   superchat as unknown as AdapterDefinition,
   teamviewer as unknown as AdapterDefinition,
+  tecart as unknown as AdapterDefinition,
   timetac as unknown as AdapterDefinition,
   viesVat as unknown as AdapterDefinition,
   weclapp as unknown as AdapterDefinition,
@@ -1394,6 +1424,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   zammad as unknown as AdapterDefinition,
   znuny as unknown as AdapterDefinition,
   zooplus as unknown as AdapterDefinition,
+  zvoove as unknown as AdapterDefinition,
   bAndQ as unknown as AdapterDefinition,
   brandalley as unknown as AdapterDefinition,
   companiesHouse as unknown as AdapterDefinition,
@@ -1405,6 +1436,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   onbuy as unknown as AdapterDefinition,
   peoplehr as unknown as AdapterDefinition,
   pinpoint as unknown as AdapterDefinition,
+  reapit as unknown as AdapterDefinition,
   romanOriginals as unknown as AdapterDefinition,
   sage200 as unknown as AdapterDefinition,
   superdrug as unknown as AdapterDefinition,
@@ -1480,6 +1512,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   bluesky as unknown as AdapterDefinition,
   boldsign as unknown as AdapterDefinition,
   bonanza as unknown as AdapterDefinition,
+  bookstack as unknown as AdapterDefinition,
   botpress as unknown as AdapterDefinition,
   box as unknown as AdapterDefinition,
   braveSearch as unknown as AdapterDefinition,
@@ -1555,9 +1588,11 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   deepgram as unknown as AdapterDefinition,
   deputy as unknown as AdapterDefinition,
   deribit as unknown as AdapterDefinition,
+  dhlExpress as unknown as AdapterDefinition,
   dialpad as unknown as AdapterDefinition,
   didox as unknown as AdapterDefinition,
   diffbot as unknown as AdapterDefinition,
+  digikey as unknown as AdapterDefinition,
   digitalocean as unknown as AdapterDefinition,
   directus as unknown as AdapterDefinition,
   discordBot as unknown as AdapterDefinition,
@@ -1575,6 +1610,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   dynatrace as unknown as AdapterDefinition,
   e2b as unknown as AdapterDefinition,
   easypost as unknown as AdapterDefinition,
+  easyship as unknown as AdapterDefinition,
   ebayBrowse as unknown as AdapterDefinition,
   ebaySell as unknown as AdapterDefinition,
   ecwid as unknown as AdapterDefinition,
@@ -1736,6 +1772,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   kittl as unknown as AdapterDefinition,
   klarna as unknown as AdapterDefinition,
   klaviyo as unknown as AdapterDefinition,
+  klingAi as unknown as AdapterDefinition,
   kohls as unknown as AdapterDefinition,
   kommo as unknown as AdapterDefinition,
   koreaInvestment as unknown as AdapterDefinition,
@@ -1895,6 +1932,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   paypal as unknown as AdapterDefinition,
   pazarama as unknown as AdapterDefinition,
   pcloud as unknown as AdapterDefinition,
+  pentestTools as unknown as AdapterDefinition,
   peopleDataLabs as unknown as AdapterDefinition,
   perplexity as unknown as AdapterDefinition,
   pexels as unknown as AdapterDefinition,
@@ -1946,6 +1984,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   refurbed as unknown as AdapterDefinition,
   render as unknown as AdapterDefinition,
   replicate as unknown as AdapterDefinition,
+  respondIo as unknown as AdapterDefinition,
   resy as unknown as AdapterDefinition,
   retellAi as unknown as AdapterDefinition,
   reverb as unknown as AdapterDefinition,
@@ -2014,16 +2053,19 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   signnow as unknown as AdapterDefinition,
   signwell as unknown as AdapterDefinition,
   siigo as unknown as AdapterDefinition,
+  simplepay as unknown as AdapterDefinition,
   skroutz as unknown as AdapterDefinition,
   skuvault as unknown as AdapterDefinition,
   slab as unknown as AdapterDefinition,
   slack as unknown as AdapterDefinition,
+  sleekflow as unknown as AdapterDefinition,
   smartlead as unknown as AdapterDefinition,
   smartsheet as unknown as AdapterDefinition,
   snapchat as unknown as AdapterDefinition,
   snov as unknown as AdapterDefinition,
   snowflake as unknown as AdapterDefinition,
   snyk as unknown as AdapterDefinition,
+  socketlabs as unknown as AdapterDefinition,
   softr as unknown as AdapterDefinition,
   sonarqube as unknown as AdapterDefinition,
   sorare as unknown as AdapterDefinition,
@@ -2036,6 +2078,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   square as unknown as AdapterDefinition,
   squarespaceCommerce as unknown as AdapterDefinition,
   stabilityAi as unknown as AdapterDefinition,
+  starshipit as unknown as AdapterDefinition,
   statsig as unknown as AdapterDefinition,
   statuspage as unknown as AdapterDefinition,
   steel as unknown as AdapterDefinition,
@@ -2057,6 +2100,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   tally as unknown as AdapterDefinition,
   tamara as unknown as AdapterDefinition,
   targetPlus as unknown as AdapterDefinition,
+  taskade as unknown as AdapterDefinition,
   tavily as unknown as AdapterDefinition,
   tbank as unknown as AdapterDefinition,
   teamworkProjects as unknown as AdapterDefinition,
@@ -2108,6 +2152,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   vimeo as unknown as AdapterDefinition,
   vinted as unknown as AdapterDefinition,
   virustotal as unknown as AdapterDefinition,
+  vivaWallet as unknown as AdapterDefinition,
   vk as unknown as AdapterDefinition,
   vkTeams as unknown as AdapterDefinition,
   vpndetection as unknown as AdapterDefinition,

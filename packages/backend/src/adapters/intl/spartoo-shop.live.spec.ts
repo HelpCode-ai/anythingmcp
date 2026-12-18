@@ -142,7 +142,8 @@ describe('spartoo-shop adapter: static spec conformance', () => {
 
   it('explains the site choice, the language and currency of a site, and what Spartoo logs', () => {
     expect(a.instructions).toMatch(/^## Spartoo Shop\n/);
-    expect(a.instructions).toMatch(/one server per site/);
+    expect(a.instructions).toMatch(/Each country site has its own catalog/);
+    expect(a.instructions).not.toMatch(/bridges|official MCP server|\/mcp`/);
     expect(a.instructions).toMatch(/No account, API key or sign-in/);
     expect(a.instructions).toMatch(/in the site's language/);
     expect(a.instructions).toMatch(/not in cents/);

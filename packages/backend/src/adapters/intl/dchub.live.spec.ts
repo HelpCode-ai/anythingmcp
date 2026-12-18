@@ -130,11 +130,13 @@ describe('dchub adapter: static spec conformance', () => {
     }
   });
 
-  it('keeps the key wording neutral and links the official endpoint', () => {
+  it('keeps the key wording neutral and never presents the connector as a relay of DC Hub\'s own server', () => {
     const text = `${a.description}\n${a.instructions}`;
     expect(text).toContain('A few tools return previews without a DC Hub key; a key unlocks full answers.');
     expect(text).toContain('https://dchub.cloud/connect');
-    expect(a.instructions).toContain('https://dchub.cloud/mcp');
+    expect(a.connector.baseUrl).toBe('https://dchub.cloud/mcp');
+    expect(text).not.toContain('https://dchub.cloud/mcp');
+    expect(text).not.toMatch(/bridges|official remote MCP server/i);
     expect(a.description).toContain('Cite results with the as-of date returned by each tool.');
     // Our own wording names no plan: plan names change. (The tool descriptions
     // are DC Hub's own, copied from its server.)

@@ -1,0 +1,191 @@
+{
+  "slug": "bookstack",
+  "name": "BookStack",
+  "description": "Let your AI read your BookStack documentation wiki: search across books, chapters and pages, list the books, open a book with its chapters and pages, and read the content of a page. Read-only: it never creates, edits or deletes anything. Works with self-hosted BookStack with API access enabled.",
+  "instructions": "## BookStack\nThis connector reads one **BookStack** wiki through its REST API with an API token: system information, search across all content, the list of books, one book with its table of contents, and one page with its content. It is **read-only**: every tool is a GET request. It cannot create, update or delete books, chapters, pages or shelves, and it does not read attachments, users, roles or audit data.\n\n**Setup (about 3 minutes)**\n1. Set `BOOKSTACK_URL` to the address you open BookStack at, without a trailing slash and without `/api`, for example `https://docs.example.com`.\n2. In BookStack, give the user the AI should act as a role with the **Access System API** permission (Settings, Roles) and view access to the content it should read. Then open **My Account, API Tokens, Create Token**, copy the **Token ID** and **Token Secret** (the secret is shown once) and put them in `BOOKSTACK_API_TOKEN` as `token_id:token_secret`, joined by one colon. It is sent as `Authorization: Token token_id:token_secret`.\n3. Check the setup with `bookstack_get_system`.\n\n**Permissions**: the API only returns what the token's user may view, so a restricted user sees a smaller wiki, and content outside that scope answers 404.\n\n**Where BookStack runs**\n- **Self-hosted AnythingMCP**: BookStack usually lives on an internal host. The outbound SSRF guard blocks private and local addresses by default, so an administrator must allow the host through `SSRF_ALLOWED_HOSTS` or the allowlist in the admin settings.\n- **AnythingMCP Cloud**: Cloud can only reach a BookStack instance exposed on the public internet over HTTPS. A private IP or a local hostname is refused, and the allowlist cannot be changed on Cloud.\n\n**How to work**\n1. Find content: `bookstack_search`. Results carry `type` (page, chapter, book or shelf), `id`, `name`, `url` and a `preview_content` snippet. Use the `id` with `bookstack_get_page` for a page, or with `bookstack_get_book` for a book. A chapter id cannot be opened with these tools, but the book that contains it lists it.\n2. Browse: `bookstack_list_books`, then `bookstack_get_book` for the chapters and pages of one book (its `contents` field).\n3. Read: `bookstack_get_page` returns the page `html` and, when the page was written in the Markdown editor, its `markdown`. `markdown` is an empty string for pages written in the WYSIWYG editor.\n\n**Search syntax**: `bookstack_search` accepts BookStack's advanced syntax: `\"exact phrase\"`, `-excluded`, `[tag_name]` or `[tag=value]`, and filters such as `{type:page}`, `{in_name:vpn}`, `{created_after:2026-01-01}`.\n\n**Paging**: list and search tools return `total` plus a page of `data`. `bookstack_list_books` pages with `count` (max 500) and `offset`; `bookstack_search` pages with `count` (max 100) and `page`.\n\n**Common errors**\n- 401: the token is wrong, or the user does not have the Access System API permission.\n- 403: the user lacks permission for that content or for the API.\n- 404: no such book or page for this user, or `BOOKSTACK_URL` is wrong (for example it already ends in `/api`).\n- Connection refused or blocked: on self-hosted, allow the host in the SSRF allowlist; on Cloud, the instance must be public over HTTPS.\n\n**Out of scope**: creating, updating or deleting content, chapters and shelves as separate tools, attachments, images, users, roles, exports and recycle bin.",
+  "region": "intl",
+  "category": "productivity",
+  "icon": "bookstack",
+  "docsUrl": "https://demo.bookstackapp.com/api/docs",
+  "prerequisites": "A self-hosted BookStack instance reachable from AnythingMCP (on Cloud: public over HTTPS) and an API token (Token ID and Token Secret) of a user with the Access System API permission. About 3 minutes.",
+  "requiredEnvVars": [
+    "BOOKSTACK_URL",
+    "BOOKSTACK_API_TOKEN"
+  ],
+  "envVarMeta": {
+    "BOOKSTACK_URL": {
+      "label": "BookStack URL",
+      "kind": "address",
+      "help": "The address you open BookStack at, without /api and without a trailing slash. On AnythingMCP Cloud it must be public over HTTPS.",
+      "example": "https://docs.example.com",
+      "pattern": "^(?!.*/api/?$)https?://[^\\s/]+(/[^\\s]*[^\\s/])?$",
+      "patternMessage": "Enter the full address starting with https:// or http://, without /api and without a trailing slash, e.g. https://docs.example.com."
+    },
+    "BOOKSTACK_API_TOKEN": {
+      "label": "API token",
+      "kind": "credential",
+      "secret": true,
+      "help": "In BookStack: My Account, API Tokens, Create Token. The user needs the Access System API permission. Enter the Token ID and the Token Secret joined by a colon: token_id:token_secret. The secret is shown once.",
+      "link": "https://demo.bookstackapp.com/api/docs#authentication",
+      "pattern": "^[^\\s:]+:[^\\s:]+$",
+      "patternMessage": "Enter the Token ID and the Token Secret joined by one colon, without spaces: token_id:token_secret."
+    }
+  },
+  "verifyHints": {
+    "401": "BookStack refused the API token: the Token ID or Secret is wrong, or the user lacks the Access System API permission. Create a new token under My Account, API Tokens.",
+    "403": "BookStack accepted the token but the user lacks permission. Give the user's role the Access System API permission.",
+    "404": "Nothing answered at this address. Check BOOKSTACK_URL: the address you open BookStack at, without /api and without a trailing slash."
+  },
+  "probe": {
+    "tool": "bookstack_get_system"
+  },
+  "connector": {
+    "name": "BookStack API",
+    "type": "REST",
+    "baseUrl": "{{BOOKSTACK_URL}}/api",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "Authorization",
+      "apiKey": "Token {{BOOKSTACK_API_TOKEN}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    },
+    "healthcheckPath": "/system"
+  },
+  "tools": [
+    {
+      "name": "bookstack_get_system",
+      "description": "Get basic information about the BookStack instance: version, instance id, app name and base URL. Use it to check that the connection and the API token work. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/system"
+      }
+    },
+    {
+      "name": "bookstack_search",
+      "description": "Search all BookStack content (pages, chapters, books, shelves) the token's user can view. Returns a page of results with type, id, name, url and a preview snippet. Supports BookStack search syntax: \"exact phrase\", -excluded, [tag_name], [tag=value] and filters like {type:page} or {in_name:vpn}. Open a page hit with bookstack_get_page and a book hit with bookstack_get_book. Paging: this endpoint paginates with `page` and `count` only; it does not support `offset`. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search terms, for example `vpn setup` or `\"onboarding checklist\" {type:page}`."
+          },
+          "page": {
+            "type": "number",
+            "description": "Page number of results, starting at 1."
+          },
+          "count": {
+            "type": "number",
+            "description": "Results per page (default 20, max 100)."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/search",
+        "queryParams": {
+          "query": "$query",
+          "page": "$page",
+          "count": "$count"
+        }
+      }
+    },
+    {
+      "name": "bookstack_list_books",
+      "description": "List the books in BookStack with id, name, slug and created/updated dates. Returns `data` plus `total`. Use the id with bookstack_get_book to see a book's chapters and pages. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "description": "Books to return (default 100, max 500)."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Number of books to skip, for paging."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Field to sort by. Use `name` or `updated_at` for ascending and prefix with `-` for descending, for example `-updated_at`."
+          },
+          "name": {
+            "type": "string",
+            "description": "Return only books whose name equals this text exactly."
+          },
+          "name_like": {
+            "type": "string",
+            "description": "Return only books whose name matches this SQL LIKE pattern, with % as wildcard, for example `%runbook%`."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/books",
+        "queryParams": {
+          "count": "$count",
+          "offset": "$offset",
+          "sort": "$sort",
+          "filter[name]": "$name",
+          "filter[name:like]": "$name_like"
+        }
+      }
+    },
+    {
+      "name": "bookstack_get_book",
+      "description": "Get one BookStack book by id: its name, description and a `contents` list with the chapters and pages in order (each with id, name and slug; chapters contain their pages, nested under `chapter.pages`). Does not include page text; read any page, including those inside a chapter, with bookstack_get_page. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Book id, from bookstack_list_books or bookstack_search."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/books/{id}"
+      }
+    },
+    {
+      "name": "bookstack_get_page",
+      "description": "Get one BookStack page by id with its content: `html` (rendered page) and `markdown` (only filled when the page was written in the Markdown editor, otherwise empty), plus name, tags and the ids of its book and chapter. Prefer `markdown` when it is non-empty, since `html` can be large; fall back to `html` otherwise. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "Page id, from bookstack_search or the contents of bookstack_get_book."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pages/{id}"
+      },
+      "responseMapping": {
+        "transform": {
+          "exclude": [
+            "raw_html"
+          ]
+        }
+      }
+    }
+  ]
+}

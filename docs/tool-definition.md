@@ -95,6 +95,33 @@ one, and never combine `options` with `"secret": true`:
 }
 ```
 
+`envVarMeta.<VAR>.default` is what an optional variable is stored as when it
+is left empty, for a setting nearly everyone leaves alone but the connector
+cannot do without: the host of a white-label or regional instance inside
+`connector.baseUrl`. The default is stored like a typed value on every path
+that writes the variable (the setup form, the setup check, the install, the
+variable editor), so the editor shows the address in use; an install that
+carries no values (from a chat) resolves it into the address right away.
+A connector installed before the variable existed keeps its stored address
+until the variable is changed. Only an optional, non-secret variable may have
+one; it must match the variable's `pattern` and, with `options`, be one of
+their values. An optional variable that is part of `connector.baseUrl` must
+have a default:
+
+```json
+"optionalEnvVars": ["ACME_HOST"],
+"envVarMeta": {
+  "ACME_HOST": {
+    "label": "Login host",
+    "kind": "address",
+    "help": "Leave empty for login.acme.example.com. Only for a white-label instance: the host of its login page.",
+    "default": "login.acme.example.com",
+    "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+  }
+},
+"connector": { "baseUrl": "https://{{ACME_HOST}}/api/v1" }
+```
+
 `envVarMeta.<VAR>.lookedUp: true` marks a required variable the setup check
 finds by itself when the form leaves it empty. The form then accepts it empty
 and labels it "found for you if left empty"; the check tries the value it
@@ -145,6 +172,20 @@ tool, the text of its result); the first match fails the check with its
       "field": "ATLASSIAN_API_TOKEN"
     }
   ]
+}
+```
+
+An API with no call that answers without a real record id can still be
+probed with a made-up one: `probe.passStatuses` lists the 4xx statuses that
+only a working credential gets (DACHSER answers a made-up tracking number
+with 422 for a valid token and 401 for a wrong one), and the check passes on
+them. 401 and 403 are never allowed there.
+
+```json
+"probe": {
+  "tool": "dachser_get_shipment_status",
+  "params": { "tracking_number": "0000000000" },
+  "passStatuses": [422]
 }
 ```
 
@@ -322,6 +363,50 @@ rule. Connectors installed from the catalog follow the adapter's rules even if
 they were installed before the rules existed; a connector's own
 `config.errorWhen` overrides them, and `[]` switches the check off.
 
+### Test answers that prove the credentials work
+
+**Test connection**, the health check and the check that runs before a user's
+own key is saved send one `GET` to a REST connector's `healthcheckPath` and
+read HTTP 401 and 403 as refused credentials. Some APIs check the credentials
+first and then refuse the test path itself to accounts without one extra
+permission. Odoo 19 is the example: its only `GET` route with bearer
+authentication is the technical documentation (`/doc-bearer/<model>.json`),
+which Odoo shows to administrators and to members of the group "Technical
+Documentation". A valid API key of any other user gets HTTP 403 with
+`{"name": "odoo.exceptions.AccessError", ...}` there, while a wrong or expired
+key gets HTTP 401. Read as refused credentials, that 403 kept users who are
+not administrators from saving their own key on a per-user connector.
+
+A REST adapter lists such answers in `connector.config.healthcheckOkWhen`, one
+rule or a list:
+
+```json
+"connector": {
+  "type": "REST",
+  "healthcheckPath": "/../../doc-bearer/res.country.state.json",
+  "config": {
+    "healthcheckOkWhen": [
+      { "status": 403, "path": "name", "equals": "odoo.exceptions.AccessError", "note": "Odoo accepted the key; the test page is open to administrators only." }
+    ]
+  }
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `status` | The HTTP status of the answer (400-599). Required. |
+| `path` | Dotted path into the JSON body, as in `errorWhen`. Required: a rule never matches on the status alone, so an API's ordinary 403 for a bad key cannot pass. |
+| `equals`, `in`, `matches` | Compare the value at `path`, as in `errorWhen`. With none of the three the field only has to be present and not `null`, `false`, `""` or `0`. |
+| `note` | One sentence shown in the test result, saying what the answer means. |
+
+When the test request fails with an answer that matches a rule, the test
+reports success and adds the note. Every other answer is classified as
+before. Use a rule only for an answer the API can give after it has accepted
+the credentials. Connectors installed from the catalog follow the adapter's
+rules even if they were installed before the rules existed; a connector's own
+`config.healthcheckOkWhen` overrides them, and `[]` switches them off. The
+behavior is the same on Cloud and on self-hosted servers.
+
 ### Large integers (64-bit ids)
 
 JSON numbers are doubles in JavaScript: an integer above 9007199254740991
@@ -375,6 +460,15 @@ or `private_key_jwt`, which signs a short-lived client assertion with a private
 key instead of sending a secret (see
 [REST connectors](connectors/rest.md#signed-client-assertion-private_key_jwt)).
 
+The `client_credentials` token request is a POST with the parameters in the
+form body, as RFC 6749 has it. A provider that documents it as a GET with the
+parameters in the query string (Flipkart:
+`GET /oauth-service/oauth/token?grant_type=client_credentials&scope=Seller_Api`)
+sets `authConfig.tokenRequestMethod` to `"GET"`. The client ID and secret then
+always travel in the HTTP Basic header, whatever `tokenAuthMethod` says, so
+the secret never ends up in a URL. The other grants and `private_key_jwt`
+ignore the field and stay a POST.
+
 The browser sign-in ("Authorize with Provider") sends this server's callback
 URL (`<SERVER_URL>/api/mcp-oauth/callback`) as `redirect_uri`. A provider that
 wants something else there names it in `authConfig.providerRedirectUri`, which
@@ -384,6 +478,11 @@ eBay is the case: its `redirect_uri` is the app's RuName, and the RuName's
 Use a variable (`"providerRedirectUri": "{{EBAY_RUNAME}}"`); until it has a
 value, the sign-in asks for it instead of starting. `authConfig.pkce: false`
 leaves out the PKCE challenge and verifier for providers that do not use them.
+`authConfig.parUrl` names a pushed authorization request endpoint (RFC 9126)
+for providers that accept the authorization request only that way: the request
+is posted there first, and the browser gets only `client_id` and the returned
+`request_uri` (see
+[REST connectors](connectors/rest.md#pushed-authorization-requests-parurl)).
 
 The token answer is read as RFC 6749 has it, with `access_token`,
 `refresh_token` and `expires_in` at the top level. A provider that wraps them
@@ -962,6 +1061,13 @@ the vendor first; the setup page shows it above the form.
 address not registered with the provider (eMAG, Shopee, the Korean law API):
 the setup page then shows the server's outbound IP addresses (`EGRESS_IPS`)
 as a step to complete, not as a side note.
+`previousOAuthScopes` lists the `authConfig.scopes` strings earlier versions of
+an OAuth2 adapter asked for. A connector installed with one of them keeps it in
+its stored `authConfig`; on its next "Authorize with Provider" it asks for the
+current `authConfig.scopes` instead, or sends no `scope` at all when the
+adapter no longer declares any. A scope list someone edited by hand is never
+changed. See `intl/etsy.json` (scopes widened) and `br/mercado-libre.json`
+(scope removed).
 
 ### DATABASE adapters
 
@@ -1486,6 +1592,18 @@ the server and returns the parsed content:
 - The link is fetched without the connector's credentials, with the same SSRF
   checks as every outbound call (each redirect included), at most 25 MB
   compressed and 32 MB decompressed.
+- `source`: `link` (default) as above, or `body` when the API call itself
+  answers with the file (eBay's Promoted Listings reports: `GET
+  /sell/marketing/v1/ad_report/{report_id}` returns the gzipped TSV). With
+  `body`, `urlField`, `allowedHosts` and `compressionField` are not used: the
+  response of the authenticated call is gunzipped when it starts with the gzip
+  bytes, then parsed and paged the same way, with the same caps (25 MB as
+  received, 32 MB decompressed). That body is also held to the tool's response
+  limit, so raise `maxResponseBytes` (at most 25 MB is useful) for large files.
+
+  ```json
+  "download": { "source": "body", "format": "tsv", "offset": "$offset", "limit": "$limit" }
+  ```
 - REST connectors only, on Cloud and self-hosted alike. Tools without the block
   behave exactly as before.
 
@@ -1497,6 +1615,7 @@ the server and returns the parsed content:
 | **OData** | HTTP method, or a built-in `odata_list_services` / `odata_describe_service` / `odata_describe_entity` / `odata_query` / `odata_get` (see [OData](connectors/odata.md)) | Service path + entity set, with `{param}` | OData options (`$filter`, `$select`…) | JSON body fields | HTTP headers |
 | **GraphQL** | `query` or `mutation` | The GraphQL query string | GraphQL variables (see [GraphQL variables](#graphql-variables)) | — (ignored) | HTTP headers |
 | **SOAP** | SOAP operation name | Port/binding path | — | SOAP parameters | HTTP headers |
+| **[gRPC](connectors/grpc.md)** | `grpc` | `/package.Service/Method` | — | Protobuf request fields from the imported schema | Per-call text metadata |
 | **Database** | `query` or `static` | SQL/MongoDB query with `$param` | — | — | — |
 | **MCP** | Remote tool name | — | — | Passed through | — |
 | **Email** | `static`, or a built-in `email_list_folders` / `email_search` / `email_get_message` / `email_get_attachment` / `email_set_flags` / `email_move` / `email_delete` / `email_save_draft` / `email_send` (see [Email](connectors/email.md)) | — | — | — (arguments are read directly) | — |

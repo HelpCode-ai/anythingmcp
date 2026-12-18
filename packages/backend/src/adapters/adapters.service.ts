@@ -17,7 +17,7 @@ import {
   withOperatorProvided,
   withoutOperatorProvided,
 } from './cloud-managed-env';
-import { pickProbe, probeResultFailure } from './probe.util';
+import { pickProbe, probePassesOnStatus, probeResultFailure } from './probe.util';
 import { resolveDerivedEnvVars, withDerivedValues } from './derived-settings';
 import { shopeeNeedsAuthorization } from '../connectors/engines/shopee-token.service';
 import { tiktokShopNeedsAuthorization } from '../connectors/engines/tiktok-shop-token.service';
@@ -54,6 +54,7 @@ import { applyResponseTransform } from '../connectors/response-transform.util';
 import {
   carriedSetupValues,
   describeAdapterEnvVars,
+  envVarDefaults,
   EnvVarDescriptor,
   needsBrowserAuthorization,
   setupKind,
@@ -131,7 +132,11 @@ export class AdaptersService {
    */
   matchByUrl(url: string): UrlMatch[] {
     this.urlMatchCandidates ??= this.listAll().flatMap((a) => {
-      const baseUrl = getAdapter(a.slug)?.connector?.baseUrl;
+      const definition = getAdapter(a.slug);
+      const template = definition?.connector?.baseUrl;
+      // A host that is a variable with a default (HERO's, unless a
+      // white-label instance is set) is matched by that default.
+      const baseUrl = typeof template === 'string' ? this.resolveString(template, envVarDefaults(definition)) : undefined;
       return typeof baseUrl === 'string'
         ? [{ slug: a.slug, name: a.name, icon: a.icon, description: a.description, toolCount: a.toolCount, baseUrl }]
         : [];
@@ -457,9 +462,19 @@ export class AdaptersService {
       );
     }
 
+    // An optional variable with a default (envVarMeta.default: the host of a
+    // white-label instance) stands for that default when it was not sent at
+    // all, as in an install from the chat, which carries no values. One sent
+    // empty already holds its default (normalizeAdapterEnvValues above). The
+    // default is only resolved here, not stored: an install without values
+    // stores none, and the setup page saves it with the rest.
+    const defaults = envVarDefaults(adapter);
+    const resolving =
+      Object.keys(defaults).length > 0 ? { ...defaults, ...(credentials ?? {}) } : credentials;
+
     // Resolve {{VAR}} placeholders in authConfig with provided credentials
     const resolvedAuthConfig = adapter.connector.authConfig
-      ? this.resolveTemplate(adapter.connector.authConfig, credentials)
+      ? this.resolveTemplate(adapter.connector.authConfig, resolving)
       : null;
 
     const encryptedAuth = resolvedAuthConfig
@@ -467,7 +482,7 @@ export class AdaptersService {
       : null;
 
     // Resolve {{VAR}} placeholders in baseUrl (e.g. weclapp tenant)
-    const resolvedBaseUrl = this.resolveString(adapter.connector.baseUrl, credentials);
+    const resolvedBaseUrl = this.resolveString(adapter.connector.baseUrl, resolving);
     this.assertBaseUrlFullyResolved(
       adapter.slug,
       adapter.connector.baseUrl,
@@ -477,13 +492,13 @@ export class AdaptersService {
     // What the connector stores: a secret in the address (Telegram's bot
     // token, a Bitrix24 webhook URL) stays `{{VAR}}` and is resolved per call
     // from the encrypted variables, never written to the base URL in clear.
-    const storedBaseUrl = storableBaseUrl(adapter, credentials);
+    const storedBaseUrl = storableBaseUrl(adapter, resolving);
 
     // Resolve {{VAR}} placeholders in static connector headers (e.g. Harvest
     // requires a per-tenant Harvest-Account-Id header on every call).
     const adapterHeaders = (adapter.connector as { headers?: Record<string, string> }).headers;
     const resolvedHeaders = adapterHeaders
-      ? (this.resolveTemplate(adapterHeaders, credentials) as Record<string, string>)
+      ? (this.resolveTemplate(adapterHeaders, resolving) as Record<string, string>)
       : null;
 
     // Persist the import credentials as envVars so the engine can use them
@@ -802,6 +817,15 @@ export class AdaptersService {
     } catch (err: any) {
       const status = errorStatus(err);
       const upstream = withResponseExcerpt(String(err?.message ?? err ?? 'unknown error'), err).slice(0, 400);
+      // The adapter names statuses that only a working credential gets.
+      if (!viaToolList && probePassesOnStatus(adapter, status)) {
+        return {
+          ok: true,
+          toolName,
+          durationMs: Date.now() - started,
+          sample: `HTTP ${status}: ${upstream}`.slice(0, 400),
+        };
+      }
       const classified = classifyToolExecutionError({
         status,
         authType: adapter.connector.authType,
@@ -1100,15 +1124,14 @@ export class AdaptersService {
       credentials: prepared,
       resolvedAuthConfig,
       encryptedAuth,
+      resolvedBaseUrl,
       storedBaseUrl,
       resolvedHeaders,
       envVarsToPersist,
     } = this.prepareConnector(adapter, credentials, options);
     // Only with addressMayWait: part of the API address is still to come, so
     // there is nothing to call yet.
-    const addressPending = /\{\{\w+\}\}/.test(
-      this.resolveString(adapter.connector.baseUrl, prepared ?? {}),
-    );
+    const addressPending = /\{\{\w+\}\}/.test(resolvedBaseUrl);
     // Same field checks as the verification: "Save anyway" and a chat
     // install skip the check, and a placeholder saved there fails every call.
     const fields = checkAdapterEnvValues(adapter, prepared ?? {});
@@ -1360,6 +1383,14 @@ export class AdaptersService {
             ? err.response.status
             : undefined;
       const upstream = String(err?.message ?? err ?? 'unknown error').slice(0, 400);
+      if (probePassesOnStatus(adapter, status)) {
+        return {
+          ok: true,
+          toolName: call.toolName,
+          durationMs: Date.now() - started,
+          sample: `HTTP ${status}: ${upstream}`.slice(0, 400),
+        };
+      }
       const { hint } = classifyToolExecutionError({
         status,
         authType: adapter.connector.authType,

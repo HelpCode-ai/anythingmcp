@@ -52,7 +52,17 @@
       "X-Odoo-Database": "{{ODOO_DB}}",
       "Content-Type": "application/json"
     },
-    "healthcheckPath": "/../../doc-bearer/res.country.state.json"
+    "healthcheckPath": "/../../doc-bearer/res.country.state.json",
+    "config": {
+      "healthcheckOkWhen": [
+        {
+          "status": 403,
+          "path": "name",
+          "equals": "odoo.exceptions.AccessError",
+          "note": "Odoo shows the page this test reads, its technical documentation, only to administrators and to members of the group \"Technical Documentation\". This key belongs to another user: Odoo accepted it, and the tools run with that user's access rights."
+        }
+      ]
+    }
   },
   "probe": {
     "tool": "odoo_list_partners"
@@ -109,6 +119,9 @@
           "offset": "$offset",
           "order": "$order"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -148,6 +161,9 @@
           "ids": "$ids",
           "fields": "$fields"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -179,6 +195,9 @@
         "bodyMapping": {
           "domain": "$domain"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -209,6 +228,9 @@
         "bodyMapping": {
           "attributes": "$attributes"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -252,6 +274,9 @@
           "offset": "$offset",
           "order": "name asc"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -296,6 +321,9 @@
           "offset": "$offset",
           "order": "date_order desc"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -343,6 +371,9 @@
           "offset": "$offset",
           "order": "invoice_date desc"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {
@@ -386,6 +417,9 @@
           "offset": "$offset",
           "order": "default_code asc"
         }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     },
     {

@@ -43,8 +43,9 @@ export interface RestEndpointMapping {
   /**
    * The response carries a link to the data instead of the data: fetch it on
    * the server (https, `allowedHosts` only, SSRF-guarded, no credentials),
-   * gunzip, parse TSV/CSV/JSON and return one page of rows. See
-   * download-follow.util.ts.
+   * gunzip, parse TSV/CSV/JSON and return one page of rows. With
+   * `source: "body"` the response itself is the file and gets the same
+   * treatment. See download-follow.util.ts.
    */
   download?: import('./download-follow.util').DownloadFollowConfig;
 }
@@ -99,6 +100,15 @@ export interface SoapEndpointMapping {
   soapVersion?: '1.1' | '1.2';
 }
 
+export interface GrpcEndpointMapping {
+  method: string;
+  path: string; // /fully.qualified.Service/Method
+  grpc?: unknown; // validated by grpcCodec before use
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  maxResponseBytes?: number;
+}
+
 export interface DatabaseEndpointMapping {
   method:
     | 'query'
@@ -120,6 +130,7 @@ export interface McpEndpointMapping {
 export type AnyEndpointMapping =
   | RestEndpointMapping
   | GraphqlEndpointMapping
+  | GrpcEndpointMapping
   | SoapEndpointMapping
   | DatabaseEndpointMapping
   | McpEndpointMapping;
@@ -153,4 +164,5 @@ export interface ConnectorEngineConfig {
   headers?: Record<string, string>;
   connectorId?: string;
   specUrl?: string;
+  logSecrets?: readonly string[];
 }

@@ -450,9 +450,20 @@ export class McpServersService {
     }
   }
 
-  async getConnectorIds(serverId: string): Promise<string[]> {
+  /**
+   * The connectors assigned to a server. With `activeOnly`, a deactivated
+   * server has none: callers that serve tools use it so that a credential
+   * pinned to a deactivated server reaches nothing, as on /mcp/:serverId.
+   */
+  async getConnectorIds(
+    serverId: string,
+    opts: { activeOnly?: boolean } = {},
+  ): Promise<string[]> {
     const rows = await this.prisma.mcpServerConnector.findMany({
-      where: { mcpServerId: serverId },
+      where: {
+        mcpServerId: serverId,
+        ...(opts.activeOnly ? { mcpServer: { isActive: true } } : {}),
+      },
       select: { connectorId: true },
     });
     return rows.map((r) => r.connectorId);
@@ -667,8 +678,10 @@ export class McpServersService {
       },
     });
     // The instructions as the model gets them (with the adapter's facts this
-    // connector fills in); the variables themselves go no further.
-    const serverConnectors = rows.map((sc) => ({
+    // connector fills in); the variables themselves go no further. A row
+    // whose connector was deleted between the two queries Prisma runs for the
+    // include comes back with connector null: skip it, it is gone.
+    const serverConnectors = rows.filter((sc) => sc.connector).map((sc) => ({
       connectorId: sc.connectorId,
       connector: {
         id: sc.connector.id,
