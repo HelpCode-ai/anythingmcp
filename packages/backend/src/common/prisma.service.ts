@@ -27,14 +27,22 @@ function positiveInt(raw: string | undefined, fallback: number): number {
  * transaction in the given time". 20 connections per process stays well
  * under PostgreSQL's default max_connections of 100, also while two backends
  * and the files worker overlap during a blue/green switch.
+ *
+ * `maxWaitMs` only covers starting a transaction. Every other query waited
+ * for a connection without limit: on 17 Dec 2026 a busy Cloud backend held
+ * all 30 and requests (and /health) waited up to 166 s. `acquireTimeoutMs`
+ * bounds that wait, so a request fails with an error instead of hanging, and
+ * the queue drains instead of growing.
  */
 export function databasePoolSettings(env: NodeJS.ProcessEnv = process.env): {
   max: number;
   maxWaitMs: number;
+  acquireTimeoutMs: number;
 } {
   return {
     max: positiveInt(env.DATABASE_POOL_MAX, 20),
     maxWaitMs: positiveInt(env.DATABASE_POOL_MAX_WAIT_MS, 5000),
+    acquireTimeoutMs: positiveInt(env.DATABASE_POOL_ACQUIRE_TIMEOUT_MS, 30000),
   };
 }
 
@@ -42,6 +50,7 @@ const poolSettings = databasePoolSettings();
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: poolSettings.max,
+  connectionTimeoutMillis: poolSettings.acquireTimeoutMs,
 });
 // In every vitals line, so a pool that runs dry shows up before requests fail.
 processGauges.register('dbPoolTotal', () => pool.totalCount);
