@@ -123,6 +123,10 @@ describe('lightspeed-retail adapter: static spec conformance', () => {
     expect(status.parameters?.properties?.status.enum).toEqual(tool('lightspeed_retail_list_consignments').parameters?.properties?.status.enum);
     expect(status.parameters?.properties?.status.enum).toEqual(expect.arrayContaining(['OPEN', 'SENT', 'DISPATCHED', 'RECEIVED', 'CANCELLED']));
     expect(a.instructions).toContain('**Supplier orders**');
+    // Receiving keeps the order of Lightspeed's tutorial: DISPATCHED, received quantities, RECEIVED.
+    const steps = ['first set the status to DISPATCHED', 'set `received` on each delivered line', 'then set the status to RECEIVED'].map((s) => a.instructions.indexOf(s));
+    expect(steps.every((i) => i >= 0)).toBe(true);
+    expect([...steps].sort((x, y) => x - y)).toEqual(steps);
   });
 
   it('installs returns and deletes switched off and marks them destructive', () => {
