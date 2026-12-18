@@ -2490,6 +2490,12 @@
       "memory": "Memoria:",
       "eraseMemory": "Cancella la memoria personale"
     },
+    "search": {
+      "placeholder": "Cerca per nome, email o descrizione",
+      "label": "Cerca utenti",
+      "count": "{shown} di {total} utenti",
+      "noMatch": "Nessun utente corrisponde a \"{query}\"."
+    },
     "loading": "Caricamento...",
     "table": {
       "selectAll": "Seleziona tutti gli utenti",
