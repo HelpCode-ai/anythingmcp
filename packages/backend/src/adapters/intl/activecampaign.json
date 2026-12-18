@@ -1,8 +1,8 @@
 {
   "slug": "activecampaign",
   "name": "ActiveCampaign",
-  "description": "Drive ActiveCampaign (marketing automation + CRM) from any AI agent: contacts, lists, tags, deals, pipelines, campaigns, automations. 16 tools. Custom Api-Token header auth, per-account API URL.",
-  "instructions": "This connector uses the ActiveCampaign API v3.\n\n**Setup**:\n1. Sign in to ActiveCampaign → **Settings → Developer**. Two values:\n   - **URL** (your account's API URL): `https://{ACCOUNT}.api-us1.com` (or .api-eu1.com, etc.)\n   - **Key**: a long alphanumeric API key.\n2. Set `ACTIVECAMPAIGN_API_URL` = the full URL from step 1 (no trailing slash, no `/api/3`).\n3. Set `ACTIVECAMPAIGN_API_KEY` = the key.\n\n**Authentication**: custom header `Api-Token: ${ACTIVECAMPAIGN_API_KEY}`.\n\n**Account-scoped base URL**: every account has its own subdomain. The adapter substitutes `{{ACTIVECAMPAIGN_API_URL}}/api/3` as the base. If you use OAuth2 instead of the API key, the URL is the same.\n\n**Contact model**: every contact has `email` (primary key), plus optional firstName, lastName, phone. Custom fields are 'field values' — separate POSTs to `/fieldValues`. The adapter exposes both contact CRUD and field-value management.\n\n**Lists are static, Tags are flexible**: lists need explicit subscribe operations and trigger double-opt-in by default. Tags are unlimited, free-form labels — easier for segmentation.\n\n**Status values for contact-list memberships**: 1=Active, 2=Unsubscribed, 0=Pending double-opt-in confirmation. Pass these as integers in `contactList.status`.\n\n**Deals are CRM-side**: separate from contacts (one deal links to one primary contact + one organization). Has stage_id (pipeline position), value, currency.\n\n**Pagination**: most list endpoints support `limit` (max 100) + `offset`. `?include=...` side-loads related resources.\n\n**Rate limits**: ~5 req/sec per account on Plus/Pro, higher on Enterprise. On 429, back off.\n\n**Out of scope here**: campaign content composition (use UI), automation creation (UI-only), site tracking JS, deep CRM custom-object schemas, eCommerce integrations.",
+  "description": "Drive ActiveCampaign (marketing automation + CRM) from any AI agent: contacts, lists, tags, deals, pipelines, custom fields and segments. 24 tools. Custom Api-Token header auth, per-account API URL.",
+  "instructions": "This connector uses the ActiveCampaign API v3.\n\n**Setup**:\n1. Sign in to ActiveCampaign → **Settings → Developer**. Two values:\n   - **URL** (your account's API URL): `https://{ACCOUNT}.api-us1.com` (or .api-eu1.com, etc.)\n   - **Key**: a long alphanumeric API key.\n2. Set `ACTIVECAMPAIGN_API_URL` = the full URL from step 1 (no trailing slash, no `/api/3`).\n3. Set `ACTIVECAMPAIGN_API_KEY` = the key.\n\n**Authentication**: custom header `Api-Token: ${ACTIVECAMPAIGN_API_KEY}`.\n\n**Account-scoped base URL**: every account has its own subdomain. The adapter substitutes `{{ACTIVECAMPAIGN_API_URL}}/api/3` as the base. If you use OAuth2 instead of the API key, the URL is the same.\n\n**Contact model**: every contact has `email` (primary key), plus optional firstName, lastName, phone. Custom fields are 'field values' — separate POSTs to `/fieldValues`. The adapter exposes both contact CRUD and field-value management.\n\n**Lists are static, Tags are flexible**: lists need explicit subscribe operations and trigger double-opt-in by default. Tags are unlimited, free-form labels — easier for segmentation.\n\n**Status values for contact-list memberships**: 1=Active, 2=Unsubscribed, 0=Pending double-opt-in confirmation. Pass these as integers in `contactList.status`.\n\n**Deals are CRM-side**: separate from contacts (one deal links to one primary contact + one organization). Has stage_id (pipeline position), value, currency.\n\n**Pagination**: most list endpoints support `limit` (max 100) + `offset`. `?include=...` side-loads related resources.\n\n**Rate limits**: ~5 req/sec per account on Plus/Pro, higher on Enterprise. On 429, back off.\n\n**Segments (API v2)**: `activecampaign_list_saved_segments` lists named (Saved) segments with contact counts from their last run and `activecampaign_get_saved_segment_summary` reads one; `activecampaign_get_segment` returns any segment's definition and `activecampaign_translate_segment` describes it in plain language; `activecampaign_explain_segment_match` tells whether a contact matches and why. `activecampaign_create_segment` and `activecampaign_update_segment` write definitions: copy the shape of an existing segment read with `activecampaign_get_segment`, since only what the segment builder supports is guaranteed to work. An update replaces all conditions; a name can only be given at creation. `activecampaign_delete_segment` is installed switched off. Saved Segment ids are UUIDs; older segments may have numeric ids, which have no summary.\n\n**Out of scope here**: campaign content composition (use UI), automation creation (UI-only), site tracking JS, deep CRM custom-object schemas, eCommerce integrations.",
   "region": "intl",
   "category": "marketing-automation",
   "icon": "activecampaign",
@@ -303,6 +303,178 @@
         "path": "/fields",
         "queryParams": { "limit": "$limit", "offset": "$offset" }
       }
+    },
+    {
+      "name": "activecampaign_list_saved_segments",
+      "description": "List the account's Saved Segments (segments with a name, shown on the Segments page): segment_id (UUID), name, category, created_date, updated_date, last_used_date and counts (last_total and last_active_total from the last evaluation run, not live). Search by name, sort, page. A 404 means no Saved Segment matched.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": { "type": "string", "description": "Part of the segment name, not case sensitive." },
+          "sort": {
+            "type": "string",
+            "enum": ["updated_date", "-updated_date", "name", "-name", "recent", "-recent", "last_total", "-last_total", "last_active_total", "-last_active_total"],
+            "description": "Sort field; a leading dash sorts descending. Default -updated_date."
+          },
+          "page": { "type": "integer", "description": "Page number, starting at 1." },
+          "page_size": { "type": "integer", "description": "Segments per page (default 20, max 10000)." }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/audiences",
+        "queryParams": { "search": "$search", "sort": "$sort", "page": "$page", "page_size": "$page_size" }
+      }
+    },
+    {
+      "name": "activecampaign_get_saved_segment_summary",
+      "description": "Get the summary of one Saved Segment by its UUID: name, category, created, updated and last used dates, and contact counts (last_total, last_active_total) from its last evaluation run. Segments without a name and legacy numeric ids return 404; read their definition with activecampaign_get_segment.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "segmentId": { "type": "string", "description": "Saved Segment UUID, from activecampaign_list_saved_segments." }
+        },
+        "required": ["segmentId"]
+      },
+      "endpointMapping": { "method": "GET", "path": "/audiences/{segmentId}" }
+    },
+    {
+      "name": "activecampaign_get_segment",
+      "description": "Get the current definition of a segment (Segments API v2) by id: data[0].attributes holds segment_conditions (object_type, source_system, fields with name, operator, value, data_type), segment_condition_groups, segment_condition_group_operator, name, description and category. Works for any segment; one with a name and category audience is a Saved Segment.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "segmentId": { "type": "string", "description": "Segment id: a UUID, or a legacy numeric id." }
+        },
+        "required": ["segmentId"]
+      },
+      "endpointMapping": { "method": "GET", "path": "/segmentsV2/{segmentId}" }
+    },
+    {
+      "name": "activecampaign_translate_segment",
+      "description": "Describe a segment's conditions in plain language: data.text (the whole segment as one sentence), data.operator and data.groups with the text of each condition group. Useful to check what a segment selects before using or changing it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "segmentId": { "type": "string", "description": "Segment id from activecampaign_get_segment or activecampaign_list_saved_segments." },
+          "locale": { "type": "string", "description": "Language code such as en, es or fr; defaults to the API user's language." }
+        },
+        "required": ["segmentId"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/segmentsV2/{segmentId}/translate",
+        "queryParams": { "locale": "$locale" }
+      }
+    },
+    {
+      "name": "activecampaign_explain_segment_match",
+      "description": "Explain whether one contact matches a segment: data.contact_matches_segment, and per group and condition whether the contact matches, with each condition in plain language. Evaluated with the API user's permissions; a contact that user cannot see is reported as not found.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "segmentId": { "type": "string", "description": "Segment id: a UUID, or a legacy numeric id." },
+          "contactId": { "type": "string", "description": "Contact ID." }
+        },
+        "required": ["segmentId", "contactId"]
+      },
+      "endpointMapping": { "method": "GET", "path": "/segmentMatchDetail/{segmentId}/{contactId}" }
+    },
+    {
+      "name": "activecampaign_create_segment",
+      "description": "Create a segment (Segments API v2) from conditions; with a name it becomes a Saved Segment on the Segments page. Returns data[0] with the new id. Build the conditions like an existing segment read with activecampaign_get_segment: only definitions the segment builder supports are guaranteed to work. 1 to 20 conditions, at most 3 using contains or does not contain.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "Optional unique name. A name makes it a Saved Segment and can only be set at creation." },
+          "description": { "type": "string", "description": "Optional description, up to 1000 characters." },
+          "segment_conditions": {
+            "type": "array",
+            "description": "Conditions. Each needs `object_type` (e.g. tag), `source_system` (e.g. activecampaign) and `fields`, a list of `name`, `operator`, `value` and `data_type` (e.g. name tagid, operator =, value 14, data_type string); optional `field_aggregate`. With more than one condition each needs a unique numeric string `id`.",
+            "items": { "type": "object" }
+          },
+          "segment_condition_groups": {
+            "type": "array",
+            "description": "Groups of conditions, required with more than one condition: each has a numeric string `id`, `operator` (and or or) and `values`, a list of `type` condition plus the condition `id`. Every condition must be in exactly one group.",
+            "items": { "type": "object" },
+            "default": []
+          },
+          "segment_condition_group_operator": { "type": "string", "enum": ["and", "or"], "description": "How the groups combine (default and)." }
+        },
+        "required": ["segment_conditions"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/segmentsV2",
+        "bodyMapping": {
+          "data": [
+            {
+              "attributes": {
+                "name": "$name",
+                "description": "$description",
+                "segment_conditions": "$segment_conditions",
+                "segment_condition_groups": "$segment_condition_groups",
+                "segment_condition_group_operator": "$segment_condition_group_operator"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "activecampaign_update_segment",
+      "description": "Replace the definition of a segment with new conditions; the segment keeps its id and gets a new version. Send the full set of conditions and groups, as read with activecampaign_get_segment and then changed. A name cannot be added to a segment that has none.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "segmentId": { "type": "string", "description": "Segment id: a UUID, or a legacy numeric id." },
+          "description": { "type": "string", "description": "Description, up to 1000 characters." },
+          "segment_conditions": {
+            "type": "array",
+            "description": "All conditions of the segment, in the same form as activecampaign_create_segment.",
+            "items": { "type": "object" }
+          },
+          "segment_condition_groups": {
+            "type": "array",
+            "description": "All condition groups, required with more than one condition.",
+            "items": { "type": "object" },
+            "default": []
+          },
+          "segment_condition_group_operator": { "type": "string", "enum": ["and", "or"], "description": "How the groups combine." }
+        },
+        "required": ["segmentId", "segment_conditions"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/segmentsV2/{segmentId}",
+        "bodyMapping": {
+          "data": [
+            {
+              "attributes": {
+                "description": "$description",
+                "segment_conditions": "$segment_conditions",
+                "segment_condition_groups": "$segment_condition_groups",
+                "segment_condition_group_operator": "$segment_condition_group_operator"
+              }
+            }
+          ]
+        }
+      },
+      "annotations": { "idempotentHint": true }
+    },
+    {
+      "name": "activecampaign_delete_segment",
+      "description": "Delete a segment and all its historic versions. Returns the definition as it was before deletion. Irreversible; installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "segmentId": { "type": "string", "description": "Segment id: a UUID, or a legacy numeric id." }
+        },
+        "required": ["segmentId"]
+      },
+      "endpointMapping": { "method": "DELETE", "path": "/segmentsV2/{segmentId}" },
+      "annotations": { "destructiveHint": true }
     }
   ]
 }

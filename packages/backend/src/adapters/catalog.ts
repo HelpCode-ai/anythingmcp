@@ -26,6 +26,7 @@ import * as dhlParcelDe from './de/dhl-parcel-de.json';
 import * as dhlTracking from './de/dhl-tracking.json';
 import * as docuware from './de/docuware.json';
 import * as dpdGermany from './de/dpd-germany.json';
+import * as dracoon from './de/dracoon.json';
 import * as dynamicsNav from './de/dynamics-nav.json';
 import * as easybill from './de/easybill.json';
 import * as elo from './de/elo.json';
@@ -131,6 +132,7 @@ import * as aliexpressAffiliate from './intl/aliexpress-affiliate.json';
 import * as aliexpressDropshipping from './intl/aliexpress-dropshipping.json';
 import * as aliexpressSeller from './intl/aliexpress-seller.json';
 import * as allegro from './intl/allegro.json';
+import * as alpaca from './intl/alpaca.json';
 import * as alphaVantage from './intl/alpha-vantage.json';
 import * as amazonAds from './intl/amazon-ads.json';
 import * as amazonSeller from './intl/amazon-seller.json';
@@ -196,6 +198,7 @@ import * as bubble from './intl/bubble.json';
 import * as buffer from './intl/buffer.json';
 import * as bugsnag from './intl/bugsnag.json';
 import * as buildkite from './intl/buildkite.json';
+import * as buk from './intl/buk.json';
 import * as bunnings from './intl/bunnings.json';
 import * as bzzoiro from './intl/bzzoiro.json';
 import * as cafe24 from './intl/cafe24.json';
@@ -303,6 +306,7 @@ import * as exitoMarketplace from './intl/exito-marketplace.json';
 import * as facebookPages from './intl/facebook-pages.json';
 import * as factorialHr from './intl/factorial-hr.json';
 import * as faire from './intl/faire.json';
+import * as falAi from './intl/fal-ai.json';
 import * as falabellaSellerCenter from './intl/falabella-seller-center.json';
 import * as fathom from './intl/fathom.json';
 import * as fedex from './intl/fedex.json';
@@ -370,6 +374,7 @@ import * as googleMeet from './intl/google-meet.json';
 import * as googleMerchantCenter from './intl/google-merchant-center.json';
 import * as googlePagespeed from './intl/google-pagespeed.json';
 import * as googlePhotos from './intl/google-photos.json';
+import * as googlePostmaster from './intl/google-postmaster.json';
 import * as googleSearchConsole from './intl/google-search-console.json';
 import * as googleSheets from './intl/google-sheets.json';
 import * as googleSlides from './intl/google-slides.json';
@@ -563,6 +568,7 @@ import * as nutshellCrm from './intl/nutshell-crm.json';
 import * as obelink from './intl/obelink.json';
 import * as ocrSpace from './intl/ocr-space.json';
 import * as oddsApi from './intl/odds-api.json';
+import * as oddspapi from './intl/oddspapi.json';
 import * as odoo from './intl/odoo.json';
 import * as odooJsonrpc from './intl/odoo-jsonrpc.json';
 import * as odooMcp from './intl/odoo-mcp.json';
@@ -617,6 +623,7 @@ import * as pixabay from './intl/pixabay.json';
 import * as plaid from './intl/plaid.json';
 import * as planeSo from './intl/plane-so.json';
 import * as playtomic from './intl/playtomic.json';
+import * as playtomicClub from './intl/playtomic-club.json';
 import * as playtomicPublic from './intl/playtomic-public.json';
 import * as plivo from './intl/plivo.json';
 import * as plytix from './intl/plytix.json';
@@ -766,6 +773,7 @@ import * as synologyFileSearch from './intl/synology-file-search.json';
 import * as tabby from './intl/tabby.json';
 import * as tableau from './intl/tableau.json';
 import * as tailscale from './intl/tailscale.json';
+import * as takealot from './intl/takealot.json';
 import * as tally from './intl/tally.json';
 import * as tamara from './intl/tamara.json';
 import * as targetPlus from './intl/target-plus.json';
@@ -826,6 +834,7 @@ import * as vk from './intl/vk.json';
 import * as vkTeams from './intl/vk-teams.json';
 import * as vpndetection from './intl/vpndetection.json';
 import * as vtex from './intl/vtex.json';
+import * as vtiger from './intl/vtiger.json';
 import * as waha from './intl/waha.json';
 import * as walmartMarketplace from './intl/walmart-marketplace.json';
 import * as wanotifier from './intl/wanotifier.json';
@@ -874,6 +883,7 @@ import * as zendesk from './intl/zendesk.json';
 import * as zenhub from './intl/zenhub.json';
 import * as zenkit from './intl/zenkit.json';
 import * as zerion from './intl/zerion.json';
+import * as zid from './intl/zid.json';
 import * as zohoBooks from './intl/zoho-books.json';
 import * as zohoCrm from './intl/zoho-crm.json';
 import * as zohoMail from './intl/zoho-mail.json';
@@ -890,6 +900,7 @@ import * as mercadoLibre from './br/mercado-libre.json';
 import * as mercadoPago from './br/mercado-pago.json';
 import * as omie from './br/omie.json';
 import * as tiendanube from './br/tiendanube.json';
+import * as tinyErp from './br/tiny-erp.json';
 import * as w12Evo from './br/w12-evo.json';
 import * as zApi from './br/z-api.json';
 import * as doubletick from './in/doubletick.json';
@@ -1012,6 +1023,7 @@ import * as krs from './pl/krs.json';
 import * as modivo from './pl/modivo.json';
 import * as anaf from './ro/anaf.json';
 import * as smartbill from './ro/smartbill.json';
+import * as bosta from './eg/bosta.json';
 import * as egyptEta from './eg/egypt-eta.json';
 // === AUTOGEN-IMPORTS-END ===
 import { buildGraphqlBuiltinTools } from '../connectors/graphql-builtins';
@@ -1350,6 +1362,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   dhlTracking as unknown as AdapterDefinition,
   docuware as unknown as AdapterDefinition,
   dpdGermany as unknown as AdapterDefinition,
+  dracoon as unknown as AdapterDefinition,
   dynamicsNav as unknown as AdapterDefinition,
   easybill as unknown as AdapterDefinition,
   elo as unknown as AdapterDefinition,
@@ -1455,6 +1468,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   aliexpressDropshipping as unknown as AdapterDefinition,
   aliexpressSeller as unknown as AdapterDefinition,
   allegro as unknown as AdapterDefinition,
+  alpaca as unknown as AdapterDefinition,
   alphaVantage as unknown as AdapterDefinition,
   amazonAds as unknown as AdapterDefinition,
   amazonSeller as unknown as AdapterDefinition,
@@ -1520,6 +1534,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   buffer as unknown as AdapterDefinition,
   bugsnag as unknown as AdapterDefinition,
   buildkite as unknown as AdapterDefinition,
+  buk as unknown as AdapterDefinition,
   bunnings as unknown as AdapterDefinition,
   bzzoiro as unknown as AdapterDefinition,
   cafe24 as unknown as AdapterDefinition,
@@ -1627,6 +1642,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   facebookPages as unknown as AdapterDefinition,
   factorialHr as unknown as AdapterDefinition,
   faire as unknown as AdapterDefinition,
+  falAi as unknown as AdapterDefinition,
   falabellaSellerCenter as unknown as AdapterDefinition,
   fathom as unknown as AdapterDefinition,
   fedex as unknown as AdapterDefinition,
@@ -1694,6 +1710,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   googleMerchantCenter as unknown as AdapterDefinition,
   googlePagespeed as unknown as AdapterDefinition,
   googlePhotos as unknown as AdapterDefinition,
+  googlePostmaster as unknown as AdapterDefinition,
   googleSearchConsole as unknown as AdapterDefinition,
   googleSheets as unknown as AdapterDefinition,
   googleSlides as unknown as AdapterDefinition,
@@ -1887,6 +1904,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   obelink as unknown as AdapterDefinition,
   ocrSpace as unknown as AdapterDefinition,
   oddsApi as unknown as AdapterDefinition,
+  oddspapi as unknown as AdapterDefinition,
   odoo as unknown as AdapterDefinition,
   odooJsonrpc as unknown as AdapterDefinition,
   odooMcp as unknown as AdapterDefinition,
@@ -1941,6 +1959,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   plaid as unknown as AdapterDefinition,
   planeSo as unknown as AdapterDefinition,
   playtomic as unknown as AdapterDefinition,
+  playtomicClub as unknown as AdapterDefinition,
   playtomicPublic as unknown as AdapterDefinition,
   plivo as unknown as AdapterDefinition,
   plytix as unknown as AdapterDefinition,
@@ -2090,6 +2109,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   tabby as unknown as AdapterDefinition,
   tableau as unknown as AdapterDefinition,
   tailscale as unknown as AdapterDefinition,
+  takealot as unknown as AdapterDefinition,
   tally as unknown as AdapterDefinition,
   tamara as unknown as AdapterDefinition,
   targetPlus as unknown as AdapterDefinition,
@@ -2150,6 +2170,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   vkTeams as unknown as AdapterDefinition,
   vpndetection as unknown as AdapterDefinition,
   vtex as unknown as AdapterDefinition,
+  vtiger as unknown as AdapterDefinition,
   waha as unknown as AdapterDefinition,
   walmartMarketplace as unknown as AdapterDefinition,
   wanotifier as unknown as AdapterDefinition,
@@ -2198,6 +2219,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   zenhub as unknown as AdapterDefinition,
   zenkit as unknown as AdapterDefinition,
   zerion as unknown as AdapterDefinition,
+  zid as unknown as AdapterDefinition,
   zohoBooks as unknown as AdapterDefinition,
   zohoCrm as unknown as AdapterDefinition,
   zohoMail as unknown as AdapterDefinition,
@@ -2214,6 +2236,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   mercadoPago as unknown as AdapterDefinition,
   omie as unknown as AdapterDefinition,
   tiendanube as unknown as AdapterDefinition,
+  tinyErp as unknown as AdapterDefinition,
   w12Evo as unknown as AdapterDefinition,
   zApi as unknown as AdapterDefinition,
   doubletick as unknown as AdapterDefinition,
@@ -2336,6 +2359,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   modivo as unknown as AdapterDefinition,
   anaf as unknown as AdapterDefinition,
   smartbill as unknown as AdapterDefinition,
+  bosta as unknown as AdapterDefinition,
   egyptEta as unknown as AdapterDefinition,
 ];
 // === AUTOGEN-ARRAY-END ===
