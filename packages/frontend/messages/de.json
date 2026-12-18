@@ -2490,6 +2490,12 @@
       "memory": "Gedächtnis:",
       "eraseMemory": "Persönliches Gedächtnis löschen"
     },
+    "search": {
+      "placeholder": "Nach Name, E-Mail oder Beschreibung suchen",
+      "label": "Benutzer suchen",
+      "count": "{shown} von {total} Benutzern",
+      "noMatch": "Kein Benutzer passt zu \"{query}\"."
+    },
     "loading": "Wird geladen...",
     "table": {
       "selectAll": "Alle Benutzer auswählen",
