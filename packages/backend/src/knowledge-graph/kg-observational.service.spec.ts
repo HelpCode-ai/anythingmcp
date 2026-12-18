@@ -119,6 +119,30 @@ describe('KgObservationalService.ingestOrganization', () => {
     ]);
   });
 
+  it('stops between pages while queries wait for a database connection', async () => {
+    const { processGauges } = await import('../common/process-vitals');
+    let waiting = 0;
+    processGauges.register('dbPoolWaiting', () => waiting);
+    try {
+      const full = Array.from({ length: 100 }, (_, i) => row(`r${i}`, 'c2', i, 'erp_get_order'));
+      const { svc, pageCalls, prisma } = make({ pages: [full, full, []] });
+      prisma.kgConnectorState.upsert.mockImplementation(async () => {
+        waiting = 5; // the pool fills up while the first page is written
+        return {};
+      });
+      const result = await svc.ingestOrganization(ORG);
+
+      expect(pageCalls).toHaveLength(1);
+      expect(result.invocations).toBe(100);
+      // The page that was read is committed, so the next run continues after it.
+      expect(prisma.kgConnectorState.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ update: { lastObservedAt: at(99) } }),
+      );
+    } finally {
+      processGauges.reset();
+    }
+  });
+
   it('skips a run while another one for the same organization is in flight', async () => {
     let release!: (v: boolean) => void;
     const gate = new Promise<boolean>((resolve) => (release = resolve));

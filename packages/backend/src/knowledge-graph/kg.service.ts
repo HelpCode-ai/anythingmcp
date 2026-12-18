@@ -15,6 +15,7 @@ import { memberContributes } from './kg-learning.service';
 import { type FolderAccess } from '../knowledge-folders/knowledge-folders.service';
 import { KgObservationalService } from './kg-observational.service';
 import { KgLlmService } from './kg-llm.service';
+import { dbPoolUnderPressure, positiveIntEnv } from './kg-load';
 import { skillVisibility } from './kg-skill.service';
 
 /**
@@ -54,7 +55,18 @@ export class KgService {
   // Per-org cooldown between auto-triggered observational ingests. A burst of
   // tool calls then triggers at most one ingest per window (bounds cost under
   // multi-tenant load). Falls back to an in-memory map when Redis is absent.
-  private readonly observeCooldownSec = Number(process.env.KG_OBSERVE_COOLDOWN_SEC) || 45;
+  //
+  // The ingest runs in the same process as every MCP request and reads tool
+  // results back from the database with dozens of sequential queries. At 45 s
+  // per org it made about 40 % of all database statements on Cloud (Dec 2026)
+  // and held pool connections while the event loop was slow, so user requests
+  // queued behind it (pool 30/30 busy, 115 waiting, requests up to 166 s).
+  private readonly observeCooldownSec = positiveIntEnv('KG_OBSERVE_COOLDOWN_SEC', 300);
+  // Auto-triggered ingests running at once in this process. Each one holds at
+  // most one pool connection at a time, so this bounds what the background
+  // work can take from requests. The cron calls the ingest directly.
+  private readonly observeMaxConcurrent = positiveIntEnv('KG_OBSERVE_MAX_CONCURRENT', 2);
+  private observeRunning = 0;
   private readonly localObserveAt = new Map<string, number>();
 
   constructor(
@@ -192,6 +204,15 @@ export class KgService {
    */
   async scheduleObservationalIngest(organizationId?: string): Promise<void> {
     if (!organizationId) return;
+    // Background work gives way to requests: with queries already waiting for
+    // a connection, or the allowed ingests already running, skip without
+    // starting the cooldown. A later tool call (or the cron) picks the rows up
+    // from the watermark, so nothing is lost.
+    if (dbPoolUnderPressure()) return;
+    if (this.observeRunning >= this.observeMaxConcurrent) return;
+    // Take the slot before the first await, so concurrent callers see it.
+    this.observeRunning++;
+    let started = false;
     try {
       // Per-org cooldown. Redis: first caller in the window sets the key (TTL);
       // later callers see count>1 and back off. In-memory fallback otherwise.
@@ -206,18 +227,24 @@ export class KgService {
         if (now - last < this.observeCooldownSec * 1000) return;
         this.localObserveAt.set(organizationId, now);
       }
+      // Detached: do not await. ingestOrganization is gated by kg_enabled and
+      // is idempotent (per-connector watermark).
+      started = true;
+      void this.observationalSvc
+        .ingestOrganization(organizationId)
+        .catch((e) =>
+          this.logger.warn(
+            `KG observational auto-ingest failed for ${organizationId}: ${e.message}`,
+          ),
+        )
+        .finally(() => {
+          this.observeRunning--;
+        });
     } catch {
       return; // cooldown bookkeeping must never break the caller
+    } finally {
+      if (!started) this.observeRunning--;
     }
-    // Detached: do not await. ingestOrganization is gated by kg_enabled and is
-    // idempotent (per-connector watermark).
-    void this.observationalSvc
-      .ingestOrganization(organizationId)
-      .catch((e) =>
-        this.logger.warn(
-          `KG observational auto-ingest failed for ${organizationId}: ${e.message}`,
-        ),
-      );
   }
 
   /** Full graph for an org, RBAC-filtered, ready for the UI. */
