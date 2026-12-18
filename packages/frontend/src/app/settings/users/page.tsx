@@ -50,6 +50,19 @@ function learningOptions(tu: UsersT, workspaceDefault: boolean) {
   ];
 }
 
+/** Lower case without accents, so "agne" finds "Agnė". */
+function foldForSearch(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/** Whether a member matches the search box: every word in name, email or description. */
+function memberMatches(member: any, query: string): boolean {
+  const words = foldForSearch(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const text = foldForSearch([member.name, member.email, member.description].filter(Boolean).join(' '));
+  return words.every((w) => text.includes(w));
+}
+
 function getInvitationStatus(invite: any): 'pending' | 'expired' {
   return new Date(invite.expiresAt) < new Date() ? 'expired' : 'pending';
 }
@@ -103,6 +116,8 @@ export default function SettingsUsersPage() {
   // Skill learning: whose requests may feed AI skill suggestions.
   const [learningDefault, setLearningDefault] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Search box above the table; filters the list already loaded.
+  const [search, setSearch] = useState('');
   const [eraseIntents, setEraseIntents] = useState(false);
   const [learningSaving, setLearningSaving] = useState(false);
 
@@ -199,6 +214,22 @@ export default function SettingsUsersPage() {
     } catch (err: any) {
       setMsg(t('error', { message: err.message }));
     }
+  };
+
+  const visibleUsers = userList.filter((u) => memberMatches(u, search));
+  const visibleInvitations = invitationList.filter((inv) => memberMatches({ email: inv.email }, search));
+  const allVisibleSelected = visibleUsers.length > 0 && visibleUsers.every((u) => selected.has(u.id));
+  // Select all acts on the members shown, and leaves the selection of
+  // members hidden by the search as it was.
+  const toggleSelectVisible = (checked: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const u of visibleUsers) {
+        if (checked) next.add(u.id);
+        else next.delete(u.id);
+      }
+      return next;
+    });
   };
 
   const toggleSelected = (userId: string) => {
@@ -668,6 +699,24 @@ export default function SettingsUsersPage() {
       {loading ? (
         <p className="text-center text-[var(--text-3)] py-16">{t('loading')}</p>
       ) : (
+        <>
+        {userList.length + invitationList.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('search.placeholder')}
+              aria-label={t('search.label')}
+              className="h-9 w-full max-w-sm rounded-[9px] border border-[var(--border)] px-3 text-sm bg-[var(--surface)] text-[var(--text)] outline-none focus:border-[var(--brand)]"
+            />
+            {search.trim() && (
+              <span className="text-xs text-[var(--text-3)]" data-testid="member-search-count">
+                {t('search.count', { shown: visibleUsers.length, total: userList.length })}
+              </span>
+            )}
+          </div>
+        )}
         <Card className="overflow-x-auto">
           <table className="w-full min-w-[840px] text-sm">
             <thead className="bg-[var(--surface-2)]">
@@ -676,10 +725,8 @@ export default function SettingsUsersPage() {
                   <input
                     type="checkbox"
                     aria-label={t('table.selectAll')}
-                    checked={userList.length > 0 && selected.size === userList.length}
-                    onChange={(e) =>
-                      setSelected(e.target.checked ? new Set(userList.map((u) => u.id)) : new Set())
-                    }
+                    checked={allVisibleSelected}
+                    onChange={(e) => toggleSelectVisible(e.target.checked)}
                   />
                 </th>
                 <th className="text-left px-4 py-3 font-semibold">{t('table.email')}</th>
@@ -706,7 +753,14 @@ export default function SettingsUsersPage() {
               </tr>
             </thead>
             <tbody>
-              {userList.map((u) => (
+              {visibleUsers.length === 0 && visibleInvitations.length === 0 && (
+                <tr className="border-t border-[var(--border)]">
+                  <td colSpan={memoryDefault ? 10 : 9} className="px-4 py-6 text-center text-[var(--text-3)]">
+                    {t('search.noMatch', { query: search.trim() })}
+                  </td>
+                </tr>
+              )}
+              {visibleUsers.map((u) => (
                 <tr key={u.id} className="border-t border-[var(--border)]">
                   <td className="pl-4 py-3">
                     <input
@@ -840,7 +894,7 @@ export default function SettingsUsersPage() {
                   </td>
                 </tr>
               ))}
-              {invitationList.map((inv) => {
+              {visibleInvitations.map((inv) => {
                 const status = getInvitationStatus(inv);
                 return (
                   <tr key={`inv-${inv.id}`} className="border-t border-[var(--border)] opacity-75">
@@ -886,6 +940,7 @@ export default function SettingsUsersPage() {
             </tbody>
           </table>
         </Card>
+        </>
       )}
 
       <p className="text-xs text-[var(--text-3)]">
