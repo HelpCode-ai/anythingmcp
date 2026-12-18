@@ -1766,7 +1766,7 @@ export default function ConnectorDetailPage() {
               testResult.suggestedFix.hostname && (
                 <div className="mt-2 pt-2 border-t border-current/20">
                   <a
-                    href={testResult.suggestedFix.url || '/admin/settings#ssrf'}
+                    href={testResult.suggestedFix.url || '/settings/admin#ssrf'}
                     className="underline text-sm font-medium hover:no-underline"
                   >
                     {t.rich('test.ssrf', { host: testResult.suggestedFix.hostname, code: (chunks) => <code>{chunks}</code> })}

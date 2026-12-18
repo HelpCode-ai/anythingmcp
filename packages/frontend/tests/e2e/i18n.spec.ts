@@ -1414,11 +1414,11 @@ test.describe('admin pages from Accept-Language', () => {
   test.describe('it-IT', () => {
     test.use({ locale: 'it-IT', viewport: { width: 1280, height: 860 } });
 
-    test('renders the admin settings page in Italian', async ({ page }) => {
+    test('forwards the old admin settings link to Administration, SSRF allowlist included', async ({ page }) => {
       await adminPagesSession(page);
-      await page.goto('/admin/settings');
+      await page.goto('/admin/settings#ssrf');
+      await expect(page).toHaveURL(/\/settings\/admin#ssrf$/);
       await expect(page.locator('html')).toHaveAttribute('lang', 'it');
-      await expect(page.getByRole('banner').getByText('Impostazioni di amministrazione', { exact: true })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Email / configurazione SMTP' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Prova la connessione' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Allowlist SSRF' })).toBeVisible();
@@ -1448,8 +1448,12 @@ test.describe('admin pages from Accept-Language', () => {
       await expect(page.getByRole('button', { name: 'Save (1 tools)' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Select all', exact: true })).toBeVisible();
 
-      await page.goto('/admin/settings');
-      await expect(page.getByRole('banner').getByText('Admin Settings', { exact: true })).toBeVisible();
+      // The allowlist sits in Settings → Administration, which is in the menu.
+      await page.goto('/settings');
+      await page.getByRole('link', { name: 'Administration' }).first().click();
+      await expect(page).toHaveURL(/\/settings\/admin$/);
+      await expect(page.getByRole('heading', { name: 'SSRF allowlist' })).toBeVisible();
+      await expect(page.getByLabel('Admin-editable list (one host per line)')).toHaveValue('koch-filesystem-bridge');
       await expect(
         page.getByText(
           'Hostnames (or *.suffix wildcards / plain IPs) that the SSRF guard will let through when they resolve to a private network address. Needed when connectors call services on the internal network — e.g. a Docker-compose service like koch-filesystem-bridge.',
@@ -1463,6 +1467,16 @@ test.describe('admin pages from Accept-Language', () => {
       await expect(page.getByText('From SSRF_ALLOWED_HOSTS env var (read-only):')).toBeVisible();
       await page.getByRole('button', { name: 'Save allowlist' }).click();
       await expect(page.getByText('SSRF allowlist saved', { exact: true })).toBeVisible();
+    });
+
+    test('hides the SSRF allowlist on Cloud, where the operator sets it', async ({ page }) => {
+      await adminPagesSession(page);
+      await page.route(/\/health\/server-info/, (route) =>
+        route.fulfill({ json: { deploymentMode: 'cloud', mcpAuthMode: 'oauth2', hasUsers: true, registrationEnabled: true, ssoProviders: [] } }),
+      );
+      await page.goto('/settings/admin');
+      await expect(page.getByRole('heading', { name: 'Footer Links' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'SSRF allowlist' })).toHaveCount(0);
     });
   });
 });

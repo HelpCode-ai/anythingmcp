@@ -311,7 +311,7 @@ and File Share".
 | Message | What to do |
 |---|---|
 | "File Search is not running on this server" | Start the `files` profile; check `FILES_WORKER_URL` and that both tokens are set. |
-| "This address is in a private network" | The Cloud cannot reach internal hosts. Self-hosted: add the host to the outbound allowlist (Admin → Settings or `SSRF_ALLOWED_HOSTS`). |
+| "This address is in a private network" | The Cloud cannot reach internal hosts. Self-hosted: add the host to the outbound allowlist (Settings → Administration or `SSRF_ALLOWED_HOSTS`). |
 | "The server presented a different host key/certificate" | The server was reinstalled or someone is in between. Check with the server's administrator before confirming the new fingerprint (Files panel → Edit selection → back to Test). |
 | "Sync paused: the folder outgrew your plan" | Untick folders or file types (Edit selection) or upgrade. |
 | A file "could not be read" | Password-protected, damaged or a scan without OCR. It stays findable by name. |

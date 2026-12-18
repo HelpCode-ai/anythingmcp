@@ -14,8 +14,12 @@ const ALERT_WEBHOOK_TYPES = ['json', 'slack'] as const;
 
 export default function SettingsAdminPage() {
   const t = useTranslations('settingsAdmin');
-  const { token, user, deploymentMode } = useAuth();
+  const ta = useTranslations('adminPages');
+  const { token, user, deploymentMode, deploymentModeLoaded } = useAuth();
   const isCloud = deploymentMode === 'cloud';
+  // Instance-wide setting: on Cloud the operator sets it on the server and the
+  // API answers 404, so the card shows only on self-hosted instances.
+  const showSsrf = deploymentModeLoaded && !isCloud;
   const alertTypeOptions = ALERT_WEBHOOK_TYPES.map((value) => ({ value, label: t(`alerts.types.${value}`) }));
 
   // SMTP
@@ -69,6 +73,12 @@ export default function SettingsAdminPage() {
   // The URL the backend has, so a test is never sent to an unsaved edit.
   const [savedAlertUrl, setSavedAlertUrl] = useState('');
 
+  // SSRF allowlist
+  const [ssrfEnvHosts, setSsrfEnvHosts] = useState<string[]>([]);
+  const [ssrfDraft, setSsrfDraft] = useState('');
+  const [ssrfMsg, setSsrfMsg] = useState('');
+  const [ssrfMsgIsError, setSsrfMsgIsError] = useState(false);
+
   useEffect(() => {
     if (!token) return;
 
@@ -96,6 +106,39 @@ export default function SettingsAdminPage() {
       setAlertCooldownMinutes(data.cooldownMinutes);
     }).catch(() => {});
   }, [token]);
+
+  useEffect(() => {
+    if (!token || !showSsrf) return;
+    adminSettings.getSsrfAllowedHosts(token).then((data) => {
+      setSsrfEnvHosts(data.envHosts);
+      setSsrfDraft(data.hosts.join('\n'));
+    }).catch(() => {});
+  }, [token, showSsrf]);
+
+  // Links to #ssrf (the connector test's fix hint, old bookmarks) land before
+  // the card exists, so the browser cannot scroll to it by itself.
+  useEffect(() => {
+    if (!showSsrf || window.location.hash !== '#ssrf') return;
+    document.getElementById('ssrf')?.scrollIntoView({ block: 'start' });
+  }, [showSsrf]);
+
+  const handleSaveSsrfHosts = async () => {
+    if (!token) return;
+    const hosts = ssrfDraft
+      .split(/[\n,]/)
+      .map((h) => h.trim())
+      .filter(Boolean);
+    try {
+      const result = await adminSettings.setSsrfAllowedHosts(hosts, token);
+      setSsrfDraft(result.hosts.join('\n'));
+      setSsrfMsgIsError(false);
+      setSsrfMsg(ta('ssrf.saved'));
+      setTimeout(() => setSsrfMsg(''), 3000);
+    } catch (err: any) {
+      setSsrfMsgIsError(true);
+      setSsrfMsg(t('error', { message: err.message }));
+    }
+  };
 
   const handleSaveSmtp = async () => {
     if (!token) return;
@@ -547,6 +590,50 @@ export default function SettingsAdminPage() {
           )}
         </div>
       </Card>
+
+      {/* SSRF allowlist (self-hosted only) */}
+      {showSsrf && (
+        <Card id="ssrf" className="p-[22px] scroll-mt-4">
+          <h3 className="text-sm font-semibold text-[var(--text)] mb-2">{ta('ssrf.title')}</h3>
+          <p className="text-sm text-[var(--text-2)] mb-2">
+            {ta.rich('ssrf.intro', { code: (chunks) => <code>{chunks}</code> })}
+          </p>
+          <p className="text-xs mb-4 font-medium text-[var(--danger)]">
+            {ta('ssrf.warning')}
+          </p>
+          {ssrfEnvHosts.length > 0 && (
+            <div className="mb-4">
+              <p className="text-xs font-semibold mb-1 text-[var(--text-2)]">
+                {ta.rich('ssrf.envHosts', { code: (chunks) => <code>{chunks}</code> })}
+              </p>
+              <div className="text-xs font-mono bg-[var(--surface-2)] text-[var(--text)] rounded-[9px] p-2">
+                {ssrfEnvHosts.join(', ')}
+              </div>
+            </div>
+          )}
+          <label htmlFor="ssrf-hosts" className={labelClass}>
+            {ta('ssrf.list')}
+          </label>
+          <textarea
+            id="ssrf-hosts"
+            value={ssrfDraft}
+            onChange={(e) => setSsrfDraft(e.target.value)}
+            placeholder={'files-bridge\n*.internal.example.com\n172.23.0.0'}
+            rows={5}
+            className="w-full max-w-lg rounded-[9px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] text-[var(--text)] placeholder:text-[var(--text-3)] font-mono outline-none focus:border-[var(--brand)]"
+          />
+          <div className="flex gap-2 mt-3">
+            <Button size="sm" onClick={handleSaveSsrfHosts}>
+              {ta('ssrf.save')}
+            </Button>
+          </div>
+          {ssrfMsg && (
+            <p className={`text-sm mt-2 ${ssrfMsgIsError ? 'text-[var(--danger)]' : 'text-[var(--ok)]'}`}>
+              {ssrfMsg}
+            </p>
+          )}
+        </Card>
+      )}
 
       {/* About this instance */}
       <Card className="p-[22px]">
