@@ -11,13 +11,12 @@
   "category": "e-commerce",
   "icon": "aliexpress",
   "docsUrl": "https://openservice.aliexpress.com/doc/api.htm#/api?cid=21038&path=aliexpress.ds.product.get&methodType=GET/POST",
-  "instructions": "## AliExpress Dropshipping\nThis connector calls the **AliExpress Dropshipping API** (AliExpress Open Platform, `api-sg.aliexpress.com`) for your dropshipper account: product search, product and SKU details at your account's prices, delivery options and cost, order status and tracking, and placing orders. Placing orders is installed switched off.\n\n**What you need**: an AliExpress buyer account activated as a dropshipper, an Open Platform developer account with an app in the **Dropshipping** category, and an access token for your buyer account. About 20 minutes, plus AliExpress's review of the developer profile and app category.\n\n**Setup**\n1. Sign in to AliExpress with a **buyer** account (not a seller account) and accept the Dropshipping Program agreement in the DS Center (https://ds.aliexpress.com).\n2. At https://openservice.aliexpress.com click **Create Account** (or sign in), open your profile and choose the developer type **Dropshipping (individual)** or **Dropshipping (corporation)**. AliExpress reviews the profile.\n3. In the **App Console** click **Create**, apply for the **Dropshipping** app category, then create the app with a callback URL of yours (https). The same Open Platform account cannot hold both a Dropshipping and an Affiliate app.\n4. On the app's overview page copy the **App Key** into `ALIEXPRESS_DS_APP_KEY` and the **App Secret** (click View) into `ALIEXPRESS_DS_APP_SECRET`.\n5. Get an **access token** for your buyer account: open the API test tool of the Open Platform (any Dropshipping API page, then the test link, or https://openservice.aliexpress.com/app/index.htm#/api/test), pick your app, click **Get Token** and sign in with the dropshipper buyer account. Copy the `access_token` into `ALIEXPRESS_DS_ACCESS_TOKEN`. Developers with their own OAuth flow can use the token from `/auth/token/create` instead.\n6. While the app is in test status its tokens last about a day; click **Apply Online** in the console. The console's Auth Management page shows how long tokens of your app category last (for dropshipping apps typically 30 days).\n\n**Token expiry**: the access token is pasted, not renewed by AnythingMCP. When it expires every call fails with an `error_response` about the access token (shown as an authentication error): get a new one as in step 5 and update `ALIEXPRESS_DS_ACCESS_TOKEN`. AliExpress's refresh token does not extend an authorization past the refresh token's own end date (at most about 60 days after authorizing), so a new sign-in is needed periodically anyway. `aliexpress_dropshipping_get_member_benefits` is a quick check that the token works.\n\n**How it signs**: every call carries `app_key`, `access_token`, `method`, a millisecond `timestamp`, `sign_method=sha256` and `sign`, an upper-case HMAC-SHA256 of all parameters sorted by name, keyed with the app secret. The secret never leaves AnythingMCP. A timestamp more than two hours off is refused.\n\n**Where to start**\n- Find products: `aliexpress_dropshipping_search_products` (keyword, destination country, currency), `aliexpress_dropshipping_list_categories` for category ids.\n- One product: `aliexpress_dropshipping_get_product` gives the SKUs with their `sku_id` and `sku_attr`; `aliexpress_dropshipping_get_freight` the delivery options for a SKU, quantity and country, with the `logistics_service_name` to order with.\n- After ordering: `aliexpress_dropshipping_get_order` (status, amounts) and `aliexpress_dropshipping_get_tracking` (carrier, tracking number, events).\n- Ordering: `aliexpress_dropshipping_create_order` places an order with the customer's address and the items (product_id, product_count, sku_attr, logistics_service_name). It is switched off at install; turn it on in the connector's tools when you want the AI to place orders, and confirm each order. Orders are created unpaid: pay them on AliExpress.\n\n**Units and formats**: prices are decimal strings in the requested currency; product, SKU and order ids are long numbers, keep them as text. Countries are two-letter codes; `locale` and `language` take forms like en_US, `target_language` lower case (en). Tracking times are Unix milliseconds. Searches page with `page_index` from 1 and `page_size` up to 50.\n\n**Answers and errors**: results sit under `aliexpress_ds_<call>_response` (or `aliexpress_trade_ds_order_get_response`), usually in `result`, with a call-specific success flag (`rsp_code`, `is_success`, `ret`) and message. Gateway refusals come as `error_response` with a `code`: an access token code when the token expired or belongs to another app, `InvalidAppKey` or `IncompleteSignature` when key and secret do not match, `InsufficientPermission` when the app lacks the API (check the app category), and call-limit codes when the quota is used up.",
-  "prerequisites": "An AliExpress buyer account activated as a dropshipper, an app in the Dropshipping category on the AliExpress Open Platform (App Key and App Secret) and an access token for the buyer account from the Open Platform's API test tool. About 20 minutes, plus AliExpress's review of the developer profile.",
+  "instructions": "## AliExpress Dropshipping\nThis connector calls the **AliExpress Dropshipping API** (AliExpress Open Platform, `api-sg.aliexpress.com`) for your dropshipper account: product search, product and SKU details at your account's prices, delivery options and cost, order status and tracking, and placing orders. Placing orders is installed switched off.\n\n**What you need**: an AliExpress buyer account activated as a dropshipper and an Open Platform developer account with an app in the **Dropshipping** category. About 20 minutes, plus AliExpress's review of the developer profile and app category.\n\n**Setup**\n1. Sign in to AliExpress with a **buyer** account (not a seller account) and accept the Dropshipping Program agreement in the DS Center (https://ds.aliexpress.com).\n2. At https://openservice.aliexpress.com click **Create Account** (or sign in), open your profile and choose the developer type **Dropshipping (individual)** or **Dropshipping (corporation)**. AliExpress reviews the profile.\n3. In the **App Console** click **Create**, apply for the **Dropshipping** app category, then create the app. As callback URL enter the address of this server followed by `/api/iop-auth/callback` (on AnythingMCP Cloud: `https://cloud.anythingmcp.com/api/iop-auth/callback`). On an app you already have, open it with **Manage** and set its callback URL to that address. The same Open Platform account cannot hold both a Dropshipping and an Affiliate app.\n4. On the app's overview page copy the **App Key** into `ALIEXPRESS_DS_APP_KEY` and the **App Secret** (click View) into `ALIEXPRESS_DS_APP_SECRET`.\n5. On the connector page click **Authorize**. AliExpress shows its sign-in page: sign in with the dropshipper buyer account and approve the access. You come back to AnythingMCP on your own; no token has to be copied.\n6. While the app is in test status its tokens last about a day; click **Apply Online** in the console. The console's Auth Management page shows how long tokens of your app category last (for dropshipping apps typically 30 days).\n\n**Token lifetime**: AnythingMCP keeps the access token and the refresh token encrypted, reads how long they last from the answer of AliExpress (`expires_in` and `refresh_expires_in`, in seconds) and renews the access token by itself. A renewal does not move the end date of the refresh token (for dropshipping apps at most about 60 days after the sign-in), so a new sign-in is needed from time to time. When that date is reached, every call fails with an authentication error and the connector asks for it: click **Authorize** again, which also works from a phone. `aliexpress_dropshipping_get_member_benefits` is a quick check that the authorization works.\n\n**Installed with a pasted access token**: a connector set up before this sign-in existed keeps working until its token expires. Then set the callback URL on the app (step 3), open the connector's setup page, save the App Key and the App Secret and click **Authorize**. From then on the token is renewed automatically, and the old `ALIEXPRESS_DS_ACCESS_TOKEN` variable is no longer read.\n\n**How it signs**: every call carries `app_key`, `access_token`, `method`, a millisecond `timestamp`, `sign_method=sha256` and `sign`, an upper-case HMAC-SHA256 of all parameters sorted by name, keyed with the app secret. The secret never leaves AnythingMCP. A timestamp more than two hours off is refused.\n\n**Where to start**\n- Find products: `aliexpress_dropshipping_search_products` (keyword, destination country, currency), `aliexpress_dropshipping_list_categories` for category ids.\n- One product: `aliexpress_dropshipping_get_product` gives the SKUs with their `sku_id` and `sku_attr`; `aliexpress_dropshipping_get_freight` the delivery options for a SKU, quantity and country, with the `logistics_service_name` to order with.\n- After ordering: `aliexpress_dropshipping_get_order` (status, amounts) and `aliexpress_dropshipping_get_tracking` (carrier, tracking number, events).\n- Ordering: `aliexpress_dropshipping_create_order` places an order with the customer's address and the items (product_id, product_count, sku_attr, logistics_service_name). It is switched off at install; turn it on in the connector's tools when you want the AI to place orders, and confirm each order. Orders are created unpaid: pay them on AliExpress.\n\n**Units and formats**: prices are decimal strings in the requested currency; product, SKU and order ids are long numbers, keep them as text. Countries are two-letter codes; `locale` and `language` take forms like en_US, `target_language` lower case (en). Tracking times are Unix milliseconds. Searches page with `page_index` from 1 and `page_size` up to 50.\n\n**Answers and errors**: results sit under `aliexpress_ds_<call>_response` (or `aliexpress_trade_ds_order_get_response`), usually in `result`, with a call-specific success flag (`rsp_code`, `is_success`, `ret`) and message. Gateway refusals come as `error_response` with a `code`: an access token code when the token expired or belongs to another app, `InvalidAppKey` or `IncompleteSignature` when key and secret do not match, `InsufficientPermission` when the app lacks the API (check the app category), and call-limit codes when the quota is used up.",
+  "prerequisites": "An AliExpress buyer account activated as a dropshipper and an app in the Dropshipping category on the AliExpress Open Platform (App Key and App Secret) with this server's callback URL set on it. You sign in to AliExpress from the connector; no token is copied. About 20 minutes, plus AliExpress's review of the developer profile.",
   "appRegistrationUrl": "https://openservice.aliexpress.com/app/index.htm",
   "requiredEnvVars": [
     "ALIEXPRESS_DS_APP_KEY",
-    "ALIEXPRESS_DS_APP_SECRET",
-    "ALIEXPRESS_DS_ACCESS_TOKEN"
+    "ALIEXPRESS_DS_APP_SECRET"
   ],
   "envVarMeta": {
     "ALIEXPRESS_DS_APP_KEY": {
@@ -37,19 +36,10 @@
       "link": "https://openservice.aliexpress.com/app/index.htm",
       "pattern": "^\\S{16,128}$",
       "patternMessage": "Paste the App Secret alone, without spaces or quotes."
-    },
-    "ALIEXPRESS_DS_ACCESS_TOKEN": {
-      "label": "Access token",
-      "kind": "credential",
-      "secret": true,
-      "help": "From the Open Platform's API test tool: pick your app, click Get Token and sign in with your dropshipper buyer account. It expires (about 30 days for an online app, one day in test status); paste a new one then.",
-      "link": "https://openservice.aliexpress.com/app/index.htm#/api/test",
-      "pattern": "^\\S{20,512}$",
-      "patternMessage": "Paste the access token alone, without spaces or quotes."
     }
   },
   "verifyHints": {
-    "401": "AliExpress refused the app key, the signature or the access token. Check that ALIEXPRESS_DS_APP_KEY and ALIEXPRESS_DS_APP_SECRET belong to the same Dropshipping app, and get a new access token with the API test tool (tokens expire) for ALIEXPRESS_DS_ACCESS_TOKEN.",
+    "401": "AliExpress refused the app key, the signature or the authorization of the account. Check that ALIEXPRESS_DS_APP_KEY and ALIEXPRESS_DS_APP_SECRET belong to the same Dropshipping app, then click Authorize again on the connector page: the authorization ends when the refresh token expires.",
     "403": "The app works but lacks this API. Check that the app is in the Dropshipping category and that its API permission group includes the Dropshipping API.",
     "rate_limited": "The app's call quota is used up. Apps in test status have a small one: apply for online status in the console, or wait and try again."
   },
@@ -62,6 +52,17 @@
     "baseUrl": "https://api-sg.aliexpress.com",
     "authType": "HMAC",
     "authConfig": {
+      "tokenProvider": "iop",
+      "iop": {
+        "appKey": "{{ALIEXPRESS_DS_APP_KEY}}",
+        "authorizeUrl": "https://api-sg.aliexpress.com/oauth/authorize",
+        "tokenBaseUrl": "https://api-sg.aliexpress.com/rest",
+        "tokenPath": "/auth/token/create",
+        "refreshPath": "/auth/token/refresh",
+        "authorizeParams": {
+          "force_auth": "true"
+        }
+      },
       "signature": {
         "algorithm": "sha256",
         "encoding": "hex-upper",
@@ -72,8 +73,7 @@
         "timestampFormat": "ms",
         "queryParams": {
           "app_key": "{{ALIEXPRESS_DS_APP_KEY}}",
-          "sign_method": "sha256",
-          "access_token": "{{ALIEXPRESS_DS_ACCESS_TOKEN}}"
+          "sign_method": "sha256"
         },
         "template": "${sortedParams}"
       }
@@ -122,6 +122,100 @@
         }
       ]
     }
+  },
+  "setupGuide": {
+    "effort": "own_app",
+    "minutes": 20,
+    "examples": [
+      "Find phone cases that ship to France for less than 5 EUR",
+      "What does delivery of this product to Germany cost, and how long does it take?",
+      "Where is my AliExpress order 8198352049851315?",
+      "Show the SKUs and my dropshipper prices of product 1005004638293060"
+    ],
+    "needs": [
+      "An AliExpress buyer account that joined the Dropshipping Program",
+      "A developer account on the AliExpress Open Platform with an app in the category **Dropshipping**: AliExpress reviews the profile and the category",
+      "About 20 minutes of your own time. You can stop at any point: this page reopens where you left off."
+    ],
+    "why": "AliExpress lets other tools reach a dropshipper account only through an app registered on its Open Platform, in the category **Dropshipping**. AliExpress reviews the developer profile and the category before the app exists, which is why this setup can have a wait in it.\n\nYou approve the access on the sign-in page of AliExpress. AnythingMCP never sees your AliExpress password, renews the access by itself for as long as AliExpress allows, and deleting the connector removes the keys and the access it holds.",
+    "steps": [
+      {
+        "id": "create-app",
+        "title": "Create your Dropshipping app at AliExpress",
+        "body": "Sign in to AliExpress with your **buyer** account and accept the Dropshipping Program agreement in the DS Center. Then sign in to the **AliExpress Open Platform** (click **Create Account** if you have none) and choose the developer type **Dropshipping (individual)** or **Dropshipping (corporation)** in your profile: AliExpress reviews it.\n\nOpen the **App Console**, click **Create** and apply for the category below. Once AliExpress has approved it, create the app with the name and the callback URL below.\n\nIf you already have a Dropshipping app, open it with **Manage** and set its callback URL to the address below.",
+        "action": {
+          "label": "Open the App Console",
+          "url": "https://openservice.aliexpress.com/app/index.htm"
+        },
+        "values": [
+          {
+            "label": "App category",
+            "value": "Dropshipping",
+            "pick": true,
+            "note": "For a buyer account that orders for its own customers."
+          },
+          {
+            "label": "App name",
+            "value": "AnythingMCP",
+            "note": "Any name works."
+          },
+          {
+            "label": "Callback URL",
+            "value": "{{redirectUri}}",
+            "note": "Paste it exactly: AliExpress sends you back to this address after you sign in."
+          }
+        ],
+        "confirm": "My Dropshipping app has this callback URL",
+        "problems": [
+          {
+            "q": "I cannot create the app yet",
+            "a": "AliExpress has to approve the developer profile and the **Dropshipping** category first. Come back to this page when it has: your place is kept."
+          },
+          {
+            "q": "I already have an Affiliate app",
+            "a": "The same Open Platform account cannot hold both a Dropshipping and an Affiliate app. Register the Dropshipping app with another Open Platform account."
+          }
+        ]
+      },
+      {
+        "id": "keys",
+        "title": "Copy the App Key and the App Secret",
+        "body": "In the App Console click **Manage** on your Dropshipping app. The **App Key** is shown on the overview page; click **View** to see the **App Secret**. Copy both into the fields below.",
+        "action": {
+          "label": "Open the App Console",
+          "url": "https://openservice.aliexpress.com/app/index.htm"
+        },
+        "fields": [
+          "ALIEXPRESS_DS_APP_KEY",
+          "ALIEXPRESS_DS_APP_SECRET"
+        ],
+        "problems": [
+          {
+            "q": "I clicked Reset on the App Secret",
+            "a": "Then the old secret stops working after the time you chose. Copy the new one here."
+          }
+        ]
+      },
+      {
+        "id": "authorize",
+        "title": "Sign in to AliExpress",
+        "body": "Continue saves your keys and opens the sign-in page of AliExpress. Sign in with your dropshipper **buyer** account and approve the access. You come back here on your own, and no token has to be copied.\n\nWhile your app is in test status the access lasts about a day: click **Apply Online** in the App Console to get the normal duration.",
+        "problems": [
+          {
+            "q": "AliExpress shows an error about the redirect or callback address",
+            "a": "The callback URL of your app differs from the one in step 1. Open the app in the App Console, paste the address again exactly, save, and try again."
+          },
+          {
+            "q": "AliExpress refuses my account",
+            "a": "Sign in with the buyer account that joined the Dropshipping Program, not with a seller account."
+          },
+          {
+            "q": "I signed in but the connector is not authorized",
+            "a": "The code AliExpress sends back is valid for a short time only. Start again from this step and finish the sign-in in one go."
+          }
+        ]
+      }
+    ]
   },
   "tools": [
     {
