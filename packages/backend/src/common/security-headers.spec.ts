@@ -4,23 +4,24 @@ import type { Server } from 'node:http';
 import { join } from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
-import { isOAuthPopupPath, withOAuthPopupOpenerPolicy } from './security-headers';
+import { isOAuthPopupPath, oauthPopupOpenerPolicy } from './security-headers';
 
 /**
  * Regression for #1885: popup OAuth flows (Microsoft 365 Copilot) need
  * Cross-Origin-Opener-Policy: unsafe-none on the redirect chain, while every
  * other helmet header stays on those routes and the rest of the app keeps
- * same-origin. Runs real requests through an Express app; main.ts passes its
- * own helmet configuration to the same wrapper.
+ * same-origin. Runs real requests through an Express app; main.ts mounts the
+ * same middleware right after its own helmet configuration.
  */
-describe('withOAuthPopupOpenerPolicy', () => {
+describe('oauthPopupOpenerPolicy', () => {
   let server: Server;
   let baseUrl: string;
 
   const start = () =>
     new Promise<void>((resolve) => {
       const app = express();
-      app.use(withOAuthPopupOpenerPolicy(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })));
+      app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+      app.use(oauthPopupOpenerPolicy);
       app.all('/{*path}', (_req, res) => {
         res.status(200).send('ok');
       });
@@ -75,12 +76,14 @@ describe('withOAuthPopupOpenerPolicy', () => {
   );
 });
 
-describe('main.ts wires the opener policy around helmet', () => {
+describe('main.ts mounts the opener policy after helmet', () => {
   const source = readFileSync(join(__dirname, '..', 'main.ts'), 'utf8');
 
-  it('mounts helmet through withOAuthPopupOpenerPolicy', () => {
-    expect(source).toMatch(/app\.use\(\s*withOAuthPopupOpenerPolicy\(\s*helmet\(/);
-    expect(source.match(/helmet\(/g)).toHaveLength(1);
+  it('calls app.use(oauthPopupOpenerPolicy) after app.use(helmet(...))', () => {
+    const helmetAt = source.search(/^\s{2}app\.use\(\s*helmet\(/m);
+    const policyAt = source.search(/^\s{2}app\.use\(oauthPopupOpenerPolicy\);/m);
+    expect(helmetAt).toBeGreaterThan(-1);
+    expect(policyAt).toBeGreaterThan(helmetAt);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 
 /**
  * Routes of the MCP OAuth sign-in that an AI client may open in a popup.
@@ -24,17 +24,13 @@ export function isOAuthPopupPath(path: string | undefined): boolean {
 }
 
 /**
- * Runs the helmet middleware on every request, then relaxes only the opener
- * policy on the OAuth popup routes. Those routes keep HSTS, X-Frame-Options,
- * nosniff and every other header helmet sets.
+ * Mounted right after helmet: replaces only the opener policy helmet set on
+ * the OAuth popup routes. Those routes keep HSTS, X-Frame-Options, nosniff
+ * and every other header helmet sets.
  */
-export function withOAuthPopupOpenerPolicy(helmetMiddleware: RequestHandler): RequestHandler {
-  return (req: Request, res: Response, next: NextFunction) => {
-    helmetMiddleware(req, res, (err?: unknown) => {
-      if (!err && isOAuthPopupPath(req.path)) {
-        res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
-      }
-      next(err);
-    });
-  };
+export function oauthPopupOpenerPolicy(req: Request, res: Response, next: NextFunction): void {
+  if (isOAuthPopupPath(req.path)) {
+    res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
+  }
+  next();
 }
