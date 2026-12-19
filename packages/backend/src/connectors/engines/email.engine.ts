@@ -164,6 +164,17 @@ const NETWORK_ERROR_CODES = new Set([
 ]);
 
 /**
+ * Yahoo-operated mail servers (Yahoo, AOL, AT&T): they refuse the account
+ * password over IMAP and SMTP and take only an app password, which Yahoo does
+ * not offer on every account. Used to give that case its own error text.
+ */
+export function isYahooMailHost(host?: string): boolean {
+  if (!host) return false;
+  // Yahoo JAPAN (yahoo.co.jp) is a separate company with its own rules, so it is not matched.
+  return /(^|\.)(yahoo\.com|aol\.com|att\.net)$/i.test(host.trim().replace(/\.$/, ''));
+}
+
+/**
  * IMAP (read, search, flag, move, draft) and SMTP (send) for EMAIL
  * connectors.
  *
@@ -217,7 +228,7 @@ export class EmailEngine {
       this.logger.debug(`${method} on ${settings.imap.host} took ${Date.now() - started} ms`);
       return out;
     } catch (err) {
-      const safe = this.toPublicError(err, creds);
+      const safe = this.toPublicError(err, creds, settings.imap.host);
       this.logger.warn(`${method} on ${settings.imap.host} failed (${kindOf(safe)}): ${safe.message}`);
       throw safe;
     }
@@ -244,7 +255,7 @@ export class EmailEngine {
       }
       return { folders, smtp: 'ok' };
     } catch (err) {
-      const safe = this.toPublicError(err, creds);
+      const safe = this.toPublicError(err, creds, settings.imap.host);
       this.logger.warn(`Test connection to ${settings.imap.host} failed (${kindOf(safe)}): ${safe.message}`);
       throw safe;
     }
@@ -364,7 +375,7 @@ export class EmailEngine {
     try {
       return await fn(transport);
     } catch (err) {
-      const safe = this.toPublicError(err, creds);
+      const safe = this.toPublicError(err, creds, settings.smtp?.host);
       const port = settings.smtp?.port;
       if (
         this.isCloud() &&
@@ -951,7 +962,7 @@ export class EmailEngine {
    * (they name a host, never a credential) so the test connection can offer
    * the allowlist.
    */
-  toPublicError(err: unknown, creds?: EmailCredentials): EmailConnectorError | SsrfBlockedError {
+  toPublicError(err: unknown, creds?: EmailCredentials, host?: string): EmailConnectorError | SsrfBlockedError {
     if (err instanceof SsrfBlockedError) return err;
     const scrub = (text: string) => redactCredentials(text, creds);
     if (err instanceof EmailConnectorError) {
@@ -962,9 +973,12 @@ export class EmailEngine {
     const detail = scrub(String(e.responseText || e.response || e.message || 'unknown error')).slice(0, 300);
 
     if (e.authenticationFailed || code === 'EAUTH' || /AUTHENTICATIONFAILED|Invalid credentials|authentication failed|login failed|535[ -]/i.test(detail)) {
+      const hint = isYahooMailHost(host)
+        ? 'Yahoo and AOL never accept the normal account password here, only an app password: in the Yahoo account open Account Security and choose "Generate app password" (or "Create app password" under External connections). ' +
+          'Yahoo does not offer app passwords on every account; when that option is missing, Yahoo does not let this mailbox be connected with a password.'
+        : 'Gmail, Yahoo and iCloud need an app password; Microsoft 365 and Outlook.com do not accept passwords here (use the Microsoft 365 / Outlook connectors).';
       return new EmailConnectorError(
-        `The mail server refused the login (${detail}). Check the username (usually the full e-mail address) and the password. ` +
-          'Gmail, Yahoo and iCloud need an app password; Microsoft 365 and Outlook.com do not accept passwords here (use the Microsoft 365 / Outlook connectors).',
+        `The mail server refused the login (${detail}). Check the username (usually the full e-mail address) and the password. ` + hint,
         'auth_failed',
       );
     }
