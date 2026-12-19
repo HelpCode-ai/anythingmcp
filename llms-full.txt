@@ -1421,7 +1421,7 @@ An **Email** connector gives Claude, ChatGPT and Copilot a mailbox through MCP: 
 - **From the catalog**: install **Email (IMAP/SMTP)** (`imap-smtp`). The form asks for the servers, ports and login; its setup guide has a table of common providers. Settings live in the connector's variables (`EMAIL_IMAP_HOST`, `EMAIL_IMAP_PORT`, `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, and the optional `EMAIL_IMAP_SECURITY`, `EMAIL_SMTP_SECURITY`, `EMAIL_SMTP_USERNAME`, `EMAIL_SMTP_PASSWORD`, `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME`, `EMAIL_SENT_FOLDER`).
 - **By hand**: *New connector*, type **Email (IMAP/SMTP)**. Pick a provider to fill in the servers, or type them; then the username (usually the full address) and the password.
 
-**Not for Microsoft 365 or Outlook.com**: Microsoft no longer accepts passwords for IMAP and SMTP. Use the Microsoft Outlook connector, which signs in with OAuth. **Gmail, Yahoo, iCloud and Fastmail** need an app password (see the adapter's setup guide for where to create one).
+**Not for Microsoft 365 or Outlook.com**: Microsoft no longer accepts passwords for IMAP and SMTP. Use the Microsoft Outlook connector, which signs in with OAuth. **Gmail, Yahoo, iCloud and Fastmail** need an app password (see the adapter's setup guide for where to create one). Yahoo and AOL never accept the normal account password, and Yahoo does not offer app passwords on every account: when its Account Security page has no option to create one, that Yahoo mailbox cannot be connected with a password.
 
 ## Built-in tools
 
