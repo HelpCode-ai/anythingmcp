@@ -40,8 +40,8 @@ const a = adapter as unknown as {
 };
 const tool = (method: string) => a.tools.find((t) => t.endpointMapping.method === method)!;
 
-const SPENDS_CREDITS = ['text_to_image', 'image_to_image', 'text_to_video', 'image_to_video', 'omni_ref_video', 'motion_control'];
-const FREE = ['who_am_i', 'query_membership_and_credits', 'query_tasks'];
+const SPENDS_CREDITS = ['text_to_image', 'image_to_image', 'text_to_video', 'image_to_video', 'omni_ref_video', 'motion_control', 'draft_to_final_video'];
+const FREE = ['who_am_i', 'query_membership_and_credits', 'query_tasks', 'element_list'];
 
 describe('kling-ai adapter: static spec conformance', () => {
   it("bridges KLING's official Global MCP server with OAuth and dynamic client registration", () => {
