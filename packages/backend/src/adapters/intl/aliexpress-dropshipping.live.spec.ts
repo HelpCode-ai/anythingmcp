@@ -4,6 +4,8 @@ import * as adapter from './aliexpress-dropshipping.json';
 import { RestEngine, sortedParamsString } from '../../connectors/engines/rest.engine';
 import { OAuth2TokenService } from '../../connectors/engines/oauth2-token.service';
 import { LoginTokenService } from '../../connectors/engines/login-token.service';
+import type { IopTokenService } from '../../connectors/engines/iop-token.service';
+import { rebuildCatalogCredentials, type CatalogTemplate } from '../../connectors/catalog-env-rebuild.util';
 import {
   assertNoResponseBodyError,
   describeErrorWhenProblems,
@@ -17,7 +19,9 @@ import { deriveToolAnnotations } from '../../mcp-server/tool-annotations';
  * AliExpress Dropshipping adapter (AliExpress Open Platform, Dropshipping API).
  *
  *   1. Static: always runs. Every tool through the real RestEngine at a fixed
- *      clock, checked against the Open Platform docs (openservice.aliexpress.com,
+ *      clock, with a fake token service standing in for the "iop" token
+ *      provider (the sign-in on the connector page, iop-token.service.ts),
+ *      checked against the Open Platform docs (openservice.aliexpress.com,
  *      "HTTP request sample" docId 1385, the AE-Dropshipper API pages and the
  *      order create and tracking guides docId 1617 and 1660, read Oct 2026):
  *      business APIs on https://api-sg.aliexpress.com/sync with `method`,
@@ -28,12 +32,13 @@ import { deriveToolAnnotations } from '../../mcp-server/tool-annotations';
  *
  *   2. Live: skipped unless RUN_ALIEXPRESS_DROPSHIPPING_LIVE=1 and
  *      ALIEXPRESS_DS_APP_KEY, ALIEXPRESS_DS_APP_SECRET and
- *      ALIEXPRESS_DS_ACCESS_TOKEN are set. Reads only (member benefits, a
- *      product search). Never places an order. Not run for this adapter's
- *      first version: no dropshipping app was available.
+ *      ALIEXPRESS_DS_LIVE_TOKEN (an access token of the buyer account, for
+ *      this run only: the adapter itself has no such variable) are set. Reads
+ *      only (member benefits, a product search). Never places an order. Not
+ *      run so far: no dropshipping app was available.
  *
  *        RUN_ALIEXPRESS_DROPSHIPPING_LIVE=1 ALIEXPRESS_DS_APP_KEY=... ALIEXPRESS_DS_APP_SECRET=... \
- *          ALIEXPRESS_DS_ACCESS_TOKEN=... npx jest src/adapters/intl/aliexpress-dropshipping
+ *          ALIEXPRESS_DS_LIVE_TOKEN=... npx jest src/adapters/intl/aliexpress-dropshipping
  */
 
 jest.mock('axios', () => {
@@ -56,11 +61,25 @@ type Tool = {
   };
   annotations?: Record<string, unknown>;
 };
+type GuideStep = {
+  id: string;
+  title: string;
+  body?: string;
+  action?: { label: string; url: string };
+  values?: Array<{ label: string; value: string; note?: string; pick?: boolean }>;
+  image?: unknown;
+  fields?: string[];
+  problems?: Array<{ q: string; a: string }>;
+  confirm?: string;
+  saveAndCheck?: boolean;
+};
 const a = adapter as unknown as {
   slug: string;
   category: string;
   icon: string;
   instructions: string;
+  prerequisites: string;
+  verifyHints: Record<string, string>;
   requiredEnvVars: string[];
   envVarMeta: Record<string, { kind?: string; secret?: boolean; pattern?: string }>;
   probe: { tool: string };
@@ -70,6 +89,14 @@ const a = adapter as unknown as {
     authConfig: Record<string, any>;
     headers: Record<string, string>;
     config: { errorWhen: unknown };
+  };
+  setupGuide: {
+    effort: string;
+    minutes: number;
+    examples: string[];
+    needs: string[];
+    why: string;
+    steps: GuideStep[];
   };
   tools: Tool[];
 };
@@ -83,22 +110,41 @@ const tool = (name: string) => {
 const SECRET = ['ae', 'test', 'secret', '0000', '1111'].join('');
 // Built the same way: not a real token.
 const TOKEN = ['5000', '0000', 'demo', 'token', 'abcdef'].join('');
-const ENV = { ALIEXPRESS_DS_APP_KEY: '512345', ALIEXPRESS_DS_APP_SECRET: SECRET, ALIEXPRESS_DS_ACCESS_TOKEN: TOKEN };
+const ENV = { ALIEXPRESS_DS_APP_KEY: '512345', ALIEXPRESS_DS_APP_SECRET: SECRET };
 const NOW = 1_761_800_000_123;
 
+/** What the "iop" token provider gives the engine: the account's access token, added to the signed query. */
+const fakeTokens = (accessToken: string) =>
+  ({
+    getCredentialParams: jest.fn().mockResolvedValue({ access_token: accessToken }),
+    renewAfterRejection: jest.fn(),
+  }) as unknown as IopTokenService;
+
 // Mirrors DynamicMcpTools: {{VAR}} interpolated in the address, the mapping and authConfig.
-const execute = (name: string, params: Record<string, unknown>) => {
+const execute = (
+  name: string,
+  params: Record<string, unknown>,
+  authConfig: Record<string, unknown> = interpolateDeep(a.connector.authConfig, ENV),
+) => {
   const { config, endpointMapping } = interpolateConnectorConfig(
     { baseUrl: a.connector.baseUrl, headers: a.connector.headers },
     tool(name).endpointMapping,
     ENV,
   );
-  return new RestEngine({} as OAuth2TokenService, {} as LoginTokenService).execute(
+  return new RestEngine(
+    {} as OAuth2TokenService,
+    {} as LoginTokenService,
+    undefined,
+    undefined,
+    undefined,
+    fakeTokens(TOKEN),
+  ).execute(
     {
       baseUrl: config.baseUrl,
       authType: a.connector.authType,
-      authConfig: interpolateDeep(a.connector.authConfig, ENV),
+      authConfig,
       headers: config.headers,
+      connectorId: 'conn-1',
       errorWhen: a.connector.config.errorWhen,
     } as never,
     endpointMapping as never,
@@ -138,17 +184,28 @@ describe('aliexpress-dropshipping adapter: static spec conformance', () => {
     expect(a.slug).toBe('aliexpress-dropshipping');
     expect(a.category).toBe('e-commerce');
     expect(a.icon).toBe('aliexpress');
-    expect(a.requiredEnvVars).toEqual(['ALIEXPRESS_DS_APP_KEY', 'ALIEXPRESS_DS_APP_SECRET', 'ALIEXPRESS_DS_ACCESS_TOKEN']);
+    // No token variable: the access token comes from the sign-in on the connector page.
+    expect(a.requiredEnvVars).toEqual(['ALIEXPRESS_DS_APP_KEY', 'ALIEXPRESS_DS_APP_SECRET']);
+    expect(Object.keys(a.envVarMeta).sort()).toEqual(['ALIEXPRESS_DS_APP_KEY', 'ALIEXPRESS_DS_APP_SECRET']);
     expect(a.envVarMeta.ALIEXPRESS_DS_APP_SECRET.secret).toBe(true);
-    expect(a.envVarMeta.ALIEXPRESS_DS_ACCESS_TOKEN.secret).toBe(true);
     expect(a.probe.tool).toBe('aliexpress_dropshipping_get_member_benefits');
     expect(tool(a.probe.tool).parameters.required ?? []).toEqual([]);
   });
 
-  it('signs IOP style and sends the pasted access token as a signed parameter', () => {
+  it('signs IOP style and gets the access token from the sign-in, not from a variable', () => {
     expect(a.connector.baseUrl).toBe('https://api-sg.aliexpress.com');
     expect(a.connector.authType).toBe('HMAC');
     expect(a.connector.authConfig).toEqual({
+      tokenProvider: 'iop',
+      // The code and token addresses of the AliExpress Open Platform (the same as for seller apps).
+      iop: {
+        appKey: '{{ALIEXPRESS_DS_APP_KEY}}',
+        authorizeUrl: 'https://api-sg.aliexpress.com/oauth/authorize',
+        tokenBaseUrl: 'https://api-sg.aliexpress.com/rest',
+        tokenPath: '/auth/token/create',
+        refreshPath: '/auth/token/refresh',
+        authorizeParams: { force_auth: 'true' },
+      },
       signature: {
         algorithm: 'sha256',
         encoding: 'hex-upper',
@@ -160,11 +217,13 @@ describe('aliexpress-dropshipping adapter: static spec conformance', () => {
         queryParams: {
           app_key: '{{ALIEXPRESS_DS_APP_KEY}}',
           sign_method: 'sha256',
-          access_token: '{{ALIEXPRESS_DS_ACCESS_TOKEN}}',
         },
         template: '${sortedParams}',
       },
     });
+    // Every variable a template uses is one the setup asks for.
+    const variables = [...JSON.stringify(a.connector).matchAll(/\{\{([A-Za-z0-9_]+)\}\}/g)].map((m) => m[1]);
+    for (const name of variables) expect(a.requiredEnvVars).toContain(name);
     expect(describeErrorWhenProblems(a.connector.config.errorWhen)).toEqual([]);
   });
 
@@ -199,6 +258,48 @@ describe('aliexpress-dropshipping adapter: static spec conformance', () => {
       ),
     );
     expect(JSON.stringify(cfg)).not.toContain(SECRET);
+  });
+
+  it('moves a connector installed with a pasted token to the sign-in when its keys are saved again', async () => {
+    // What an install made before the sign-in existed has stored: every value resolved, the token among them.
+    const pasted = ['old', 'pasted', 'token', '9999'].join('');
+    const stored = {
+      signature: {
+        algorithm: 'sha256',
+        encoding: 'hex-upper',
+        secret: SECRET,
+        placement: 'query',
+        paramName: 'sign',
+        timestampParam: 'timestamp',
+        timestampFormat: 'ms',
+        queryParams: { app_key: '512345', sign_method: 'sha256', access_token: pasted },
+        template: '${sortedParams}',
+      },
+    };
+    const variables = { ...ENV, ALIEXPRESS_DS_ACCESS_TOKEN: pasted };
+    const result = rebuildCatalogCredentials({
+      adapter: adapter as unknown as CatalogTemplate,
+      connectorAuthType: 'HMAC',
+      storedAuthConfig: stored,
+      storedBaseUrl: a.connector.baseUrl,
+      storedHeaders: a.connector.headers,
+      previousEnvVars: variables,
+      nextEnvVars: variables,
+    });
+    expect(result.missing).toEqual([]);
+    const rebuilt = result.authConfig as Record<string, any>;
+    expect(rebuilt.tokenProvider).toBe('iop');
+    expect(rebuilt.iop).toEqual({ ...a.connector.authConfig.iop, appKey: '512345' });
+    expect(rebuilt.signature.secret).toBe(SECRET);
+
+    // The old token is still stored, and the one from the sign-in is what a call sends and signs.
+    expect(rebuilt.signature.queryParams.access_token).toBe(pasted);
+    await execute('aliexpress_dropshipping_get_member_benefits', {}, rebuilt);
+    const cfg = sent();
+    expect(cfg.params.access_token).toBe(TOKEN);
+    expect(JSON.stringify(cfg)).not.toContain(pasted);
+    const { sign, ...rest } = cfg.params;
+    expect(sign).toBe(iopSign(sortedParamsString(rest)));
   });
 
   it('queries freight with queryDeliveryReq as JSON text in a signed form body', async () => {
@@ -285,10 +386,70 @@ describe('aliexpress-dropshipping adapter: static spec conformance', () => {
     expect(status('AppCallLimit')).toBe(429);
   });
 
-  it('documents every tool and the token expiry in the instructions, without em dashes', () => {
+  it('documents every tool, the sign-in and the token lifetime in the instructions, without dashes', () => {
     for (const t of a.tools) expect(`${t.name}:${a.instructions.includes(t.name)}`).toBe(`${t.name}:true`);
-    expect(a.instructions).toMatch(/Token expiry/);
-    expect(JSON.stringify(a)).not.toMatch(/—/);
+    for (const text of [
+      '**Setup**',
+      '`ALIEXPRESS_DS_APP_KEY`',
+      '`ALIEXPRESS_DS_APP_SECRET`',
+      '`/api/iop-auth/callback`',
+      '`https://cloud.anythingmcp.com/api/iop-auth/callback`',
+      '**Authorize**',
+      '**Token lifetime**',
+      '`expires_in`',
+      '`refresh_expires_in`',
+      '**Installed with a pasted access token**',
+    ]) {
+      expect(`${text}:${a.instructions.includes(text)}`).toBe(`${text}:true`);
+    }
+    // Nothing tells the reader to copy a token any more.
+    expect(a.instructions).not.toMatch(/Get Token|Token expiry/);
+    expect(a.prerequisites).not.toMatch(/access token/i);
+    expect(a.verifyHints['401']).toMatch(/click Authorize again/);
+    expect(JSON.stringify(a)).not.toMatch(/[–—]/);
+  });
+
+  it('guides the setup in three steps: the app with the callback URL, both keys, the sign-in', () => {
+    const g = a.setupGuide;
+    expect(g.effort).toBe('own_app');
+    expect(Number.isInteger(g.minutes) && g.minutes >= 1 && g.minutes <= 120).toBe(true);
+    expect(g.examples.length).toBeGreaterThanOrEqual(3);
+    expect(g.examples.length).toBeLessThanOrEqual(4);
+    expect(g.needs.length).toBeGreaterThan(0);
+    expect(g.why.length).toBeGreaterThan(50);
+    expect(g.steps.map((s) => s.id)).toEqual(['create-app', 'keys', 'authorize']);
+    const [create, keys, authorize] = g.steps;
+
+    expect(create.action?.url).toMatch(/^https:\/\/openservice\.aliexpress\.com\//);
+    expect(create.values).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'App category', value: 'Dropshipping', pick: true }),
+        expect.objectContaining({ label: 'Callback URL', value: '{{redirectUri}}' }),
+      ]),
+    );
+    for (const v of create.values ?? []) expect(v.value.replace('{{redirectUri}}', '')).not.toMatch(/\{\{/);
+    expect(typeof create.confirm).toBe('string');
+    expect(create.fields).toBeUndefined();
+
+    // Both keys, pasted here. saveAndCheck exists for OAuth2 adapters only.
+    expect(keys.fields).toEqual(['ALIEXPRESS_DS_APP_KEY', 'ALIEXPRESS_DS_APP_SECRET']);
+    expect(keys.saveAndCheck).toBeUndefined();
+
+    // The sign-in: nothing to fill in, the usual problems at hand.
+    expect(authorize.fields).toBeUndefined();
+    expect(authorize.confirm).toBeUndefined();
+    expect(authorize.action).toBeUndefined();
+    expect((authorize.problems ?? []).length).toBeGreaterThanOrEqual(3);
+
+    // Every required variable is asked for in exactly one step; no screenshots, https links only.
+    const asked = g.steps.flatMap((s) => s.fields ?? []);
+    expect([...asked].sort()).toEqual([...a.requiredEnvVars].sort());
+    for (const s of g.steps) {
+      expect(s.image).toBeUndefined();
+      expect(s.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+      if (s.action) expect(s.action.url).toMatch(/^https:\/\/\S+$/);
+      for (const p of s.problems ?? []) expect(p.q.length > 0 && p.a.length > 0).toBe(true);
+    }
   });
 });
 
@@ -296,7 +457,7 @@ const live =
   process.env.RUN_ALIEXPRESS_DROPSHIPPING_LIVE === '1' &&
   process.env.ALIEXPRESS_DS_APP_KEY &&
   process.env.ALIEXPRESS_DS_APP_SECRET &&
-  process.env.ALIEXPRESS_DS_ACCESS_TOKEN
+  process.env.ALIEXPRESS_DS_LIVE_TOKEN
     ? describe
     : describe.skip;
 live('aliexpress-dropshipping adapter: live (read-only)', () => {
@@ -304,7 +465,7 @@ live('aliexpress-dropshipping adapter: live (read-only)', () => {
     const params: Record<string, string> = {
       method,
       app_key: process.env.ALIEXPRESS_DS_APP_KEY!,
-      access_token: process.env.ALIEXPRESS_DS_ACCESS_TOKEN!,
+      access_token: process.env.ALIEXPRESS_DS_LIVE_TOKEN!,
       sign_method: 'sha256',
       timestamp: String(Date.now()),
       ...extra,
