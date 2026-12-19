@@ -19,7 +19,11 @@ const OAUTH_POPUP_PREFIX = '/auth/';
 export function isOAuthPopupPath(path: string | undefined): boolean {
   if (!path) return false;
   // Express routes ignore case and a trailing slash, so match the same way.
-  const normalized = path.toLowerCase().replace(/\/+$/, '') || '/';
+  // A loop, not /\/+$/: this runs on every request, and that pattern
+  // backtracks quadratically on a path made of many slashes.
+  let end = path.length;
+  while (end > 1 && path.charCodeAt(end - 1) === 47) end--;
+  const normalized = path.slice(0, end).toLowerCase();
   return OAUTH_POPUP_PATHS.has(normalized) || normalized.startsWith(OAUTH_POPUP_PREFIX);
 }
 

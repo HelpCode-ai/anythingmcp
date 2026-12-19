@@ -109,4 +109,13 @@ describe('isOAuthPopupPath', () => {
   ])('%s → %s', (path, expected) => {
     expect(isOAuthPopupPath(path)).toBe(expected);
   });
+
+  it('handles a path of many slashes in linear time', () => {
+    const path = '/a' + '/'.repeat(50_000) + 'b';
+    const started = Date.now();
+    expect(isOAuthPopupPath(path)).toBe(false);
+    expect(isOAuthPopupPath('/authorize' + '/'.repeat(50_000))).toBe(true);
+    // The old /\/+$/ took seconds here; the loop takes well under a millisecond.
+    expect(Date.now() - started).toBeLessThan(500);
+  });
 });
