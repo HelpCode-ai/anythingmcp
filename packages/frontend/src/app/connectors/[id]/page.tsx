@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { connectors, tools, withSecretsNotice, withImportNotice, isMachineGrant, planLimitOf, type ToolTestResult, type CatalogDiff, type OAuthGrant } from '@/lib/api';
+import { ApiError, connectors, tools, withSecretsNotice, withImportNotice, isMachineGrant, planLimitOf, type ToolTestResult, type CatalogDiff, type OAuthGrant } from '@/lib/api';
 import { atPlanCap, pausedByPlanSets, usePlanUsage } from '@/lib/use-plan-fit';
 import { PausedByPlanBadge, PlanSwapDialog, type SwapAxis } from '@/components/plan-swap-dialog';
 import { findDemoByTool } from '@/lib/demo-connectors';
@@ -597,8 +597,11 @@ export default function ConnectorDetailPage() {
           })),
         );
       }
-    } catch {
-      router.push('/connectors');
+    } catch (err) {
+      // A 401 means the session ended: the auth context signs out and sends
+      // to /login with this page as the way back. Going to the list here
+      // raced that and replaced the way back with /connectors.
+      if (!(err instanceof ApiError && err.status === 401)) router.push('/connectors');
     } finally {
       setLoading(false);
     }
