@@ -441,7 +441,8 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
 | `DATABASE_POOL_MAX` | No | Database connections per backend process (default: 20) |
-| `DATABASE_POOL_MAX_WAIT_MS` | No | How long a query waits for a free connection before it fails (default: 5000) |
+| `DATABASE_POOL_MAX_WAIT_MS` | No | How long a transaction waits for a free connection before it fails (default: 5000) |
+| `DATABASE_POOL_ACQUIRE_TIMEOUT_MS` | No | How long any other query waits for a free connection before it fails (default: 30000) |
 | `JWT_SECRET` | Yes | JWT signing secret (min 32 chars) |
 | `ENCRYPTION_KEY` | Yes | AES-256-GCM key (exactly 32 chars) |
 | `PORT` | No | Backend port (default: 4000) |

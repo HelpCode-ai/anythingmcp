@@ -1,6 +1,6 @@
 # AnythingMCP
 
-> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 994 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
+> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 1008 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
 
 ---
 
@@ -94,7 +94,7 @@ Tools register at runtime, without a restart. Per-connector `{{VAR}}` values are
 
 ## Connector catalog
 
-994 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
+1008 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
 
 | Category | Examples |
 |---|---|
@@ -720,7 +720,8 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
 | `DATABASE_POOL_MAX` | No | Database connections per backend process (default: 20) |
-| `DATABASE_POOL_MAX_WAIT_MS` | No | How long a query waits for a free connection before it fails (default: 5000) |
+| `DATABASE_POOL_MAX_WAIT_MS` | No | How long a transaction waits for a free connection before it fails (default: 5000) |
+| `DATABASE_POOL_ACQUIRE_TIMEOUT_MS` | No | How long any other query waits for a free connection before it fails (default: 30000) |
 | `JWT_SECRET` | Yes | JWT signing secret (min 32 chars) |
 | `ENCRYPTION_KEY` | Yes | AES-256-GCM key (exactly 32 chars) |
 | `PORT` | No | Backend port (default: 4000) |
@@ -1476,7 +1477,7 @@ The connector's base URL (`imaps://host:993`) is what the connector list shows; 
 
 | | AnythingMCP Cloud | Self-hosted |
 |---|---|---|
-| Mail server on a private, loopback or link-local address | Refused by the outbound SSRF guard | Refused by default; allowed once an administrator adds the host to the outbound allowlist (Admin → Settings, or `SSRF_ALLOWED_HOSTS`) |
+| Mail server on a private, loopback or link-local address | Refused by the outbound SSRF guard | Refused by default; allowed once an administrator adds the host to the outbound allowlist (Settings → Administration, or `SSRF_ALLOWED_HOSTS`) |
 | Encryption | SSL/TLS or STARTTLS only | Also plaintext, for a server on the internal network |
 | Certificate | Must be valid for the host name | May be self-signed with "Accept self-signed certificate" |
 | Ports | IMAP 993/143, SMTP 465/587/2525 (no 25: direct delivery from the Cloud's address would get it blocklisted) | Any |
@@ -1815,7 +1816,7 @@ and File Share".
 | Message | What to do |
 |---|---|
 | "File Search is not running on this server" | Start the `files` profile; check `FILES_WORKER_URL` and that both tokens are set. |
-| "This address is in a private network" | The Cloud cannot reach internal hosts. Self-hosted: add the host to the outbound allowlist (Admin → Settings or `SSRF_ALLOWED_HOSTS`). |
+| "This address is in a private network" | The Cloud cannot reach internal hosts. Self-hosted: add the host to the outbound allowlist (Settings → Administration or `SSRF_ALLOWED_HOSTS`). |
 | "The server presented a different host key/certificate" | The server was reinstalled or someone is in between. Check with the server's administrator before confirming the new fingerprint (Files panel → Edit selection → back to Test). |
 | "Sync paused: the folder outgrew your plan" | Untick folders or file types (Edit selection) or upgrade. |
 | A file "could not be read" | Password-protected, damaged or a scan without OCR. It stays findable by name. |
@@ -2147,7 +2148,7 @@ receives one response. Import skips client, server and bidirectional streams.
 Both self-hosted and Cloud connectors verify the server certificate and use
 HTTP/2 over TLS. On Cloud, use a publicly reachable server. On a self-hosted
 instance, an administrator can allow an internal server by adding its hostname
-to the outbound allowlist in **Admin → Settings** or `SSRF_ALLOWED_HOSTS`.
+to the outbound allowlist in **Settings → Administration** or `SSRF_ALLOWED_HOSTS`.
 
 ## Example
 
@@ -7093,7 +7094,7 @@ Copy it from the server's page (**MCP Servers → your server → MCP endpoint**
 
 There is also a shared endpoint, `https://<your-host>/mcp`. When a client connects to it, the sign-in asks which of your servers (or which workspace) the connection may reach; with a single server, it is picked for you. The Claude Directory listing below uses this shared endpoint.
 
-On AnythingMCP Cloud the shared endpoint follows the Claude Directory policy, so it does not serve everything a workspace has: tools that generate images, video or audio with an AI model (text to speech included), cryptocurrency connectors, and the write tools of payment and banking connectors are left out. This also holds for a connector you built yourself for an image, video or audio generation service. All of them stay available on the server's own URL above. A self-hosted instance serves the same tools on both URLs by default.
+On AnythingMCP Cloud the shared endpoint follows the Claude Directory policy, so it does not serve everything a workspace has: tools that generate images, video or audio with an AI model (text to speech included), cryptocurrency, trading and betting odds connectors, connectors that rely on an unofficial API, a few others kept out of the directory (such as Playtomic), and the write tools of payment and banking connectors are left out. These connectors are still in the catalog: add them to a server and use its own URL. This also holds for a connector you built yourself for an image, video or audio generation service. All of them stay available on the server's own URL above. A self-hosted instance serves the same tools on both URLs by default.
 
 ---
 

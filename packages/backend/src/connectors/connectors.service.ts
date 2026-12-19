@@ -1497,7 +1497,7 @@ export class ConnectorsService implements OnApplicationBootstrap {
         suggestedFix: {
           action: 'add-to-ssrf-allowlist',
           hostname: ssrfHostname,
-          url: '/admin/settings#ssrf',
+          url: '/settings/admin#ssrf',
         },
       };
     }

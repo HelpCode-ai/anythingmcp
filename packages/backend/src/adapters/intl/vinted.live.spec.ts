@@ -4,6 +4,7 @@ import { RestEngine } from "../../connectors/engines/rest.engine";
 import { OAuth2TokenService } from "../../connectors/engines/oauth2-token.service";
 import { LoginTokenService } from "../../connectors/engines/login-token.service";
 import { applyResponseTransform } from "../../connectors/response-transform.util";
+import { isExcludedAdapterSlug } from "../../mcp-server/shared-toolset";
 import { compile as jmespathCompile } from "@jmespath-community/jmespath";
 
 /**
@@ -55,11 +56,12 @@ describe("vinted adapter — static spec conformance", () => {
     expect(a.tools.length).toBeGreaterThan(0);
   });
 
-  it("is unlisted and explains why it was taken out of the store", () => {
+  it("is listed, says it has no official API, and is not served on the Claude shared endpoint", () => {
     const u = a as unknown as { unlisted?: boolean; instructions: string };
-    expect(u.unlisted).toBe(true);
-    expect(u.instructions).toMatch(/taken out of the store/);
+    expect(u.unlisted).toBeUndefined();
     expect(u.instructions).toMatch(/no official public API/);
+    expect(isExcludedAdapterSlug("vinted", "default")).toBe(true);
+    expect(isExcludedAdapterSlug("vinted", "chatgpt")).toBe(true);
   });
 
   it("all tools have a name starting with the adapter slug prefix", () => {

@@ -1,0 +1,1073 @@
+{
+  "slug": "bosta",
+  "name": "Bosta",
+  "aliases": [
+    "Bosta Egypt",
+    "Bosta Shipping",
+    "بوسطة"
+  ],
+  "description": "Bosta last-mile delivery API for businesses in Egypt: delivery tracking and search, airway bills, delivery updates, cities, zones and districts, pickup locations and pickup requests, shipping and insurance fee estimates, product catalogue. Creating deliveries and pickups included but switched off. API key.",
+  "instructions": "## Bosta\nThis connector works with the **Bosta API** (v2, `https://app.bosta.co/api/v2`) of Bosta, the last-mile delivery company of Egypt: track and search deliveries, print airway bills, look up cities, zones and districts, manage pickup locations and pickup requests, estimate fees and read the product catalogue.\n\n**Setup (about 3 minutes)**\n1. Sign in to the Bosta business dashboard and open **Settings**, tab **API Integration**.\n2. Click **Request OTP** and enter the code Bosta sends to the phone of the account.\n3. Click **Create API key**, give it a name and pick the scope: **Read Only** (GET calls only), **Read/Write** (no DELETE) or **Full Access**. Copy the key before you click Done: it is shown once.\n4. Paste it into `BOSTA_API_KEY`. The connector sends it as is in the `Authorization` header (no Bearer prefix).\n\n**Scopes**: a Read Only key can track, search, list and estimate (the delivery search, airway bill and product list are POST calls Bosta may refuse to such a key; use Read/Write then). Creating and updating deliveries and pickups needs Read/Write; `bosta_terminate_delivery` and `bosta_cancel_pickup` need Full Access.\n\n**Where to start**: `bosta_get_delivery` with a tracking number answers \"where is my order\"; `bosta_search_deliveries` finds deliveries by customer phone, your order reference or state; `bosta_get_delivery_analytics` gives the dashboard counters.\n\n**Deliveries**: `bosta_get_delivery`, `bosta_search_deliveries` (`page_number` and `page_limit`), `bosta_update_delivery` (only before the order is out for delivery) and `bosta_print_awb` (base64 PDF for up to 50 tracking numbers, larger batches arrive by e-mail). `bosta_create_delivery` is installed switched off because every order is billed: turn it on per connector when the agent may book shipments. `bosta_terminate_delivery` is switched off as well: a terminated delivery cannot be restored.\n\n**Delivery states**: 10 pickup requested, 11 waiting for route, 20 route assigned, 21 picked up from business, 24 received at warehouse, 30 in transit between hubs, 41 picked up, 45 delivered, 46 returned to business, 47 exception, 48 terminated, 100 lost, 101 damaged. Types: 10 deliver, 15 cash collection, 25 customer return pickup, 30 exchange.\n\n**Addresses**: Bosta needs its own city and district ids. `bosta_list_cities` (public), `bosta_get_city`, `bosta_list_city_zones`, `bosta_list_city_districts` and `bosta_list_all_districts` return them; put the city name and `districtId` into the address. `firstLine` must be longer than 5 characters.\n\n**Pickups**: `bosta_list_pickup_locations`, `bosta_get_pickup_location` and `bosta_create_pickup_location` manage where Bosta collects. `bosta_list_pickups`, `bosta_search_pickups`, `bosta_get_pickup` and `bosta_get_pickup_dates` read requests and free dates; `bosta_update_pickup` reschedules one. `bosta_create_pickup` (dispatches a courier) and `bosta_cancel_pickup` are installed switched off. Pickups cannot be on Fridays, holidays or after the daily cut-off, and only one per location and day.\n\n**Fees and catalogue**: `bosta_estimate_shipping_fees` and `bosta_estimate_insurance_fee` estimate costs without booking; `bosta_list_products` reads the Bosta store catalogue; `bosta_get_international_order` reads an international order.\n\n**Field notes**: amounts are in EGP; COD is at most 30,000. Dates in answers are ISO 8601 in UTC unless shown as text. Answers wrap the data as `success`, `message` and `data`; a refused key answers 401 with errorCode 1028. Bosta sets no published rate limit, but avoid polling `bosta_get_delivery` in a loop: subscribe a `webhook_url` on the delivery instead.",
+  "region": "eg",
+  "category": "logistics",
+  "icon": "bosta",
+  "docsUrl": "https://docs.bosta.co/api",
+  "prerequisites": "A Bosta business account with access to Settings, API Integration in the Bosta dashboard (an OTP is sent to the account phone) to create an API key. About 3 minutes.",
+  "requiredEnvVars": [
+    "BOSTA_API_KEY"
+  ],
+  "envVarMeta": {
+    "BOSTA_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Bosta dashboard, Settings, API Integration: request the OTP, then Create API key and copy it (shown once). Read/Write covers everything except terminating deliveries and cancelling pickups.",
+      "link": "https://docs.bosta.co/docs/how-to/get-your-api-key",
+      "pattern": "^\\S{16,512}$",
+      "patternMessage": "Paste the API key only, without spaces and without a Bearer prefix."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "Bosta refused the API key (error 1028). Create a new key under Settings, API Integration in the Bosta dashboard and paste it without a Bearer prefix; a disabled or deleted key is refused too.",
+      "field": "BOSTA_API_KEY"
+    },
+    "403": "The API key's scope does not allow this call: a Read Only key can only read, a Read/Write key cannot delete. Create a key with a wider scope in Settings, API Integration.",
+    "404": "Bosta found no delivery, pickup or location with this id or tracking number.",
+    "rate_limited": "Bosta is throttling requests. Wait a minute and try again, and avoid polling deliveries in a loop."
+  },
+  "probe": {
+    "tool": "bosta_list_pickup_locations",
+    "params": {}
+  },
+  "connector": {
+    "name": "Bosta API",
+    "type": "REST",
+    "baseUrl": "https://app.bosta.co/api/v2",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "Authorization",
+      "apiKey": "{{BOSTA_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "config": {
+      "errorWhen": [
+        {
+          "path": "errorCode",
+          "in": [
+            1028,
+            1007
+          ],
+          "messagePath": "message",
+          "status": 401
+        },
+        {
+          "path": "success",
+          "equals": false,
+          "messagePath": "message",
+          "status": 400
+        }
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "bosta_get_delivery",
+      "description": "Track one delivery by its tracking number: current state (code and value, e.g. 45 Delivered), masked state, type (Send, Cash Collection, Exchange, Customer Return Pickup), COD amount, receiver name and phone, drop-off, pickup and return addresses, business reference, notes, number of attempts, timeline and creation date. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_number": {
+            "type": "string",
+            "description": "Bosta tracking number of the delivery, e.g. 5108002 (the trackingNumber Bosta returns when the delivery is created; also printed on the airway bill).",
+            "minLength": 4,
+            "maxLength": 30,
+            "pattern": "^[A-Za-z0-9-]+$"
+          }
+        },
+        "required": [
+          "tracking_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/deliveries/business/{tracking_number}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_search_deliveries",
+      "description": "Search your deliveries by tracking numbers, customer phone, business reference, delivery type or state codes. Returns the matching deliveries with tracking number, state, type, COD, receiver and dates, page by page. Read-only (a POST that only searches).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_numbers": {
+            "type": "array",
+            "description": "Tracking numbers to find, e.g. [\"5108002\", \"5108003\"].",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mobile_phones": {
+            "type": "string",
+            "description": "Customer phone number to find, e.g. 01234567890."
+          },
+          "business_reference": {
+            "type": "string",
+            "description": "Your own order reference (businessReference) to find."
+          },
+          "type": {
+            "type": "string",
+            "description": "Delivery type.",
+            "enum": [
+              "SEND",
+              "CASH_COLLECTION",
+              "RTO",
+              "EXCHANGE",
+              "CUSTOMER_RETURN_PICKUP"
+            ]
+          },
+          "state_codes": {
+            "type": "array",
+            "description": "Bosta state codes, e.g. [\"10\", \"24\", \"45\"]: 10 pickup requested, 21 picked up, 24 received at warehouse, 30 in transit between hubs, 41 picked up, 45 delivered, 46 returned to business, 47 exception, 100 lost, 101 damaged.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "page_number": {
+            "type": "integer",
+            "description": "Page to read, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_limit": {
+            "type": "integer",
+            "description": "Deliveries per page, 1 to 200 (default 50).",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/deliveries/search",
+        "bodyMapping": {
+          "trackingNumbers": "$tracking_numbers",
+          "mobilePhones": "$mobile_phones",
+          "businessReference": "$business_reference",
+          "type": "$type",
+          "stateCodes": "$state_codes",
+          "pageNumber": "$page_number",
+          "pageLimit": "$page_limit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_get_delivery_analytics",
+      "description": "Delivery dashboard counters of the business: pickups scheduled today and later, picked up, in transit, out for delivery, out for return, on hold, awaiting your action, successful orders, expected and collected COD (EGP). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/deliveries/analytics/total-deliveries"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_print_awb",
+      "description": "Print airway bills (shipping labels) for up to 1000 deliveries. Up to 50 tracking numbers come back as a base64-encoded PDF in `data`; more are sent as ZIP files to the account e-mail. Cash collection, customer return pickups and finished orders cannot be printed. Printing is free and changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_numbers": {
+            "type": "string",
+            "description": "Comma-separated tracking numbers, e.g. 77873113,77873114.",
+            "minLength": 4
+          },
+          "awb_type": {
+            "type": "string",
+            "description": "A4 (standard sheet, default) or A6 (Zebra label printer).",
+            "enum": [
+              "A4",
+              "A6"
+            ],
+            "default": "A4"
+          },
+          "lang": {
+            "type": "string",
+            "description": "Language printed on the label: en (default) or ar.",
+            "enum": [
+              "en",
+              "ar"
+            ],
+            "default": "en"
+          }
+        },
+        "required": [
+          "tracking_numbers"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/deliveries/mass-awb",
+        "bodyMapping": {
+          "trackingNumbers": "$tracking_numbers",
+          "requestedAwbType": "$awb_type",
+          "lang": "$lang"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_create_delivery",
+      "description": "Create a delivery order (Bosta charges the shipping fee per order). Type 10 deliver (COD 0 or more), 15 cash collection, 25 customer return pickup (COD 0 or negative for a refund), 30 exchange. Returns `_id`, trackingNumber and state. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "integer",
+            "description": "Order type: 10 deliver, 15 cash collection, 25 customer return pickup, 30 exchange.",
+            "enum": [
+              10,
+              15,
+              25,
+              30
+            ]
+          },
+          "cod": {
+            "type": "number",
+            "description": "Cash to collect from the customer in EGP (0 when prepaid, at most 30000; negative only for a return pickup with refund)."
+          },
+          "drop_off_address": {
+            "type": "object",
+            "description": "Customer address in Bosta format: `city` (city name from bosta_list_cities, required), `districtId` (from bosta_list_city_districts or bosta_list_all_districts) or `districtName` together with `cityId`, `zoneId` (optional), `firstLine` (street, more than 5 characters, required), `secondLine` (landmark), `buildingNumber`, `floor`, `apartment` and `isWorkAddress` (true or false)."
+          },
+          "pickup_address": {
+            "type": "object",
+            "description": "Customer address to pick up from, required for types 15 and 25; same fields as drop_off_address."
+          },
+          "return_address": {
+            "type": "object",
+            "description": "Where returns go when not your default location; same fields as drop_off_address."
+          },
+          "receiver": {
+            "type": "object",
+            "description": "Customer who receives the order: `firstName`, `lastName` (or `fullName`), `phone` (required, e.g. 01065685435), `secondPhone` and `email`."
+          },
+          "specs": {
+            "type": "object",
+            "description": "Package details: `packageType` (Parcel, Document, Light Bulky or Heavy Bulky), `size` (SMALL, MEDIUM, LARGE) and `packageDetails` with `itemsCount` and `description`."
+          },
+          "business_reference": {
+            "type": "string",
+            "description": "Your own order number, shown on the airway bill and searchable."
+          },
+          "business_location_id": {
+            "type": "string",
+            "description": "Pickup location id (`_id` from bosta_list_pickup_locations) the order is picked up from or returned to. Leave empty for the default location."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Delivery notes for the courier."
+          },
+          "allow_to_open_package": {
+            "type": "boolean",
+            "description": "true: the customer may open the package before accepting it (needs delivery_images)."
+          },
+          "delivery_images": {
+            "type": "array",
+            "description": "Photos of the package contents, needed when allow_to_open_package is true: a list with one entry `type` ALLOW_TO_OPEN_THE_PACKAGE and `images` (1 to 10 public photo URLs).",
+            "items": {
+              "type": "object"
+            }
+          },
+          "goods_info": {
+            "type": "object",
+            "description": "Declared goods, e.g. `amount` (value of the goods in EGP, used for the insurance fee)."
+          },
+          "webhook_url": {
+            "type": "string",
+            "description": "URL Bosta calls on each state change of this delivery."
+          }
+        },
+        "required": [
+          "type",
+          "cod",
+          "receiver"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/deliveries",
+        "queryParams": {
+          "apiVersion": "1"
+        },
+        "bodyMapping": {
+          "type": "$type",
+          "cod": "$cod",
+          "dropOffAddress": "$drop_off_address",
+          "pickupAddress": "$pickup_address",
+          "returnAddress": "$return_address",
+          "receiver": "$receiver",
+          "specs": "$specs",
+          "businessReference": "$business_reference",
+          "businessLocationId": "$business_location_id",
+          "notes": "$notes",
+          "allowToOpenPackage": "$allow_to_open_package",
+          "deliveryImages": "$delivery_images",
+          "goodsInfo": "$goods_info",
+          "webhookUrl": "$webhook_url"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bosta_update_delivery",
+      "description": "Update a delivery that is not out for delivery yet (states 10, 11, 20, 21, 22, 24, 30, 41, 47): COD amount, drop-off address, receiver phone numbers and whether the customer may open the package. Leave out what stays the same.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_number": {
+            "type": "string",
+            "description": "Bosta tracking number of the delivery, e.g. 5108002 (the trackingNumber Bosta returns when the delivery is created; also printed on the airway bill).",
+            "minLength": 4,
+            "maxLength": 30,
+            "pattern": "^[A-Za-z0-9-]+$"
+          },
+          "cod": {
+            "type": "number",
+            "description": "New cash amount to collect in EGP (at most 30000)."
+          },
+          "drop_off_address": {
+            "type": "object",
+            "description": "Customer address in Bosta format: `city` (city name from bosta_list_cities, required), `districtId` (from bosta_list_city_districts or bosta_list_all_districts) or `districtName` together with `cityId`, `zoneId` (optional), `firstLine` (street, more than 5 characters, required), `secondLine` (landmark), `buildingNumber`, `floor`, `apartment` and `isWorkAddress` (true or false)."
+          },
+          "receiver": {
+            "type": "object",
+            "description": "New customer phone numbers: `phone` and `secondPhone`."
+          },
+          "allow_to_open_package": {
+            "type": "boolean",
+            "description": "true: the customer may open the package before accepting it (needs delivery_images)."
+          },
+          "delivery_images": {
+            "type": "array",
+            "description": "Photos of the package contents, needed when allow_to_open_package is true: a list with one entry `type` ALLOW_TO_OPEN_THE_PACKAGE and `images` (1 to 10 public photo URLs).",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "tracking_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/deliveries/business/{tracking_number}",
+        "bodyMapping": {
+          "cod": "$cod",
+          "dropOffAddress": "$drop_off_address",
+          "receiver": "$receiver",
+          "allowToOpenPackage": "$allow_to_open_package",
+          "deliveryImages": "$delivery_images"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "bosta_terminate_delivery",
+      "description": "Terminate (cancel) a delivery by tracking number before Bosta delivers it. This cannot be undone and needs a Full Access API key. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tracking_number": {
+            "type": "string",
+            "description": "Bosta tracking number of the delivery, e.g. 5108002 (the trackingNumber Bosta returns when the delivery is created; also printed on the airway bill).",
+            "minLength": 4,
+            "maxLength": 30,
+            "pattern": "^[A-Za-z0-9-]+$"
+          }
+        },
+        "required": [
+          "tracking_number"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/deliveries/business/{tracking_number}/terminate"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bosta_list_cities",
+      "description": "List the cities Bosta serves: `_id`, name, Arabic name, code (e.g. EG-01), sector, hub, and whether pickup and drop-off are available. Public data, read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "country_id": {
+            "type": "string",
+            "description": "Bosta country id. Leave empty for Egypt (60e4482c7cb7d4bc4849c4d5).",
+            "pattern": "^[A-Za-z0-9_-]{6,40}$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/cities",
+        "queryParams": {
+          "countryId": "$country_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_get_city",
+      "description": "Read one city: `_id`, name, Arabic name, code, sector, zone ids and pickup and drop-off availability. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city_id": {
+            "type": "string",
+            "description": "Bosta city id (`_id` from bosta_list_cities), e.g. FceDyHXwpSYYF9zGW for Cairo.",
+            "pattern": "^[A-Za-z0-9_-]{4,40}$"
+          }
+        },
+        "required": [
+          "city_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/cities/{city_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_list_city_zones",
+      "description": "List the zones of a city: `_id`, name, Arabic name and pickup and drop-off availability. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city_id": {
+            "type": "string",
+            "description": "Bosta city id (`_id` from bosta_list_cities), e.g. FceDyHXwpSYYF9zGW for Cairo.",
+            "pattern": "^[A-Za-z0-9_-]{4,40}$"
+          }
+        },
+        "required": [
+          "city_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/cities/{city_id}/zones"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_list_city_districts",
+      "description": "List the districts of a city with zoneId, zoneName, districtId, districtName, Arabic names and pickup and drop-off availability. The districtId goes into a delivery or pickup location address. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city_id": {
+            "type": "string",
+            "description": "Bosta city id (`_id` from bosta_list_cities), e.g. FceDyHXwpSYYF9zGW for Cairo.",
+            "pattern": "^[A-Za-z0-9_-]{4,40}$"
+          }
+        },
+        "required": [
+          "city_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/cities/{city_id}/districts"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_list_all_districts",
+      "description": "List every city with all its districts in one answer (cityId, cityName, cityCode, and per district zoneId, districtId, names and availability). Large answer: prefer bosta_list_city_districts for one city. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "country_id": {
+            "type": "string",
+            "description": "Bosta country id. Leave empty for Egypt (60e4482c7cb7d4bc4849c4d5).",
+            "pattern": "^[A-Za-z0-9_-]{6,40}$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/cities/getAllDistricts",
+        "queryParams": {
+          "countryId": "$country_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_list_pickup_locations",
+      "description": "List the business pickup locations: `_id`, locationName, address (city, zone, district, street), contact person, contacts and which one is the default. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pickup-locations"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_get_pickup_location",
+      "description": "Read one pickup location: name, full address, contact person and whether it is the default. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "location_id": {
+            "type": "string",
+            "description": "Pickup location id (`_id` from bosta_list_pickup_locations).",
+            "pattern": "^[A-Za-z0-9_-]{4,40}$"
+          }
+        },
+        "required": [
+          "location_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pickup-locations/{location_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_create_pickup_location",
+      "description": "Add a pickup location (a place where Bosta collects your parcels). Returns the new location id. Pickups are only scheduled with bosta_create_pickup.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "location_name": {
+            "type": "string",
+            "description": "Name of the location, e.g. Nasr City warehouse."
+          },
+          "address": {
+            "type": "object",
+            "description": "Pickup location address: `city` (city name, required), `districtId` (required, from bosta_list_city_districts), `zoneId`, `firstLine` (street, required), `secondLine`, `buildingNumber`, `floor` and `apartment`."
+          },
+          "contacts": {
+            "type": "array",
+            "description": "Contact persons: each with `firstName`, `lastName`, `phone` and `isDefault` (true for one of them).",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "location_name",
+          "address",
+          "contacts"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/pickup-locations",
+        "bodyMapping": {
+          "locationName": "$location_name",
+          "address": "$address",
+          "contacts": "$contacts"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "bosta_list_pickups",
+      "description": "List pickup requests, including drop-off-point pickups: `_id`, puid, type, scheduled date and time slot, state (Requested, Route Assigned, Picked up, Canceled, Exception), package type, location and contact person, with a total. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page to read, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Pickups per page (default 50).",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Sort order: -updatedAt (latest change first), hubCode, businessName or zone.",
+            "enum": [
+              "-updatedAt",
+              "hubCode",
+              "businessName",
+              "zone"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pickups",
+        "queryParams": {
+          "page": "$page",
+          "limit": "$limit",
+          "sortBy": "$sort_by"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_search_pickups",
+      "description": "Search pickup requests by state, pickup location or pickup request id. Returns the same fields as bosta_list_pickups. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "Pickup state, e.g. Requested, Route Assigned, Picked up, Canceled or Exception."
+          },
+          "business_location_id": {
+            "type": "string",
+            "description": "Pickup location id (`_id` from bosta_list_pickup_locations)."
+          },
+          "pickup_request_id": {
+            "type": "string",
+            "description": "Pickup request id or puid."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page to read, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Pickups per page (default 50).",
+            "minimum": 1,
+            "maximum": 200
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pickups/search",
+        "queryParams": {
+          "state": "$state",
+          "businessLocationId": "$business_location_id",
+          "pickupRequestId": "$pickup_request_id",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_get_pickup",
+      "description": "Read one pickup request by id or puid: scheduled date and slot, state, package type, number of parcels, location, contact person, assigned hub, linked deliveries and the log of state changes. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pickup_id": {
+            "type": "string",
+            "description": "Pickup request id (`_id`, e.g. 070000001729) or puid.",
+            "pattern": "^[A-Za-z0-9_-]{3,40}$"
+          }
+        },
+        "required": [
+          "pickup_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pickups/{pickup_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_get_pickup_dates",
+      "description": "List the next dates on which a pickup can be scheduled (Fridays and holidays are left out), e.g. Mon, 25 Oct. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "description": "How many available days to return (default 7).",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 7
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pickups/available-dates",
+        "queryParams": {
+          "days": "$days"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_create_pickup",
+      "description": "Schedule a courier pickup at one of your pickup locations (one per location and date; not on Fridays, holidays or after the daily cut-off). Can repeat daily or weekly. Returns the pickup with its puid. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "business_location_id": {
+            "type": "string",
+            "description": "Pickup location id (`_id` from bosta_list_pickup_locations)."
+          },
+          "scheduled_date": {
+            "type": "string",
+            "description": "Pickup date YYYY-MM-DD, one of bosta_get_pickup_dates.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "contact_person": {
+            "type": "object",
+            "description": "Person who hands over the parcels: `name`, `phone` and `email`."
+          },
+          "number_of_parcels": {
+            "type": "integer",
+            "description": "Number of parcels to collect.",
+            "minimum": 1
+          },
+          "package_type": {
+            "type": "string",
+            "description": "Normal (default), Light Bulky or Heavy Bulky.",
+            "enum": [
+              "Normal",
+              "Light Bulky",
+              "Heavy Bulky"
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes for the courier."
+          },
+          "repeated_data": {
+            "type": "object",
+            "description": "Repeat the pickup: `repeatedType` (One Time, Daily or Weekly), `days` (e.g. Sunday), `startDate` and `endDate` (YYYY-MM-DD)."
+          },
+          "tracking_numbers": {
+            "type": "array",
+            "description": "Tracking numbers of the deliveries to hand over in this pickup.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "business_location_id",
+          "scheduled_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/pickups",
+        "bodyMapping": {
+          "businessLocationId": "$business_location_id",
+          "scheduledDate": "$scheduled_date",
+          "contactPerson": "$contact_person",
+          "numberOfParcels": "$number_of_parcels",
+          "packageType": "$package_type",
+          "notes": "$notes",
+          "repeatedData": "$repeated_data",
+          "trackingNumbers": "$tracking_numbers"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bosta_update_pickup",
+      "description": "Change a scheduled pickup request: date, pickup location, contact person or notes. Leave out what stays the same.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pickup_id": {
+            "type": "string",
+            "description": "Pickup request id (`_id`, e.g. 070000001729).",
+            "pattern": "^[A-Za-z0-9_-]{3,40}$"
+          },
+          "scheduled_date": {
+            "type": "string",
+            "description": "New pickup date YYYY-MM-DD.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "business_location_id": {
+            "type": "string",
+            "description": "New pickup location id."
+          },
+          "contact_person": {
+            "type": "object",
+            "description": "Person who hands over the parcels: `name`, `phone` and `email`."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes for the courier."
+          }
+        },
+        "required": [
+          "pickup_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/pickups/{pickup_id}",
+        "bodyMapping": {
+          "scheduledDate": "$scheduled_date",
+          "businessLocationId": "$business_location_id",
+          "contactPerson": "$contact_person",
+          "notes": "$notes"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "bosta_cancel_pickup",
+      "description": "Cancel (delete) a pickup request. Needs a Full Access API key. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pickup_id": {
+            "type": "string",
+            "description": "Pickup request id (`_id`, e.g. 070000001729).",
+            "pattern": "^[A-Za-z0-9_-]{3,40}$"
+          }
+        },
+        "required": [
+          "pickup_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/pickups/{pickup_id}"
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bosta_estimate_shipping_fees",
+      "description": "Estimate the shipping fee of an order between two cities for your pricing plan: delivery fee, COD fee, VAT and total in EGP. Read-only, creates nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pickup_city": {
+            "type": "string",
+            "description": "City the order is picked up in, by name, e.g. Cairo."
+          },
+          "drop_off_city": {
+            "type": "string",
+            "description": "City the order is delivered to, by name, e.g. Alexandria."
+          },
+          "cod": {
+            "type": "number",
+            "description": "Cash on delivery amount in EGP."
+          },
+          "type": {
+            "type": "string",
+            "description": "Delivery type (default SEND).",
+            "enum": [
+              "SEND",
+              "CASH_COLLECTION",
+              "CUSTOMER_RETURN_PICKUP",
+              "EXCHANGE",
+              "SIGN_AND_RETURN"
+            ]
+          },
+          "size": {
+            "type": "string",
+            "description": "Package size: Normal, Light Bulky or Heavy Bulky.",
+            "enum": [
+              "Normal",
+              "Light Bulky",
+              "Heavy Bulky"
+            ]
+          }
+        },
+        "required": [
+          "pickup_city",
+          "drop_off_city"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pricing/shipment/calculator",
+        "queryParams": {
+          "pickupCity": "$pickup_city",
+          "dropOffCity": "$drop_off_city",
+          "cod": "$cod",
+          "type": "$type",
+          "size": "$size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_estimate_insurance_fee",
+      "description": "Estimate the insurance fee Bosta adds for a shipment of a given goods value (EGP). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "goods_value": {
+            "type": "number",
+            "description": "Value of the goods in EGP.",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "goods_value"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pricing/insuranceFeeEstimate",
+        "queryParams": {
+          "goodsValue": "$goods_value"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_list_products",
+      "description": "List the products of your Bosta store catalogue with variants: id, name, Arabic name, price, quantity, reserved quantity, active flag and image, with productCount. Search by text, filter active or low-stock products, page by page. Read-only (a POST that only lists).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search_text": {
+            "type": "string",
+            "description": "Free-text search, e.g. blue t-shirt. Other filters except active are then ignored."
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "true: only active products, false: only inactive ones."
+          },
+          "low_stock": {
+            "type": "boolean",
+            "description": "true: only products below the low-stock threshold."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page to read, starting at 1 (send with limit).",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Products per page (send with page).",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products/list",
+        "bodyMapping": {
+          "searchText": "$search_text",
+          "isActive": "$is_active",
+          "lowStock": "$low_stock",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bosta_get_international_order",
+      "description": "Read one international order by its `_id`: state, receiver, addresses, package and fees. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "International order id (`_id`).",
+            "pattern": "^[A-Za-z0-9_-]{4,40}$"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/international-order/{order_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

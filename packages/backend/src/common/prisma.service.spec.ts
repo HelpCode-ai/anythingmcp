@@ -37,21 +37,31 @@ describe('PrismaService.tenantTx', () => {
 });
 
 describe('databasePoolSettings', () => {
-  it('defaults to 20 connections and a 5 s wait for one', () => {
-    expect(databasePoolSettings({})).toEqual({ max: 20, maxWaitMs: 5000 });
+  it('defaults to 20 connections, a 5 s wait to start a transaction and 30 s for any query', () => {
+    expect(databasePoolSettings({})).toEqual({ max: 20, maxWaitMs: 5000, acquireTimeoutMs: 30000 });
+  });
+
+  it('reads DATABASE_POOL_ACQUIRE_TIMEOUT_MS', () => {
+    expect(databasePoolSettings({ DATABASE_POOL_ACQUIRE_TIMEOUT_MS: '15000' }).acquireTimeoutMs).toBe(
+      15000,
+    );
   });
 
   it('reads DATABASE_POOL_MAX and DATABASE_POOL_MAX_WAIT_MS', () => {
     expect(
       databasePoolSettings({ DATABASE_POOL_MAX: '30', DATABASE_POOL_MAX_WAIT_MS: '8000' }),
-    ).toEqual({ max: 30, maxWaitMs: 8000 });
+    ).toEqual({ max: 30, maxWaitMs: 8000, acquireTimeoutMs: 30000 });
   });
 
   it('ignores values that are not positive integers', () => {
     for (const bad of ['0', '-5', 'abc', '2.5', '']) {
       expect(
-        databasePoolSettings({ DATABASE_POOL_MAX: bad, DATABASE_POOL_MAX_WAIT_MS: bad }),
-      ).toEqual({ max: 20, maxWaitMs: 5000 });
+        databasePoolSettings({
+          DATABASE_POOL_MAX: bad,
+          DATABASE_POOL_MAX_WAIT_MS: bad,
+          DATABASE_POOL_ACQUIRE_TIMEOUT_MS: bad,
+        }),
+      ).toEqual({ max: 20, maxWaitMs: 5000, acquireTimeoutMs: 30000 });
     }
   });
 });

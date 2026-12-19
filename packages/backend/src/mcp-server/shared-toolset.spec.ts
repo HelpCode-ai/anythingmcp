@@ -369,7 +369,7 @@ describe('shared /mcp tool set', () => {
     expect(list.body.readToolsOnlyHere).toBeUndefined();
   });
 
-  it('keeps image, video and audio generation off the default profile, and betting odds off ChatGPT', async () => {
+  it('keeps image, video and audio generation off the default profile, and betting odds off both', async () => {
     const adapterTool = (name: string, slug: string, connectorId: string) =>
       tool({ name, connectorId, connectorConfig: { baseUrl: '', authType: 'API_KEY', config: { adapterSlug: slug } } });
     const SPEECH = adapterTool('elevenlabs_create_speech', 'elevenlabs', 'c-voice');
@@ -380,16 +380,18 @@ describe('shared /mcp tool set', () => {
     expect(sharedEndpointAccess('stability-ai', 'default')).toBe('none');
     expect(sharedEndpointAccess('stability-ai', 'chatgpt')).toBe('all');
     expect(sharedEndpointAccess('openai', 'default')).toBe('all');
-    expect(sharedEndpointAccess('the-odds-api', 'default')).toBe('all');
+    expect(sharedEndpointAccess('the-odds-api', 'default')).toBe('none');
     expect(sharedEndpointAccess('the-odds-api', 'chatgpt')).toBe('none');
     expect(excludedOnSharedEndpoint(IMAGE, 'default')).toBe(true);
     expect(excludedOnSharedEndpoint(IMAGE, 'chatgpt')).toBe(false);
     expect(excludedOnSharedEndpoint(ANSWER, 'default')).toBe(false);
     expect(excludedOnSharedEndpoint(ODDS, 'chatgpt')).toBe(true);
+    expect(excludedOnSharedEndpoint(ODDS, 'default')).toBe(true);
 
     const { client, deps } = await connect([CRM_READ, SPEECH, IMAGE, ANSWER, ODDS]);
     const names = (await call(client, 'anythingmcp_search_tools', {})).body.tools.map((t: any) => t.name);
-    expect(names).toEqual(expect.arrayContaining(['openai_create_response', 'the_odds_api_get_odds']));
+    expect(names).toContain('openai_create_response');
+    expect(names).not.toContain('the_odds_api_get_odds');
     expect(names).not.toContain('openai_generate_image');
     expect(names).not.toContain('elevenlabs_create_speech');
 
@@ -401,7 +403,7 @@ describe('shared /mcp tool set', () => {
     expect(deps.execute).not.toHaveBeenCalled();
 
     const list = await call(client, 'anythingmcp_list_connectors');
-    expect(list.body.notServedHere).toEqual(['c-voice']);
+    expect(list.body.notServedHere).toEqual(expect.arrayContaining(['c-voice', 'c-odds']));
     expect(list.body.generationToolsNotServedHere).toEqual(['c-openai']);
     expect(list.body.readToolsOnlyHere).toBeUndefined();
 
@@ -409,6 +411,25 @@ describe('shared /mcp tool set', () => {
     const chatgptNames = (await call(chatgpt.client, 'anythingmcp_search_tools', {})).body.tools.map((t: any) => t.name);
     expect(chatgptNames).toContain('openai_generate_image');
     expect(chatgptNames).not.toContain('the_odds_api_get_odds');
+  });
+
+  it('keeps trading, unofficial-API and directory-excluded connectors off the default profile', () => {
+    // Trading can place orders and unofficial APIs lack the vendor's consent:
+    // neither profile serves them. The directory exclusions are Claude-only.
+    for (const slug of ['alpaca', 'vinted', 'playtomic', 'playtomic-public', 'oddspapi']) {
+      expect(sharedEndpointAccess(slug, 'default')).toBe('none');
+      expect(sharedEndpointAccess(slug, 'chatgpt')).toBe('none');
+    }
+    expect(sharedEndpointAccess('playtomic-club', 'default')).toBe('none');
+    expect(sharedEndpointAccess('playtomic-club', 'chatgpt')).toBe('all');
+    expect(sharedEndpointAccess('fal-ai', 'default')).toBe('none');
+    expect(sharedEndpointAccess('fal-ai', 'chatgpt')).toBe('all');
+    const ORDER = tool({
+      name: 'alpaca_place_order',
+      connectorId: 'c-trade',
+      connectorConfig: { baseUrl: '', authType: 'API_KEY', config: { adapterSlug: 'alpaca' } },
+    });
+    expect(excludedOnSharedEndpoint(ORDER, 'default')).toBe(true);
   });
 
   it('names only generation tools that exist in the catalog', () => {

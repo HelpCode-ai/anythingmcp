@@ -1,0 +1,1559 @@
+{
+  "slug": "tiny-erp",
+  "name": "Tiny ERP (Olist)",
+  "description": "Tiny ERP, now Olist ERP (Brazil), API v3: products, kits and costs, stock per warehouse, sales orders and quotes, contacts, NF-e invoices with XML and DANFE link, purchase orders, accounts payable and receivable (read). Stock updates and order writes are switched off. OAuth 2 sign-in with your own Tiny app.",
+  "instructions": "## Tiny ERP (Olist)\nThis connector works with the **Olist ERP API v3** (`https://api.tiny.com.br/public-api/v3`), the API of Tiny ERP, now Olist ERP, the Brazilian ERP for online sellers: products, kits and costs, stock per warehouse, sales orders and quotes, contacts, NF-e invoices with XML and DANFE link, purchase orders, accounts payable and receivable (read), price lists, sellers and payment methods.\n\n**Setup (about 10 minutes)**\n1. In Tiny (Olist ERP) open the **menu, Configuracoes, tab Geral, Aplicativos** and click **novo aplicativo**.\n2. Name it (for example AnythingMCP) and enter as **URL de redirecionamento** `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself.\n3. Under **Permissoes do aplicativo** give **Leitura** to products, stock, warehouses, orders, quotes, contacts, invoices, purchase orders, accounts payable and receivable, price lists, sellers and payment methods, and **Incluir e editar** to contacts, orders and stock if the AI should write. Save.\n4. Edit the app again and copy **Client ID** and **Client Secret** from **Chaves de acesso** into `TINY_CLIENT_ID` and `TINY_CLIENT_SECRET`, save the connector and click **Authorize with Provider**, then sign in to Tiny with a user whose ERP permissions cover the same modules.\n\nAccess tokens last 4 hours and are renewed with the refresh token, which Tiny keeps for only 1 day: a connector unused for longer than a day needs **Authorize with Provider** again. Changing the app's permissions also needs a new sign-in.\n\n**Where to start**: `tiny_erp_get_account_info` checks the connection. Then `tiny_erp_list_products` and `tiny_erp_get_product_stock` for stock questions, or `tiny_erp_list_orders` and `tiny_erp_get_order` for orders.\n\n**Products and stock**: `tiny_erp_list_products`, `tiny_erp_get_product`, `tiny_erp_get_product_kit` (components of a kit), `tiny_erp_list_product_costs` (cost and average cost history), `tiny_erp_list_categories`, `tiny_erp_list_price_lists`. Stock: `tiny_erp_get_product_stock` for one product, `tiny_erp_list_stock` for all (with `data_alteracao` to read only what changed), `tiny_erp_list_warehouses`. saldo is the physical balance, reservado what open orders hold, disponivel what can still be sold.\n\n**Sales**: `tiny_erp_list_orders`, `tiny_erp_get_order`, `tiny_erp_list_quotes`, `tiny_erp_list_sellers`, `tiny_erp_list_payment_methods`. Contacts: `tiny_erp_list_contacts`, `tiny_erp_get_contact`, `tiny_erp_create_contact`.\n\n**NF-e**: `tiny_erp_list_invoices`, `tiny_erp_get_invoice`, `tiny_erp_get_invoice_xml` and `tiny_erp_get_invoice_link` (printable DANFE). No tool issues, sends or cancels an NF-e.\n\n**Purchases and finance (read only)**: `tiny_erp_list_purchase_orders`, `tiny_erp_get_purchase_order`, `tiny_erp_list_payables`, `tiny_erp_list_receivables`. No tool settles (baixa), reverses or creates a financial entry: the connector never moves money.\n\n**Writes installed switched off**: `tiny_erp_update_product_stock` (changes stock that stores and marketplaces read), `tiny_erp_create_order` and `tiny_erp_update_order_status` (can cancel an order or start shipping). Turn them on per tool on the connector page only when the AI should do this.\n\n**Field notes**: ids are numbers. Amounts are in BRL with a decimal point. Date ranges are `YYYY-MM-DD`; the created, changed and updated filters take a time as well, `YYYY-MM-DD HH:MM:SS` (Brasilia time). CPF and CNPJ go as digits. Status codes are numbers for orders and invoices (see each tool) and letters for products and contacts. Errors carry `mensagem` and `detalhes` naming the field.\n\n**Paging and limits**: lists take `limit` up to 100 and `offset`, and answer `itens` with `paginacao` (`limit`, `offset`, `total`). Tiny allows 30 to 140 reads and 30 to 100 writes per minute depending on the plan, shared by every app of the account; above that it answers 429 until the minute resets, so do not loop over many pages at once.",
+  "aliases": [
+    "Olist ERP",
+    "Olist",
+    "Tiny",
+    "Olist Tiny"
+  ],
+  "region": "br",
+  "category": "erp",
+  "icon": "tiny-erp",
+  "docsUrl": "https://api-docs.erp.olist.com",
+  "prerequisites": "A Tiny (Olist ERP) account and an app created in Configuracoes, Geral, Aplicativos, with the redirect URL `https://cloud.anythingmcp.com/api/mcp-oauth/callback` (or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself) and the permissions listed in the setup steps.",
+  "requiredEnvVars": [
+    "TINY_CLIENT_ID",
+    "TINY_CLIENT_SECRET"
+  ],
+  "envVarMeta": {
+    "TINY_CLIENT_ID": {
+      "label": "Client ID",
+      "kind": "credential",
+      "help": "Configuracoes, Geral, Aplicativos, your app (edit), Chaves de acesso: Client ID.",
+      "link": "https://api-docs.erp.olist.com/documentacao/comecando/criando-um-aplicativo",
+      "pattern": "^\\S{8,200}$",
+      "patternMessage": "Paste the Client ID alone, without spaces."
+    },
+    "TINY_CLIENT_SECRET": {
+      "label": "Client Secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "Same place: the Client Secret of the app.",
+      "link": "https://api-docs.erp.olist.com/documentacao/comecando/criando-um-aplicativo",
+      "pattern": "^\\S{8,200}$",
+      "patternMessage": "Paste the Client Secret alone, without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "Tiny refused the token. Click Authorize with Provider and sign in again: the refresh token lasts only one day.",
+    "403": "The token works, but the app or the signed-in user lacks the permission for this module. Add it under Permissoes do aplicativo (and to the user in the ERP), then authorize again.",
+    "400": "Tiny refused the request: detalhes names the invalid field. At sign-in, invalid_client means the Client ID or Secret is wrong, and an invalid redirect means the URL de redirecionamento does not match exactly.",
+    "404": "Tiny found no record with that id.",
+    "rate_limited": "Tiny's per-minute limit for this account is used up (30 to 140 requests a minute depending on the plan, shared by all apps). Wait for the minute to reset and try again."
+  },
+  "probe": {
+    "tool": "tiny_erp_get_account_info",
+    "params": {}
+  },
+  "connector": {
+    "name": "Olist ERP API v3",
+    "type": "REST",
+    "baseUrl": "https://api.tiny.com.br/public-api/v3",
+    "authType": "OAUTH2",
+    "authConfig": {
+      "clientId": "{{TINY_CLIENT_ID}}",
+      "clientSecret": "{{TINY_CLIENT_SECRET}}",
+      "authorizationUrl": "https://accounts.tiny.com.br/realms/tiny/protocol/openid-connect/auth",
+      "tokenUrl": "https://accounts.tiny.com.br/realms/tiny/protocol/openid-connect/token",
+      "tokenAuthMethod": "client_secret_post",
+      "scopes": "openid",
+      "pkce": false
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "tiny_erp_get_account_info",
+      "description": "Get the company data of the Tiny (Olist ERP) account the connector is signed in to: razaoSocial, fantasia, cpfCnpj, inscricaoEstadual, regimeTributario, email, fone and enderecoEmpresa. A cheap call to check the connection.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/info"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_products",
+      "description": "List products: id, sku, descricao (name), tipo (K kit, S simple, V with variations, F manufactured, M raw material), situacao, unidade, gtin, precos (preco, precoPromocional, precoCusto), estoque, categoria, tipoVariacao, dataCriacao and dataAlteracao. Filter by name, SKU, GTIN, status or change date. Paged with limit and offset.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "description": "Part of the product name."
+          },
+          "codigo": {
+            "type": "string",
+            "description": "Product code (SKU)."
+          },
+          "gtin": {
+            "type": "string",
+            "description": "GTIN or EAN barcode."
+          },
+          "situacao": {
+            "type": "string",
+            "description": "A active, I inactive, E deleted.",
+            "enum": [
+              "A",
+              "I",
+              "E"
+            ]
+          },
+          "data_criacao": {
+            "type": "string",
+            "description": "Created at or after this time. Format YYYY-MM-DD HH:MM:SS, for example 2026-12-01 00:00:00."
+          },
+          "data_alteracao": {
+            "type": "string",
+            "description": "Changed at or after this time. Format YYYY-MM-DD HH:MM:SS, for example 2026-12-01 00:00:00."
+          },
+          "id_lista_preco": {
+            "type": "integer",
+            "description": "Only products with a price in this price list (id from tiny_erp_list_price_lists).",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/produtos",
+        "queryParams": {
+          "nome": "$nome",
+          "codigo": "$codigo",
+          "gtin": "$gtin",
+          "situacao": "$situacao",
+          "dataCriacao": "$data_criacao",
+          "dataAlteracao": "$data_alteracao",
+          "idListaPreco": "$id_lista_preco",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_get_product",
+      "description": "Get one product with all details: sku, descricao, tipo, situacao, unidade, ncm, gtin, origem, marca, categoria, dimensoes, precos, estoque settings, fornecedores, tributacao, anexos (images), variacoes, kit items, producao, tags and custos.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_produto": {
+            "type": "integer",
+            "description": "Product id (numeric, from tiny_erp_list_products).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_produto"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/produtos/{id_produto}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_get_product_kit",
+      "description": "Get the components of a kit product (tipo K): each produto (id, sku, descricao) with its quantidade. Answers an error for a product that is not a kit.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_produto": {
+            "type": "integer",
+            "description": "Kit product id (numeric, from tiny_erp_list_products).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_produto"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/produtos/{id_produto}/kit"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_product_costs",
+      "description": "List the cost history of a product: data, precoCusto, custoMedio (average cost), precoVenda, impostosRecuperaveis, saldoAnterior and saldoAtual. Amounts in BRL. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_produto": {
+            "type": "integer",
+            "description": "Product id (numeric, from tiny_erp_list_products).",
+            "minimum": 1
+          },
+          "data_inicial": {
+            "type": "string",
+            "description": "Costs from this date. Format YYYY-MM-DD."
+          },
+          "data_final": {
+            "type": "string",
+            "description": "Costs up to this date. Format YYYY-MM-DD."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "id_produto"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/produtos/{id_produto}/custos",
+        "queryParams": {
+          "dataInicial": "$data_inicial",
+          "dataFinal": "$data_final",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_categories",
+      "description": "Get the product category tree: id, descricao and filhas (child categories, nested).",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/categorias/todas"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_stock",
+      "description": "List the stock of all products: idProduto, sku, nome, saldo (physical balance), reservado (held by orders), disponivel (available to sell), localizacao and depositos (balance per warehouse). Filter by change date to sync only what moved. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "data_alteracao": {
+            "type": "string",
+            "description": "Only products whose stock changed at or after this time. Format YYYY-MM-DD HH:MM:SS, for example 2026-12-01 00:00:00."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/estoque",
+        "queryParams": {
+          "dataAlteracao": "$data_alteracao",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_get_product_stock",
+      "description": "Get the stock of one product: nome, codigo, unidade, saldo, reservado, disponivel, localizacao and depositos (per warehouse: id, nome, saldo, reservado, disponivel, desconsiderar). The quickest way to answer how many units are available.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_produto": {
+            "type": "integer",
+            "description": "Product id (numeric, from tiny_erp_list_products).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_produto"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/estoque/{id_produto}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_warehouses",
+      "description": "List the stock warehouses (depositos): id, descricao, tipo, padrao (default warehouse), desconsideraSaldo and possuiReserva.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/depositos"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_orders",
+      "description": "List sales orders (pedidos): id, numeroPedido, situacao, dataCriacao, dataPrevista, cliente, valor, vendedor, transportador, ecommerce (store and its order number) and origemPedido. Filter by number, customer, date range, status, store order number or seller. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "numero": {
+            "type": "integer",
+            "description": "Order number.",
+            "minimum": 1
+          },
+          "nome_cliente": {
+            "type": "string",
+            "description": "Part of the customer name."
+          },
+          "codigo_cliente": {
+            "type": "string",
+            "description": "Customer code."
+          },
+          "cpf_cnpj": {
+            "type": "string",
+            "description": "Customer CPF or CNPJ."
+          },
+          "data_inicial": {
+            "type": "string",
+            "description": "Created on or after this date. Format YYYY-MM-DD."
+          },
+          "data_final": {
+            "type": "string",
+            "description": "Created on or before this date. Format YYYY-MM-DD."
+          },
+          "data_atualizacao": {
+            "type": "string",
+            "description": "Updated at or after this time. Format YYYY-MM-DD HH:MM:SS, for example 2026-12-01 00:00:00."
+          },
+          "situacao": {
+            "type": "integer",
+            "description": "8 dados incompletos, 0 aberta, 3 aprovada, 4 preparando envio, 1 faturada, 7 pronto envio, 5 enviada, 6 entregue, 10 em devolucao, 2 cancelada, 9 nao entregue.",
+            "enum": [
+              8,
+              0,
+              3,
+              4,
+              1,
+              7,
+              5,
+              6,
+              10,
+              2,
+              9
+            ]
+          },
+          "numero_pedido_ecommerce": {
+            "type": "string",
+            "description": "Order number in the online store or marketplace."
+          },
+          "id_vendedor": {
+            "type": "integer",
+            "description": "Seller id (numeric, from tiny_erp_list_sellers).",
+            "minimum": 1
+          },
+          "origem_pedido": {
+            "type": "integer",
+            "description": "0 sales order, 1 point of sale (PDV).",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "order_by": {
+            "type": "string",
+            "description": "asc oldest first, desc newest first.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pedidos",
+        "queryParams": {
+          "numero": "$numero",
+          "nomeCliente": "$nome_cliente",
+          "codigoCliente": "$codigo_cliente",
+          "cpfCnpj": "$cpf_cnpj",
+          "dataInicial": "$data_inicial",
+          "dataFinal": "$data_final",
+          "dataAtualizacao": "$data_atualizacao",
+          "situacao": "$situacao",
+          "numeroPedidoEcommerce": "$numero_pedido_ecommerce",
+          "idVendedor": "$id_vendedor",
+          "origemPedido": "$origem_pedido",
+          "orderBy": "$order_by",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_get_order",
+      "description": "Get one sales order: numeroPedido, situacao, data, dataEntrega, dataFaturamento, cliente, enderecoEntrega, itens (produto, quantidade, valorUnitario), valorTotalProdutos, valorTotalPedido, pagamento (parcelas), transportador, deposito, vendedor, ecommerce, idNotaFiscal and listaPreco.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_pedido": {
+            "type": "integer",
+            "description": "Order id (numeric, from tiny_erp_list_orders).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_pedido"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/pedidos/{id_pedido}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_quotes",
+      "description": "List quotes (orcamentos, propostas comerciais): id, numeroProposta, situacao, data, dataProximoContato, contato, nomeModelo and valorTotal. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "description": "Quote status as Tiny names it. Em aberto returns drafts and pending quotes.",
+            "enum": [
+              "Aguardando",
+              "Aprovado",
+              "Concluído",
+              "Em aberto",
+              "Modelo",
+              "Não aprovado",
+              "Pendente",
+              "Rascunho"
+            ]
+          },
+          "data_inicio": {
+            "type": "string",
+            "description": "Quotes from this date. Format YYYY-MM-DD."
+          },
+          "data_fim": {
+            "type": "string",
+            "description": "Quotes up to this date. Format YYYY-MM-DD."
+          },
+          "consulta": {
+            "type": "string",
+            "description": "Text searched in the contact name or the quote number."
+          },
+          "id_vendedor": {
+            "type": "integer",
+            "description": "Seller id (numeric, from tiny_erp_list_sellers).",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/orcamentos",
+        "queryParams": {
+          "situacao": "$situacao",
+          "dataInicio": "$data_inicio",
+          "dataFim": "$data_fim",
+          "consulta": "$consulta",
+          "idVendedor": "$id_vendedor",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_contacts",
+      "description": "List contacts (customers, suppliers, carriers): id, nome, codigo, fantasia, tipoPessoa (J company, F person, E foreign), cpfCnpj, inscricaoEstadual, telefone, celular, email, endereco, situacao, vendedor, tipos, dataCriacao and dataAtualizacao. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "description": "Part of the name."
+          },
+          "codigo": {
+            "type": "string",
+            "description": "Exact contact code."
+          },
+          "situacao": {
+            "type": "string",
+            "description": "B active, A active with system access, I inactive, E deleted.",
+            "enum": [
+              "B",
+              "A",
+              "I",
+              "E"
+            ]
+          },
+          "cpf_cnpj": {
+            "type": "string",
+            "description": "CPF or CNPJ."
+          },
+          "celular": {
+            "type": "string",
+            "description": "Mobile number."
+          },
+          "email": {
+            "type": "string",
+            "description": "Exact e-mail address."
+          },
+          "id_vendedor": {
+            "type": "integer",
+            "description": "Default seller id (numeric, from tiny_erp_list_sellers).",
+            "minimum": 1
+          },
+          "data_criacao": {
+            "type": "string",
+            "description": "Created at or after this time. Format YYYY-MM-DD HH:MM:SS, for example 2026-12-01 00:00:00."
+          },
+          "data_atualizacao": {
+            "type": "string",
+            "description": "Updated at or after this time. Format YYYY-MM-DD HH:MM:SS, for example 2026-12-01 00:00:00."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "asc oldest first, desc newest first.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contatos",
+        "queryParams": {
+          "nome": "$nome",
+          "codigo": "$codigo",
+          "situacao": "$situacao",
+          "cpfCnpj": "$cpf_cnpj",
+          "celular": "$celular",
+          "email": "$email",
+          "idVendedor": "$id_vendedor",
+          "dataCriacao": "$data_criacao",
+          "dataAtualizacao": "$data_atualizacao",
+          "orderBy": "$order_by",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_get_contact",
+      "description": "Get one contact with all details: nome, fantasia, tipoPessoa, cpfCnpj, inscricaoEstadual, inscricaoMunicipal, telefone, celular, email, emailNfe, endereco, enderecoCobranca, regimeTributario, limiteCredito, situacao, vendedor, tipos and contatos (contact persons).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_contato": {
+            "type": "integer",
+            "description": "Contact id (numeric, from tiny_erp_list_contacts).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_contato"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contatos/{id_contato}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_create_contact",
+      "description": "Create a contact (customer or supplier). Returns its id, which tiny_erp_create_order takes as idContato.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "description": "Name or company name (razao social)."
+          },
+          "tipo_pessoa": {
+            "type": "string",
+            "description": "J company, F person, E foreign, X other.",
+            "enum": [
+              "J",
+              "F",
+              "E",
+              "X"
+            ]
+          },
+          "cpf_cnpj": {
+            "type": "string",
+            "description": "CPF or CNPJ, digits only."
+          },
+          "fantasia": {
+            "type": "string",
+            "description": "Trade name."
+          },
+          "codigo": {
+            "type": "string",
+            "description": "Your own contact code."
+          },
+          "inscricao_estadual": {
+            "type": "string",
+            "description": "State registration (IE)."
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail address."
+          },
+          "telefone": {
+            "type": "string",
+            "description": "Phone."
+          },
+          "celular": {
+            "type": "string",
+            "description": "Mobile phone."
+          },
+          "endereco": {
+            "type": "object",
+            "description": "Address: endereco, numero, complemento, bairro, municipio, cep, uf, pais.",
+            "properties": {
+              "endereco": {
+                "type": "string"
+              },
+              "numero": {
+                "type": "string"
+              },
+              "complemento": {
+                "type": "string"
+              },
+              "bairro": {
+                "type": "string"
+              },
+              "municipio": {
+                "type": "string"
+              },
+              "cep": {
+                "type": "string"
+              },
+              "uf": {
+                "type": "string"
+              },
+              "pais": {
+                "type": "string"
+              }
+            }
+          },
+          "situacao": {
+            "type": "string",
+            "description": "B active (default), I inactive.",
+            "enum": [
+              "B",
+              "A",
+              "I"
+            ]
+          },
+          "observacoes": {
+            "type": "string",
+            "description": "Notes."
+          }
+        },
+        "required": [
+          "nome"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contatos",
+        "bodyMapping": {
+          "nome": "$nome",
+          "tipoPessoa": "$tipo_pessoa",
+          "cpfCnpj": "$cpf_cnpj",
+          "fantasia": "$fantasia",
+          "codigo": "$codigo",
+          "inscricaoEstadual": "$inscricao_estadual",
+          "email": "$email",
+          "telefone": "$telefone",
+          "celular": "$celular",
+          "endereco": "$endereco",
+          "situacao": "$situacao",
+          "observacoes": "$observacoes"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "tiny_erp_list_invoices",
+      "description": "List NF-e invoices (notas fiscais): id, tipo, numero, serie, chaveAcesso, situacao, dataEmissao, cliente, valor, valorProdutos, valorFrete, vendedor, codigoRastreamento, ecommerce and origem. Filter by type, number, party, date range, status or the order they came from. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "description": "S outgoing (saida), E incoming (entrada).",
+            "enum": [
+              "E",
+              "S"
+            ]
+          },
+          "numero": {
+            "type": "integer",
+            "description": "Invoice number.",
+            "minimum": 1
+          },
+          "cpf_cnpj": {
+            "type": "string",
+            "description": "CPF or CNPJ of the other party."
+          },
+          "data_inicial": {
+            "type": "string",
+            "description": "Created on or after this date. Format YYYY-MM-DD."
+          },
+          "data_final": {
+            "type": "string",
+            "description": "Created on or before this date. Format YYYY-MM-DD."
+          },
+          "situacao": {
+            "type": "integer",
+            "description": "1 pendente, 2 emitida, 3 cancelada, 4 enviada aguardando recibo, 5 rejeitada, 6 autorizada, 7 emitida DANFE, 8 registrada, 9 enviada aguardando protocolo, 10 denegada.",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10
+            ]
+          },
+          "numero_pedido_ecommerce": {
+            "type": "string",
+            "description": "Order number in the online store or marketplace."
+          },
+          "id_venda": {
+            "type": "integer",
+            "description": "Sales order id (numeric, from tiny_erp_list_orders).",
+            "minimum": 1
+          },
+          "id_vendedor": {
+            "type": "integer",
+            "description": "Seller id (numeric, from tiny_erp_list_sellers).",
+            "minimum": 1
+          },
+          "order_by": {
+            "type": "string",
+            "description": "asc oldest first, desc newest first.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/notas",
+        "queryParams": {
+          "tipo": "$tipo",
+          "numero": "$numero",
+          "cpfCnpj": "$cpf_cnpj",
+          "dataInicial": "$data_inicial",
+          "dataFinal": "$data_final",
+          "situacao": "$situacao",
+          "numeroPedidoEcommerce": "$numero_pedido_ecommerce",
+          "idVenda": "$id_venda",
+          "idVendedor": "$id_vendedor",
+          "orderBy": "$order_by",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_get_invoice",
+      "description": "Get one NF-e invoice: numero, serie, chaveAcesso, situacao, dataEmissao, cliente, enderecoEntrega, itens (codigo, descricao, ncm, cfop, quantidade, valorUnitario, valorTotal), valor totals, transport data and origem (the order).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_nota": {
+            "type": "integer",
+            "description": "Invoice id (numeric, from tiny_erp_list_invoices).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_nota"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/notas/{id_nota}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_get_invoice_xml",
+      "description": "Get the XML of an authorized NF-e (xmlNfe) and, when cancelled, of the cancellation (xmlCancelamento), as text. Large: fetch only when the XML itself is needed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_nota": {
+            "type": "integer",
+            "description": "Invoice id (numeric, from tiny_erp_list_invoices).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_nota"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/notas/{id_nota}/xml"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_get_invoice_link",
+      "description": "Get the link to the printable NF-e (DANFE) of an invoice, to share with the customer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_nota": {
+            "type": "integer",
+            "description": "Invoice id (numeric, from tiny_erp_list_invoices).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_nota"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/notas/{id_nota}/link"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_purchase_orders",
+      "description": "List purchase orders (ordens de compra): id, numero, data, dataPrevista, situacao, contato (supplier), totalProdutos, totalPedidoCompra, frete, desconto and notaFiscal. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "numero": {
+            "type": "integer",
+            "description": "Purchase order number.",
+            "minimum": 1
+          },
+          "data_inicial": {
+            "type": "string",
+            "description": "Created on or after this date. Format YYYY-MM-DD."
+          },
+          "data_final": {
+            "type": "string",
+            "description": "Created on or before this date. Format YYYY-MM-DD."
+          },
+          "nome_fornecedor": {
+            "type": "string",
+            "description": "Part of the supplier name."
+          },
+          "codigo_fornecedor": {
+            "type": "string",
+            "description": "Supplier code."
+          },
+          "situacao": {
+            "type": "integer",
+            "description": "0 em aberto, 1 atendido, 2 cancelado, 3 em andamento.",
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "order_by": {
+            "type": "string",
+            "description": "asc oldest first, desc newest first.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/ordem-compra",
+        "queryParams": {
+          "numero": "$numero",
+          "dataInicial": "$data_inicial",
+          "dataFinal": "$data_final",
+          "nomeFornecedor": "$nome_fornecedor",
+          "codigoFornecedor": "$codigo_fornecedor",
+          "situacao": "$situacao",
+          "orderBy": "$order_by",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_get_purchase_order",
+      "description": "Get one purchase order: numero, data, dataPrevista, situacao, contato, itens (produto, gtin, quantidade, preco, ipi), totals, frete, categoria, notaFiscal and observacoes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_ordem_compra": {
+            "type": "integer",
+            "description": "Purchase order id (numeric, from tiny_erp_list_purchase_orders).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id_ordem_compra"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/ordem-compra/{id_ordem_compra}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_payables",
+      "description": "List accounts payable (contas a pagar): id, situacao, data, dataVencimento (due date), valor, saldo (still open), historico, numeroDocumento and cliente (the supplier). Read only. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "description": "aberto, cancelada, pago, parcial, prevista, atrasadas (overdue) or emissao.",
+            "enum": [
+              "aberto",
+              "cancelada",
+              "pago",
+              "parcial",
+              "prevista",
+              "atrasadas",
+              "emissao"
+            ]
+          },
+          "data_inicial_emissao": {
+            "type": "string",
+            "description": "Issued on or after this date. Format YYYY-MM-DD."
+          },
+          "data_final_emissao": {
+            "type": "string",
+            "description": "Issued on or before this date. Format YYYY-MM-DD."
+          },
+          "data_inicial_vencimento": {
+            "type": "string",
+            "description": "Due on or after this date. Format YYYY-MM-DD."
+          },
+          "data_final_vencimento": {
+            "type": "string",
+            "description": "Due on or before this date. Format YYYY-MM-DD."
+          },
+          "numero_documento": {
+            "type": "string",
+            "description": "Document number."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "asc oldest first, desc newest first.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "nome_cliente": {
+            "type": "string",
+            "description": "Part of the supplier name."
+          },
+          "cpf_cnpj": {
+            "type": "string",
+            "description": "Supplier CPF or CNPJ."
+          },
+          "id_contato": {
+            "type": "integer",
+            "description": "Supplier contact id (numeric, from tiny_erp_list_contacts).",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contas-pagar",
+        "queryParams": {
+          "situacao": "$situacao",
+          "dataInicialEmissao": "$data_inicial_emissao",
+          "dataFinalEmissao": "$data_final_emissao",
+          "dataInicialVencimento": "$data_inicial_vencimento",
+          "dataFinalVencimento": "$data_final_vencimento",
+          "numeroDocumento": "$numero_documento",
+          "orderBy": "$order_by",
+          "nomeCliente": "$nome_cliente",
+          "cpfCnpj": "$cpf_cnpj",
+          "idContato": "$id_contato",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_receivables",
+      "description": "List accounts receivable (contas a receber): id, situacao, data, dataVencimento (due date), valor, saldo (still open), historico, numeroDocumento, numeroBanco, cliente and dataAtualizacao. Read only. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "situacao": {
+            "type": "string",
+            "description": "aberto, cancelada, pago, parcial, prevista, atrasadas (overdue) or emissao.",
+            "enum": [
+              "aberto",
+              "cancelada",
+              "pago",
+              "parcial",
+              "prevista",
+              "atrasadas",
+              "emissao"
+            ]
+          },
+          "data_inicial_emissao": {
+            "type": "string",
+            "description": "Issued on or after this date. Format YYYY-MM-DD."
+          },
+          "data_final_emissao": {
+            "type": "string",
+            "description": "Issued on or before this date. Format YYYY-MM-DD."
+          },
+          "data_inicial_vencimento": {
+            "type": "string",
+            "description": "Due on or after this date. Format YYYY-MM-DD."
+          },
+          "data_final_vencimento": {
+            "type": "string",
+            "description": "Due on or before this date. Format YYYY-MM-DD."
+          },
+          "numero_documento": {
+            "type": "string",
+            "description": "Document number."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "asc oldest first, desc newest first.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "nome_cliente": {
+            "type": "string",
+            "description": "Part of the customer name."
+          },
+          "cpf_cnpj": {
+            "type": "string",
+            "description": "Customer CPF or CNPJ."
+          },
+          "id_nota": {
+            "type": "integer",
+            "description": "Invoice id (numeric, from tiny_erp_list_invoices).",
+            "minimum": 1
+          },
+          "id_venda": {
+            "type": "integer",
+            "description": "Sales order id (numeric, from tiny_erp_list_orders).",
+            "minimum": 1
+          },
+          "data_atualizacao": {
+            "type": "string",
+            "description": "Updated at or after this time (Brasilia time). Format YYYY-MM-DD HH:MM:SS, for example 2026-12-01 00:00:00."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contas-receber",
+        "queryParams": {
+          "situacao": "$situacao",
+          "dataInicialEmissao": "$data_inicial_emissao",
+          "dataFinalEmissao": "$data_final_emissao",
+          "dataInicialVencimento": "$data_inicial_vencimento",
+          "dataFinalVencimento": "$data_final_vencimento",
+          "numeroDocumento": "$numero_documento",
+          "orderBy": "$order_by",
+          "nomeCliente": "$nome_cliente",
+          "cpfCnpj": "$cpf_cnpj",
+          "idNota": "$id_nota",
+          "idVenda": "$id_venda",
+          "dataAtualizacao": "$data_atualizacao",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_price_lists",
+      "description": "List price lists (listas de precos): id, descricao and acrescimoDesconto (markup or discount in percent). Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "description": "Part of the price list name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/listas-precos",
+        "queryParams": {
+          "nome": "$nome",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_sellers",
+      "description": "List sellers (vendedores): id, contato (nome, codigo) and situacao. The id filters orders, quotes and invoices. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "description": "Part of the seller name."
+          },
+          "codigo": {
+            "type": "string",
+            "description": "Exact seller code."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vendedores",
+        "queryParams": {
+          "nome": "$nome",
+          "codigo": "$codigo",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_list_payment_methods",
+      "description": "List payment methods (formas de pagamento): id, nome and situacao. Paged.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "description": "Part of the name."
+          },
+          "situacao": {
+            "type": "integer",
+            "description": "1 enabled, 2 disabled.",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, up to 100 (default 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for the next page add limit. paginacao.total is the number of rows.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/formas-pagamento",
+        "queryParams": {
+          "nome": "$nome",
+          "situacao": "$situacao",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tiny_erp_update_product_stock",
+      "description": "Post a stock entry for a product in a warehouse: E entrada (add), S saida (remove) or B balanco (set the balance to the quantity). Returns idLancamento. Changes stock that online stores and marketplaces read: installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_produto": {
+            "type": "integer",
+            "description": "Product id (numeric, from tiny_erp_list_products).",
+            "minimum": 1
+          },
+          "id_deposito": {
+            "type": "integer",
+            "description": "Warehouse id (numeric, from tiny_erp_list_warehouses).",
+            "minimum": 1
+          },
+          "tipo": {
+            "type": "string",
+            "description": "E add, S remove, B set the balance.",
+            "enum": [
+              "E",
+              "S",
+              "B"
+            ]
+          },
+          "quantidade": {
+            "type": "number",
+            "description": "Quantity (for B the new balance).",
+            "minimum": 0
+          },
+          "preco_unitario": {
+            "type": "number",
+            "description": "Unit cost in BRL, as Tiny requires it; 0 when unknown.",
+            "minimum": 0
+          },
+          "data": {
+            "type": "string",
+            "description": "Date and time of the entry, YYYY-MM-DD HH:MM:SS (optional, default now)."
+          },
+          "observacoes": {
+            "type": "string",
+            "description": "Note shown in the stock history."
+          }
+        },
+        "required": [
+          "id_produto",
+          "id_deposito",
+          "tipo",
+          "quantidade",
+          "preco_unitario"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/estoque/{id_produto}",
+        "bodyMapping": {
+          "deposito": {
+            "id": "$id_deposito"
+          },
+          "tipo": "$tipo",
+          "data": "$data",
+          "quantidade": "$quantidade",
+          "precoUnitario": "$preco_unitario",
+          "observacoes": "$observacoes"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "tiny_erp_create_order",
+      "description": "Create a sales order. Returns id and numeroPedido. Installed switched off: an order reserves stock and can start invoicing and shipping in Tiny.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "object",
+            "description": "Order as Tiny expects it, for example `{\"idContato\":123,\"data\":\"2026-12-18\",\"itens\":[{\"produto\":{\"id\":456},\"quantidade\":2,\"valorUnitario\":49.9}],\"pagamento\":{\"formaRecebimento\":{\"id\":7},\"parcelas\":[{\"dias\":30,\"valor\":99.8}]},\"observacoes\":\"...\"}`. Other fields: situacao, dataPrevista, listaPreco, vendedor, deposito, transportador, enderecoEntrega, ecommerce, valorFrete, valorDesconto."
+          }
+        },
+        "required": [
+          "order"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/pedidos",
+        "bodyMapping": {
+          "__raw": "$order"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "tiny_erp_update_order_status",
+      "description": "Change the status (situacao) of a sales order. Returns no content on success. Installed switched off: a status change can cancel an order or trigger shipping steps.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id_pedido": {
+            "type": "integer",
+            "description": "Order id (numeric, from tiny_erp_list_orders).",
+            "minimum": 1
+          },
+          "situacao": {
+            "type": "integer",
+            "description": "8 dados incompletos, 0 aberta, 3 aprovada, 4 preparando envio, 1 faturada, 7 pronto envio, 5 enviada, 6 entregue, 10 em devolucao, 2 cancelada, 9 nao entregue.",
+            "enum": [
+              8,
+              0,
+              3,
+              4,
+              1,
+              7,
+              5,
+              6,
+              10,
+              2,
+              9
+            ]
+          }
+        },
+        "required": [
+          "id_pedido",
+          "situacao"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/pedidos/{id_pedido}/situacao",
+        "bodyMapping": {
+          "situacao": "$situacao"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    }
+  ]
+}

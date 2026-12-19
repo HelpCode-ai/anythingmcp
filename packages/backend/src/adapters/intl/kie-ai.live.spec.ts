@@ -8,6 +8,7 @@ import { applySchemaDefaults } from '../../common/schema-defaults.util';
 import { interpolateDeep } from '../../common/env-interpolation.util';
 import { describeAdapterEnvVars } from '../env-var-meta';
 import { getAdapter, listAdapters } from '../catalog';
+import { isExcludedAdapterSlug } from '../../mcp-server/shared-toolset';
 
 /**
  * Two layers of verification for the Kie.ai adapter:
@@ -89,9 +90,10 @@ const READ_POSTS: string[] = ["kie_ai_search_pricing"];
 describe('kie-ai adapter: static spec conformance', () => {
   beforeEach(() => mockedAxios.mockReset());
 
-  it('is unlisted, still resolvable by slug, under intl/data with its own icon', () => {
-    expect(a.unlisted).toBe(true);
-    expect(a.instructions).toMatch(/taken out of the store/);
+  it('is listed under intl/data with its own icon, and not served on the Claude shared endpoint', () => {
+    expect(a.unlisted).toBeUndefined();
+    expect(isExcludedAdapterSlug('kie-ai', 'default')).toBe(true);
+    expect(isExcludedAdapterSlug('kie-ai', 'chatgpt')).toBe(false);
     expect(a.slug).toBe('kie-ai');
     expect(a.region).toBe('intl');
     expect(a.icon).toBe('kie-ai');
@@ -157,7 +159,7 @@ describe('kie-ai adapter: static spec conformance', () => {
     ].map((m) => m[0]);
     expect(mentioned.length).toBeGreaterThan(3);
     for (const name of mentioned) expect(names).toContain(name);
-    expect(a.instructions).toContain('\n\n## Kie.ai\n');
+    expect(a.instructions).toMatch(/(^|\n\n)## Kie\.ai\n/);
     expect(a.instructions).toContain('Out of scope');
     expect(JSON.stringify(adapter)).not.toMatch(/[–—]/);
   });

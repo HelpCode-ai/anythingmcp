@@ -1,0 +1,1226 @@
+{
+  "slug": "zid",
+  "name": "Zid",
+  "aliases": [
+    "Zid Store",
+    "Zid Merchant API",
+    "زد"
+  ],
+  "description": "Zid e-commerce platform (Saudi Arabia) for merchants: orders with details and credit notes, order comments, products with price and stock updates, stock per location, categories, customers, abandoned carts, coupons, shipping methods and product reviews. Order status changes included but switched off. App tokens from a private Zid app.",
+  "instructions": "## Zid\nThis connector works with the **Zid Merchant API** (`https://api.zid.sa/v1`) of Zid, the e-commerce platform of Saudi Arabia: orders and their status, products, stock per location, categories, customers, abandoned carts, coupons, shipping methods and product reviews of one Zid store.\n\n**How Zid authorizes**: every call needs two tokens of a Zid app installed on the store: the **Authorization** token (a long JWT, sent as `Authorization: Bearer ...`) and the store's **manager token** (`access_token`, sent as `X-Manager-Token` and, for product and location calls, as `Access-Token`). One without the other is refused with 401 Unauthenticated, which is the usual reason a first try fails. Product and inventory calls also need the numeric **store id**.\n\n**Setup (about 10 minutes, no code)**\n1. Create a free partner account at https://partners.zid.sa and open **Apps, All Apps, Create Application**. Create a private app for your store and select the scopes it needs (orders, products, customers, abandoned carts, inventories, coupons, shipping read; add write scopes only for the changes you want the agent to make).\n2. In the app, **General settings, API keys**, copy the Client ID and Client secret.\n3. Open Zid Bridge (https://bridge.zid.dev, Zid's hosted token tool for private apps), register the app with that Client ID and secret, and paste the redirect and callback URLs it shows into the app in the Partner Dashboard.\n4. Activate the app on your store. Zid Bridge shows the tokens once: download the raw JSON.\n5. Paste `authorization` into `ZID_AUTHORIZATION_TOKEN`, `access_token` into `ZID_MANAGER_TOKEN` and the store id into `ZID_STORE_ID`.\n\nNew tokens are valid for 3 years (the refresh token for 1 year). When a call answers 401 later, or the merchant reinstalled the app, activate the app again in Zid Bridge and paste the new tokens. Adding scopes to the app later needs the merchant to deactivate and reactivate it (`APP_PERMISSIONS_PENDING_APPROVAL` until then).\n\n**Where to start**: `zid_list_orders` (new orders: `order_status` new), then `zid_get_order` for one order in full. `zid_list_products` and `zid_get_product` for the catalogue, `zid_list_customers` for customers, `zid_get_store` for the store itself.\n\n**Orders**: `zid_list_orders` returns no products unless `payload_type` is default; `zid_get_order`, `zid_list_order_credit_notes`, `zid_list_order_statuses` and `zid_get_orders_highlights` only read. `zid_add_order_comment` adds a short, non-editable note to the order activity. `zid_change_order_status` is installed switched off: a status change notifies the customer and can hand the order to a shipping company (status ready with `inventory_address_id`).\n\n**Products and stock**: `zid_list_products` (filter `in_stock`, `quantity_lte` for low stock, `search`), `zid_get_product`, `zid_update_product` (price, sale price, stock, published), `zid_list_product_stocks` and `zid_update_product_stock` for stock per location, `zid_list_locations` and `zid_get_location` for the locations. `zid_update_location_stock` changes many products at once and is installed switched off. `zid_list_categories` and `zid_get_category` read the category tree.\n\n**Customers and marketing**: `zid_list_customers`, `zid_get_customer`, `zid_list_abandoned_carts` and `zid_get_abandoned_cart` (with the cart URL to send to the customer), `zid_list_coupons`, `zid_get_coupon`, `zid_list_shipping_methods` and `zid_list_product_reviews`.\n\n**Field notes**: order ids are numbers, product, stock, location and cart ids are UUIDs. Amounts are in the store currency (usually SAR) as shown in each answer. Answers come in English because the connector sends `Accept-Language: en`. Zid allows 60 requests per minute per app and store: page through lists instead of repeating calls. A 401 whose message names a scope means the app lacks that scope: add it in the Partner Dashboard and reactivate the app.",
+  "region": "intl",
+  "category": "e-commerce",
+  "icon": "zid",
+  "docsUrl": "https://docs.zid.sa/",
+  "prerequisites": "A Zid store and a free Zid partner account to create a private app with the scopes you need, activated on the store through Zid Bridge (bridge.zid.dev) to get the Authorization token, the manager token and the store id. About 10 minutes, no code.",
+  "requiredEnvVars": [
+    "ZID_AUTHORIZATION_TOKEN",
+    "ZID_MANAGER_TOKEN",
+    "ZID_STORE_ID"
+  ],
+  "envVarMeta": {
+    "ZID_AUTHORIZATION_TOKEN": {
+      "label": "Authorization token",
+      "kind": "credential",
+      "secret": true,
+      "help": "The `authorization` value of the token answer (a long JWT starting with eyJ), from Zid Bridge after activating your private app on the store. Not the access_token.",
+      "link": "https://docs.zid.sa/zid-bridge",
+      "pattern": "^eyJ[A-Za-z0-9_.-]{40,}$",
+      "patternMessage": "Paste the authorization token (it starts with eyJ), without Bearer and without spaces."
+    },
+    "ZID_MANAGER_TOKEN": {
+      "label": "Manager token (access_token)",
+      "kind": "credential",
+      "secret": true,
+      "help": "The `access_token` value of the same token answer, also shown as Access-Token or X-Manager-Token in the Zid Bridge export. It gives access to this one store.",
+      "link": "https://docs.zid.sa/authorization",
+      "pattern": "^\\S{20,}$",
+      "patternMessage": "Paste the access_token without spaces."
+    },
+    "ZID_STORE_ID": {
+      "label": "Store id",
+      "kind": "setting",
+      "secret": false,
+      "help": "Numeric id of your Zid store, included in the Zid Bridge export (store ID). Needed for product and inventory calls.",
+      "link": "https://docs.zid.sa/zid-bridge",
+      "pattern": "^[0-9]{1,12}$",
+      "patternMessage": "Enter the numeric store id, e.g. 37213."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "Zid refused the tokens. Both are needed: the authorization token (the eyJ... JWT) in ZID_AUTHORIZATION_TOKEN and the access_token in ZID_MANAGER_TOKEN, from the same activation. If the app was reinstalled or the tokens expired, activate it again in Zid Bridge and paste the new pair. A message naming a scope means the app lacks that scope.",
+      "field": "ZID_AUTHORIZATION_TOKEN"
+    },
+    "403": "Zid did not allow this call for the app: a scope is missing or still waiting for the merchant's approval (APP_PERMISSIONS_PENDING_APPROVAL). Add the scope to the app in the Partner Dashboard, then deactivate and reactivate the app on the store.",
+    "404": "Zid found no order, product, customer, cart or location with this id.",
+    "rate_limited": "Zid allows 60 requests per minute per app and store. Wait a minute and try again, and page through lists instead of repeating calls."
+  },
+  "probe": {
+    "tool": "zid_list_orders",
+    "params": {
+      "page": 1,
+      "per_page": 1,
+      "payload_type": "tiny"
+    }
+  },
+  "connector": {
+    "name": "Zid Merchant API",
+    "type": "REST",
+    "baseUrl": "https://api.zid.sa",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "Authorization",
+      "apiKey": "Bearer {{ZID_AUTHORIZATION_TOKEN}}",
+      "extraHeaders": {
+        "X-Manager-Token": "{{ZID_MANAGER_TOKEN}}",
+        "Access-Token": "{{ZID_MANAGER_TOKEN}}",
+        "Store-Id": "{{ZID_STORE_ID}}"
+      }
+    },
+    "headers": {
+      "Accept": "application/json",
+      "Accept-Language": "en"
+    }
+  },
+  "tools": [
+    {
+      "name": "zid_get_store",
+      "description": "Read the store's core details: id, name, URL, store and default currency, language, contact e-mail and phone, creation date and status. Needs the scope third_store_details_read. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/account/store"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_list_orders",
+      "description": "List store orders, newest first: id, code, order status (new, preparing, ready, indelivery, delivered, cancelled), payment method and status, totals with currency, customer name and phone, shipping method and city, source and created_at. Products are included only with payload_type default. Filter by status, payment, customer, dates, text or SKU; up to 100 per page. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page to read, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Orders per page, 1 to 100 (default 20).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "order_status": {
+            "type": "string",
+            "description": "Only orders in this status.",
+            "enum": [
+              "new",
+              "preparing",
+              "ready",
+              "indelivery",
+              "delivered",
+              "cancelled"
+            ]
+          },
+          "payment_status": {
+            "type": "string",
+            "description": "Only orders with this payment status.",
+            "enum": [
+              "pending",
+              "paid",
+              "refunded",
+              "voided"
+            ]
+          },
+          "payment_method": {
+            "type": "string",
+            "description": "Only orders paid this way: cash on delivery, bank transfer, card on pickup or credit card.",
+            "enum": [
+              "zid_cod",
+              "zid_bank_transfer",
+              "zid_cop",
+              "zid_credit_card"
+            ]
+          },
+          "customer_id": {
+            "type": "integer",
+            "description": "Only orders of this customer (id of zid_list_customers)."
+          },
+          "date_from": {
+            "type": "string",
+            "description": "Orders from this moment, e.g. 2026-12-01T00:00:00.000+0300."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Orders until this moment, e.g. 2026-12-18T23:59:59.000+0300."
+          },
+          "date_attribute": {
+            "type": "string",
+            "description": "Date the from and to filters use: created_at (default) or updated_at.",
+            "enum": [
+              "created_at",
+              "updated_at"
+            ]
+          },
+          "search_term": {
+            "type": "string",
+            "description": "Search by customer phone, e-mail, name or order code, e.g. 966500000005."
+          },
+          "order_ids": {
+            "type": "string",
+            "description": "Comma-separated order ids, e.g. 1096,125643."
+          },
+          "sku": {
+            "type": "string",
+            "description": "Only orders containing a product with this SKU."
+          },
+          "source": {
+            "type": "string",
+            "description": "Only orders from this source.",
+            "enum": [
+              "Store",
+              "Store App",
+              "Merchant Admin",
+              "Order Api",
+              "ZidPOS",
+              "Mazeed",
+              "Mazeed Services",
+              "Others"
+            ]
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "asc or desc (by created_at).",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "payload_type": {
+            "type": "string",
+            "description": "Answer size: simple (default, no products), tiny (ids only), default (with products, slowest), print, print_summary or pos.",
+            "enum": [
+              "simple",
+              "tiny",
+              "default",
+              "print",
+              "print_summary",
+              "pos"
+            ],
+            "default": "simple"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/orders",
+        "queryParams": {
+          "page": "$page",
+          "per_page": "$per_page",
+          "order_status": "$order_status",
+          "payment_status": "$payment_status",
+          "payment_method": "$payment_method",
+          "customer_id": "$customer_id",
+          "date_from": "$date_from",
+          "date_to": "$date_to",
+          "date_attribute": "$date_attribute",
+          "search_term": "$search_term",
+          "order_id": "$order_ids",
+          "sku": "$sku",
+          "source": "$source",
+          "sort_by": "$sort_by",
+          "payload_type": "$payload_type"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_get_order",
+      "description": "Read one order in full: status, customer (name, e-mail, phone), shipping address and method, payment method and status, products with SKU, quantity and price, totals, currency and conversion rate, coupon, notes, tracking and history. Marketplace orders show masked customer data. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Zid order id, e.g. 68340125 (`id` of zid_list_orders, not the order code shown to the customer).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/orders/{order_id}/view"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_list_order_credit_notes",
+      "description": "List the credit notes of a cancelled or changed order: number, date, customer, products, amounts and payment details. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Zid order id, e.g. 68340125 (`id` of zid_list_orders, not the order code shown to the customer).",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/orders/{order_id}/credit-notes"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_list_order_statuses",
+      "description": "List the main order statuses with the store's custom sub-statuses (code and names), to know which status codes zid_change_order_status accepts. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/orders/custom-statuses"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_get_orders_highlights",
+      "description": "Summary of completed and delivered orders: their total count and one order by position (latest, or 1 to 100). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_index": {
+            "type": "string",
+            "description": "latest (default) or a position from 1 to 100.",
+            "pattern": "^(latest|[1-9][0-9]?|100)$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/orders/highlights",
+        "queryParams": {
+          "order_index": "$order_index"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_change_order_status",
+      "description": "Change the status of an order (new, preparing, ready, indelivery, delivered, cancelled or a custom status code) and optionally set its tracking number, tracking and waybill URL. Customers get Zid's status notification. Switched off at install.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Zid order id, e.g. 68340125 (`id` of zid_list_orders, not the order code shown to the customer).",
+            "minimum": 1
+          },
+          "order_status": {
+            "type": "string",
+            "description": "New status: new, preparing, ready, indelivery, delivered, cancelled, or a custom status code from zid_list_order_statuses."
+          },
+          "inventory_address_id": {
+            "type": "string",
+            "description": "Pickup address id, needed when the status becomes ready and an integrated shipping company collects the order."
+          },
+          "tracking_number": {
+            "type": "string",
+            "description": "Shipment tracking number."
+          },
+          "tracking_url": {
+            "type": "string",
+            "description": "Shipment tracking URL."
+          },
+          "waybill_url": {
+            "type": "string",
+            "description": "Waybill URL."
+          },
+          "comment": {
+            "type": "string",
+            "description": "Reason or comment for the change."
+          },
+          "marketplace_cancellation_reason": {
+            "type": "string",
+            "description": "Required when cancelling a marketplace order.",
+            "enum": [
+              "NoInventory",
+              "PricingError",
+              "FaultyProduct",
+              "IncorrectProductInfo",
+              "IntegrationError",
+              "BulkPurchase",
+              "ForceMajeure"
+            ]
+          }
+        },
+        "required": [
+          "order_id",
+          "order_status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/managers/store/orders/{order_id}/change-order-status",
+        "bodyMapping": {
+          "order_status": "$order_status",
+          "inventory_address_id": "$inventory_address_id",
+          "tracking_number": "$tracking_number",
+          "tracking_url": "$tracking_url",
+          "waybill_url": "$waybill_url",
+          "comment": "$comment",
+          "marketplace_cancellation_reason": "$marketplace_cancellation_reason"
+        },
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "zid_add_order_comment",
+      "description": "Add a comment to an order's activity, visible to the merchant, e.g. a shipment update. At most 100 characters and 20 comments per order; comments cannot be edited or deleted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Zid order id, e.g. 68340125 (`id` of zid_list_orders, not the order code shown to the customer).",
+            "minimum": 1
+          },
+          "comment": {
+            "type": "string",
+            "description": "Comment text, at most 100 characters.",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "order_id",
+          "comment"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/managers/store/orders/{order_id}/add-order-comment",
+        "bodyMapping": {
+          "comment": "$comment"
+        },
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "zid_list_products",
+      "description": "List store products: id, name, SKU, barcode, price, sale price, quantity or infinite stock, published flag, categories, images and structure (standalone, parent, child). Filter by name, category, barcode, stock or price; page_size up to 100. Use extended true to include variants. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page to read, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Products per page (default 10, at most 100).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "search": {
+            "type": "string",
+            "description": "Search by product name, e.g. Backpack."
+          },
+          "categories": {
+            "type": "integer",
+            "description": "Only products of this category id (from zid_list_categories)."
+          },
+          "barcode": {
+            "type": "string",
+            "description": "Only the product with this barcode."
+          },
+          "is_published": {
+            "type": "boolean",
+            "description": "true: only published, false: only unpublished products."
+          },
+          "in_stock": {
+            "type": "boolean",
+            "description": "true: only products in stock, false: only out of stock."
+          },
+          "quantity_lte": {
+            "type": "integer",
+            "description": "Only products with at most this quantity (low stock)."
+          },
+          "price_gt": {
+            "type": "number",
+            "description": "Only products priced above this."
+          },
+          "price_lt": {
+            "type": "number",
+            "description": "Only products priced below this."
+          },
+          "structure": {
+            "type": "string",
+            "description": "standalone, parent (has variants) or child (a variant).",
+            "enum": [
+              "standalone",
+              "parent",
+              "child"
+            ]
+          },
+          "ordering": {
+            "type": "string",
+            "description": "Sort by created_at (default) or updated_at.",
+            "enum": [
+              "created_at",
+              "updated_at"
+            ]
+          },
+          "extended": {
+            "type": "boolean",
+            "description": "true: full product answer with variants and hs_code."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/products/",
+        "queryParams": {
+          "page": "$page",
+          "page_size": "$page_size",
+          "search": "$search",
+          "categories": "$categories",
+          "barcode": "$barcode",
+          "is_published": "$is_published",
+          "in_stock": "$in_stock",
+          "quantity__lte": "$quantity_lte",
+          "price__gt": "$price_gt",
+          "price__lt": "$price_lt",
+          "structure": "$structure",
+          "ordering": "$ordering",
+          "extended": "$extended"
+        },
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_get_product",
+      "description": "Read one product: names and descriptions in Arabic and English, SKU, barcode, price, sale price, cost, quantity, stocks per location, variants and options, attributes, categories, images, SEO and published state. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Zid product id, a UUID such as 107c2ff5-5c70-4749-b9bd-56dc1793013b (`id` of zid_list_products).",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/products/{product_id}/",
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_update_product",
+      "description": "Update a product: price, sale price, cost, quantity or infinite stock, SKU, barcode, published or draft state, names and descriptions. Send only what changes; returns the product.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Zid product id, a UUID such as 107c2ff5-5c70-4749-b9bd-56dc1793013b (`id` of zid_list_products).",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          },
+          "price": {
+            "type": "number",
+            "description": "Selling price in the store currency (usually SAR)."
+          },
+          "sale_price": {
+            "type": "number",
+            "description": "Discounted price; must be lower than price."
+          },
+          "cost": {
+            "type": "number",
+            "description": "Cost price."
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "Stock quantity (single-location stores).",
+            "minimum": 0
+          },
+          "is_infinite": {
+            "type": "boolean",
+            "description": "true: unlimited stock."
+          },
+          "is_published": {
+            "type": "boolean",
+            "description": "true: visible in the store, false: hidden."
+          },
+          "is_draft": {
+            "type": "boolean",
+            "description": "true: keep as draft."
+          },
+          "sku": {
+            "type": "string",
+            "description": "New SKU."
+          },
+          "barcode": {
+            "type": "string",
+            "description": "New barcode."
+          },
+          "name": {
+            "type": "object",
+            "description": "Names by language: `ar` and `en`."
+          },
+          "description": {
+            "type": "object",
+            "description": "Descriptions by language: `ar` and `en` (HTML allowed)."
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v1/products/{product_id}/",
+        "bodyMapping": {
+          "price": "$price",
+          "sale_price": "$sale_price",
+          "cost": "$cost",
+          "quantity": "$quantity",
+          "is_infinite": "$is_infinite",
+          "is_published": "$is_published",
+          "is_draft": "$is_draft",
+          "sku": "$sku",
+          "barcode": "$barcode",
+          "name": "$name",
+          "description": "$description"
+        },
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "zid_list_product_stocks",
+      "description": "List the stock records of a product, one per inventory location: stock id, location, available quantity and whether it is infinite. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Zid product id, a UUID such as 107c2ff5-5c70-4749-b9bd-56dc1793013b (`id` of zid_list_products).",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/products/{product_id}/stocks/",
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_update_product_stock",
+      "description": "Set the stock of one product at one location (one stock record): available quantity, or infinite stock. Use the stock id from zid_list_product_stocks.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Zid product id, a UUID such as 107c2ff5-5c70-4749-b9bd-56dc1793013b (`id` of zid_list_products).",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          },
+          "stock_id": {
+            "type": "string",
+            "description": "Stock record id (UUID) from zid_list_product_stocks.",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          },
+          "location": {
+            "type": "string",
+            "description": "Location id (UUID) from zid_list_locations.",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          },
+          "available_quantity": {
+            "type": "integer",
+            "description": "Available quantity at this location.",
+            "minimum": 0
+          },
+          "is_infinite": {
+            "type": "boolean",
+            "description": "true: unlimited stock at this location."
+          }
+        },
+        "required": [
+          "product_id",
+          "stock_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v1/products/{product_id}/stocks/{stock_id}/",
+        "bodyMapping": {
+          "location": "$location",
+          "available_quantity": "$available_quantity",
+          "is_infinite": "$is_infinite"
+        },
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "zid_update_location_stock",
+      "description": "Set the stock of several products at one inventory location in one call: per product its id, available quantity or infinite stock. Switched off at install (bulk change).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "location_id": {
+            "type": "string",
+            "description": "Location id (UUID) from zid_list_locations.",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          },
+          "updates": {
+            "type": "array",
+            "description": "Stock lines: each `product_id` (UUID), `available_quantity` (0 or more) and `is_infinite` (true or false).",
+            "items": {
+              "type": "object"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "location_id",
+          "updates"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/locations/{location_id}/stock-update/",
+        "bodyMapping": {
+          "__raw": "$updates"
+        },
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "enabled": false,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "zid_list_locations",
+      "description": "List the store's inventory locations (warehouses and branches): id and short address. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/locations/",
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_get_location",
+      "description": "Read one inventory location: name, full address, city, coordinates, national short address, type and whether it is enabled. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "location_id": {
+            "type": "string",
+            "description": "Location id (UUID) from zid_list_locations.",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          }
+        },
+        "required": [
+          "location_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/locations/{location_id}/",
+        "headers": {
+          "Role": "Manager"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_list_categories",
+      "description": "List the store's product categories: id, names, URL, image, published state, parent and sub-categories, and number of products. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/categories"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_get_category",
+      "description": "Read one category: names, description, image, SEO, published state, sub-categories and products count. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "description": "Category id from zid_list_categories.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "category_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/categories/{category_id}/view"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_list_customers",
+      "description": "List store customers: id, name, e-mail, mobile, city, type (individual or business), verified flags, orders count and created_at. Search by name or e-mail, filter by phone, type or date added; up to 1000 per page. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page to read, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Customers per page, 1 to 1000 (default 15).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 20
+          },
+          "search_term": {
+            "type": "string",
+            "description": "Search by name or e-mail."
+          },
+          "telephone": {
+            "type": "string",
+            "description": "Country code or full phone number, e.g. +966500000005."
+          },
+          "type": {
+            "type": "string",
+            "description": "individual or business.",
+            "enum": [
+              "individual",
+              "business"
+            ]
+          },
+          "date_from": {
+            "type": "string",
+            "description": "Added on or after this date; send with date_to (YYYY-MM-DD).",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Added on or before this date; send with date_from (YYYY-MM-DD).",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/customers",
+        "queryParams": {
+          "page": "$page",
+          "per_page": "$per_page",
+          "search_term": "$search_term",
+          "telephone": "$telephone",
+          "type": "$type",
+          "date_from": "$date_from",
+          "date_to": "$date_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_get_customer",
+      "description": "Read one customer: name, e-mail, mobile, gender, birth date, city and country, addresses, type and business details, verification flags and order statistics. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Customer id from zid_list_customers or an order.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/customers/{customer_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_list_abandoned_carts",
+      "description": "List abandoned carts (no checkout within 10 minutes): id, checkout phase where the customer stopped, customer name and phone, total and currency, products count, reminders sent, cart URL for follow-up and created_at. Filter by phase, customer or dates; up to 100 per page. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page to read, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Carts per page, 1 to 100.",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "phase": {
+            "type": "string",
+            "description": "Checkout step the cart stopped at.",
+            "enum": [
+              "new",
+              "login",
+              "shipping_address",
+              "shipping_method",
+              "payment_method",
+              "verification",
+              "completed"
+            ]
+          },
+          "customer_id": {
+            "type": "string",
+            "description": "Only carts of this customer."
+          },
+          "search_term": {
+            "type": "string",
+            "description": "Search by customer name or phone."
+          },
+          "date_from": {
+            "type": "string",
+            "description": "Carts created on or after this date (YYYY-MM-DD).",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Carts created on or before this date (YYYY-MM-DD).",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "with_products": {
+            "type": "integer",
+            "description": "1: include the products of each cart.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/abandoned-carts",
+        "queryParams": {
+          "page": "$page",
+          "page_size": "$page_size",
+          "phase": "$phase",
+          "customer_id": "$customer_id",
+          "search_term": "$search_term",
+          "date_from": "$date_from",
+          "date_to": "$date_to",
+          "with_products": "$with_products"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_get_abandoned_cart",
+      "description": "Read one abandoned cart: customer, products with quantities and prices, totals, phase, reminders sent and the cart URL to send to the customer. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cart_id": {
+            "type": "string",
+            "description": "Abandoned cart id (UUID) from zid_list_abandoned_carts.",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          }
+        },
+        "required": [
+          "cart_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/abandoned-carts/{cart_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_list_coupons",
+      "description": "List discount coupons: id, code, discount type (fixed or percentage) and value, status, start and end date, usage counts and limits. Filter by status or text. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page to read, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Coupons per page (default 20).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "search_term": {
+            "type": "string",
+            "description": "Search by coupon code or name."
+          },
+          "discount_status": {
+            "type": "string",
+            "description": "Only coupons in this state.",
+            "enum": [
+              "coupon_active",
+              "coupon_inactive",
+              "coupon_expired",
+              "coupon_used",
+              "coupon_unstarted"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/coupons",
+        "queryParams": {
+          "page": "$page",
+          "per_page": "$per_page",
+          "search_term": "$search_term",
+          "discount_status": "$discount_status"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_get_coupon",
+      "description": "Read one coupon: code, discount, conditions (minimum order, products, customers), validity, usage statistics and status. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "coupon_id": {
+            "type": "integer",
+            "description": "Coupon id from zid_list_coupons.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "coupon_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/coupons/{coupon_id}/view"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_list_shipping_methods",
+      "description": "List the store's delivery options: id, name, shipping company, cost, cities served, cash on delivery availability and whether each is enabled. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "payload_type": {
+            "type": "string",
+            "description": "Answer format; simple (default) gives the basic structure.",
+            "default": "simple"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/delivery-options",
+        "queryParams": {
+          "payload_type": "$payload_type"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "zid_list_product_reviews",
+      "description": "List customer product reviews: id, product, customer, rating, comment, status (pending, approved, rejected, spam) and created_at. Filter by status, text or dates. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page to read, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Reviews per page.",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "status": {
+            "type": "string",
+            "description": "Only reviews in this status.",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "spam"
+            ]
+          },
+          "search_term": {
+            "type": "string",
+            "description": "Search in reviews."
+          },
+          "date_from": {
+            "type": "string",
+            "description": "Reviews from this date (YYYY-MM-DD).",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Reviews until this date (YYYY-MM-DD).",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "DESC (newest first) or ASC.",
+            "enum": [
+              "DESC",
+              "ASC"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/managers/store/reviews/product",
+        "queryParams": {
+          "page": "$page",
+          "page_size": "$page_size",
+          "status": "$status",
+          "search_term": "$search_term",
+          "date_from": "$date_from",
+          "date_to": "$date_to",
+          "order_by": "created_at",
+          "sort_by": "$sort_by"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

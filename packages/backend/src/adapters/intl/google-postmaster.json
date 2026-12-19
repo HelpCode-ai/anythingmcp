@@ -1,0 +1,374 @@
+{
+  "slug": "google-postmaster",
+  "name": "Google Postmaster Tools",
+  "aliases": [
+    "Gmail Postmaster Tools",
+    "Postmaster Tools"
+  ],
+  "description": "Gmail Postmaster Tools for AI agents: your registered sending domains, Gmail sender-requirements compliance and daily traffic metrics (spam rate, SPF/DKIM/DMARC success, TLS, delivery errors, feedback loop). 6 read-only tools, OAuth2.",
+  "instructions": "## Google Postmaster Tools\nThis connector reads the **Gmail Postmaster Tools API v2** (`gmailpostmastertools.googleapis.com`): the domains you registered in Postmaster Tools, Gmail's sender-requirements (compliance) status per domain and the daily traffic metrics Gmail reports for mail sent to personal Gmail accounts: user-reported spam rate, SPF/DKIM/DMARC success rates, TLS encryption, delivery errors and feedback-loop data. 6 tools, all read-only.\n\n**Start with `google_postmaster_playbook`.** It costs no API call and lists every metric with its filter syntax plus recipes for a health check, spam-rate trend, authentication audit, delivery-error diagnosis and compliance check.\n\n**Setup (one-time, about 10 minutes)**\n1. Add and verify your sending domain at https://postmaster.google.com with the Google account you will sign in with (or have its owner add you). Only verified domains return data.\n2. Open https://console.cloud.google.com, pick or create a project, then **APIs & Services → Library** → enable **Gmail Postmaster Tools API**.\n3. **APIs & Services → OAuth consent screen**: **Internal** on Google Workspace, otherwise **External** with publishing status **In production**. While an app is in *Testing*, Google revokes its refresh tokens after 7 days. The Postmaster scopes are sensitive: for your own use you can click through the \"unverified app\" warning.\n4. **APIs & Services → Credentials → Create credentials → OAuth client ID** → **Web application** → authorized redirect URI `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself.\n5. Paste the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and install.\n6. On the connector page click **Authorize with Provider** and sign in with the Google account that sees the domains in Postmaster Tools. The refresh token is stored encrypted and access tokens are renewed automatically.\n\n**Scopes**: `https://www.googleapis.com/auth/postmaster.traffic.readonly` (metrics and compliance status, read-only) and `https://www.googleapis.com/auth/postmaster.domain` (needed by Google to list and read your domains; this connector has no tool that adds, verifies or deletes a domain). Leave out `postmaster.domain` in the connector's OAuth settings if you only want metrics: `google_postmaster_list_domains` and `google_postmaster_get_domain` then answer 403.\n\n**Where to start**: `google_postmaster_list_domains`, then `google_postmaster_get_compliance_status` and `google_postmaster_query_domain_stats` for a domain. Pass the domain without the `domains/` prefix (`mail.example.com`). `google_postmaster_batch_query_domain_stats` runs the same query for up to 100 domains in one call.\n\n**Reading the numbers**\n- Dates are calendar days given as `year`, `month`, `day`. Work them out from today's date; the most recent day or two are usually not available yet.\n- Gmail reports a day only when the domain sent enough mail to personal Gmail accounts that day. Missing days mean too little volume, not zero. Small senders often see no data at all.\n- Rates are fractions: `0.003` = 0.3 %. Gmail's bulk-sender guideline: user-reported spam rate below 0.3 %, ideally below 0.1 %.\n- `intValue` arrives as text (64-bit). Each row's `metric` is the `name` you gave the metric in the request.\n- Postmaster Tools v2 has no domain or IP reputation metric; those existed only in the retired v1 API.\n- `AUTH_SUCCESS_RATE`, `TLS_ENCRYPTION_RATE` and `TLS_ENCRYPTION_MESSAGE_COUNT` need a filter (`auth_type = \"dkim\"`, `traffic_direction = \"inbound\"`); without it Google answers 400.\n\n**Errors**: 403 means the Google account has no access to that domain in Postmaster Tools, the API is not enabled in the Cloud project, or a scope is missing; 404 means the domain is not registered for this account; 400 usually names a wrong metric filter or date; 429 is the per-minute quota, so wait and retry.",
+  "region": "intl",
+  "category": "email",
+  "icon": "google-postmaster",
+  "docsUrl": "https://developers.google.com/workspace/gmail/postmaster/reference/rest",
+  "requiredEnvVars": [
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET"
+  ],
+  "appRegistrationUrl": "https://console.cloud.google.com/auth/clients",
+  "envVarMeta": {
+    "GOOGLE_CLIENT_ID": {
+      "label": "OAuth client ID",
+      "kind": "credential",
+      "help": "Google Cloud console → APIs & Services → Credentials → your OAuth client of type Web application, in the project where the Gmail Postmaster Tools API is enabled.",
+      "example": "1234567890-abc.apps.googleusercontent.com",
+      "pattern": "\\.apps\\.googleusercontent\\.com$",
+      "patternMessage": "A Google OAuth client ID ends with .apps.googleusercontent.com.",
+      "link": "https://console.cloud.google.com/apis/credentials"
+    },
+    "GOOGLE_CLIENT_SECRET": {
+      "label": "OAuth client secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "The client secret of the same OAuth client.",
+      "link": "https://console.cloud.google.com/apis/credentials",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste the secret without spaces."
+    }
+  },
+  "prerequisites": "A sending domain added and verified in Google Postmaster Tools (postmaster.google.com) for the Google account you sign in with, and a Google Cloud project with the Gmail Postmaster Tools API enabled and an OAuth client of type Web application. About 10 minutes.",
+  "probe": {
+    "tool": "google_postmaster_list_domains",
+    "params": {}
+  },
+  "verifyHints": {
+    "401": "Google refused the session. Click Authorize with Provider again; if the sign-in itself fails, check the client ID, the secret and the redirect URI of the OAuth client.",
+    "403": "Google refused the call. Enable the Gmail Postmaster Tools API in the Cloud project of this OAuth client, and authorize again with both Postmaster scopes. A domain the signed-in account cannot see in Postmaster Tools also answers 403.",
+    "404": "Postmaster Tools has no such domain for this account. Use the domain exactly as google_postmaster_list_domains returns it, without domains/.",
+    "rate_limited": "Google is limiting Postmaster Tools requests for this project. Wait a minute and try again."
+  },
+  "connector": {
+    "name": "Gmail Postmaster Tools API v2",
+    "type": "REST",
+    "baseUrl": "https://gmailpostmastertools.googleapis.com",
+    "authType": "OAUTH2",
+    "authConfig": {
+      "clientId": "{{GOOGLE_CLIENT_ID}}",
+      "clientSecret": "{{GOOGLE_CLIENT_SECRET}}",
+      "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent",
+      "tokenUrl": "https://oauth2.googleapis.com/token",
+      "scopes": "https://www.googleapis.com/auth/postmaster.traffic.readonly https://www.googleapis.com/auth/postmaster.domain"
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "healthcheckPath": "/v2/domains"
+  },
+  "tools": [
+    {
+      "name": "google_postmaster_playbook",
+      "description": "START HERE: returns, with no API call, the metric list with the exact filter syntax and step-by-step recipes for a deliverability check, spam-rate trend, SPF/DKIM/DMARC audit, delivery-error diagnosis, sender-compliance check and multi-domain comparison.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "static",
+        "path": "/",
+        "staticResponse": "POSTMASTER TOOLS PLAYBOOK (API v2). Every number you report must come from a tool response.\n\nGROUND RULES\n1) google_postmaster_list_domains first. Use the domain after `domains/` as `domain`. Only domains with verificationState VERIFIED (and permission READER, ADMIN or OWNER) return data.\n2) Dates are calendar days, given as year, month, day. Work them out from today's date; the last one or two days are usually not available yet.\n3) Gmail only reports a day when the domain sent enough mail to personal Gmail accounts that day. Missing days mean \"not enough volume\", not zero.\n4) Rates are fractions: 0.003 = 0.3 %. Google's bulk-sender rule: keep the user-reported spam rate below 0.3 %, ideally below 0.1 %.\n\nMETRICS (baseMetric.standardMetric, filter)\n- SPAM_RATE: user-reported spam rate. No filter.\n- AUTH_SUCCESS_RATE: share of mail passing authentication. Filter required: auth_type = \"spf\" | \"dkim\" | \"dmarc\". Query the three as three metrics with different names.\n- TLS_ENCRYPTION_RATE / TLS_ENCRYPTION_MESSAGE_COUNT: filter required: traffic_direction = \"inbound\" | \"outbound\".\n- DELIVERY_ERROR_RATE / DELIVERY_ERROR_COUNT: no filter (all errors), or error_type = \"reject\" | \"temp_fail\", optionally AND error_reason = \"...\". reject reasons: bad_attachment, bad_or_missing_ptr_record, ip_in_rbls, low_domain_reputation, low_ip_reputation, spammy_content, stamp_policy_error, other. temp_fail reasons: anomalous_traffic_pattern, other.\n- FEEDBACK_LOOP_ID: the Feedback-ID identifiers seen; filter optional aggregation_key_type = \"FROM_HEADER\" (default) | \"ALL_DKIM\".\n- FEEDBACK_LOOP_SPAM_RATE: spam rate per Feedback-ID; filter feedback_loop_id = \"ID\" (an id returned by FEEDBACK_LOOP_ID) [AND aggregation_key_type = \"ALL_DKIM\"].\nv2 has no domain or IP reputation metric (those were v1 only).\n\nROUTER\n- Is my domain healthy / overview -> [HEALTH]\n- Spam rate trend -> [SPAM]\n- SPF/DKIM/DMARC problems -> [AUTH]\n- Why are mails bounced or deferred -> [ERRORS]\n- Am I compliant with Gmail sender requirements / unsubscribe -> [COMPLIANCE]\n- Several domains at once -> [MULTI]\n- Which campaigns cause complaints -> [FBL]\n\n[HEALTH] 1) google_postmaster_get_compliance_status. 2) google_postmaster_query_domain_stats, last 30 days, aggregation_granularity OVERALL, metrics SPAM_RATE, AUTH_SUCCESS_RATE x3 (spf, dkim, dmarc), TLS_ENCRYPTION_RATE with traffic_direction \"inbound\" (mail arriving at Gmail from you), DELIVERY_ERROR_RATE. 3) Same with DAILY for SPAM_RATE to see the trend. Summarise: compliant or not, spam rate vs 0.1 % / 0.3 %, authentication gaps, error rate.\n\n[SPAM] query_domain_stats DAILY, SPAM_RATE, 60-90 days. Report the days above 0.1 % and 0.3 %, the average, and whether it is rising. Spikes usually follow one campaign: check [FBL].\n\n[AUTH] DAILY, AUTH_SUCCESS_RATE with spf, dkim and dmarc as three named metrics. Below 1.0 means some mail fails: name which mechanism and since which day. Then get_compliance_status: rows SPF, DKIM, SPF_AND_DKIM, DMARC_POLICY, DMARC_ALIGNMENT, DNS_RECORDS.\n\n[ERRORS] DAILY, DELIVERY_ERROR_RATE without filter to find the bad days, then with error_type \"reject\" and \"temp_fail\", then per error_reason on the bad days (one metric per reason, named after it).\n\n[COMPLIANCE] get_compliance_status. complianceData = the registrable domain, subdomainComplianceData = the subdomain itself when it differs. Each rowData item has requirement and status.status COMPLIANT or NEEDS_WORK. oneClickUnsubscribeVerdict and honorUnsubscribeVerdict give a reason when not compliant (NO_UNSUB_GENERAL, NO_UNSUB_SPAM_REPORTS, NO_UNSUB_PROMO_SPAM_REPORTS; NOT_HONORING...). List the NEEDS_WORK rows with what to fix.\n\n[MULTI] google_postmaster_batch_query_domain_stats with one request per domain (up to 100), same metrics and dates; each result has either response or error. Rank domains by spam rate.\n\n[FBL] Only if the sender sets a Feedback-ID header. 1) FEEDBACK_LOOP_ID, OVERALL, last 30 days -> the ids. 2) FEEDBACK_LOOP_SPAM_RATE once per id (feedback_loop_id = \"ID\"), DAILY. Report the ids with the highest rate."
+      }
+    },
+    {
+      "name": "google_postmaster_list_domains",
+      "description": "List the domains registered in Postmaster Tools for the signed-in Google account: name (`domains/example.com`), verificationState (VERIFIED, UNVERIFIED), permission (READER, ADMIN, OWNER), createTime and lastVerifyTime. Order is not fixed. Page with page_token = nextPageToken until it is empty.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 200,
+            "description": "Domains per page, at most 200 (Google's default is 10)."
+          },
+          "page_token": {
+            "type": "string",
+            "description": "nextPageToken from the previous page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v2/domains",
+        "queryParams": {
+          "pageSize": "$page_size",
+          "pageToken": "$page_token"
+        }
+      }
+    },
+    {
+      "name": "google_postmaster_get_domain",
+      "description": "Get one registered domain: verificationState, the account's permission on it, createTime and lastVerifyTime. A domain not registered for this account answers 404.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "The domain exactly as google_postmaster_list_domains returns it after `domains/`, e.g. `mail.example.com` (no `domains/` prefix, no scheme).",
+            "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v2/domains/{domain}"
+      }
+    },
+    {
+      "name": "google_postmaster_get_compliance_status",
+      "description": "Gmail sender-requirements status of a domain: per requirement (SPF, DKIM, SPF_AND_DKIM, DMARC_POLICY, DMARC_ALIGNMENT, MESSAGE_FORMATTING, DNS_RECORDS, ENCRYPTION, USER_REPORTED_SPAM_RATE, ONE_CLICK_UNSUBSCRIBE, HONOR_UNSUBSCRIBE) COMPLIANT or NEEDS_WORK, plus the one-click and honor-unsubscribe verdicts with their reason. complianceData covers the registrable domain; subdomainComplianceData the subdomain itself when it differs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "The domain exactly as google_postmaster_list_domains returns it after `domains/`, e.g. `mail.example.com` (no `domains/` prefix, no scheme).",
+            "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v2/domains/{domain}/complianceStatus"
+      }
+    },
+    {
+      "name": "google_postmaster_query_domain_stats",
+      "description": "Gmail traffic metrics for one domain over a date range: spam rate, SPF/DKIM/DMARC success rate, TLS rate and count, delivery error rate and count, feedback-loop ids and spam rate. Read-only. Returns domainStats rows with metric (your name), value (floatValue, doubleValue, intValue as text, or stringList) and, for DAILY, date. Only days with enough volume are returned. Up to 200 rows per page; page with page_token. See google_postmaster_playbook for recipes and filters.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "The domain exactly as google_postmaster_list_domains returns it after `domains/`, e.g. `mail.example.com` (no `domains/` prefix, no scheme).",
+            "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"
+          },
+          "metrics": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The metrics to return. Each item: `name` (your own label, echoed back as `metric` on every row), `baseMetric.standardMetric` and, for some metrics, `filter`. Example: `[{\"name\":\"spam\",\"baseMetric\":{\"standardMetric\":\"SPAM_RATE\"}},{\"name\":\"dkim\",\"baseMetric\":{\"standardMetric\":\"AUTH_SUCCESS_RATE\"},\"filter\":\"auth_type = \\\"dkim\\\"\"}]`. Filters: AUTH_SUCCESS_RATE needs `auth_type = \"spf\"`, `\"dkim\"` or `\"dmarc\"`; TLS_ENCRYPTION_RATE and TLS_ENCRYPTION_MESSAGE_COUNT need `traffic_direction = \"inbound\"` or `\"outbound\"`; DELIVERY_ERROR_RATE and DELIVERY_ERROR_COUNT take none, `error_type = \"reject\"` or `\"temp_fail\"`, optionally `AND error_reason = \"...\"`; FEEDBACK_LOOP_SPAM_RATE needs `feedback_loop_id = \"...\"`.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Your label for this metric, e.g. spam_rate."
+                },
+                "baseMetric": {
+                  "type": "object",
+                  "properties": {
+                    "standardMetric": {
+                      "type": "string",
+                      "enum": [
+                        "SPAM_RATE",
+                        "AUTH_SUCCESS_RATE",
+                        "TLS_ENCRYPTION_RATE",
+                        "TLS_ENCRYPTION_MESSAGE_COUNT",
+                        "DELIVERY_ERROR_RATE",
+                        "DELIVERY_ERROR_COUNT",
+                        "FEEDBACK_LOOP_ID",
+                        "FEEDBACK_LOOP_SPAM_RATE"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "standardMetric"
+                  ]
+                },
+                "filter": {
+                  "type": "string",
+                  "description": "Optional filter, see the list above, e.g. `auth_type = \"dmarc\"`."
+                }
+              },
+              "required": [
+                "name",
+                "baseMetric"
+              ]
+            }
+          },
+          "start_date": {
+            "type": "object",
+            "description": "First day of the range (inclusive), e.g. `{\"year\":2026,\"month\":11,\"day\":1}`.",
+            "properties": {
+              "year": {
+                "type": "integer",
+                "minimum": 2020,
+                "maximum": 2100
+              },
+              "month": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "day": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 31
+              }
+            },
+            "required": [
+              "year",
+              "month",
+              "day"
+            ]
+          },
+          "end_date": {
+            "type": "object",
+            "description": "Last day of the range (inclusive).",
+            "properties": {
+              "year": {
+                "type": "integer",
+                "minimum": 2020,
+                "maximum": 2100
+              },
+              "month": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "day": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 31
+              }
+            },
+            "required": [
+              "year",
+              "month",
+              "day"
+            ]
+          },
+          "aggregation_granularity": {
+            "type": "string",
+            "enum": [
+              "DAILY",
+              "OVERALL"
+            ],
+            "default": "DAILY",
+            "description": "DAILY (default): one row per metric and day. OVERALL: one row per metric for the whole range."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 200,
+            "description": "Rows per page, at most 200 (Google's default is 10)."
+          },
+          "page_token": {
+            "type": "string",
+            "description": "nextPageToken from the previous page; send the same metrics and dates again."
+          }
+        },
+        "required": [
+          "domain",
+          "metrics",
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v2/domains/{domain}/domainStats:query",
+        "bodyMapping": {
+          "metricDefinitions": "$metrics",
+          "timeQuery": {
+            "dateRanges": {
+              "dateRanges": [
+                {
+                  "start": "$start_date",
+                  "end": "$end_date"
+                }
+              ]
+            }
+          },
+          "aggregationGranularity": "$aggregation_granularity",
+          "pageSize": "$page_size",
+          "pageToken": "$page_token"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "google_postmaster_batch_query_domain_stats",
+      "description": "Run up to 100 domain-stats queries in one call, e.g. the same metrics for several domains. Read-only. Returns results in request order; each has response (domainStats, nextPageToken) or error (code, message) when that domain failed, for example for missing permission.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "One query per item, each with `parent` (`domains/example.com`), `metricDefinitions` (same shape as `metrics` of google_postmaster_query_domain_stats), `timeQuery` (`{\"dateRanges\":{\"dateRanges\":[{\"start\":{\"year\":2026,\"month\":11,\"day\":1},\"end\":{\"year\":2026,\"month\":11,\"day\":30}}]}}`, or `{\"dateList\":{\"dates\":[...]}}` for single days), and optionally `aggregationGranularity` (DAILY or OVERALL) and `pageSize` (at most 200).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "parent": {
+                  "type": "string",
+                  "pattern": "^domains/[A-Za-z0-9.-]+$"
+                },
+                "metricDefinitions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "timeQuery": {
+                  "type": "object"
+                },
+                "aggregationGranularity": {
+                  "type": "string",
+                  "enum": [
+                    "DAILY",
+                    "OVERALL"
+                  ]
+                },
+                "pageSize": {
+                  "type": "integer"
+                },
+                "pageToken": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "parent",
+                "metricDefinitions",
+                "timeQuery"
+              ]
+            }
+          }
+        },
+        "required": [
+          "requests"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v2/domainStats:batchQuery",
+        "bodyMapping": {
+          "requests": "$requests"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

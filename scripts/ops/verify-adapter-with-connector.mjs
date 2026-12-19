@@ -30,12 +30,16 @@
  *       "PEOPLEHR_API_KEY":   "env.APIKey",            // decrypted envVars
  *       "FREEPIK_API_KEY":    "header.x-freepik-api-key",
  *       "EXERCISE_HOST":      "baseUrlHost",           // host of the connector's base URL
+ *       "EXERCISE_URL":       "baseUrlOrigin",         // https://host of that URL
  *       "SOME_FIXED_VALUE":   "literal:eu"
  *     },
  *     "strip": { "PRINTIFY_API_TOKEN": "Bearer " },    // optional prefix to drop
  *     "params": { "printify_get_shop": { "shop_id": "123" } },
  *     "only": ["printify_list_shops"]                  // optional
  *   }
+ *
+ *   A params value "from:<spec>" (any vars spec, e.g. "from:env.branchId") is
+ *   read from the connector, so ids it already holds are never printed.
  *
  * Needs the backend built (npm run build -w packages/backend) and SSH access
  * to the droplet (CLOUD_HOST, default 104.248.242.235).
@@ -105,6 +109,7 @@ const source = JSON.parse(
 function pick(spec) {
   if (spec.startsWith('literal:')) return spec.slice('literal:'.length);
   if (spec === 'baseUrlHost') return source.baseUrl ? new URL(source.baseUrl).host : undefined;
+  if (spec === 'baseUrlOrigin') return source.baseUrl ? new URL(source.baseUrl).origin : undefined;
   const [where, ...rest] = spec.split('.');
   const key = rest.join('.');
   const bag = { auth: source.auth, env: source.env, header: source.headers }[where];
@@ -153,8 +158,19 @@ const graphql = new GraphqlEngine(oauth2, login, new GraphqlSchemaService());
 const connectors = new ConnectorsService(noDb, config, rest, null, graphql, null, new McpClientEngine(oauth2), new ODataEngine(rest));
 const adapters = new AdaptersService(noDb, null, config, connectors);
 
+// A parameter value "from:<spec>" is read from the connector like a variable
+// (e.g. "from:env.branchId"), so ids it already holds are used without printing them.
+const params = Object.fromEntries(
+  Object.entries(map.params ?? {}).map(([toolName, args]) => [
+    toolName,
+    Object.fromEntries(
+      Object.entries(args).map(([k, v]) => [k, typeof v === 'string' && v.startsWith('from:') ? pick(v.slice(5)) : v]),
+    ),
+  ]),
+);
+
 const results = await adapters.exerciseReadTools(adapter, source.org, credentials, {
-  params: map.params,
+  params,
   only: map.only,
 });
 
