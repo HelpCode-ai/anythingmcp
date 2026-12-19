@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
-import express from 'express';
+import type { Request, Response } from 'express';
 import helmet from 'helmet';
 import { isOAuthPopupPath, oauthPopupOpenerPolicy } from './security-headers';
 
@@ -10,22 +10,27 @@ import { isOAuthPopupPath, oauthPopupOpenerPolicy } from './security-headers';
  * Regression for #1885: popup OAuth flows (Microsoft 365 Copilot) need
  * Cross-Origin-Opener-Policy: unsafe-none on the redirect chain, while every
  * other helmet header stays on those routes and the rest of the app keeps
- * same-origin. Runs real requests through an Express app; main.ts mounts the
- * same middleware right after its own helmet configuration.
+ * same-origin. Runs real requests through helmet and the middleware; main.ts
+ * mounts the same middleware right after its own helmet configuration.
  */
 describe('oauthPopupOpenerPolicy', () => {
   let server: Server;
   let baseUrl: string;
 
+  // A bare Node server running the same middleware chain as main.ts
+  // (helmet, then the opener policy). Express adds `req.path`; set it here.
   const start = () =>
     new Promise<void>((resolve) => {
-      const app = express();
-      app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-      app.use(oauthPopupOpenerPolicy);
-      app.all('/{*path}', (_req, res) => {
-        res.status(200).send('ok');
+      const helmetMiddleware = helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } });
+      server = createServer((req, res) => {
+        const withPath = Object.assign(req, { path: new URL(req.url ?? '/', 'http://localhost').pathname });
+        helmetMiddleware(withPath, res, () => {
+          oauthPopupOpenerPolicy(withPath as unknown as Request, res as unknown as Response, () => {
+            res.end('ok');
+          });
+        });
       });
-      server = app.listen(0, '127.0.0.1', () => {
+      server.listen(0, '127.0.0.1', () => {
         baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
         resolve();
       });
