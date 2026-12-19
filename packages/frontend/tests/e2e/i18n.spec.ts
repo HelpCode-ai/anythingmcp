@@ -1241,6 +1241,7 @@ async function settingsAdminSession(page: Page) {
       return json({ url: 'https://example.com/hook', type: 'json', enabled: true, threshold: 5, windowMinutes: 10, cooldownMinutes: 30 });
     }
     if (path === '/api/admin/settings/footer-links') return json([]);
+    if (path === '/api/admin/settings/ssrf-allowed-hosts') return json({ hosts: [], envHosts: [] });
     if (path === '/api/version') return json({ version: '1.2.3', commit: 'abc1234', buildDate: '2026-10-01T00:00:00Z', deploymentMode: 'self-hosted' });
     if (path === '/api/license/status') {
       return json({
