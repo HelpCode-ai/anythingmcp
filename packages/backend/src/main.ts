@@ -26,7 +26,6 @@ import { ConfigService } from '@nestjs/config';
 import { Logger as PinoLogger } from 'nestjs-pino';
 import cookieParser from 'cookie-parser';
 import { json, urlencoded } from 'express';
-import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { WOOCOMMERCE_CALLBACK_PATH, wooCommerceCallbackBodyParser } from './connectors/woocommerce-auth.controller';
 import { mcpStrategy } from './mcp-server/mcp-strategy';
@@ -34,6 +33,7 @@ import { McpAuthExceptionFilter } from './auth/mcp-auth-exception.filter';
 import { McpEmailVerificationFilter } from './auth/mcp-email-verification';
 import { validateRequiredSecretsAtStartup } from './common/secrets.util';
 import { cookieSecrets } from './common/cookie-secrets.util';
+import { securityHeaders } from './common/security-headers';
 import { resolveTrustProxy } from './common/trust-proxy.util';
 import { startMetricsServer, stopMetricsServer } from './common/metrics';
 import { listenWithBacklog } from './common/listen-backlog.util';
@@ -113,17 +113,9 @@ async function bootstrap() {
   });
   app.use(cookieParser(cookieSecretList));
 
-  // Security headers (CSP relaxed because Swagger UI ships inline scripts/styles)
-  app.use(
-    helmet({
-      contentSecurityPolicy: false,
-      crossOriginEmbedderPolicy: false,
-      crossOriginResourcePolicy: { policy: 'cross-origin' },
-      strictTransportSecurity: isProduction
-        ? { maxAge: 31536000, includeSubDomains: true, preload: false }
-        : false,
-    }),
-  );
+  // Security headers on every route; the OAuth popup routes get a relaxed
+  // opener policy (see security-headers.ts).
+  app.use(securityHeaders(isProduction));
 
   // Add WWW-Authenticate header to MCP 401 responses for OAuth discovery,
   // and answer an unverified cloud user's MCP client with what to do.
