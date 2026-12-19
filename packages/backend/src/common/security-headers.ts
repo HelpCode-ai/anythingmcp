@@ -1,5 +1,4 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import helmet from 'helmet';
 
 /**
  * Routes of the MCP OAuth sign-in that an AI client may open in a popup.
@@ -25,18 +24,11 @@ export function isOAuthPopupPath(path: string | undefined): boolean {
 }
 
 /**
- * helmet on every route; only the opener policy changes on the OAuth popup
- * routes, so they keep HSTS, X-Frame-Options, nosniff and the rest.
- * CSP stays off because Swagger UI ships inline scripts and styles.
+ * Runs the helmet middleware on every request, then relaxes only the opener
+ * policy on the OAuth popup routes. Those routes keep HSTS, X-Frame-Options,
+ * nosniff and every other header helmet sets.
  */
-export function securityHeaders(isProduction: boolean): RequestHandler {
-  const helmetMiddleware = helmet({
-    contentSecurityPolicy: false,
-    crossOriginEmbedderPolicy: false,
-    crossOriginResourcePolicy: { policy: 'cross-origin' },
-    strictTransportSecurity: isProduction ? { maxAge: 31536000, includeSubDomains: true, preload: false } : false,
-  });
-
+export function withOAuthPopupOpenerPolicy(helmetMiddleware: RequestHandler): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     helmetMiddleware(req, res, (err?: unknown) => {
       if (!err && isOAuthPopupPath(req.path)) {

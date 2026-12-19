@@ -1,22 +1,26 @@
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
+import { join } from 'node:path';
 import express from 'express';
-import { isOAuthPopupPath, securityHeaders } from './security-headers';
+import helmet from 'helmet';
+import { isOAuthPopupPath, withOAuthPopupOpenerPolicy } from './security-headers';
 
 /**
  * Regression for #1885: popup OAuth flows (Microsoft 365 Copilot) need
  * Cross-Origin-Opener-Policy: unsafe-none on the redirect chain, while every
  * other helmet header stays on those routes and the rest of the app keeps
- * same-origin. Runs real requests through an Express app.
+ * same-origin. Runs real requests through an Express app; main.ts passes its
+ * own helmet configuration to the same wrapper.
  */
-describe('securityHeaders', () => {
+describe('withOAuthPopupOpenerPolicy', () => {
   let server: Server;
   let baseUrl: string;
 
-  const start = (isProduction: boolean) =>
+  const start = () =>
     new Promise<void>((resolve) => {
       const app = express();
-      app.use(securityHeaders(isProduction));
+      app.use(withOAuthPopupOpenerPolicy(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })));
       app.all('/{*path}', (_req, res) => {
         res.status(200).send('ok');
       });
@@ -53,7 +57,7 @@ describe('securityHeaders', () => {
     ['POST', '/auth/login'],
     ['GET', '/auth/connect/abc'],
   ])('sends COOP unsafe-none and keeps the other headers on %s %s', async (method, path) => {
-    await start(true);
+    await start();
     const headers = await headersOf(path, method);
     expect(headers.get('cross-origin-opener-policy')).toBe('unsafe-none');
     expectHelmetBasics(headers);
@@ -63,18 +67,20 @@ describe('securityHeaders', () => {
   it.each(['/api/connectors', '/mcp', '/token', '/authorized', '/auth', '/authx/login', '/api/auth/login'])(
     'keeps COOP same-origin on %s',
     async (path) => {
-      await start(true);
+      await start();
       const headers = await headersOf(path);
       expect(headers.get('cross-origin-opener-policy')).toBe('same-origin');
       expectHelmetBasics(headers);
     },
   );
+});
 
-  it('sends no HSTS outside production', async () => {
-    await start(false);
-    const headers = await headersOf('/auth/login');
-    expect(headers.get('strict-transport-security')).toBeNull();
-    expect(headers.get('cross-origin-opener-policy')).toBe('unsafe-none');
+describe('main.ts wires the opener policy around helmet', () => {
+  const source = readFileSync(join(__dirname, '..', 'main.ts'), 'utf8');
+
+  it('mounts helmet through withOAuthPopupOpenerPolicy', () => {
+    expect(source).toMatch(/app\.use\(\s*withOAuthPopupOpenerPolicy\(\s*helmet\(/);
+    expect(source.match(/helmet\(/g)).toHaveLength(1);
   });
 });
 
