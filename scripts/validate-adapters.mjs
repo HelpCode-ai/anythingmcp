@@ -615,6 +615,9 @@ function collectTodoMarkers(value, path, warnings) {
 }
 
 const GRAPHQL_OPERATION_METHODS = new Set(['query', 'mutation', 'subscription']);
+// Whitespace, commas and `#` comments, which GraphQL ignores between tokens.
+const GRAPHQL_IGNORED = String.raw`(?:[\s,]|#[^\n\r]*[\n\r])*`;
+const GRAPHQL_OPERATION_HEAD = new RegExp(String.raw`^${GRAPHQL_IGNORED}(?:query|mutation|subscription)\b${GRAPHQL_IGNORED}[A-Za-z_]?\w*${GRAPHQL_IGNORED}\(`);
 
 /**
  * The variable definitions of a GraphQL operation, e.g. for
@@ -625,7 +628,7 @@ const GRAPHQL_OPERATION_METHODS = new Set(['query', 'mutation', 'subscription'])
  * default value cannot contain a `$`, so splitting on `$` is exact enough.
  */
 export function graphqlVariableDefinitions(document) {
-  const head = /^\s*(?:query|mutation|subscription)\b\s*[A-Za-z_]?\w*\s*\(/.exec(document);
+  const head = GRAPHQL_OPERATION_HEAD.exec(document);
   if (!head) return [];
   let depth = 1;
   let end = head[0].length;
