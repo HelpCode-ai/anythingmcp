@@ -110,8 +110,8 @@ export default function SettingsAdminPage() {
   useEffect(() => {
     if (!token || !showSsrf) return;
     adminSettings.getSsrfAllowedHosts(token).then((data) => {
-      setSsrfEnvHosts(data.envHosts);
-      setSsrfDraft(data.hosts.join('\n'));
+      setSsrfEnvHosts(data.envHosts ?? []);
+      setSsrfDraft((data.hosts ?? []).join('\n'));
     }).catch(() => {});
   }, [token, showSsrf]);
 
