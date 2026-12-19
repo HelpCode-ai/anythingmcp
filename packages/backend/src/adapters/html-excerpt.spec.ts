@@ -39,6 +39,9 @@ describe('html-excerpt', () => {
     const page = `<html><body>${'<div><span>x</span></div>'.repeat(50_000)}</body></html>`;
     const started = Date.now();
     expect(htmlText(page).length).toBeGreaterThan(0);
-    expect(Date.now() - started).toBeLessThan(2000);
+    // A scan that backtracks over this 1.2 MB page would take minutes. The
+    // linear scan takes well under a second, but a busy CI runner has needed
+    // over 3 s, so the bound only has to tell the two apart.
+    expect(Date.now() - started).toBeLessThan(15_000);
   });
 });

@@ -1,6 +1,6 @@
 # AnythingMCP
 
-> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 994 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
+> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 1008 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
 
 ---
 
@@ -94,7 +94,7 @@ Tools register at runtime, without a restart. Per-connector `{{VAR}}` values are
 
 ## Connector catalog
 
-994 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
+1008 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
 
 | Category | Examples |
 |---|---|
@@ -1421,7 +1421,7 @@ An **Email** connector gives Claude, ChatGPT and Copilot a mailbox through MCP: 
 - **From the catalog**: install **Email (IMAP/SMTP)** (`imap-smtp`). The form asks for the servers, ports and login; its setup guide has a table of common providers. Settings live in the connector's variables (`EMAIL_IMAP_HOST`, `EMAIL_IMAP_PORT`, `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, and the optional `EMAIL_IMAP_SECURITY`, `EMAIL_SMTP_SECURITY`, `EMAIL_SMTP_USERNAME`, `EMAIL_SMTP_PASSWORD`, `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME`, `EMAIL_SENT_FOLDER`).
 - **By hand**: *New connector*, type **Email (IMAP/SMTP)**. Pick a provider to fill in the servers, or type them; then the username (usually the full address) and the password.
 
-**Not for Microsoft 365 or Outlook.com**: Microsoft no longer accepts passwords for IMAP and SMTP. Use the Microsoft Outlook connector, which signs in with OAuth. **Gmail, Yahoo, iCloud and Fastmail** need an app password (see the adapter's setup guide for where to create one).
+**Not for Microsoft 365 or Outlook.com**: Microsoft no longer accepts passwords for IMAP and SMTP. Use the Microsoft Outlook connector, which signs in with OAuth. **Gmail, Yahoo, iCloud and Fastmail** need an app password (see the adapter's setup guide for where to create one). Yahoo and AOL never accept the normal account password, and Yahoo does not offer app passwords on every account: when its Account Security page has no option to create one, that Yahoo mailbox cannot be connected with a password.
 
 ## Built-in tools
 
@@ -7094,7 +7094,7 @@ Copy it from the server's page (**MCP Servers → your server → MCP endpoint**
 
 There is also a shared endpoint, `https://<your-host>/mcp`. When a client connects to it, the sign-in asks which of your servers (or which workspace) the connection may reach; with a single server, it is picked for you. The Claude Directory listing below uses this shared endpoint.
 
-On AnythingMCP Cloud the shared endpoint follows the Claude Directory policy, so it does not serve everything a workspace has: tools that generate images, video or audio with an AI model (text to speech included), cryptocurrency connectors, and the write tools of payment and banking connectors are left out. This also holds for a connector you built yourself for an image, video or audio generation service. All of them stay available on the server's own URL above. A self-hosted instance serves the same tools on both URLs by default.
+On AnythingMCP Cloud the shared endpoint follows the Claude Directory policy, so it does not serve everything a workspace has: tools that generate images, video or audio with an AI model (text to speech included), cryptocurrency, trading and betting odds connectors, connectors that rely on an unofficial API, a few others kept out of the directory (such as Playtomic), and the write tools of payment and banking connectors are left out. These connectors are still in the catalog: add them to a server and use its own URL. This also holds for a connector you built yourself for an image, video or audio generation service. All of them stay available on the server's own URL above. A self-hosted instance serves the same tools on both URLs by default.
 
 ---
 

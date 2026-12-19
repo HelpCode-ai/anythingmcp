@@ -95,14 +95,14 @@ if (args.includes('--check')) {
   // from this guard rather than fail it. The English files predate the count
   // and are left without one.
   const checks = [
-    ['README.md', /\b(\d{2,3})\s+(?:pre-built |ready-to-use |ready )?(?:adapters|connectors)\b/g],
-    ['glama.json', /\b(\d{2,3})\+?\s+pre-built adapters\b/g],
-    ['CITATION.cff', /\b(\d{2,3})\s+pre-built adapters\b/g],
-    ['server.json', /\b(\d{2,3})\s+(?:pre-built )?(?:adapters|connectors)\b/g],
-    ['package.json', /\b(\d{2,3})\s+pre-built adapters\b/g],
-    ['README.de.md', /\b(\d{2,3})\s+(?:Connectors|fertige Adapter|JSON-Definitionen|Adapter)\b/g, 3],
-    ['README.zh-CN.md', /(\d{2,3})\s*个\s*(?:连接器|现成连接器|现成适配器|适配器|JSON 定义)/g, 3],
-    ['README.ja.md', /(\d{2,3})\s*(?:のコネクター|種類の既製アダプター|個の JSON 定義|個のアダプター)/g, 3],
+    ['README.md', /\b(\d{2,4})\s+(?:pre-built |ready-to-use |ready )?(?:adapters|connectors)\b/g],
+    ['glama.json', /\b(\d{2,4})\+?\s+pre-built adapters\b/g],
+    ['CITATION.cff', /\b(\d{2,4})\s+pre-built adapters\b/g],
+    ['server.json', /\b(\d{2,4})\s+(?:pre-built )?(?:adapters|connectors)\b/g],
+    ['package.json', /\b(\d{2,4})\s+pre-built adapters\b/g],
+    ['README.de.md', /\b(\d{2,4})\s+(?:Connectors|fertige Adapter|JSON-Definitionen|Adapter)\b/g, 3],
+    ['README.zh-CN.md', /(?<!\d)(\d{2,4})\s*个\s*(?:连接器|现成连接器|现成适配器|适配器|JSON 定义)/g, 3],
+    ['README.ja.md', /(?<!\d)(\d{2,4})\s*(?:のコネクター|種類の既製アダプター|個の JSON 定義|個のアダプター)/g, 3],
   ];
   // Same idea for the "no API key needed" number, which the README, the demo
   // tools and the website all quote as a selling point.

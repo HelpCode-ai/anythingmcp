@@ -1,0 +1,905 @@
+{
+  "slug": "vtiger",
+  "name": "vtiger CRM",
+  "aliases": [
+    "Vtiger Cloud"
+  ],
+  "description": "vtiger CRM for AI agents: VTQL queries, contacts, organizations, leads, deals, tickets and any custom module, related records, tags, comments and lead conversion through the vtiger Cloud REST API. 26 tools, user name + access key.",
+  "instructions": "## vtiger CRM\nThis connector works with **vtiger CRM** (vtiger Cloud) through its REST API at `https://<instance>.odX.vtiger.com/restapi/v1/vtiger/default`: modules and their fields, VTQL queries, records of every module (contacts, organizations, leads, deals, tickets, quotes, invoices, custom modules), related records, tags, comments and lead conversion. It acts as the vtiger user whose access key it holds, with that user's role and sharing rules.\n\n**Setup (2 minutes)**\n1. Sign in to vtiger, open the user menu (your avatar, top right) → **My Preferences**.\n2. Copy **User Name** (usually your login email) into `VTIGER_USERNAME` and **Access Key** into `VTIGER_ACCESS_KEY`. The access key is not your password; it is shown on that page.\n3. Put your instance address into `VTIGER_URL`, exactly as the browser shows it up to the host, e.g. `https://acme.od2.vtiger.com` (od1, od2 or od3 depending on your instance), without `/restapi` and without a trailing slash. Install.\nFor automations, a dedicated vtiger user with a role limited to the modules the AI should see is the safest choice.\n\n**Where to start**: `vtiger_get_me` (also gives your user id for `assigned_user_id`), `vtiger_list_modules`, then `vtiger_describe_module` for the module you need. Read with `vtiger_list_records`, `vtiger_search_records`, `vtiger_query` and `vtiger_retrieve_record`; find a caller with `vtiger_lookup`.\n\n**Module names** are the API names, not the menu labels: Organizations are `Accounts`, Deals are `Potentials`, Tickets are `HelpDesk`, activities are `Calendar` (tasks) and `Events`. Custom modules appear in `vtiger_list_modules`.\n\n**Record ids** look like `4x2063`: the module's id prefix (from `vtiger_describe_module`, e.g. 4 = Contacts, 2 = Leads, 3 = Accounts, 5 = Potentials, 19 = Users, 20 = Groups) then x and the record number. Reference fields (`account_id`, `contact_id`, `assigned_user_id`) hold such ids; retrieve them to show names.\n\n**VTQL (`vtiger_query`)**\n- `SELECT * | field, field | count(*) FROM Module WHERE ... ORDER BY field ASC|DESC LIMIT offset, count;` and the statement must end with `;`.\n- Use field names from `vtiger_describe_module`, not labels. Operators `=`, `!=`, `<`, `>`, `<=`, `>=`, `IN ('a','b')`, `LIKE '%text%'`; quote text and dates in single quotes; dates are `YYYY-MM-DD`.\n- At most 100 rows per call, whatever the LIMIT: page with `LIMIT 100, 100`, `LIMIT 200, 100` and so on. No joins: query each module and match ids yourself. Related records go through `vtiger_retrieve_related` or `vtiger_query_related` with a label from `vtiger_list_related_modules`.\n- Picklist values must be written exactly as `vtiger_describe_module` lists them (`Closed Won`, not `won`).\n\n**Writing**\n- `vtiger_create_record` needs every mandatory field and usually `assigned_user_id`. `vtiger_revise_record` changes only the fields sent and is the normal update; `vtiger_update_record` replaces the record (mandatory fields required, empty fields cleared) and is switched off at install, like `vtiger_delete_record` and `vtiger_delete_related`.\n- `vtiger_add_related` links two existing records, `vtiger_add_comment` adds a comment, `vtiger_add_tags` and `vtiger_get_tags` handle tags, `vtiger_convert_lead` turns a lead into a contact, organization and deal, `vtiger_reopen_record` reopens a closed ticket.\n- Workflows in vtiger run on API changes as if the user made them (e-mails, field updates).\n\n**Other reads**: `vtiger_sync_changes` lists ids changed since a Unix timestamp, `vtiger_get_account_hierarchy` shows parent and child organizations, `vtiger_get_picklist_dependency` the allowed stage per pipeline, `vtiger_retrieve_file` a contact or product image as base64.\n\n**Limits and errors**: vtiger allows a daily number of API calls per user that depends on the edition; when it is used up the calls fail until the next day. Errors come as `success: false` with `error.code` and `error.message`: `ACCESS_DENIED` with \"Invalid authentication information\" means a wrong user name or access key (or the access key was reset); `ACCESS_DENIED` on a record means the user's role may not see or change it; an unknown field or module answers with a message naming it.\n\n**Self-hosted vtiger**: the open-source vtiger (7.x, 8.x) has only the older `webservice.php` API with session login, not this REST API; this connector is for vtiger Cloud.",
+  "region": "intl",
+  "category": "crm",
+  "icon": "vtiger",
+  "docsUrl": "https://help.vtiger.com/article/147111249-Rest-API-Manual",
+  "requiredEnvVars": [
+    "VTIGER_URL",
+    "VTIGER_USERNAME",
+    "VTIGER_ACCESS_KEY"
+  ],
+  "envVarMeta": {
+    "VTIGER_URL": {
+      "label": "vtiger address",
+      "kind": "address",
+      "help": "Your vtiger Cloud address as the browser shows it, up to the host: https://acme.od2.vtiger.com (od1, od2 or od3). Without /restapi and without a trailing slash.",
+      "example": "https://acme.od2.vtiger.com",
+      "pattern": "^https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
+      "patternMessage": "Only the address up to the host, e.g. https://acme.od2.vtiger.com, without a path or trailing slash.",
+      "link": "https://help.vtiger.com/article/147111249-Rest-API-Manual"
+    },
+    "VTIGER_USERNAME": {
+      "label": "User name",
+      "kind": "credential",
+      "help": "vtiger → user menu → My Preferences → User Name (usually your login email).",
+      "example": "anna@example.org",
+      "pattern": "^\\S+$",
+      "patternMessage": "The user name has no spaces.",
+      "link": "https://help.vtiger.com/article/147111249-Rest-API-Manual"
+    },
+    "VTIGER_ACCESS_KEY": {
+      "label": "Access key",
+      "kind": "credential",
+      "secret": true,
+      "help": "vtiger → user menu → My Preferences → Access Key. It is not your login password.",
+      "pattern": "^[A-Za-z0-9]{8,64}$",
+      "patternMessage": "Paste the access key from My Preferences: letters and digits, no spaces.",
+      "link": "https://help.vtiger.com/article/147111249-Rest-API-Manual"
+    }
+  },
+  "prerequisites": "A vtiger Cloud account (any edition with API access) and its user name and access key from My Preferences. About 2 minutes.",
+  "probe": {
+    "tool": "vtiger_get_me",
+    "params": {}
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "vtiger refused the user name or access key. Copy both again from My Preferences; the access key is not the login password, and resetting it invalidates the old one.",
+      "field": "VTIGER_ACCESS_KEY"
+    },
+    "403": "vtiger refused the call: this user's role may not use this module or record, or the edition's daily API limit is used up.",
+    "404": {
+      "hint": "Nothing answered at this address. Check VTIGER_URL: only https://your-instance.odX.vtiger.com, without /restapi.",
+      "field": "VTIGER_URL"
+    },
+    "rate_limited": "vtiger is limiting API calls for this user. Wait and try again later; the daily limit depends on the edition."
+  },
+  "connector": {
+    "name": "vtiger CRM REST API",
+    "type": "REST",
+    "baseUrl": "{{VTIGER_URL}}/restapi/v1/vtiger/default",
+    "authType": "BASIC_AUTH",
+    "authConfig": {
+      "username": "{{VTIGER_USERNAME}}",
+      "password": "{{VTIGER_ACCESS_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "healthcheckPath": "/me",
+    "config": {
+      "errorWhen": [
+        {
+          "path": "success",
+          "equals": false,
+          "messagePath": "error.message",
+          "messageMatches": "Invalid authentication information|authentication",
+          "status": 401
+        },
+        {
+          "path": "success",
+          "equals": false,
+          "messagePath": "error.message",
+          "status": 400
+        }
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "vtiger_get_me",
+      "description": "Who the connector is signed in as: id (user record id such as 19x1, use it as assigned_user_id), user_name, first_name, last_name, email1. Call it first to confirm the credentials work.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/me"
+      }
+    },
+    {
+      "name": "vtiger_list_modules",
+      "description": "List the modules this user can access: types (API names such as Contacts, Leads, Potentials) and information per module with label, singular label and isEntity (false for helper modules such as Users, Groups, Currency).",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/listtypes",
+        "queryParams": {
+          "fieldTypeList": "null"
+        }
+      }
+    },
+    {
+      "name": "vtiger_describe_module",
+      "description": "Describe a module: label, createable / updateable / deleteable / retrieveable, idPrefix (the number before the x in record ids) and every field with name, label, mandatory, editable, type (string, picklist with picklistValues, reference with refersTo, date, currency...) and default. Read it before querying, creating or updating records of a module.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "Module API name as vtiger_list_modules returns it, e.g. Contacts, Leads, Accounts (organizations), Potentials (deals), HelpDesk (tickets), Cases, Calendar, Events, Products, Quotes, Invoice.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          }
+        },
+        "required": [
+          "module"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/describe",
+        "queryParams": {
+          "elementType": "$module"
+        }
+      }
+    },
+    {
+      "name": "vtiger_query",
+      "description": "Run a VTQL query and return the matching records with all requested fields (id as 4x2063, reference fields as ids). At most 100 rows per call: page with LIMIT offset, count (`LIMIT 100, 100` for the second page). `SELECT count(*) FROM Leads;` returns the number of rows.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "A VTQL statement ending with a semicolon: `SELECT * | field, field | count(*) FROM Module [WHERE conditions] [ORDER BY field [ASC|DESC]] [LIMIT offset, count];`. Field names come from vtiger_describe_module (name, not label). Operators: `=`, `!=`, `<`, `>`, `<=`, `>=`, `IN ('a','b')`, `LIKE '%text%'`; combine with AND / OR. No joins across modules. Example: `SELECT firstname, lastname, email FROM Contacts WHERE mailingcity = 'Berlin' ORDER BY modifiedtime DESC LIMIT 0, 50;`",
+            "pattern": "^\\s*[Ss][Ee][Ll][Ee][Cc][Tt]\\s[\\s\\S]*;\\s*$"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/query",
+        "queryParams": {
+          "query": "$query"
+        }
+      }
+    },
+    {
+      "name": "vtiger_list_records",
+      "description": "List the records of one module, newest change first by default: every field of each record, at most 100 per call. A shortcut for vtiger_query without writing VTQL; page with offset.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "Module API name as vtiger_list_modules returns it, e.g. Contacts, Leads, Accounts (organizations), Potentials (deals), HelpDesk (tickets), Cases, Calendar, Events, Products, Quotes, Invoice.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "order_by": {
+            "type": "string",
+            "default": "modifiedtime DESC",
+            "description": "Field and direction, e.g. `modifiedtime DESC` (default), `createdtime DESC`, `lastname ASC`.",
+            "pattern": "^[A-Za-z0-9_]+( (ASC|DESC|asc|desc))?$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50,
+            "description": "Rows to return, at most 100 (default 50)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Rows to skip, for paging (default 0)."
+          }
+        },
+        "required": [
+          "module"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/query",
+        "queryParams": {
+          "query": "SELECT * FROM ${module} ORDER BY ${order_by} LIMIT ${offset}, ${limit};"
+        }
+      }
+    },
+    {
+      "name": "vtiger_search_records",
+      "description": "Find records of one module whose field contains a text, e.g. Contacts by lastname or Accounts by accountname: every field of each match, at most 100 per call. For exact phone or email matches across modules use vtiger_lookup.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "Module API name as vtiger_list_modules returns it, e.g. Contacts, Leads, Accounts (organizations), Potentials (deals), HelpDesk (tickets), Cases, Calendar, Events, Products, Quotes, Invoice.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "field": {
+            "type": "string",
+            "description": "Field name from vtiger_describe_module, e.g. lastname, email, accountname, potentialname, lead_no.",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "text": {
+            "type": "string",
+            "description": "Text the field must contain (case-insensitive). No quotes, backslashes or semicolons.",
+            "pattern": "^[^'\"\\\\;]+$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25,
+            "description": "Rows to return, at most 100 (default 25)."
+          }
+        },
+        "required": [
+          "module",
+          "field",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/query",
+        "queryParams": {
+          "query": "SELECT * FROM ${module} WHERE ${field} LIKE '%${text}%' LIMIT ${limit};"
+        }
+      }
+    },
+    {
+      "name": "vtiger_retrieve_record",
+      "description": "Get one record by id with all its fields and label. Reference fields (account_id, contact_id, assigned_user_id...) hold ids of other records: retrieve those to resolve names.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Record id as moduleIdxrecordId, e.g. 4x2063.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/retrieve",
+        "queryParams": {
+          "id": "$id"
+        }
+      }
+    },
+    {
+      "name": "vtiger_create_record",
+      "description": "Create a record in a module and return it with its new id. Send every mandatory field from vtiger_describe_module; most modules also need assigned_user_id (the id from vtiger_get_me, or a group id). Picklist values must match exactly; dates are YYYY-MM-DD; reference fields take record ids.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "Module API name as vtiger_list_modules returns it, e.g. Contacts, Leads, Accounts (organizations), Potentials (deals), HelpDesk (tickets), Cases, Calendar, Events, Products, Quotes, Invoice.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "element": {
+            "type": "object",
+            "description": "Field values by field name, e.g. `{\"lastname\":\"Muster\",\"firstname\":\"Anna\",\"email\":\"anna@example.org\",\"assigned_user_id\":\"19x1\"}`.",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "module",
+          "element"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/create",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "elementType": "$module",
+          "element": {
+            "__json": "$element"
+          }
+        }
+      }
+    },
+    {
+      "name": "vtiger_revise_record",
+      "description": "Change some fields of a record and return the updated record. Send the id and only the fields to change; the others stay as they are. The usual way to update.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "object",
+            "description": "The record id plus the fields to change, e.g. `{\"id\":\"5x812\",\"sales_stage\":\"Closed Won\"}`.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9]+x[0-9]+$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "element"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/revise",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "element": {
+            "__json": "$element"
+          }
+        }
+      }
+    },
+    {
+      "name": "vtiger_update_record",
+      "description": "Replace a record's fields: every mandatory field must be sent, and a field sent empty is cleared. Prefer vtiger_revise_record, which changes only the fields given. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "object",
+            "description": "The full record: id plus all mandatory fields and every field to keep, e.g. as returned by vtiger_retrieve_record with your changes applied.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9]+x[0-9]+$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "element"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/update",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "element": {
+            "__json": "$element"
+          }
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "vtiger_delete_record",
+      "description": "Delete a record (it goes to the vtiger recycle bin, where an admin can restore it). Returns status successful. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Record id to delete, e.g. 2x455.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/delete",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "id": "$id"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "vtiger_list_related_modules",
+      "description": "List the relationships of a module: the related modules with name, label, relation_id and actions (ADD, SELECT). The label is what vtiger_retrieve_related, vtiger_query_related and vtiger_add_related expect.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "Module API name as vtiger_list_modules returns it, e.g. Contacts, Leads, Accounts (organizations), Potentials (deals), HelpDesk (tickets), Cases, Calendar, Events, Products, Quotes, Invoice.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          }
+        },
+        "required": [
+          "module"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/relatedtypes",
+        "queryParams": {
+          "elementType": "$module"
+        }
+      }
+    },
+    {
+      "name": "vtiger_retrieve_related",
+      "description": "Get the records related to one record through a relationship, e.g. the Contacts of an Account or the Deals of a Contact. Returns the related records with their fields.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Source record id, e.g. 3x120 for an account.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          },
+          "related_label": {
+            "type": "string",
+            "description": "Relationship label from vtiger_list_related_modules, e.g. Contacts, Potentials, Documents, Activities."
+          },
+          "related_type": {
+            "type": "string",
+            "description": "Module API name of the related records, e.g. Contacts, Potentials.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          }
+        },
+        "required": [
+          "id",
+          "related_label",
+          "related_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/retrieve_related",
+        "queryParams": {
+          "id": "$id",
+          "relatedLabel": "$related_label",
+          "relatedType": "$related_type"
+        }
+      }
+    },
+    {
+      "name": "vtiger_query_related",
+      "description": "Run a VTQL query over the records related to one record, e.g. only the open deals of an account. Returns the matching related records.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "VTQL over the related module ending with a semicolon, e.g. `SELECT * FROM Potentials WHERE sales_stage != 'Closed Lost';`."
+          },
+          "id": {
+            "type": "string",
+            "description": "Source record id, e.g. 3x120.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          },
+          "related_label": {
+            "type": "string",
+            "description": "Relationship label from vtiger_list_related_modules, e.g. Potentials."
+          }
+        },
+        "required": [
+          "query",
+          "id",
+          "related_label"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/query_related",
+        "queryParams": {
+          "query": "$query",
+          "id": "$id",
+          "relatedLabel": "$related_label"
+        }
+      }
+    },
+    {
+      "name": "vtiger_add_related",
+      "description": "Link two existing records through a relationship, e.g. a Contact to a Deal or a Document to an Account. Returns message successful.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source_record_id": {
+            "type": "string",
+            "description": "The record to link from, e.g. 5x812.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          },
+          "related_record_id": {
+            "type": "string",
+            "description": "The record to link, e.g. 4x2063.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          },
+          "relation_label": {
+            "type": "string",
+            "description": "Relationship label from vtiger_list_related_modules on the source module, e.g. Contacts."
+          }
+        },
+        "required": [
+          "source_record_id",
+          "related_record_id",
+          "relation_label"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/add_related",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "sourceRecordId": "$source_record_id",
+          "relatedRecordId": "$related_record_id",
+          "relationIdLabel": "$relation_label"
+        }
+      }
+    },
+    {
+      "name": "vtiger_delete_related",
+      "description": "Remove the link between two records; both records stay. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source_record_id": {
+            "type": "string",
+            "description": "The record the link starts from.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          },
+          "related_record_id": {
+            "type": "string",
+            "description": "The linked record.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          }
+        },
+        "required": [
+          "source_record_id",
+          "related_record_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/delete_related",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "sourceRecordId": "$source_record_id",
+          "relatedRecordId": "$related_record_id"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "vtiger_sync_changes",
+      "description": "Ids of the records of a module created, changed or deleted since a point in time: updated and deleted id lists (at most 200 each), more (true when there are more) and lastModifiedTime (pass it as modified_time to continue).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "Module API name as vtiger_list_modules returns it, e.g. Contacts, Leads, Accounts (organizations), Potentials (deals), HelpDesk (tickets), Cases, Calendar, Events, Products, Quotes, Invoice.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "modified_time": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Unix timestamp in seconds; changes after it are returned, e.g. 1764547200 for 2025-12-01 00:00 UTC."
+          },
+          "sync_type": {
+            "type": "string",
+            "enum": [
+              "application",
+              "user",
+              "userandgroup"
+            ],
+            "default": "application",
+            "description": "application (default): all records the user may see; user: only records assigned to the user; userandgroup: assigned to the user or the user's groups."
+          }
+        },
+        "required": [
+          "module",
+          "modified_time"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sync",
+        "queryParams": {
+          "elementType": "$module",
+          "modifiedTime": "$modified_time",
+          "syncType": "$sync_type"
+        }
+      }
+    },
+    {
+      "name": "vtiger_lookup",
+      "description": "Find records by an exact phone number or email address across modules, e.g. which contact or lead a caller is. Returns the matching records with their fields.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "email"
+            ],
+            "description": "What value is: phone or email."
+          },
+          "value": {
+            "type": "string",
+            "description": "The exact phone number or email address to look for."
+          },
+          "search_in": {
+            "type": "string",
+            "description": "JSON text naming the modules and optionally the fields to search, e.g. `{\"Contacts\":[\"mobile\",\"phone\"],\"Leads\":[\"phone\"]}` or `{\"Contacts\":[\"email\"]}`. Leave out to let vtiger choose."
+          }
+        },
+        "required": [
+          "type",
+          "value"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/lookup",
+        "queryParams": {
+          "type": "$type",
+          "value": "$value",
+          "searchIn": "$search_in"
+        }
+      }
+    },
+    {
+      "name": "vtiger_convert_lead",
+      "description": "Convert a lead into a contact, an organization (Accounts) and optionally a deal (Potentials). Returns the ids of the created Accounts, Contacts and Potentials records. The lead is marked converted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "element": {
+            "type": "object",
+            "description": "Conversion settings, e.g. `{\"leadId\":\"2x455\",\"entities\":{\"Contacts\":{\"create\":true,\"name\":\"Contacts\"},\"Accounts\":{\"create\":true,\"name\":\"Accounts\"},\"Potentials\":{\"create\":true,\"name\":\"Potentials\",\"closingdate\":\"2027-03-31\"}}}`. Leave an entity out to skip it; a lead cannot be linked to an existing deal.",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "element"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/convertlead",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "element": {
+            "__json": "$element"
+          }
+        }
+      }
+    },
+    {
+      "name": "vtiger_add_comment",
+      "description": "Add a comment to a record (a ModComments record shown in its comments widget) and return it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record_id": {
+            "type": "string",
+            "description": "The record to comment on, e.g. 9x311 for a ticket.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          },
+          "text": {
+            "type": "string",
+            "description": "Comment text."
+          },
+          "assigned_user_id": {
+            "type": "string",
+            "description": "Owner of the comment: the id from vtiger_get_me, e.g. 19x1.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          }
+        },
+        "required": [
+          "record_id",
+          "text",
+          "assigned_user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/create",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "elementType": "ModComments",
+          "element": {
+            "__json": {
+              "commentcontent": "$text",
+              "related_to": "$record_id",
+              "assigned_user_id": "$assigned_user_id"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "vtiger_get_tags",
+      "description": "Get the tags on a record: tags, the list of tag names set on it by any user.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Record id, e.g. 4x2063.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tags_retrieve",
+        "queryParams": {
+          "id": "$id"
+        }
+      }
+    },
+    {
+      "name": "vtiger_add_tags",
+      "description": "Add one or more tags to a record. Returns message tags added.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Record id, e.g. 4x2063.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "Tag names, e.g. [\"VIP\", \"Newsletter\"]."
+          }
+        },
+        "required": [
+          "id",
+          "tags"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/tags_add",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "id": "$id",
+          "tags": {
+            "__json": "$tags"
+          }
+        }
+      }
+    },
+    {
+      "name": "vtiger_get_account_hierarchy",
+      "description": "Get the parent and child organizations of an organization: id, name, label, level (depth) and current (true for the one asked about).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Accounts record id, e.g. 3x120.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/get_account_hierarchy",
+        "queryParams": {
+          "id": "$id"
+        }
+      }
+    },
+    {
+      "name": "vtiger_get_picklist_dependency",
+      "description": "Get which values of one picklist are allowed for each value of another, e.g. the sales stages of each pipeline in Potentials: valuemapping with sourcevalue and targetvalues.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "Module API name as vtiger_list_modules returns it, e.g. Contacts, Leads, Accounts (organizations), Potentials (deals), HelpDesk (tickets), Cases, Calendar, Events, Products, Quotes, Invoice.",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "source_field": {
+            "type": "string",
+            "description": "The controlling picklist field, e.g. pipeline.",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "target_field": {
+            "type": "string",
+            "description": "The dependent picklist field, e.g. sales_stage.",
+            "pattern": "^[A-Za-z0-9_]+$"
+          }
+        },
+        "required": [
+          "module",
+          "source_field",
+          "target_field"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/picklist_dependency",
+        "queryParams": {
+          "module": "$module",
+          "sourcefield": "$source_field",
+          "targetfield": "$target_field"
+        }
+      }
+    },
+    {
+      "name": "vtiger_retrieve_file",
+      "description": "Get an image linked to a record (a contact photo, a product image) as base64: fileid, filename, filetype, filesize and filecontents. The id comes from the record's imageattachmentids field.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Resource id from the record's imageattachmentids field, e.g. 4x2063_105.",
+            "pattern": "^[0-9]+x[0-9]+(_[0-9]+)?$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/files_retrieve",
+        "queryParams": {
+          "id": "$id"
+        }
+      }
+    },
+    {
+      "name": "vtiger_reopen_record",
+      "description": "Reopen a closed record, such as a closed ticket or case, when the user is allowed to. Returns a confirmation message.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Record id, e.g. 9x311.",
+            "pattern": "^[0-9]+x[0-9]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/reopen",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "id": "$id"
+        }
+      }
+    }
+  ]
+}

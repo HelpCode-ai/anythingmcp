@@ -1,13 +1,13 @@
 {
   "slug": "phorest",
   "name": "Phorest",
-  "description": "Phorest salon and spa software: branches, staff and timetables, services and categories, clients with service and product history, appointments, free appointment slots, products and stock, gift vouchers and reviews. Phorest Third Party API with Basic auth; bookings and client creation are included but installed switched off.",
+  "description": "Phorest salon and spa software: branches, staff, timetables and breaks, services, packages and special offers, clients with service and product history, client courses, appointments, free appointment slots, products, stock movements and CSV exports of sales, gift vouchers and their transactions, tills, leads and reviews. Phorest Third Party API with Basic auth; bookings and client creation are included but installed switched off.",
   "region": "intl",
   "category": "scheduling",
   "icon": "phorest",
   "docsUrl": "https://developer.phorest.com/",
   "prerequisites": "API credentials from Phorest: request API access through Phorest support from an e-mail address registered on your business, with your Phorest account number. You receive a username (with a global/ prefix), a password and your business id.",
-  "instructions": "## Phorest\nPhorest is salon and spa software (appointments, clients, staff, retail, vouchers). This connector uses the Phorest Third Party API. Every call is scoped to one business (`PHOREST_BUSINESS_ID`), and most to a branch (`branch_id`).\n\n## Setup\n1. API access is granted by Phorest: request it through Phorest support (https://support.phorest.com, \"API access\" ticket) from an e-mail address registered on your business, with your Phorest account number.\n2. Phorest sends a username and password. The username has a `global/` prefix, for example `global/name@example.com`; keep the prefix. Put them into `PHOREST_USERNAME` and `PHOREST_PASSWORD` (HTTP Basic auth).\n3. `PHOREST_BUSINESS_ID` is the business id that comes with the credentials (ask api-requests@phorest.com if it is missing).\n4. `PHOREST_API_URL`: `https://api-gateway-eu.phorest.com` for Europe, `https://api-gateway-us.phorest.com` for the United States, Canada and Australia. A US account on the EU host answers 401.\n\n## Start here\n- `phorest_list_branches` returns the `branchId` of each salon; pass it as `branch_id`.\n- Diary: `phorest_list_appointments` with `from_date`/`to_date` (yyyy-MM-dd, at most one month apart).\n- Client lookup: `phorest_list_clients` by `email`, `phone` or name (`~Jo%` for a prefix), then `phorest_get_client` and the history tools.\n- Free slots: `phorest_check_availability` with `service_selections` (service ids from `phorest_list_services`).\n\n## Pagination\n`page` starts at 0, `size` up to 200 (1000 for staff timetables). Answers carry `page.totalElements` and `page.totalPages`.\n\n## Data and limits\nThe API is live: it reads and changes the real salon data. Phorest does not offer card payments or Phorest Pay through the API, and no webhooks; poll with `updated_from` / `updatedAfter` filters. Date ranges on appointments, breaks and timetables are limited to one month.\n\n## Writes\nCreating clients and bookings and cancelling appointments are included but installed switched off.",
+  "instructions": "## Phorest\nPhorest is salon and spa software (appointments, clients, staff, retail, vouchers). This connector uses the Phorest Third Party API. Every call is scoped to one business (`PHOREST_BUSINESS_ID`), and most to a branch (`branch_id`).\n\n## Setup\n1. API access is granted by Phorest: request it through Phorest support (https://support.phorest.com, \"API access\" ticket) from an e-mail address registered on your business, with your Phorest account number.\n2. Phorest sends a username and password. The username has a `global/` prefix, for example `global/name@example.com`; keep the prefix. Put them into `PHOREST_USERNAME` and `PHOREST_PASSWORD` (HTTP Basic auth).\n3. `PHOREST_BUSINESS_ID` is the business id that comes with the credentials (ask api-requests@phorest.com if it is missing).\n4. `PHOREST_API_URL`: `https://api-gateway-eu.phorest.com` for Europe, `https://api-gateway-us.phorest.com` for the United States, Canada and Australia. A US account on the EU host answers 401.\n\n## Start here\n- `phorest_list_branches` returns the `branchId` of each salon; pass it as `branch_id`.\n- Diary: `phorest_list_appointments` with `from_date`/`to_date` (yyyy-MM-dd, at most one month apart).\n- Client lookup: `phorest_list_clients` by `email`, `phone` or name (`~Jo%` for a prefix), then `phorest_get_client` and the history tools.\n- Free slots: `phorest_check_availability` with `service_selections` (service ids from `phorest_list_services`).\n\n## Pagination\n`page` starts at 0, `size` up to 200 (1000 for staff timetables). Answers carry `page.totalElements` and `page.totalPages`.\n\n## Data and limits\nThe API is live: it reads and changes the real salon data. Phorest does not offer card payments or Phorest Pay through the API, and no webhooks; poll with `updated_from` / `updatedAfter` filters. Date ranges on appointments, breaks and timetables are limited to one month.\n\n## Stock, sales and exports\n- Stock movements: `phorest_list_inventory_transactions` (filter by `updated_from`/`updated_to`); current stock levels come from `phorest_list_products`.\n- Sales data: the API has no list of sales. Start a CSV export with `phorest_create_csv_export_job` (`job_type` TRANSACTIONS_CSV for all sales transactions, or SUNDRIES_CSV, DATEV_CSV, CLIENT_CSV, CLIENT_COURSES_CSV, CLIENT_COURSE_TRANSACTIONS_CSV) for a `start_date`/`finish_date`, then poll `phorest_get_csv_export_job` until `jobStatus` is DONE and download `tempCsvExternalUrl` soon: the link is temporary. The export also appears in Phorest under Manager, Business, CSV Exports.\n- Cash: `phorest_list_tills`, then `phorest_list_till_sessions` and `phorest_get_till_balance`. Tax: `phorest_list_tax_rates`. Vouchers: `phorest_list_voucher_transactions` (at most 31 days per call).\n\n## More reads\n- Courses: `phorest_list_courses` is what the branch sells; `phorest_list_client_courses` and `phorest_get_client_course` are courses bought by clients, with the units left.\n- Diary and staff: `phorest_list_breaks`, `phorest_get_branch_timetable` (opening hours), `phorest_list_time_off_policies`, `phorest_list_machines`, `phorest_get_consultation_link`.\n- Catalogue and marketing: `phorest_list_service_packages`, `phorest_list_service_special_offers`, `phorest_list_client_categories`, `phorest_list_leads`, `phorest_get_lead_stats`.\n\n## Writes\nCreating clients and bookings and cancelling appointments are included but installed switched off.",
   "requiredEnvVars": [
     "PHOREST_API_URL",
     "PHOREST_BUSINESS_ID",
@@ -921,6 +921,831 @@
           "page": "$page",
           "size": "$size"
         }
+      }
+    },
+    {
+      "name": "phorest_list_inventory_transactions",
+      "description": "List stock movements (inventory transactions) of a branch: id, inventoryId, transactionDateTime, quantityChange, type, the purchaseItemId or stockTakeItemId that caused it, and the deleted and compensatingTransaction flags. Filter by type, flags and update time. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "type": {
+            "type": "string",
+            "description": "Only transactions of this type, written as Phorest returns it in the `type` field."
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "true for deleted transactions only, false to leave them out."
+          },
+          "compensating_transaction": {
+            "type": "boolean",
+            "description": "true for compensating (reversing) transactions only, false to leave them out."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Changed at or after this time, ISO 8601 date-time (e.g. 2026-12-01T00:00:00Z)."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Changed at or before this time, ISO 8601 date-time."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "branch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/inventorytransaction",
+        "queryParams": {
+          "type": "$type",
+          "deleted": "$deleted",
+          "compensatingTransaction": "$compensating_transaction",
+          "updated_from": "$updated_from",
+          "updated_to": "$updated_to",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_create_csv_export_job",
+      "description": "Start a CSV export of a branch for a date range: sales transactions (the data of the Sales Transactions report), sundries (petty cash), DATEV accounting data, clients, client courses or client course transactions. Returns the job with jobId and jobStatus SCHEDULED; poll phorest_get_csv_export_job for the file link. Nothing in the salon data is changed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "job_type": {
+            "type": "string",
+            "enum": [
+              "TRANSACTIONS_CSV",
+              "SUNDRIES_CSV",
+              "DATEV_CSV",
+              "CLIENT_CSV",
+              "CLIENT_COURSES_CSV",
+              "CLIENT_COURSE_TRANSACTIONS_CSV"
+            ],
+            "description": "What to export: TRANSACTIONS_CSV (all sales transactions), SUNDRIES_CSV (petty cash), DATEV_CSV (German accounting export), CLIENT_CSV, CLIENT_COURSES_CSV or CLIENT_COURSE_TRANSACTIONS_CSV."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day of the range, yyyy-MM-dd."
+          },
+          "finish_date": {
+            "type": "string",
+            "description": "Last day of the range, yyyy-MM-dd."
+          }
+        },
+        "required": [
+          "branch_id",
+          "job_type",
+          "start_date",
+          "finish_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/branch/{branch_id}/csvexportjob",
+        "bodyMapping": {
+          "jobType": "$job_type",
+          "startFilter": "$start_date",
+          "finishFilter": "$finish_date"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "phorest_get_csv_export_job",
+      "description": "Check a CSV export job: jobStatus (SCHEDULED, RUNNING, DONE or FAILED), totalRows, succeededRows, failureReason, and when DONE tempCsvExternalUrl, a temporary (pre-signed) download link to the CSV file; download it soon after the job is DONE.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "job_id": {
+            "type": "string",
+            "description": "jobId returned by phorest_create_csv_export_job."
+          }
+        },
+        "required": [
+          "branch_id",
+          "job_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/csvexportjob/{job_id}"
+      }
+    },
+    {
+      "name": "phorest_list_client_courses",
+      "description": "List client courses (a course bought by and assigned to a client): clientCourseId, clientId, courseId, courseName, purchaseDate, expiryDate, gross and net price, and clientCourseItems with initialUnits and remainingUnits per service. Filter by client or branch. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Only courses of this client."
+          },
+          "branch_id": {
+            "type": "string",
+            "description": "Only courses bought in this branch (id from phorest_list_branches)."
+          },
+          "include_archived": {
+            "type": "boolean",
+            "description": "true to include archived client courses."
+          },
+          "include_used_course_items": {
+            "type": "boolean",
+            "description": "true to include course items with no units left."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Changed at or after this time, ISO 8601 date-time in UTC. Send together with updated_to, at most 31 days apart."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Changed before this time (exclusive), ISO 8601 date-time in UTC."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/clientcourse",
+        "queryParams": {
+          "client_id": "$client_id",
+          "branch_id": "$branch_id",
+          "includeArchived": "$include_archived",
+          "includeUsedCourseItems": "$include_used_course_items",
+          "updated_from": "$updated_from",
+          "updated_to": "$updated_to",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_get_client_course",
+      "description": "Get one client course by id: client, course name, purchase and expiry dates, prices and the remaining units of each course item.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "client_course_id": {
+            "type": "string",
+            "description": "clientCourseId from phorest_list_client_courses."
+          }
+        },
+        "required": [
+          "client_course_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/clientcourse/{client_course_id}"
+      }
+    },
+    {
+      "name": "phorest_list_courses",
+      "description": "List the courses a branch sells (packages of sessions or minutes): courseId, courseName, totalPrice, availableOnline, days between sessions, and courseItems with unitType, totalUnits and serviceId. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "include_archived": {
+            "type": "boolean",
+            "description": "true to include archived courses."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "branch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/course",
+        "queryParams": {
+          "includeArchived": "$include_archived",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_list_breaks",
+      "description": "List breaks in the appointment book of a branch between two dates (at most one month apart): breakId, breakDate, startTime, endTime, label, paidBreak and the staff, room or machine it blocks. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "from_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd."
+          },
+          "to_date": {
+            "type": "string",
+            "description": "Last day (inclusive), yyyy-MM-dd, at most one month after from_date."
+          },
+          "staff_id": {
+            "type": "string",
+            "description": "Only breaks of this staff member."
+          },
+          "room_id": {
+            "type": "string",
+            "description": "Only breaks of this room."
+          },
+          "machine_id": {
+            "type": "string",
+            "description": "Only breaks of this machine."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "branch_id",
+          "from_date",
+          "to_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/break",
+        "queryParams": {
+          "from_date": "$from_date",
+          "to_date": "$to_date",
+          "staff_id": "$staff_id",
+          "room_id": "$room_id",
+          "machine_id": "$machine_id",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_get_branch_timetable",
+      "description": "Get the opening hours of a branch between two dates (at most one month apart): one time slot per day with date, startTime, endTime and type (WORKING, NON_WORKING or NOT_SPECIFIED).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "from_date": {
+            "type": "string",
+            "description": "First day, yyyy-MM-dd."
+          },
+          "to_date": {
+            "type": "string",
+            "description": "Last day (inclusive), yyyy-MM-dd, at most one month after from_date."
+          },
+          "activity_type": {
+            "type": "string",
+            "description": "Only this type of work activity."
+          }
+        },
+        "required": [
+          "branch_id",
+          "from_date",
+          "to_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/worktimetable",
+        "queryParams": {
+          "from_date": "$from_date",
+          "to_date": "$to_date",
+          "activity_type": "$activity_type"
+        }
+      }
+    },
+    {
+      "name": "phorest_list_service_packages",
+      "description": "List service packages of a branch (several services sold together): serviceGroupId, serviceGroupName, description, categoryId, availableOnline and serviceGroupItems with their service options. Filter by service category. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "category_id": {
+            "type": "string",
+            "description": "Only packages of this service category (id from phorest_list_service_categories)."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "branch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/package",
+        "queryParams": {
+          "category_id": "$category_id",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_list_service_special_offers",
+      "description": "List service special offers of a branch: serviceGroupId, name, description, startDate, endDate, availableOnline, limits per day, available periods and the services included. Filter by service category. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "category_id": {
+            "type": "string",
+            "description": "Only offers of this service category (id from phorest_list_service_categories)."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "branch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/service-special-offer",
+        "queryParams": {
+          "category_id": "$category_id",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_list_tax_rates",
+      "description": "List the tax rates of a branch: taxId, name, rate and type. Use them to read the tax on services and products. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "branch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/taxrate",
+        "queryParams": {
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_list_tills",
+      "description": "List the tills (cash registers) of a branch with tillId and name. Use a tillId with phorest_list_till_sessions and phorest_get_till_balance.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          }
+        },
+        "required": [
+          "branch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/till"
+      }
+    },
+    {
+      "name": "phorest_list_till_sessions",
+      "description": "List the sessions of a till, most recent first: tillSessionId, startTime, endTime, countTime, opening and closing cash amount, the counts, the staff who opened, closed and counted, and notes. Open sessions are always included. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "till_id": {
+            "type": "string",
+            "description": "tillId from phorest_list_tills."
+          },
+          "start_time": {
+            "type": "string",
+            "description": "Only sessions ending at or after this time, ISO 8601 date-time."
+          },
+          "end_time": {
+            "type": "string",
+            "description": "Only sessions starting before this time, ISO 8601 date-time."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "branch_id",
+          "till_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/till/{till_id}/till-session",
+        "queryParams": {
+          "start_time": "$start_time",
+          "end_time": "$end_time",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_get_till_balance",
+      "description": "Get the current balance of a till: the amount per payment type, and on request the totals of integrated (card terminal) payments.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "till_id": {
+            "type": "string",
+            "description": "tillId from phorest_list_tills."
+          },
+          "include_integrated_payments": {
+            "type": "boolean",
+            "description": "true to add the integrated payment totals."
+          }
+        },
+        "required": [
+          "branch_id",
+          "till_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/till/{till_id}/balance",
+        "queryParams": {
+          "include_integrated_payments": "$include_integrated_payments"
+        }
+      }
+    },
+    {
+      "name": "phorest_list_voucher_transactions",
+      "description": "List voucher transactions of the business between two times (at most 31 days apart), most recent first: voucher sales, top-ups, uses as payment, manual balance changes and changes of client, issue or expiry date. Each has voucherTransactionId, voucherId, branchId, type, date, transactionAmount and discountAmount. Voided ones are left out; balances come from phorest_get_voucher. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "description": "Start of the range (inclusive), ISO 8601 date-time; read as UTC without an offset."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "End of the range (exclusive), ISO 8601 date-time, at most 31 days after date_from."
+          },
+          "voucher_id": {
+            "type": "string",
+            "description": "Only transactions of this voucher."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Only transactions of vouchers of this client."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/vouchertransaction",
+        "queryParams": {
+          "date_from": "$date_from",
+          "date_to": "$date_to",
+          "voucher_id": "$voucher_id",
+          "client_id": "$client_id",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_list_client_categories",
+      "description": "List client categories of the business: categoryId, name, description, archived and discountOffers. Filter by name. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Category name to filter by."
+          },
+          "archived_only": {
+            "type": "boolean",
+            "description": "true for archived categories only."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/category/client",
+        "queryParams": {
+          "name": "$name",
+          "archivedOnly": "$archived_only",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_list_leads",
+      "description": "List sales leads of a branch: leadId, first and last name, email, mobile, status, source, adCampaignName, lastActivityDate, contact permissions, the clientId once converted, note and, on request, the message history. Filter by name, status and contact permission. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "name": {
+            "type": "string",
+            "description": "First and last name to filter by."
+          },
+          "status": {
+            "type": "array",
+            "description": "Only leads in these statuses.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "NEW_LEAD",
+                "CONTACT_ATTEMPTED",
+                "CONTACT_MADE",
+                "INTERESTED",
+                "APPOINTMENT_SCHEDULED",
+                "APPOINTMENT_CANCELLED",
+                "CONVERTED",
+                "LOST",
+                "DELETED"
+              ]
+            }
+          },
+          "contactable_by_email": {
+            "type": "boolean",
+            "description": "true for leads that may be e-mailed, false for those that may not."
+          },
+          "contactable_by_mobile": {
+            "type": "boolean",
+            "description": "true for leads that may be texted, false for those that may not."
+          },
+          "fetch_message_history": {
+            "type": "boolean",
+            "description": "true to add the messages sent to each lead."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "branch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/leads",
+        "queryParams": {
+          "name": "$name",
+          "status": "$status",
+          "contactableByEmail": "$contactable_by_email",
+          "contactableByMobile": "$contactable_by_mobile",
+          "fetchMessageHistory": "$fetch_message_history",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_get_lead_stats",
+      "description": "Get lead figures of a branch: totalLeads, totalConversions, leads30Day, conversions30Day and conversionRate30Day (the last 30 days).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          }
+        },
+        "required": [
+          "branch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/leads/stats"
+      }
+    },
+    {
+      "name": "phorest_list_time_off_policies",
+      "description": "List the time off types of the business (e.g. holidays, sick leave), alphabetically: timeOffPolicyId, name, description, policyType, paid and archived. Staff timetable slots refer to them by timeOffPolicyId. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fetch_archived": {
+            "type": "boolean",
+            "description": "true to include archived policies, needed to resolve older time off."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/time-off-policy",
+        "queryParams": {
+          "fetch_archived": "$fetch_archived",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_list_machines",
+      "description": "List the machines of a branch (equipment booked with services): machineId, name, description, color and archived. Paged, up to 200 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "include_archived": {
+            "type": "boolean",
+            "description": "true to include archived machines."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Changed at or after this time, ISO 8601 date-time."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Changed at or before this time, ISO 8601 date-time."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Records per page, up to 200."
+          }
+        },
+        "required": [
+          "branch_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/machine",
+        "queryParams": {
+          "include_archived": "$include_archived",
+          "updated_from": "$updated_from",
+          "updated_to": "$updated_to",
+          "page": "$page",
+          "size": "$size"
+        }
+      }
+    },
+    {
+      "name": "phorest_get_consultation_link",
+      "description": "Get the link to the consultation forms a client still has to fill in for the visit of an appointment, with expiresAt (start of the day after the visit). The answer has no link when nothing is left to fill in; 404 CONSULTATION_LINK_NOT_AVAILABLE when the visit has no consultation. Reading the link sends nothing to the client.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "description": "Branch id from phorest_list_branches."
+          },
+          "appointment_id": {
+            "type": "string",
+            "description": "Appointment id from phorest_list_appointments."
+          }
+        },
+        "required": [
+          "branch_id",
+          "appointment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/branch/{branch_id}/appointment/{appointment_id}/consultation-link"
       }
     },
     {

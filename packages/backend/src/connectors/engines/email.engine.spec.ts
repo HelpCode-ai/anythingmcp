@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { Readable } from 'node:stream';
-import { EmailEngine, type ImapClient, type SmtpTransport } from './email.engine';
+import { EmailEngine, isYahooMailHost, type ImapClient, type SmtpTransport } from './email.engine';
 import { EmailConnectorError } from '../email/email-settings';
 import { SsrfBlockedError } from '../../common/ssrf.util';
 import { BINARY_MARKER } from '../binary-response.util';
@@ -630,6 +630,33 @@ describe('EmailEngine: no credentials in errors or logs', () => {
     const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
     expect(logged).not.toContain(PASSWORD);
     expect(logged).not.toContain(plain);
+  });
+
+  it('tells a Yahoo or AOL mailbox that only an app password works, and that Yahoo may not offer one', async () => {
+    const { imap, run } = setup();
+    imap.failConnect = Object.assign(new Error('Command failed'), {
+      authenticationFailed: true,
+      responseText: 'AUTHENTICATE Invalid credentials',
+    });
+    const yahoo = (await run('email_list_folders', {}, { imapHost: 'imap.mail.yahoo.com' }).catch((e) => e)) as EmailConnectorError;
+    expect(yahoo.kind).toBe('auth_failed');
+    expect(yahoo.message).toMatch(/never accept the normal account password/);
+    expect(yahoo.message).toMatch(/Generate app password/);
+    expect(yahoo.message).toMatch(/does not offer app passwords on every account/);
+
+    const other = (await run('email_list_folders').catch((e) => e)) as EmailConnectorError;
+    expect(other.kind).toBe('auth_failed');
+    expect(other.message).not.toMatch(/every account/);
+    expect(other.message).toMatch(/Gmail, Yahoo and iCloud need an app password/);
+  });
+
+  it('recognises the mail servers Yahoo runs, and not look-alikes or Yahoo JAPAN', () => {
+    for (const host of ['imap.mail.yahoo.com', 'smtp.mail.yahoo.com', 'IMAP.AOL.COM', 'imap.mail.att.net', 'imap.mail.yahoo.com.']) {
+      expect(isYahooMailHost(host)).toBe(true);
+    }
+    for (const host of [undefined, '', 'imap.gmail.com', 'notyahoo.com', 'yahoo.com.evil.example', 'imap.mail.yahoo.co.jp']) {
+      expect(isYahooMailHost(host)).toBe(false);
+    }
   });
 
   it('scrubs the SMTP password from an SMTP error', async () => {

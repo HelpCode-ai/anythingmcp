@@ -221,7 +221,7 @@ describe('ConnectorSetupService — find', () => {
     expect((await service.install(claude, { adapter: 'binance' })).isError).toBe(true);
   });
 
-  it('keeps generation connectors off the default profile and betting odds off ChatGPT', async () => {
+  it('keeps generation connectors off the default profile and betting odds off both', async () => {
     const { service, ctx } = build();
     const claude = { ...ctx, profile: 'default' as const };
     const media: any = (await service.find(claude, { query: 'elevenlabs stability heygen', limit: 10 })).body;
@@ -235,7 +235,20 @@ describe('ConnectorSetupService — find', () => {
     const odds: any = (await service.find(ctx, { query: 'the odds api', limit: 10 })).body;
     expect(odds.results.map((r: any) => r.adapter)).not.toContain('the-odds-api');
     const claudeOdds: any = (await service.find(claude, { query: 'the odds api', limit: 10 })).body;
-    expect(claudeOdds.results.map((r: any) => r.adapter)).toContain('the-odds-api');
+    expect(claudeOdds.results.map((r: any) => r.adapter)).not.toContain('the-odds-api');
+    expect((await service.install(claude, { adapter: 'the-odds-api' })).isError).toBe(true);
+  });
+
+  it('does not offer trading, unofficial-API or directory-excluded connectors on the default profile', async () => {
+    const { service, ctx } = build();
+    const claude = { ...ctx, profile: 'default' as const };
+    for (const adapter of ['alpaca', 'vinted', 'playtomic-club', 'oddspapi', 'fal-ai', 'kie-ai']) {
+      expect((await service.install(claude, { adapter })).isError).toBe(true);
+    }
+    const found: any = (await service.find(claude, { query: 'vinted alpaca playtomic', limit: 10 })).body;
+    expect(found.results.map((r: any) => r.adapter)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^(vinted|alpaca|playtomic-club)$/)]),
+    );
   });
 });
 
