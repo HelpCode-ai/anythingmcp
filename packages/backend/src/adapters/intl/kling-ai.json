@@ -1,8 +1,8 @@
 {
   "slug": "kling-ai",
   "name": "KLING AI",
-  "description": "Generate images and videos with KLING AI from Claude, ChatGPT or Copilot: text to image, image to image, text to video, image to video, Omni Reference and Motion Control, with task status and the account's credit balance, next to your other business systems.",
-  "instructions": "Create images and videos with **KLING AI** from your AI assistant: image generation (text to image, image to image), video generation (text to video, image to video, Omni Reference, Motion Control), task status and the account's credits. AnythingMCP puts KLING on the same endpoint as your other systems, with sign-in per workspace, per-tool roles, the audit log and response mapping, so a campaign brief from your CRM or a product photo from your shop can go straight into a KLING generation.\n\n**Tool list**: the list shown before sign-in covers KLING's generation features. Once you authorize, AnythingMCP loads KLING's current tools with their names, descriptions and parameters, including features KLING adds later (Elements, audio, voices). Open the connector and click **Discover tools** to pick up new ones.\n\n**Credits**: connecting is free. Every generation spends the **KLING credits** of the signed-in account, as on kling.ai; video costs more than images, and higher resolutions or longer clips cost more. **Before every generation, tell the user what will run (tool, model, duration or number of images, resolution) and wait for a yes.** Never start several generations in a loop without asking. Check `kling_ai_query_membership_and_credits` before a batch.\n\n**Setup (about 2 minutes)**:\n1. Install the connector. There is nothing to paste: no API key, client id or secret.\n2. On the connector page click **Authorize with Provider**. AnythingMCP registers itself with KLING automatically (dynamic client registration) and sends you to the KLING sign-in.\n3. Sign in with your KLING Global account and approve access. Back in AnythingMCP the tools are loaded from KLING.\n\n**Global accounts only**: this connector works with accounts created on kling.ai. Accounts, credits and tasks of the China service (klingai.com) are separate and do not work here.\n\n**Whose account it is**: the person who authorizes is the KLING user for every caller of this connector. Everything the AI generates is paid from that account's credits and appears in its KLING history. If several people share the connector, decide whose account it is before you authorize. To cut access, delete the connector or its authorization in AnythingMCP. When calls start failing with an authorization error after it worked, click **Authorize with Provider** again.\n\n**Working with it**: call `kling_ai_who_am_i` first: it says which models the account may use and what each accepts (resolutions, durations, input slots). Generations are asynchronous: a generation tool returns a task, and `kling_ai_query_tasks` returns the result links once it is done. Reference images and videos must be reachable by KLING (a public URL). Do not generate images or videos of real people without their consent, or content that breaks KLING's terms.",
+  "description": "Generate images and videos with KLING AI from Claude, ChatGPT or Copilot: Kling 4.5 Preview, draft-to-final video, text to image/video, Omni Reference, Motion Control and Elements, with task status and credit balance.",
+  "instructions": "Create images and videos with **KLING AI** from your AI assistant: **Kling 4.5 Preview** (`kling-video-v4_5_preview`), image generation (**Image 4.0**: text to image, image to image), video generation (text to video, image to video, `draft_to_final_video`, Omni Reference, Motion Control), reusable Elements (`element_list`), task status and account credits. AnythingMCP puts KLING on the same endpoint as your other systems, with sign-in per workspace, per-tool roles, the audit log and response mapping, so a campaign brief from your CRM or a product photo from your shop can go straight into a KLING generation.\n\n**Tool list**: the list shown before sign-in covers KLING's core generation and element features. Once you authorize, AnythingMCP loads KLING's current tools with their names, descriptions and parameters, including Audio 1.0, `element_create` and newer capabilities KLING adds later. Open the connector and click **Discover tools** to pick up new ones.\n\n**Credits**: connecting is free. Every generation spends the **KLING credits** of the signed-in account, as on kling.ai; video costs more than images, and higher resolutions or longer clips cost more. **Before every generation, tell the user what will run (tool, model, duration or number of images, resolution) and wait for a yes.** Never start several generations in a loop without asking. Check `kling_ai_query_membership_and_credits` before a batch.\n\n**Setup (about 2 minutes)**:\n1. Install the connector. There is nothing to paste: no API key, client id or secret.\n2. On the connector page click **Authorize with Provider**. AnythingMCP registers itself with KLING automatically (dynamic client registration) and sends you to the KLING sign-in.\n3. Sign in with your KLING Global account and approve access. Back in AnythingMCP the tools are loaded from KLING.\n\n**Global accounts only**: this connector works with accounts created on kling.ai. Accounts, credits and tasks of the China Mainland service (klingai.com) are separate; use the `kling-ai-cn` connector for China Mainland accounts.\n\n**Whose account it is**: the person who authorizes is the KLING user for every caller of this connector. Everything the AI generates is paid from that account's credits and appears in its KLING history. If several people share the connector, decide whose account it is before you authorize. To cut access, delete the connector or its authorization in AnythingMCP. When calls start failing with an authorization error after it worked, click **Authorize with Provider** again.\n\n**Working with it**: call `kling_ai_who_am_i` first: it says which models the account may use (including `kling-video-v4_5_preview`) and what each accepts (resolutions, durations, input slots). Generations are asynchronous: a generation tool returns a task, and `kling_ai_query_tasks` returns the result links once it is done. Reference images and videos must be reachable by KLING (a public URL). Do not generate images or videos of real people without their consent, or content that breaks KLING's terms.",
   "region": "intl",
   "category": "publishing",
   "icon": "kling-ai",
@@ -184,6 +184,61 @@
         "idempotentHint": false,
         "openWorldHint": false
       }
+    },
+    {
+      "name": "kling_ai_element_list",
+      "description": "List reusable character, face or product Elements saved in the signed-in KLING Global account for consistent video and image generation. Free; read-only lookup. Full parameters load after KLING sign-in.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "element_list",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_draft_to_final_video",
+      "description": "Refine an approved KLING preview draft video into a final high-resolution render for Kling 4.5 Preview multi-shot workflows. Returns a task for kling_ai_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (draft task id, target resolution) and wait for a yes. The full parameters load after you sign in with KLING.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "draft_to_final_video",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_logout",
+      "description": "Sign out the currently authorized KLING Global account session on this connector. Disabled by default so an AI caller does not log out every workspace user on a shared connection.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "logout",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
     }
   ]
 }

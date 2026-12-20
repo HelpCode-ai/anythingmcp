@@ -230,6 +230,7 @@ export const GENERATIVE_MEDIA_ADAPTERS = [
   'fal-ai',
   'kie-ai',
   'kling-ai',
+  'kling-ai-cn',
   'replicate',
   'stability-ai',
 ];
