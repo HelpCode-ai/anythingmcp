@@ -88,7 +88,7 @@ jobs:
         run: node scripts/validate-adapters.mjs
 
       - name: Test adapter validator diagnostics
-        run: node --test scripts/validate-adapters.test.mjs scripts/adapter-new.test.mjs scripts/generate-llms-txt.test.mjs
+        run: node --test scripts/validate-adapters.test.mjs scripts/adapter-new.test.mjs scripts/generate-llms-txt.test.mjs scripts/regenerate-catalog.test.mjs
 
       - name: Test the satellite generator
         run: node --test scripts/satellites/satellites.test.mjs

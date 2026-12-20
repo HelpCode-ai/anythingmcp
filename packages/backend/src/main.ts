@@ -34,6 +34,7 @@ import { McpAuthExceptionFilter } from './auth/mcp-auth-exception.filter';
 import { McpEmailVerificationFilter } from './auth/mcp-email-verification';
 import { validateRequiredSecretsAtStartup } from './common/secrets.util';
 import { cookieSecrets } from './common/cookie-secrets.util';
+import { oauthPopupOpenerPolicy } from './common/security-headers';
 import { resolveTrustProxy } from './common/trust-proxy.util';
 import { startMetricsServer, stopMetricsServer } from './common/metrics';
 import { listenWithBacklog } from './common/listen-backlog.util';
@@ -124,6 +125,9 @@ async function bootstrap() {
         : false,
     }),
   );
+  // After helmet: the OAuth popup routes need a relaxed opener policy
+  // (see security-headers.ts).
+  app.use(oauthPopupOpenerPolicy);
 
   // Add WWW-Authenticate header to MCP 401 responses for OAuth discovery,
   // and answer an unverified cloud user's MCP client with what to do.

@@ -111,6 +111,17 @@ RUN --mount=type=secret,id=sentry_auth_token \
 
 # ── Stage 4: Production ─────────────────────────────────────────────────────
 FROM node:${NODE_VERSION} AS runner
+# Stop the build on a Node.js release with CVE-2026-143945: a use-after-free in
+# JSON.parse that lets a request body run code in the process. It affects
+# Node.js 26.0.0 to 26.15.0 and is fixed in 26.15.1; 24.x and 22.x are not
+# affected. `26-alpine` follows every Node release, but a stale local or
+# mirrored copy of that tag would otherwise ship the old runtime unnoticed.
+RUN node -e 'const [major, minor, patch] = process.versions.node.split(".").map(Number); \
+    if (major === 26 && (minor < 15 || (minor === 15 && patch < 1))) { \
+      console.error("Node.js " + process.versions.node + " has CVE-2026-143945. Build on 26.15.1 or later: docker pull node:26-alpine"); \
+      process.exit(1); \
+    } \
+    console.log("Node.js " + process.versions.node);'
 # npm, npx and corepack come with the Node image but nothing runs them at
 # runtime (start.sh calls the Prisma CLI through node). Removing them takes
 # npm's own bundled dependencies, and the CVEs scanners report against them,

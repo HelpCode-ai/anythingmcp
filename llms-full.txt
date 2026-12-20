@@ -658,6 +658,12 @@ Set `TRUST_PROXY` when your setup differs:
 
 `TRUST_PROXY=true` (the behaviour before this setting existed) trusts every hop, so a client can choose its own address and avoid per-IP limits; the backend logs a warning at startup when it is set. The setting in use is logged at startup as `Trusting proxy headers from …`.
 
+### Security headers and the OAuth popup routes
+
+The backend sets its own security headers (HSTS in production, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and others) on every response. `Cross-Origin-Opener-Policy` is `same-origin` everywhere except on the routes of the MCP OAuth sign-in, `/authorize`, `/callback` and `/auth/*`, which send `unsafe-none`. AI clients that run the sign-in in a popup, such as Microsoft 365 Copilot, need that: with `same-origin` anywhere in the redirect chain the popup loses `window.opener`, and the connection never completes even though sign-in and approval succeed.
+
+The Caddy and nginx examples above do not touch these headers. If your proxy adds or overrides headers itself (a Traefik `headers` middleware, nginx `add_header`, a platform default), do not set `Cross-Origin-Opener-Policy: same-origin` on those three routes. A proxy rule that forces `unsafe-none` on them, the usual workaround before this change, is no longer needed and can be removed.
+
 ---
 
 ## Authentication
@@ -1421,7 +1427,7 @@ An **Email** connector gives Claude, ChatGPT and Copilot a mailbox through MCP: 
 - **From the catalog**: install **Email (IMAP/SMTP)** (`imap-smtp`). The form asks for the servers, ports and login; its setup guide has a table of common providers. Settings live in the connector's variables (`EMAIL_IMAP_HOST`, `EMAIL_IMAP_PORT`, `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, and the optional `EMAIL_IMAP_SECURITY`, `EMAIL_SMTP_SECURITY`, `EMAIL_SMTP_USERNAME`, `EMAIL_SMTP_PASSWORD`, `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME`, `EMAIL_SENT_FOLDER`).
 - **By hand**: *New connector*, type **Email (IMAP/SMTP)**. Pick a provider to fill in the servers, or type them; then the username (usually the full address) and the password.
 
-**Not for Microsoft 365 or Outlook.com**: Microsoft no longer accepts passwords for IMAP and SMTP. Use the Microsoft Outlook connector, which signs in with OAuth. **Gmail, Yahoo, iCloud and Fastmail** need an app password (see the adapter's setup guide for where to create one).
+**Not for Microsoft 365 or Outlook.com**: Microsoft no longer accepts passwords for IMAP and SMTP. Use the Microsoft Outlook connector, which signs in with OAuth. **Gmail, Yahoo, iCloud and Fastmail** need an app password (see the adapter's setup guide for where to create one). Yahoo and AOL never accept the normal account password, and Yahoo does not offer app passwords on every account: when its Account Security page has no option to create one, that Yahoo mailbox cannot be connected with a password.
 
 ## Built-in tools
 

@@ -3961,7 +3961,7 @@
           },
           "filter": {
             "type": "string",
-            "description": "weclapp filter as query parameters: `property-operator=value`, joined with `&` (NOT a `filter=` wrapper). Operators: -eq -ne -gt -lt -ge -le -like -ilike -in -notin -null -notnull; -null/-notnull take an EMPTY value, -in/-notin a bracketed list (`id-in=[1,2]`). Dates are Unix epoch milliseconds. Examples: 'customer-eq=true' (resource party), 'status-eq=ORDER_CONFIRMATION_PRINTED' (salesOrder), 'paymentStatus-eq=OPEN' (purchaseInvoice)."
+            "description": "weclapp filter as query parameters: `property-operator=value`, joined with `&` (NOT a `filter=` wrapper). Operators: -eq -ne -gt -lt -ge -le -like -ilike -in -notin -null -notnull; -null/-notnull take an EMPTY value, -in/-notin a bracketed list (`id-in=[1,2]`). Dates are Unix epoch milliseconds. Examples: 'customer-eq=true' (resource party), 'status-eq=ORDER_CONFIRMATION_PRINTED' (salesOrder), 'paymentStatus-eq=OPEN' (purchaseInvoice). Only properties of the counted resource can be filtered (weclapp answers 400 'unexpected filter property' otherwise): when unsure of a name, read one record with the matching list tool first instead of guessing. `comment` cannot be counted on its own: it needs the record the comments belong to as plain parameters, 'entityName=salesOrder&entityId=<id>' (no -eq), the same pair weclapp_list_comments takes."
           }
         },
         "required": [

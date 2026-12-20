@@ -17,7 +17,7 @@
 
 import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..');
@@ -35,8 +35,27 @@ const IMPORTS_END = '// === AUTOGEN-IMPORTS-END ===';
 const ARRAY_BEGIN = '// === AUTOGEN-ARRAY-BEGIN === run scripts/regenerate-catalog.mjs ===';
 const ARRAY_END = '// === AUTOGEN-ARRAY-END ===';
 
-function toCamelCase(slug) {
+export function toCamelCase(slug) {
   return slug.replace(/[-_]([a-z0-9])/g, (_, c) => c.toUpperCase());
+}
+
+/**
+ * Two adapter files whose slugs map to the same import binding (for example
+ * `shopware-6` and `shopware6`, or the same slug in two regions) would write a
+ * duplicate import into catalog.ts and break the backend build. Returns one
+ * entry per clashing binding, with the files involved.
+ */
+export function findBindingCollisions(adapters) {
+  const byBinding = new Map();
+  for (const a of adapters) {
+    const binding = toCamelCase(a.slug);
+    const files = byBinding.get(binding) ?? [];
+    files.push(`${a.region}/${a.file}`);
+    byBinding.set(binding, files);
+  }
+  return [...byBinding]
+    .filter(([, files]) => files.length > 1)
+    .map(([binding, files]) => ({ binding, files }));
 }
 
 function escapeRegex(s) {
@@ -81,6 +100,14 @@ function replaceBlock(source, begin, end, replacement) {
 function regenerate() {
   const adapters = collectAdapters();
 
+  const collisions = findBindingCollisions(adapters);
+  if (collisions.length > 0) {
+    const lines = collisions.map((c) => `  ${c.binding}: ${c.files.join(', ')}`);
+    throw new Error(
+      `These adapter files map to the same import name in catalog.ts; rename one slug of each pair:\n${lines.join('\n')}`,
+    );
+  }
+
   const importsBody = adapters
     .map((a) => `import * as ${toCamelCase(a.slug)} from './${a.region}/${a.file}';`)
     .join('\n');
@@ -102,4 +129,4 @@ function regenerate() {
   );
 }
 
-regenerate();
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) regenerate();
