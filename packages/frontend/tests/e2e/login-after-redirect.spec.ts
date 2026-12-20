@@ -58,6 +58,11 @@ async function signIn(page: Page) {
 }
 
 test.describe('signing in after a redirect to /login', () => {
+  // The first client-side visit to /connectors compiles that route in
+  // `next dev`; on a cold CI runner that alone can take most of the default
+  // 30 s, and the test then timed out waiting for the redirect to /login.
+  test.setTimeout(60_000);
+
   test('reaches the page the router last saw redirected to /login', async ({ page }) => {
     await backend(page);
     await page.goto('/login');
@@ -66,7 +71,7 @@ test.describe('signing in after a redirect to /login', () => {
     // A client-side visit while signed out: the proxy answers with /login,
     // and the router remembers that answer for /connectors.
     await page.evaluate(() => (window as any).next.router.push('/connectors'));
-    await page.waitForURL(/\/login\?redirect=%2Fconnectors$/);
+    await page.waitForURL(/\/login\?redirect=%2Fconnectors$/, { timeout: 30_000 });
 
     await signIn(page);
     await page.waitForURL((url) => url.pathname === '/connectors', { timeout: 15_000 });
