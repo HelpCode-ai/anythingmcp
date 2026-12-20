@@ -103,6 +103,12 @@ describe('odoo adapter — static spec conformance', () => {
     expect(call?.endpointMapping.timeoutMs).toBe(90000);
   });
 
+  it("points tracked changes to mail.tracking.value, not mail.message's tracking_value_ids", () => {
+    // Odoo 19 answers "Invalid field 'tracking_value_ids' on 'mail.message'".
+    expect((adapter as unknown as { instructions: string }).instructions).toContain("mail.message refuses `tracking_value_ids`");
+    expect((adapter as unknown as { instructions: string }).instructions).toContain("`mail.tracking.value`");
+  });
+
   it("ships both a generic search_read and the common wrappers", () => {
     expect(toolNames).toEqual(expect.arrayContaining(['odoo_search_read', 'odoo_list_partners', 'odoo_list_sale_orders', 'odoo_list_invoices']));
   });

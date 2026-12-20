@@ -141,13 +141,18 @@ function LoginForm() {
   // The same client by name, for "finish connecting Claude"; null for a
   // client the page does not know, which reads "your AI assistant".
   const authorizationClient = signUpClientName(searchParams.get('client'));
+  // A full page load, not router.push: the client router may still hold the
+  // proxy's redirect to /login for the target, kept from a visit while signed
+  // out (an expired session, a link opened before signing in). router.push
+  // reused it after a successful sign-in and stayed on this page, without a
+  // request to the server, until the visitor reloaded.
   const goTo = (target: string) => {
     if (target.startsWith('/auth/')) {
       // The way back is being followed: a return kept for the card-trial
       // detour must not send anyone there a second time.
       clearAuthorizationReturn();
-      window.location.assign(target);
-    } else router.push(target);
+    }
+    window.location.assign(target);
   };
   const emailVerifiedParam = searchParams.get('emailVerified');
   const verifyParam = searchParams.get('verify');
@@ -382,7 +387,8 @@ function LoginForm() {
         }
         login(result.accessToken, result.user);
         if (returningToAuthorization) clearAuthorizationReturn();
-        router.replace(redirectTo);
+        // A full page load for the reason given at goTo.
+        window.location.replace(redirectTo);
       } catch (err: any) {
         setError(err.message || t('errors.signInFailed'));
         setSsoExchanging(false);

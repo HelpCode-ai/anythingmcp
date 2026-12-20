@@ -302,6 +302,13 @@ describe('pancake adapter: static spec conformance', () => {
     expect(query()).toEqual({ page_access_token: FAKE_TOKEN, current_count: '30' });
   });
 
+  it('tells the model that list_conversations needs since and until together', () => {
+    // Pancake answers "Since must be provided with until" to a since alone.
+    const props = tool('pancake_list_conversations').parameters.properties as Record<string, { description: string }>;
+    expect(props.since.description).toMatch(/always pass until too/);
+    expect(props.until.description).toMatch(/together with since/);
+  });
+
   it('turns the errors Pancake reports inside HTTP 200 into failures', async () => {
     expect(describeErrorWhenProblems(a.connector.config.errorWhen)).toEqual([]);
     mockedAxios.mockResolvedValue({ data: { message: 'Invalid access_token', success: false, error_code: 102 } });
