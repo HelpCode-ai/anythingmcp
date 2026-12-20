@@ -220,6 +220,25 @@
         "idempotentHint": false,
         "openWorldHint": false
       }
+    },
+    {
+      "name": "kling_ai_logout",
+      "description": "Sign out the currently authorized KLING Global account session on this connector. Disabled by default so an AI caller does not log out every workspace user on a shared connection.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "logout",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
     }
   ]
 }
