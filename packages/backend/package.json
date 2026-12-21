@@ -113,7 +113,7 @@
     "@types/js-yaml": "^4.0.9",
     "@types/mailparser": "^3.9.0",
     "@types/mssql": "^12.3.2",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/nodemailer": "^8.0.2",
     "@types/oracledb": "^6.10.4",
     "@types/passport-jwt": "^4.0.2",
