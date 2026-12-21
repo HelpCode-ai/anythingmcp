@@ -54,6 +54,11 @@ updates:
       sentry:
         patterns:
           - "@sentry/*"
+      # Radix packages pin each other's internals exactly: one bumped alone
+      # duplicates them (#2144, #2146).
+      radix:
+        patterns:
+          - "@radix-ui/*"
     ignore:
       # Major upgrades require manual review (often include breaking API changes).
       - dependency-name: "*"
@@ -71,6 +76,12 @@ updates:
     labels:
       - dependencies
       - github-actions
+    # One PR for every codeql-action step: a split bump left init and
+    # analyze on different versions, which fails the CodeQL run.
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
 
   - package-ecosystem: docker
     directory: /
