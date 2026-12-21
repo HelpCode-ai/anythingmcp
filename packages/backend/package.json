@@ -79,7 +79,7 @@
     "mssql": "^12.8.3",
     "mysql2": "^3.26.0",
     "nestjs-pino": "^4.6.1",
-    "nodemailer": "^10.1.4",
+    "nodemailer": "^10.6.7",
     "openid-client": "^6.9.1",
     "oracledb": "^6.10.0",
     "passport": "^0.7.0",
