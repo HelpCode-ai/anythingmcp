@@ -202,6 +202,15 @@ export function readHealthHeapPercent(env: NodeJS.ProcessEnv = process.env): num
 }
 
 /**
+ * How long /health waits for its `SELECT 1` before it reports the database
+ * down. 0 disables the bound. Default 3000 ms: well under the 15 s of an
+ * outside probe and the 30 s pool acquire timeout.
+ */
+export function readHealthDbTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  return intEnv(env, 'HEALTH_DB_TIMEOUT_MS', 3000);
+}
+
+/**
  * The memory limit the kernel will enforce on this process, in bytes, or
  * undefined when there is none (not in a container, or an unlimited cgroup).
  * cgroup v2 first, v1 as a fallback; v1 reports "no limit" as a huge number.

@@ -55,6 +55,11 @@ import { tokenFieldsAt, tokenResponsePathOf } from './token-response.util';
  * official SDKs do, the system parameters (`app_key`, `sign_method`,
  * `timestamp`, `sign`) go in the query and the operation's own parameter
  * (`code` or `refresh_token`) in a form body, so it never sits in a URL.
+ * An `access_token` among the static `queryParams` is never sent with them:
+ * a connector installed when the token was pasted by hand still stores that
+ * token there, and the gateway checks any access token it is sent, so an
+ * expired one made it refuse the code of a new authorization
+ * (`IllegalAccessToken`).
  *
  * What it keeps, in the connector's encrypted authConfig (the same place and
  * field names as the Shopee and OAuth2 tokens, so the credential status and
@@ -76,6 +81,9 @@ export const IOP_TOKEN_PROVIDER = 'iop';
 
 /** Where the gateways send the seller back: register `<SERVER_URL>` + this as the app's callback URL. */
 export const IOP_CALLBACK_PATH = '/api/iop-auth/callback';
+
+/** The query parameter a seller call carries its access token in (getCredentialParams); the token operations never send it. */
+const ACCESS_TOKEN_PARAM = 'access_token';
 
 /** Renew when fewer than this remain (or half the lifetime, if shorter). AliExpress suggests 30 minutes. */
 const REFRESH_WINDOW_MS = 30 * 60 * 1000;
@@ -185,6 +193,10 @@ export function iopAppFrom(authConfig: Record<string, unknown> | undefined): Iop
   if (!tokenPath.startsWith('/') || !refreshPath.startsWith('/')) return undefined;
   const systemParams: Record<string, string> = {};
   for (const [k, v] of Object.entries(statics)) {
+    // The token operations issue the access token: one stored among the
+    // static parameters (pasted by hand before the sign-in existed, expired
+    // since, or a variable that is no longer set) is not theirs to send.
+    if (k === ACCESS_TOKEN_PARAM) continue;
     if (v !== undefined && v !== null) systemParams[k] = String(v);
   }
   systemParams.app_key = appKey;

@@ -109,6 +109,13 @@ describe('odoo adapter — static spec conformance', () => {
     expect((adapter as unknown as { instructions: string }).instructions).toContain("`mail.tracking.value`");
   });
 
+  it("filters accounts by company_ids, which replaced account.account's company_id in Odoo 18", () => {
+    // Odoo answers "Invalid field account.account.company_id in condition".
+    const i = (adapter as unknown as { instructions: string }).instructions;
+    expect(i).toContain('account.account has `company_ids`');
+    expect(i).toContain('[["company_ids","in",[1]]]');
+  });
+
   it("ships both a generic search_read and the common wrappers", () => {
     expect(toolNames).toEqual(expect.arrayContaining(['odoo_search_read', 'odoo_list_partners', 'odoo_list_sale_orders', 'odoo_list_invoices']));
   });
