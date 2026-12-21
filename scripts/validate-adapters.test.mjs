@@ -523,6 +523,20 @@ test('graphqlVariableDefinitions reads required-ness, defaults and anonymous doc
   assert.deepEqual(validatorModule.graphqlVariableDefinitions('mutation($in: X!) { a }'), [{ name: 'in', required: true }]);
 });
 
+test('comments and commas before the operation do not hide its variables', () => {
+  assert.deepEqual(validatorModule.graphqlVariableDefinitions(
+    '# Fetch board\n, query # by id\r\nBoard # (not a variable list)\n($boardId: ID!) { a }',
+  ), [{ name: 'boardId', required: true }]);
+  assert.deepEqual(validatorModule.graphqlVariableDefinitions('# query Q($a: ID!)\n{ me { id } }'), []);
+
+  const path = '# Fetch board\nquery Board($boardId: ID!) { boards(ids: [$boardId]) { id } }';
+  const properties = { board_id: { type: 'string', description: 'id' } };
+  assert.deepEqual(graphqlErrors({ method: 'query', path, queryParams: { boardId: '$board_id' } }, properties), []);
+  const missing = graphqlErrors({ method: 'query', path, queryParams: {} }, properties);
+  assert.deepEqual(missing.map((e) => e.path), ['tools[0].endpointMapping.path']);
+  assert.match(missing[0].message, /required variable \$boardId/);
+});
+
 test('envVarMeta describes declared variables with known fields only', () => {
   const ok = validateAdapter(adapter({ envVarMeta: { GOOD_KEY: { label: 'API key', kind: 'credential', secret: true, help: 'Settings > API', link: 'https://example.test/keys', pattern: '^[a-z0-9]+$' } } }), 'good.json', 'de');
   assert.deepEqual(ok.errors, []);
