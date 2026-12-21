@@ -43,6 +43,13 @@ describe('tiendanube adapter: static spec conformance', () => {
     }
   });
 
+  it('keeps shipping details out of list_orders fields (the API refuses the whole call)', () => {
+    const t = a.tools.find((x) => x.name === 'tiendanube_list_orders')!;
+    const fields = (t.parameters?.properties as Record<string, { description: string }>).fields;
+    expect(fields.description).toMatch(/refuses the whole call when this names a shipping detail/);
+    expect(fields.description).toContain('tiendanube_get_order');
+  });
+
   it('never sends published and visibility together (the API answers 422)', () => {
     for (const t of a.tools) {
       const body = Object.keys(t.endpointMapping.bodyMapping ?? {});

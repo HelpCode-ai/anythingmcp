@@ -43,6 +43,11 @@ describe('odoo-jsonrpc adapter: static spec conformance', () => {
     expect(i).toContain('as `raw`');
   });
 
+  it("tells the model account.account has company_ids, not company_id, since Odoo 18", () => {
+    const i = (adapter as unknown as { instructions: string }).instructions;
+    expect(i).toContain('account.account has `company_ids`, not `company_id`, since 18');
+  });
+
   it('checks the connection on a path every Odoo version serves', () => {
     expect(a.connector.healthcheckPath).toBe('/web/health');
   });
