@@ -12,10 +12,15 @@ describe('HealthController /health database check', () => {
   const queryRaw = jest.fn();
   let controller: HealthController;
   const savedTimeout = process.env.HEALTH_DB_TIMEOUT_MS;
+  const savedHeapPercent = process.env.HEALTH_HEAP_PERCENT;
 
   beforeEach(async () => {
     queryRaw.mockReset();
     delete process.env.HEALTH_DB_TIMEOUT_MS;
+    // This spec is about the database check. The heap check reads the Jest
+    // worker's own memory, which passes 90 % late in a full CI run and then
+    // turns the expected 200 into a 503: switch it off here.
+    process.env.HEALTH_HEAP_PERCENT = '0';
     const moduleRef = await Test.createTestingModule({
       imports: [TerminusModule.forRoot({ logger: false })],
       controllers: [HealthController],
@@ -34,6 +39,8 @@ describe('HealthController /health database check', () => {
     jest.useRealTimers();
     if (savedTimeout === undefined) delete process.env.HEALTH_DB_TIMEOUT_MS;
     else process.env.HEALTH_DB_TIMEOUT_MS = savedTimeout;
+    if (savedHeapPercent === undefined) delete process.env.HEALTH_HEAP_PERCENT;
+    else process.env.HEALTH_HEAP_PERCENT = savedHeapPercent;
   });
 
   async function responseOf(p: Promise<unknown>) {
