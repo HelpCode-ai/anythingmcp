@@ -1,0 +1,244 @@
+{
+  "slug": "kling-ai-cn",
+  "name": "KLING AI (China)",
+  "description": "Generate images and videos with KLING AI China Mainland (klingai.com) from Claude, ChatGPT or Copilot: Kling 4.5 Preview, draft-to-final video, text to image/video, Omni Reference, Motion Control and task status.",
+  "instructions": "Create images and videos with **KLING AI China Mainland (klingai.com)** from your AI assistant: **Kling 4.5 Preview** (`kling-video-v4_5_preview`), multi-shot synchronized audio video generation (`text_to_video`, `image_to_video`, `draft_to_final_video`, `omni_ref_video`, `motion_control`), **Image 4.0** (`text_to_image`, `image_to_image`), reusable Elements (`element_list`), task status and account credits. AnythingMCP puts KLING China Mainland on the same endpoint as your other systems, with sign-in per workspace, per-tool roles, the audit log and response mapping.\n\n**Tool list**: the list shown before sign-in covers KLING's core generation and element tools. Once you authorize, AnythingMCP loads KLING's current tools with their names, descriptions and parameters, including Audio 1.0, `element_create` and new capabilities added later. Open the connector and click **Discover tools** to pick up new ones.\n\n**Credits**: connecting is free. Every generation spends the **KLING credits** of the signed-in `klingai.com` account; video costs more than images, and higher resolutions or longer clips cost more. **Before every generation, tell the user what will run (tool, model, duration or number of images, resolution) and wait for a yes.** Never start several generations in a loop without asking. Check `kling_ai_cn_query_membership_and_credits` before a batch.\n\n**Setup (about 2 minutes)**:\n1. Install the connector. There is nothing to paste: no API key, client id or secret.\n2. On the connector page click **Authorize with Provider**. AnythingMCP registers itself with KLING automatically (dynamic client registration) and sends you to the KLING China sign-in (`klingai.com`).\n3. Sign in with your KLING China Mainland account and approve access. Back in AnythingMCP the tools are loaded from KLING.\n\n**China Mainland accounts only**: this connector works with accounts created on `klingai.com`. Accounts, credits and tasks of the Global service (`kling.ai`) are separate and use the `kling-ai` connector instead.\n\n**Whose account it is**: the person who authorizes is the KLING user for every caller of this connector. Everything the AI generates is paid from that account's credits and appears in its KLING history. If several people share the connector, decide whose account it is before you authorize. To cut access, delete the connector or its authorization in AnythingMCP. When calls start failing with an authorization error after it worked, click **Authorize with Provider** again.\n\n**Working with it**: call `kling_ai_cn_who_am_i` first: it says which models the account may use (including `kling-video-v4_5_preview`) and what each accepts (resolutions, durations, input slots). Generations are asynchronous: a generation tool returns a task, and `kling_ai_cn_query_tasks` returns the result links once it is done. Reference images and videos must be reachable by KLING (a public URL). Do not generate images or videos of real people without their consent, or content that breaks KLING's terms.",
+  "region": "intl",
+  "category": "publishing",
+  "icon": "kling-ai",
+  "docsUrl": "https://klingai.com/app/mcp/guide",
+  "requiredEnvVars": [],
+  "envVarMeta": {},
+  "prerequisites": "- A KLING AI China Mainland account (klingai.com); connecting is free, while every generation uses the KLING credits of that account.\n- After saving, you click Authorize with Provider and sign in with KLING; whoever signs in is the KLING user (and credit balance) for everyone who uses this connector.",
+  "connector": {
+    "name": "KLING AI (China)",
+    "type": "MCP",
+    "baseUrl": "https://klingai.com/mcp/plugin",
+    "authType": "OAUTH2",
+    "config": {
+      "mcpToolPrefix": "kling_ai_cn_",
+      "mcpOAuth": {
+        "registration": "dcr"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "kling_ai_cn_who_am_i",
+      "description": "Show the signed-in KLING China account and what models it may use (including Kling 4.5 Preview and Image 4.0), with resolutions, durations and input slots. Free; call it first before choosing a model. Full parameters load after KLING sign-in.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "who_am_i",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_query_membership_and_credits",
+      "description": "Read the KLING China membership tier and remaining credit balance of the signed-in account. Free; check it before a generation or a batch. The full parameters load after you sign in with KLING.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query_membership_and_credits",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_query_tasks",
+      "description": "Check the status of KLING China generation tasks and get result links for completed outputs. Free; generations run asynchronously, so poll with the returned task id. Full parameters load after KLING sign-in.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query_tasks",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_element_list",
+      "description": "List reusable character, face or product Elements saved in the signed-in KLING China account for consistent video and image generation. Free; read-only lookup. Full parameters load after KLING sign-in.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "element_list",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_text_to_image",
+      "description": "Generate images from a text prompt with a KLING image model such as Image 4.0 available to the account (see kling_ai_cn_who_am_i). Returns a task for kling_ai_cn_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, number of images, resolution) and wait for a yes. The full parameters load after you sign in with KLING.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "text_to_image",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_image_to_image",
+      "description": "Generate new images from one or more reference images and a prompt with a KLING image model for variations, restyling or consistent characters. Returns a task for kling_ai_cn_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, number of images, resolution) and wait for a yes. The full parameters load after you sign in with KLING.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "image_to_image",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_text_to_video",
+      "description": "Generate a video from a text prompt with KLING video models including Kling 4.5 Preview (kling-video-v4_5_preview). Returns a task for kling_ai_cn_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration, resolution) and wait for a yes. Video costs more than images. The full parameters load after you sign in with KLING.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "text_to_video",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_image_to_video",
+      "description": "Animate a still image into a video with KLING video models including Kling 4.5 Preview, optionally with a last frame or keyframes. Returns a task for kling_ai_cn_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration, resolution) and wait for a yes. The full parameters load after you sign in with KLING.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "image_to_video",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_omni_ref_video",
+      "description": "Generate a video guided by multiple references (images, videos, audio or saved Elements) with KLING Omni Reference models. Returns a task for kling_ai_cn_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration, resolution) and wait for a yes. The full parameters load after you sign in with KLING.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "omni_ref_video",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_motion_control",
+      "description": "Transfer the motion of a reference video onto a character image with KLING Motion Control. Returns a task for kling_ai_cn_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (model, duration, resolution) and wait for a yes. The full parameters load after you sign in with KLING.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "motion_control",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_draft_to_final_video",
+      "description": "Refine an approved KLING preview draft video into a final high-resolution render for Kling 4.5 Preview multi-shot workflows. Returns a task for kling_ai_cn_query_tasks. COSTS KLING CREDITS from the signed-in account: say what will run (draft task id, target resolution) and wait for a yes. The full parameters load after you sign in with KLING.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "draft_to_final_video",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "kling_ai_cn_logout",
+      "description": "Sign out the currently authorized KLING China Mainland account session on this connector. Disabled by default so an AI caller does not log out every workspace user on a shared connection.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "logout",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    }
+  ]
+}

@@ -21,6 +21,7 @@ type Tool = {
   parameters: { type: string; properties: Record<string, unknown> };
   endpointMapping: { method: string; path: string };
   annotations?: Record<string, unknown>;
+  enabled?: boolean;
 };
 const a = adapter as unknown as {
   slug: string;
@@ -40,8 +41,9 @@ const a = adapter as unknown as {
 };
 const tool = (method: string) => a.tools.find((t) => t.endpointMapping.method === method)!;
 
-const SPENDS_CREDITS = ['text_to_image', 'image_to_image', 'text_to_video', 'image_to_video', 'omni_ref_video', 'motion_control'];
-const FREE = ['who_am_i', 'query_membership_and_credits', 'query_tasks'];
+const SPENDS_CREDITS = ['text_to_image', 'image_to_image', 'text_to_video', 'image_to_video', 'omni_ref_video', 'motion_control', 'draft_to_final_video'];
+const FREE = ['who_am_i', 'query_membership_and_credits', 'query_tasks', 'element_list'];
+const DISABLED = ['logout'];
 
 describe('kling-ai adapter: static spec conformance', () => {
   it("bridges KLING's official Global MCP server with OAuth and dynamic client registration", () => {
@@ -64,7 +66,7 @@ describe('kling-ai adapter: static spec conformance', () => {
   });
 
   it('names each tool with the prefix and calls it by its remote name', () => {
-    expect(a.tools.map((t) => t.endpointMapping.method).sort()).toEqual([...SPENDS_CREDITS, ...FREE].sort());
+    expect(a.tools.map((t) => t.endpointMapping.method).sort()).toEqual([...SPENDS_CREDITS, ...FREE, ...DISABLED].sort());
     for (const t of a.tools) {
       expect(t.name).toBe(localMcpToolName(t.endpointMapping.method, a.connector.config.mcpToolPrefix));
       expect(t.endpointMapping.path).toBe('/mcp');
@@ -72,6 +74,8 @@ describe('kling-ai adapter: static spec conformance', () => {
       expect(t.description.length).toBeGreaterThanOrEqual(40);
     }
     expect(tool('text_to_video').name).toBe('kling_ai_text_to_video');
+    expect(tool('logout').name).toBe('kling_ai_logout');
+    expect(tool('logout').enabled).toBe(false);
   });
 
   it('says that generations spend KLING credits and need a yes, in the instructions and on each tool', () => {

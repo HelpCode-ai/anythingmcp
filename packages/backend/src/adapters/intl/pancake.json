@@ -81,11 +81,11 @@
           },
           "since": {
             "type": "integer",
-            "description": "Only conversations active from this Unix time in seconds (UTC)."
+            "description": "Only conversations active from this Unix time in seconds (UTC). Pancake needs since and until together: with since, always pass until too (the current Unix time for \"up to now\"), or the call fails with \"Since must be provided with until\"."
           },
           "until": {
             "type": "integer",
-            "description": "Only conversations active up to this Unix time in seconds (UTC)."
+            "description": "Only conversations active up to this Unix time in seconds (UTC). Pass it together with since; Pancake refuses one without the other."
           },
           "unread_first": {
             "type": "boolean",

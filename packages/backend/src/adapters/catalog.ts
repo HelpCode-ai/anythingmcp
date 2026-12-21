@@ -447,6 +447,7 @@ import * as kittl from './intl/kittl.json';
 import * as klarna from './intl/klarna.json';
 import * as klaviyo from './intl/klaviyo.json';
 import * as klingAi from './intl/kling-ai.json';
+import * as klingAiCn from './intl/kling-ai-cn.json';
 import * as kohls from './intl/kohls.json';
 import * as kommo from './intl/kommo.json';
 import * as koreaInvestment from './intl/korea-investment.json';
@@ -1783,6 +1784,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   klarna as unknown as AdapterDefinition,
   klaviyo as unknown as AdapterDefinition,
   klingAi as unknown as AdapterDefinition,
+  klingAiCn as unknown as AdapterDefinition,
   kohls as unknown as AdapterDefinition,
   kommo as unknown as AdapterDefinition,
   koreaInvestment as unknown as AdapterDefinition,
