@@ -71,6 +71,12 @@ updates:
     labels:
       - dependencies
       - github-actions
+    # One PR for every codeql-action step: a split bump left init and
+    # analyze on different versions, which fails the CodeQL run.
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
 
   - package-ecosystem: docker
     directory: /
