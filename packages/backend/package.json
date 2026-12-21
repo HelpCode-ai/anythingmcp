@@ -75,7 +75,7 @@
     "ioredis": "^5.11.1",
     "js-yaml": "^4.3.2",
     "mailparser": "^3.15.0",
-    "mongodb": "^7.9.1",
+    "mongodb": "^7.10.0",
     "mssql": "^12.8.3",
     "mysql2": "^3.26.0",
     "nestjs-pino": "^4.6.1",
