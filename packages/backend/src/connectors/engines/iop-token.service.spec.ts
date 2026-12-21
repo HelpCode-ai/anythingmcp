@@ -25,6 +25,8 @@ jest.mock('../../common/ssrf.util', () => ({
 
 const KEY = 'test-encryption-key-32-chars!!!!';
 const SECRET = 'helloworld';
+/** An access token pasted by hand before the connector signed in at the gateway, expired since. */
+const STALE = ['old', 'pasted', 'token', '9999'].join('');
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
@@ -101,6 +103,21 @@ describe('IOP signing and config helpers', () => {
     const noKey = lazadaAuth() as any;
     delete noKey.iop.appKey;
     expect(iopAppFrom(noKey)?.appKey).toBe('100132');
+  });
+
+  it('leaves an access token stored among the static parameters out of the token calls', () => {
+    // A connector installed when the token was pasted by hand keeps it in signature.queryParams.
+    const pasted = lazadaAuth() as any;
+    pasted.signature.queryParams.access_token = STALE;
+    expect(iopAppFrom(pasted)?.systemParams).toEqual({ app_key: '100132', sign_method: 'sha256' });
+    // Stored as a variable that was removed since: still an app, not "set the app key and secret first".
+    const unset = lazadaAuth() as any;
+    unset.signature.queryParams.access_token = '{{ALIEXPRESS_DS_ACCESS_TOKEN}}';
+    expect(iopAppFrom(unset)?.systemParams).toEqual({ app_key: '100132', sign_method: 'sha256' });
+    // Another unresolved static parameter still means the settings are incomplete.
+    const other = lazadaAuth() as any;
+    other.signature.queryParams.partner_id = '{{PARTNER_ID}}';
+    expect(iopAppFrom(other)).toBeUndefined();
   });
 
   it('builds the authorize link with the static parameters, client id, callback and state', () => {
@@ -271,6 +288,38 @@ describe('IopTokenService', () => {
     expect(row!.authConfig).not.toContain('rt-new');
     expect(authStatus.clear).toHaveBeenCalledWith('conn-1');
     expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send or sign an old pasted access token with the code or the refresh token', async () => {
+    // The gateway checks any access token it receives: an expired one in the
+    // code exchange made it answer IllegalAccessToken to a valid code.
+    const pasted = lazadaAuth() as any;
+    pasted.signature.queryParams.access_token = STALE;
+    setRow(pasted);
+    const t0 = 1767595695482;
+    const now = jest.spyOn(Date, 'now').mockReturnValue(t0);
+    mockedAxios.post.mockResolvedValueOnce(tokenAnswer('at-new', 'rt-new', { expires_in: 60 }));
+    mockedAxios.post.mockResolvedValueOnce(tokenAnswer('at-2', 'rt-2'));
+    try {
+      await service.exchangeCode({ connectorId: 'conn-1', app: iopAppFrom(pasted)!, code: 'c-1' });
+      // 15 of its 60 seconds left: the next call renews first.
+      now.mockReturnValue(t0 + 45_000);
+      expect(await service.getCredentialParams(config(stored()))).toEqual({ access_token: 'at-2' });
+    } finally {
+      now.mockRestore();
+    }
+    expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    const own: Record<string, string>[] = [{ code: 'c-1' }, { refresh_token: 'rt-new' }];
+    const paths = ['/auth/token/create', '/auth/token/refresh'];
+    const sentAt = [t0, t0 + 45_000];
+    mockedAxios.post.mock.calls.forEach(([url, body, opts]: any[], i) => {
+      expect(url).toBe(`https://auth.lazada.com/rest${paths[i]}`);
+      const system = { app_key: '100132', sign_method: 'sha256', timestamp: String(sentAt[i]) };
+      expect(opts.params).toEqual({ ...system, sign: iopSign(SECRET, paths[i], { ...system, ...own[i] }) });
+      expect(JSON.stringify([url, body, opts.params])).not.toContain(STALE);
+    });
+    // What the business calls sign is not touched: the engine replaces it with the token from the sign-in.
+    expect(stored().signature.queryParams.access_token).toBe(STALE);
   });
 
   it('a refused code exchange stores nothing', async () => {

@@ -4,7 +4,7 @@ import * as adapter from './aliexpress-dropshipping.json';
 import { RestEngine, sortedParamsString } from '../../connectors/engines/rest.engine';
 import { OAuth2TokenService } from '../../connectors/engines/oauth2-token.service';
 import { LoginTokenService } from '../../connectors/engines/login-token.service';
-import type { IopTokenService } from '../../connectors/engines/iop-token.service';
+import { iopAppFrom, type IopTokenService } from '../../connectors/engines/iop-token.service';
 import { rebuildCatalogCredentials, type CatalogTemplate } from '../../connectors/catalog-env-rebuild.util';
 import {
   assertNoResponseBodyError,
@@ -300,6 +300,10 @@ describe('aliexpress-dropshipping adapter: static spec conformance', () => {
     expect(JSON.stringify(cfg)).not.toContain(pasted);
     const { sign, ...rest } = cfg.params;
     expect(sign).toBe(iopSign(sortedParamsString(rest)));
+
+    // The sign-in itself never sends it: AliExpress answered IllegalAccessToken to the
+    // code exchange of such a connector, because the expired token travelled with the code.
+    expect(iopAppFrom(rebuilt)?.systemParams).toEqual({ app_key: '512345', sign_method: 'sha256' });
   });
 
   it('queries freight with queryDeliveryReq as JSON text in a signed form body', async () => {
