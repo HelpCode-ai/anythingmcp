@@ -125,7 +125,7 @@
     "imapkit": "^5.3.2",
     "jest": "^30.5.2",
     "pino-pretty": "^13.2.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "prisma": "^7.10.1",
     "smtp-server": "^3.21.7",
     "source-map-support": "^0.5.21",
