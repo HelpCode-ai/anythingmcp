@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findBindingCollisions, toCamelCase } from './regenerate-catalog.mjs';
+import { findBindingCollisions, importBinding, toCamelCase } from './regenerate-catalog.mjs';
 
 test('toCamelCase joins dashes and underscores', () => {
   assert.equal(toCamelCase('shopware-6'), 'shopware6');
@@ -35,4 +35,23 @@ test('findBindingCollisions is empty for distinct slugs', () => {
     ]),
     [],
   );
+});
+
+test('importBinding gives reserved-word slugs a valid import name', () => {
+  for (const slug of ['switch', 'class', 'default', 'super']) {
+    const binding = importBinding(slug);
+    assert.equal(binding, `${slug}Adapter`);
+    assert.doesNotThrow(() => new Function(`"use strict"; let ${binding};`));
+  }
+  assert.equal(importBinding('switch-api'), 'switchApi');
+});
+
+test('findBindingCollisions reports a reserved-word slug that meets its suffixed twin', () => {
+  const collisions = findBindingCollisions([
+    { region: 'intl', slug: 'switch', file: 'switch.json' },
+    { region: 'intl', slug: 'switch-adapter', file: 'switch-adapter.json' },
+  ]);
+  assert.deepEqual(collisions, [
+    { binding: 'switchAdapter', files: ['intl/switch.json', 'intl/switch-adapter.json'] },
+  ]);
 });
