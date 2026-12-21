@@ -1,4 +1,4 @@
-import { Controller, Get, Optional } from '@nestjs/common';
+import { Controller, Get, Logger, Optional } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -9,7 +9,12 @@ import {
   HealthIndicatorResult,
 } from '@nestjs/terminus';
 import * as v8 from 'node:v8';
-import { heapStatus, readCgroupMemoryLimit, readHealthHeapPercent } from '../common/process-vitals';
+import {
+  heapStatus,
+  readCgroupMemoryLimit,
+  readHealthDbTimeoutMs,
+  readHealthHeapPercent,
+} from '../common/process-vitals';
 import { PrismaService } from '../common/prisma.service';
 import { RedisService } from '../common/redis.service';
 import { UsersService } from '../users/users.service';
@@ -22,6 +27,8 @@ import { mcpAuthMode } from '../auth/mcp-auth-mode';
 @ApiTags('Health')
 @Controller('health')
 export class HealthController {
+  private readonly logger = new Logger(HealthController.name);
+
   constructor(
     private readonly health: HealthCheckService,
     private readonly prisma: PrismaService,
@@ -130,12 +137,39 @@ export class HealthController {
     return result;
   }
 
+  /**
+   * `SELECT 1`, bounded in time.
+   *
+   * Without a bound the query waits for a pool connection for up to the 30 s
+   * acquire timeout. When the pool is exhausted (30/30 on 2026-12-19) the
+   * probe's 15 s request then times out and the endpoint tells nothing. Now
+   * the check reports the database down, so /health answers 503, after
+   * HEALTH_DB_TIMEOUT_MS (default 3 s). A failing query answers 503 as before
+   * (Terminus counts a `down` result as an error).
+   */
   private async checkDatabase(): Promise<HealthIndicatorResult> {
+    const timeoutMs = readHealthDbTimeoutMs();
+    let timer: NodeJS.Timeout | undefined;
     try {
-      await this.prisma.$queryRaw`SELECT 1`;
+      const query = this.prisma.$queryRaw`SELECT 1`;
+      if (timeoutMs > 0) {
+        const timeout = new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), timeoutMs);
+        });
+        // The query may still fail after the timeout: swallow it then.
+        query.catch(() => undefined);
+        if ((await Promise.race([query, timeout])) === 'timeout') {
+          this.logger.warn(`Health check: database did not answer within ${timeoutMs} ms`);
+          return { database: { status: 'down', message: 'timeout' } };
+        }
+      } else {
+        await query;
+      }
       return { database: { status: 'up' } };
     } catch {
       return { database: { status: 'down' } };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
