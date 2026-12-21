@@ -8,6 +8,11 @@
  *
  * Auto-instrumentations cover http / express / pg / mysql / redis / etc.,
  * which gives a usable trace per request without any per-route plumbing.
+ * Those spans record the request URL, and some APIs take their key in it
+ * (`?api_key=`, Telegram's `/bot<token>/`), as do OAuth callbacks coming in:
+ * every span passes UrlRedactingTraceExporter (tracing-redaction.ts) on its
+ * way out. With the endpoint set the SDK also sends the Pino log lines to
+ * <endpoint>/v1/logs unless OTEL_LOGS_EXPORTER=none.
  *
  * Sentry already provides its own tracing pipeline; if SENTRY_DSN and
  * OTEL_EXPORTER_OTLP_ENDPOINT are both set the operator gets two parallel
@@ -21,6 +26,7 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { resourceFromAttributes } from '@opentelemetry/resources';
+import { UrlRedactingTraceExporter } from './tracing-redacting-exporter';
 // Use string keys directly so we don't need the /incubating subpath, which
 // requires nodenext module resolution. These constants are stable in the
 // OTel semantic conventions and aren't going to be renamed.
@@ -43,11 +49,11 @@ export function startTracing(): void {
         process.env.NODE_ENV ||
         'development',
     }),
-    traceExporter: new OTLPTraceExporter({
+    traceExporter: new UrlRedactingTraceExporter(new OTLPTraceExporter({
       // Standard OTLP/HTTP. Honours OTEL_EXPORTER_OTLP_HEADERS for auth
       // (e.g. "authorization=Bearer …" → maps to a header by the SDK).
       url: `${endpoint.replace(/\/$/, '')}/v1/traces`,
-    }),
+    })),
     // Tool-call metrics (common/otel-metrics.ts), the numbers /metrics serves,
     // to the same collector. Every OTEL_METRIC_EXPORT_INTERVAL ms (60 s by
     // default, the OpenTelemetry standard).

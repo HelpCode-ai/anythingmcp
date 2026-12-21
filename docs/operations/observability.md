@@ -62,6 +62,10 @@ Without the variable all three answer 404.
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` (backend only). Auto-instrumentations cover http/express/pg/mysql/redis. `fs` spans are disabled (they'd be 90 % of cold-start noise) and `/health` is excluded.
 
+URLs are reduced before a span is exported: query parameters keep their names and lose every value (`?api_key=REDACTED`), token-like path segments (Telegram's `/bot<token>/`, a JWT, a long random key) become `REDACTED`, and user-info and fragments are dropped. The same applies to a URL quoted in a span's name, its status message or a recorded exception. This holds in both deployment modes whenever the endpoint is set; AnythingMCP Cloud does not set it. A short key in a path that reads like an ordinary id cannot be told apart from one and is exported as it is.
+
+With the endpoint set, the OpenTelemetry SDK also sends the backend's log lines to `<endpoint>/v1/logs` (its default), the same lines as on stdout. Set `OTEL_LOGS_EXPORTER=none` to keep them out of the collector.
+
 Service identity:
 
 | Env | Default |
@@ -305,7 +309,7 @@ The same `req.id` UUID appears in:
 - the Pino log line (`req.id`)
 - the response header (`X-Request-Id`)
 - Sentry events that include the request scope (added automatically by `@sentry/nestjs`)
-- OTLP traces — pino-otel correlation is on the roadmap; until then, find the trace by matching timestamp + URL + userId
+- OTLP traces: with `OTEL_EXPORTER_OTLP_ENDPOINT` set, a Pino line logged inside a span also carries that span's `trace_id` and `span_id`
 
 When a customer reports a problem, the **first** thing to ask is "what's the `X-Request-Id` on the failed response?" — it cuts triage time by an order of magnitude.
 
