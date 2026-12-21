@@ -492,7 +492,7 @@
           "updated_at_max": { "type": "string", "description": "Updated on or before, ISO 8601." },
           "total_min": { "type": "number", "description": "Minimum order total." },
           "total_max": { "type": "number", "description": "Maximum order total." },
-          "fields": { "type": "string", "description": "Comma-separated fields to return, e.g. id,number,total,created_at." },
+          "fields": { "type": "string", "description": "Comma-separated fields to return, e.g. id,number,total,created_at. Tiendanube refuses the whole call when this names a shipping detail (shipping, shipping_option, shipping_min_days, shipping_max_days, shipping_pickup_type, shipping_estimated_delivery_date): to read those, leave fields out or read one order with tiendanube_get_order." },
           "page": { "type": "integer", "description": "Page number, starting at 1." },
           "per_page": { "type": "integer", "description": "Results per page, up to 200. Default 30." }
         }
