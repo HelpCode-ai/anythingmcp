@@ -54,6 +54,11 @@ updates:
       sentry:
         patterns:
           - "@sentry/*"
+      # Radix packages pin each other's internals exactly: one bumped alone
+      # duplicates them (#2144, #2146).
+      radix:
+        patterns:
+          - "@radix-ui/*"
     ignore:
       # Major upgrades require manual review (often include breaking API changes).
       - dependency-name: "*"
