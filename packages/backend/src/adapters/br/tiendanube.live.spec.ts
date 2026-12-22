@@ -46,7 +46,11 @@ describe('tiendanube adapter: static spec conformance', () => {
   it('keeps shipping details out of list_orders fields (the API refuses the whole call)', () => {
     const t = a.tools.find((x) => x.name === 'tiendanube_list_orders')!;
     const fields = (t.parameters?.properties as Record<string, { description: string }>).fields;
-    expect(fields.description).toMatch(/refuses the whole call when this names a shipping detail/);
+    expect(fields.description).toMatch(/refuses the whole call \("Invalid fields for this resource"\) when this names anything else, above all a shipping detail/);
+    for (const refused of ['shipping_option', 'shipping_tracking_number', 'shipping_pickup_details', 'shipped_at', 'next_action']) {
+      expect(fields.description).toContain(refused);
+    }
+    expect(fields.description).toContain('Name only the documented order properties');
     expect(fields.description).toContain('tiendanube_get_order');
   });
 

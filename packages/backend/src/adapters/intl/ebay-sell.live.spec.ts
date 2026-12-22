@@ -112,6 +112,18 @@ describe('ebay-sell adapter — static spec conformance', () => {
     expect(t.endpointMapping.path).toBe('https://apiz.ebay.com/sell/fulfillment/v1/payment_dispute_summary');
   });
 
+  it("sends single listings to get_item, since only multi-variation listings have an item group", () => {
+    // eBay answers "Item Group Id is invalid. Use .../item/v1|N|0 to get the item details."
+    const t = a.tools.find((x) => x.name === 'ebay_sell_get_items_by_item_group') as unknown as {
+      description: string;
+      parameters: { properties: { item_group_id: { description: string } } };
+    };
+    expect(t.description).toContain('Item Group Id is invalid');
+    expect(t.description).toContain('ebay_sell_get_item (v1|<item number>|0)');
+    expect(t.parameters.properties.item_group_id.description).toContain('is not an item group id');
+    expect(toolNames).toEqual(expect.arrayContaining(['ebay_sell_get_item', 'ebay_sell_get_item_by_legacy_id']));
+  });
+
   it("updates a price through bulk_update_price_quantity with an offers array", () => {
     const t = a.tools.find((x) => x.name === 'ebay_sell_update_offer_price')!;
     expect(`${String(t.endpointMapping.method)} ${String(t.endpointMapping.path)}`).toBe('POST /sell/inventory/v1/bulk_update_price_quantity');

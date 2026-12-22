@@ -1300,13 +1300,13 @@
     },
     {
       "name": "ebay_sell_get_items_by_item_group",
-      "description": "Get every variation of a live multi-variation listing (Browse API getItemsByItemGroup): one item per variation with its price, availability, aspects (size, colour) and images, plus the aspects shared by the group. The item group id is the eBay item number of the multi-variation listing.",
+      "description": "Get every variation of a live multi-variation listing (Browse API getItemsByItemGroup): one item per variation with its price, availability, aspects (size, colour) and images, plus the aspects shared by the group. The item group id is the eBay item number of the multi-variation listing. Only a listing with variations has one: for a single listing (no variations) eBay answers 400 \"Item Group Id is invalid\"; read that one with ebay_sell_get_item (v1|<item number>|0) or ebay_sell_get_item_by_legacy_id instead.",
       "parameters": {
         "type": "object",
         "properties": {
           "item_group_id": {
             "type": "string",
-            "description": "Item group id, i.e. the item number of the multi-variation listing."
+            "description": "Item group id, i.e. the item number of a multi-variation listing (itemGroupHref in ebay_sell_get_item and the search results). A single listing's item number is not an item group id."
           }
         },
         "required": [

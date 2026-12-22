@@ -110,6 +110,13 @@ describe('shopify adapter: static spec conformance', () => {
     expect(t.parameters.required).toContain('idempotency_key');
   });
 
+  it('tells the model how to add @idempotent to mutations run through graphql_mutation', () => {
+    // API 2026-07+ answers "The @idempotent directive is required for this mutation but was not provided."
+    const i = (adapterJson as unknown as { instructions: string }).instructions;
+    expect(i).toContain('The @idempotent directive is required for this mutation but was not provided.');
+    expect(i).toContain('refundCreate(input: $input) @idempotent(key: "<new UUID>")');
+  });
+
   it('list tools page with first/after and return pageInfo', () => {
     for (const name of ['shopify_search_products', 'shopify_search_orders', 'shopify_search_customers', 'shopify_list_locations', 'shopify_list_inventory_levels']) {
       const t = tool(name);
