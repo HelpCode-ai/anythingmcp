@@ -1,5 +1,6 @@
 import { listAdapters, getAdapter } from './catalog';
 import { REQUEST_BODY_METHODS } from '../connectors/engines/rest.engine';
+import { loginCredentialNeeds } from '../connectors/engines/login-token.service';
 import { localMcpToolName, mcpToolPrefixOf } from '../connectors/mcp-connector-config.util';
 import { EMAIL_METHODS } from '../connectors/email/email-builtins';
 import { FILE_SEARCH_METHODS } from '../file-search/file-search-builtins';
@@ -404,6 +405,8 @@ describe('adapter catalog', () => {
           expect(cfg.tokenJsonPath.length).toBeGreaterThan(0);
           for (const p of cfg.tokenJsonPath) expect(typeof p === 'string' && p.length > 0).toBe(true);
         } else {
+          // "." is a bare plain-text token; the engine reads an absent path the
+          // same way, but a catalog adapter says so.
           expect(typeof cfg.tokenJsonPath).toBe('string');
         }
         if (cfg.signedJwt) {
@@ -413,10 +416,11 @@ describe('adapter catalog', () => {
           const param = typeof jwt.outputParam === 'string' ? jwt.outputParam : 'signedJwt';
           expect(JSON.stringify(cfg.loginBody ?? cfg.loginBodyTemplate ?? '')).toContain(`\${${param}}`);
         } else {
-          // performLogin refuses to start without both, even when the body
-          // does not use them.
-          expect(typeof cfg.username).toBe('string');
-          expect(typeof cfg.password).toBe('string');
+          // performLogin refuses to start without the ones the login uses; a
+          // key-only token exchange uses neither.
+          const needs = loginCredentialNeeds(cfg as never);
+          if (needs.username) expect(typeof cfg.username).toBe('string');
+          if (needs.password) expect(typeof cfg.password).toBe('string');
         }
         if (cfg.loginBasicAuth !== undefined) {
           // Same refusals as loginBasicAuthHeader(): the engine owns the

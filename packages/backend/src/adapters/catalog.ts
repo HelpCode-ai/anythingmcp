@@ -342,6 +342,7 @@ import * as fudo from './intl/fudo.json';
 import * as fxmacrodata from './intl/fxmacrodata.json';
 import * as fyndiq from './intl/fyndiq.json';
 import * as gamma from './intl/gamma.json';
+import * as garmin from './intl/garmin.json';
 import * as gelato from './intl/gelato.json';
 import * as gemini from './intl/gemini.json';
 import * as genapi from './intl/genapi.json';
@@ -1687,6 +1688,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   fxmacrodata as unknown as AdapterDefinition,
   fyndiq as unknown as AdapterDefinition,
   gamma as unknown as AdapterDefinition,
+  garmin as unknown as AdapterDefinition,
   gelato as unknown as AdapterDefinition,
   gemini as unknown as AdapterDefinition,
   genapi as unknown as AdapterDefinition,
