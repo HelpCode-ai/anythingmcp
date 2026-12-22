@@ -37,6 +37,7 @@
 - [Connect AnythingMCP to GitHub Copilot](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/integrations/copilot.md): GitHub Copilot supports MCP server connections in VS Code and JetBrains IDEs (agent mode).
 - [Connect AnythingMCP to Google Gemini](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/integrations/gemini.md): Google Gemini supports MCP server connections through Gemini CLI and the Gemini API.
 - [Connect AnythingMCP to Meta Muse](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/integrations/muse.md): Meta Muse can use remote MCP servers as custom connectors.
+- [Connect AnythingMCP to Raycast](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/integrations/raycast.md): Raycast AI can use remote MCP servers.
 
 ## Operations and security
 
