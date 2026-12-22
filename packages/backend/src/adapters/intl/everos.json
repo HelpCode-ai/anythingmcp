@@ -1,0 +1,310 @@
+{
+  "slug": "everos",
+  "name": "EverOS",
+  "aliases": ["EverMind", "EverOS Cloud", "EverMind EverOS"],
+  "description": "Give your AI a long-term memory with EverOS by EverMind, on EverOS Cloud or your own self-hosted EverOS: store conversations per user or agent, let EverOS turn them into episodes, facts and profiles, search them by meaning or keyword, list memories and follow queued writes.",
+  "region": "intl",
+  "category": "data",
+  "icon": "everos",
+  "docsUrl": "https://docs.evermind.ai/api-reference/introduction",
+  "prerequisites": "An EverOS Cloud account (everos.evermind.ai, free plan available) and an API key from its console, or your own self-hosted EverOS 1.6 or newer that AnythingMCP can reach. About 2 minutes for EverOS Cloud.",
+  "requiredEnvVars": ["EVEROS_API_KEY"],
+  "optionalEnvVars": ["EVEROS_URL"],
+  "envVarMeta": {
+    "EVEROS_API_KEY": {
+      "label": "EverOS API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "EverOS Cloud: console at everos.evermind.ai, API Keys, create a key. Self-hosted EverOS: the bearer token of the gateway in front of it; EverOS itself has no sign-in and ignores the value, so on a private network without a gateway any text works.",
+      "link": "https://everos.evermind.ai/api-keys",
+      "pattern": "^\\S{4,}$",
+      "patternMessage": "Paste only the key, without the word Bearer and without spaces."
+    },
+    "EVEROS_URL": {
+      "label": "EverOS address",
+      "kind": "address",
+      "help": "Leave empty for EverOS Cloud (https://api.evermind.ai). For a self-hosted EverOS: the address of the server, without /api and without a trailing slash. On AnythingMCP Cloud it must be public over HTTPS.",
+      "example": "https://everos.yourcompany.com",
+      "default": "https://api.evermind.ai",
+      "pattern": "^https?://[^\\s/]+(/[^\\s]*[^\\s/])?$",
+      "patternMessage": "Enter the full address starting with https:// or http://, without /api and without a trailing slash, e.g. https://everos.yourcompany.com."
+    }
+  },
+  "verifyHints": {
+    "401": { "hint": "EverOS refused the API key: it is wrong or was revoked. Create a new one in the EverOS console at https://everos.evermind.ai/api-keys.", "field": "EVEROS_API_KEY" },
+    "403": "EverOS refused the call. On EverOS Cloud the key is not permitted on this route. A self-hosted EverOS answers 403 CROSS_SITE_REFUSED when it is called under a public host name that is missing from [api] allowed_hosts in its everos.toml.",
+    "404": { "hint": "Nothing answered at this address. Check EVEROS_URL: the address of your EverOS server without /api, running EverOS 1.6 or newer. Leave it empty for EverOS Cloud.", "field": "EVEROS_URL" },
+    "unreachable": "AnythingMCP cannot reach EverOS at this address. A self-hosted EverOS listens on 127.0.0.1 by default: it must be reachable from AnythingMCP (on AnythingMCP Cloud: from the internet over HTTPS, behind your own gateway).",
+    "rate_limited": "EverOS is limiting requests or the plan's usage quota is used up. Wait a moment, or check the usage in the EverOS console."
+  },
+  "probe": { "tool": "everos_get_user_profile", "params": { "user_id": "anythingmcp-setup-check" } },
+  "connector": {
+    "name": "EverOS Memory API",
+    "type": "REST",
+    "baseUrl": "{{EVEROS_URL}}",
+    "authType": "BEARER_TOKEN",
+    "authConfig": { "token": "{{EVEROS_API_KEY}}" },
+    "headers": { "Accept": "application/json", "User-Agent": "AnythingMCP" },
+    "healthcheckPath": "/api/v2/tasks"
+  },
+  "instructions": "## EverOS\nThis connector uses the **EverOS memory API** (`/api/v2`) by EverMind: a long-term memory for AI agents. It works with **EverOS Cloud** (`https://api.evermind.ai`) and with a **self-hosted EverOS** (open source), which serve the same API. You send conversation messages; EverOS turns them into **episodes** (a narrative of what was said, with single-sentence facts) and a **profile** per user, and for agents into **cases** and **skills**. Later you search or list them.\n\n**Setup with EverOS Cloud (2 minutes)**\n1. Sign in at https://everos.evermind.ai and open **API Keys** (https://everos.evermind.ai/api-keys). Create a key and copy it.\n2. Paste it into `EVEROS_API_KEY` and leave `EVEROS_URL` empty. The key is sent as `Authorization: Bearer <key>`.\n\n**Setup with a self-hosted EverOS**\n1. Set `EVEROS_URL` to the address of your EverOS server, without `/api` and without a trailing slash, e.g. `https://everos.yourcompany.com`.\n2. EverOS itself has no sign-in: it listens on `127.0.0.1` and expects your own gateway in front before other machines may reach it. Put the bearer token of that gateway into `EVEROS_API_KEY`. On a private network without a gateway any text works there, EverOS ignores it.\n3. On **AnythingMCP Cloud** the server must be reachable from the internet over HTTPS. On an internal host, self-host AnythingMCP on the same network and add the host to `SSRF_ALLOWED_HOSTS`, or the outbound guard refuses the call before it is made. A server called under a public host name must list that name in `[api] allowed_hosts` of its `everos.toml`, otherwise EverOS answers 403 `CROSS_SITE_REFUSED`.\n4. Use EverOS 1.6 or newer: `everos_list_tasks` and `everos_get_task` need 1.5, the two delete tools 1.6.\n\n**Who a memory belongs to**: every message carries a `sender_id`. For a `user` message it is the user the memory is filed under, and the `user_id` you search and list with later. For an `assistant` message it is the agent, and the `agent_id` for its cases and skills. Use stable ids from the user's own system (a customer number, an account id), never a guess, and the same id every time. `app_id` and `project_id` (both `default` when left out) partition memory: a search never crosses them, so read with the pair you wrote with.\n\n**Workflow**\n- Remember: `everos_add_messages` with a `session_id` (one per conversation) and `messages`, oldest first: `[{\"sender_id\": \"user_42\", \"role\": \"user\", \"timestamp\": 1798761600000, \"content\": \"I prefer window seats.\"}]`. `timestamp` is Unix time in **milliseconds** (13 digits); seconds are rejected. EverOS Cloud queues the write and answers `status` `queued` with a `request_id`; `everos_get_task` with that id shows when it is `success`. A self-hosted server answers `accumulated` (buffered) or `extracted` at once unless `async_mode` is true. Tell the user what you are about to store when it is personal.\n- EverOS keeps the latest messages buffered until it sees where that part of the conversation ends (a change of topic, or on EverOS Cloud 2 hours without new messages). At the end of a conversation call `everos_flush_session` to turn them into memories now. `no_extraction` means nothing was waiting, also when a queued add has not arrived yet; it is not an error.\n- Recall: `everos_search_memories` with a natural-language `query` and exactly one of `user_id` or `agent_id`. Use `episodes[].episode` (the narrative), `summary` and `atomic_facts` as context; `include_profile: true` adds the user's profile. `method` is `hybrid` by default; `keyword` matches words only, `vector` meaning only, `agentic` runs several LLM-guided rounds and is slower. A self-hosted server without an embedding model answers 422 `PROVIDER_NOT_CONFIGURED` for every method except `keyword`: retry with `method: \"keyword\"`.\n- The search index follows extraction by a few seconds. To read back what was just extracted use `everos_list_memories`. To see messages that are still buffered, add `filters: {\"session_id\": \"...\"}` to the search: they come back in `unprocessed_messages`.\n- Browse: `everos_list_memories` lists one kind (`episode` or `profile` for a user, `agent_case` or `agent_skill` for an agent), newest first, with `page` and `page_size`. `everos_get_user_profile` returns what EverOS knows about one user.\n- Follow writes: `everos_list_tasks` lists queued writes with their status, `everos_get_task` reads one.\n\n**Filters**: `filters` on search and list is a tree of conditions on `session_id`, `sender_id`, `timestamp`, `parent_id` and `parent_type`: `{\"session_id\": \"s1\"}`, `{\"timestamp\": {\"gte\": 1798761600000}}`, `{\"AND\": [...]}`, `{\"OR\": [...]}`. Operators: `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`. `user_id`, `agent_id`, `app_id` and `project_id` never go inside `filters`.\n\n**Switched off at install**: `everos_delete_memories` and `everos_delete_memories_by_ids`; they cannot be undone, so an admin switches them on when the team needs them. Purging a whole memory space is not part of this connector.\n\n**Reading answers**: every answer is `{\"request_id\": \"...\", \"data\": {...}}`. Dates in answers are ISO 8601. Memory ids come from search and list: pass them back unchanged (EverOS Cloud and a self-hosted server write ids differently).\n\n**Limits**: 1 to 500 messages per add, `top_k` -1 or 1 to 100, `page_size` up to 100. EverOS Cloud plans have a usage quota; 429 means the rate limit or the quota is reached, wait and do not loop.\n\n**Errors**: 401 wrong or revoked key; 422 invalid input, the message names the field (both or neither of `user_id` and `agent_id`, a `memory_type` that does not match the owner, a timestamp in seconds); 404 unknown task id, or a route this server version does not have; 503 on a self-hosted server: its LLM, embedding or rerank provider did not answer, or the session is busy, retry later.",
+  "tools": [
+    {
+      "name": "everos_search_memories",
+      "description": "Search EverOS memories with a natural-language query, for exactly one user (user_id) or one agent (agent_id). A user search returns episodes (narrative, summary, facts, score) and with include_profile the user's profile; an agent search returns agent cases and skills. With filters {\"session_id\": \"...\"} it also returns the messages of that session that are still buffered.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "minLength": 1, "description": "What to look for, e.g. Which seat does the user prefer?" },
+          "user_id": { "type": "string", "description": "User whose memories to search: the sender_id of their messages. Give either user_id or agent_id, never both." },
+          "agent_id": { "type": "string", "description": "Agent whose cases and skills to search. Give either agent_id or user_id, never both." },
+          "method": { "type": "string", "enum": ["keyword", "vector", "hybrid", "agentic"], "description": "keyword (words only), vector (meaning only), hybrid (both, the default) or agentic (several LLM-guided rounds, slower). A self-hosted EverOS without an embedding model only answers keyword." },
+          "top_k": { "type": "integer", "minimum": -1, "maximum": 100, "description": "Number of hits, 1 to 100, or -1 to let EverOS decide (the default). 0 is rejected. Try 5 for a chat." },
+          "include_profile": { "type": "boolean", "description": "true also returns the user's profile in profiles. Ignored for an agent." },
+          "min_score": { "type": "number", "minimum": 0, "maximum": 1, "description": "Lowest relevance score to return, 0 to 1. Only applies to hybrid episode search." },
+          "radius": { "type": "number", "minimum": 0, "maximum": 1, "description": "Lowest vector similarity a candidate needs, 0 to 1. Ignored by keyword." },
+          "enable_llm_rerank": { "type": "boolean", "description": "true reranks agent cases and skills with an LLM. Only for an agent search with method hybrid." },
+          "filters": { "type": "object", "description": "Conditions on session_id, sender_id, timestamp, parent_id, parent_type: {\"session_id\": \"s1\"} or {\"AND\": [{\"timestamp\": {\"gte\": 1798761600000}}, {\"sender_id\": \"user_42\"}]}. A plain top-level session_id also returns that session's buffered messages." },
+          "app_id": { "type": "string", "description": "App the memories were written under. Default: default." },
+          "project_id": { "type": "string", "description": "Project the memories were written under. Default: default." }
+        },
+        "required": ["query"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/memory/search",
+        "timeoutMs": 90000,
+        "bodyMapping": {
+          "query": "$query",
+          "user_id": "$user_id",
+          "agent_id": "$agent_id",
+          "method": "$method",
+          "top_k": "$top_k",
+          "include_profile": "$include_profile",
+          "min_score": "$min_score",
+          "radius": "$radius",
+          "enable_llm_rerank": "$enable_llm_rerank",
+          "filters": "$filters",
+          "app_id": "$app_id",
+          "project_id": "$project_id"
+        }
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "everos_list_memories",
+      "description": "List the EverOS memories of one kind for one owner, page by page, newest first: episode or profile for a user (user_id), agent_case or agent_skill for an agent (agent_id). Not ranked; a memory appears here as soon as it is extracted. Answer carries total_count and count.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "memory_type": { "type": "string", "enum": ["episode", "profile", "agent_case", "agent_skill"], "description": "Kind to list. episode and profile need user_id; agent_case and agent_skill need agent_id." },
+          "user_id": { "type": "string", "description": "User whose episodes or profile to list. Give either user_id or agent_id, never both." },
+          "agent_id": { "type": "string", "description": "Agent whose cases or skills to list. Give either agent_id or user_id, never both." },
+          "page": { "type": "integer", "minimum": 1, "description": "Page number, starting at 1. Default 1." },
+          "page_size": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Memories per page, 1 to 100. Default 20." },
+          "sort_by": { "type": "string", "enum": ["timestamp", "updated_at"], "description": "timestamp (when it happened, the default) or updated_at (last written). Profiles and skills always sort by updated_at." },
+          "sort_order": { "type": "string", "enum": ["asc", "desc"], "description": "desc (newest first, the default) or asc." },
+          "filters": { "type": "object", "description": "Conditions on session_id, sender_id, timestamp, parent_id, parent_type, e.g. {\"session_id\": \"s1\"} or {\"timestamp\": {\"gte\": 1798761600000}}." },
+          "app_id": { "type": "string", "description": "App the memories were written under. Default: default." },
+          "project_id": { "type": "string", "description": "Project the memories were written under. Default: default." }
+        },
+        "required": ["memory_type"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/memory/get",
+        "bodyMapping": {
+          "memory_type": "$memory_type",
+          "user_id": "$user_id",
+          "agent_id": "$agent_id",
+          "page": "$page",
+          "page_size": "$page_size",
+          "sort_by": "$sort_by",
+          "sort_order": "$sort_order",
+          "filters": "$filters",
+          "app_id": "$app_id",
+          "project_id": "$project_id"
+        }
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "everos_get_user_profile",
+      "description": "Read the profile EverOS has built for one user: who they are and what they prefer, in profile_data. An empty profiles list means EverOS has no profile for this user yet (it is built after the first extraction).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "user_id": { "type": "string", "description": "The user: the sender_id of their messages." },
+          "app_id": { "type": "string", "description": "App the memories were written under. Default: default." },
+          "project_id": { "type": "string", "description": "Project the memories were written under. Default: default." }
+        },
+        "required": ["user_id"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/memory/get",
+        "bodyMapping": {
+          "memory_type": "profile",
+          "user_id": "$user_id",
+          "app_id": "$app_id",
+          "project_id": "$project_id"
+        }
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "everos_add_messages",
+      "description": "Send conversation messages to EverOS so it can remember them. EverOS buffers them per session and extracts memories when that part of the conversation ends or everos_flush_session is called. EverOS Cloud queues the write (status queued, follow it with everos_get_task and the request_id); a self-hosted server answers accumulated or extracted. Counts against the EverOS Cloud usage quota.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Conversation the messages belong to, 1 to 128 characters on one line. Use the same id for every add of one conversation." },
+          "messages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "1 to 500 messages, oldest first: [{\"sender_id\": \"user_42\", \"role\": \"user\", \"timestamp\": 1798761600000, \"content\": \"I prefer window seats.\"}, {\"sender_id\": \"assistant\", \"role\": \"assistant\", \"timestamp\": 1798761601000, \"content\": \"Noted.\"}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sender_id": { "type": "string", "description": "Who wrote the message. For a user message: the stable user id the memory is filed under. For an assistant message: the agent id." },
+                "sender_name": { "type": "string", "description": "Display name of the sender, e.g. Alice. Optional." },
+                "role": { "type": "string", "enum": ["user", "assistant", "tool"], "description": "user, assistant, or tool for a tool result." },
+                "timestamp": { "type": "integer", "minimum": 1000000000000, "description": "When the message was written, as Unix time in milliseconds (13 digits). 2027-01-01T00:00:00Z is 1798761600000 and a day is 86400000. Later messages get larger values." },
+                "content": { "type": "string", "description": "Text of the message." },
+                "tool_calls": { "type": "array", "items": { "type": "object" }, "description": "On an assistant message: the tool calls it made, in the OpenAI format ({\"id\", \"type\": \"function\", \"function\": {\"name\", \"arguments\"}})." },
+                "tool_call_id": { "type": "string", "description": "On a tool message: the id of the tool call it answers." }
+              },
+              "required": ["sender_id", "role", "timestamp", "content"]
+            }
+          },
+          "async_mode": { "type": "boolean", "description": "true queues the write and answers at once with status queued; false waits for EverOS and answers accumulated or extracted. Left out, EverOS Cloud queues and a self-hosted server waits." },
+          "app_id": { "type": "string", "description": "App to file the memories under, letters, digits, dot, dash and underscore. Default: default." },
+          "project_id": { "type": "string", "description": "Project to file the memories under. Default: default." }
+        },
+        "required": ["session_id", "messages"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/memory/add",
+        "timeoutMs": 120000,
+        "bodyMapping": {
+          "session_id": "$session_id",
+          "messages": "$messages",
+          "async_mode": "$async_mode",
+          "app_id": "$app_id",
+          "project_id": "$project_id"
+        }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false }
+    },
+    {
+      "name": "everos_flush_session",
+      "description": "Turn the messages EverOS still holds buffered for one session into memories now, e.g. at the end of a conversation. Answers extracted, or no_extraction when nothing was waiting (also when a queued add has not arrived yet). Can take several seconds.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The session_id used in everos_add_messages." },
+          "app_id": { "type": "string", "description": "App the session was written under. Default: default." },
+          "project_id": { "type": "string", "description": "Project the session was written under. Default: default." }
+        },
+        "required": ["session_id"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/memory/flush",
+        "timeoutMs": 120000,
+        "bodyMapping": { "session_id": "$session_id", "app_id": "$app_id", "project_id": "$project_id" }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
+    },
+    {
+      "name": "everos_list_tasks",
+      "description": "List the queued writes (tasks) of EverOS, newest first, with id, status (queued, processing, success, failed), type, error and dates. Use it to see whether the adds of a session have been processed. Needs EverOS 1.5 or newer when self-hosted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": { "type": "string", "description": "Only the tasks of this session." },
+          "status": { "type": "string", "enum": ["queued", "processing", "success", "failed"], "description": "Only tasks in this status." },
+          "page": { "type": "integer", "minimum": 1, "description": "Page number, starting at 1. Default 1." },
+          "page_size": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Tasks per page, up to 100. Default 20." }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/v2/tasks",
+        "queryParams": { "session_id": "$session_id", "status": "$status", "page": "$page", "page_size": "$page_size" }
+      }
+    },
+    {
+      "name": "everos_get_task",
+      "description": "Read one queued write of EverOS by its id: status (queued, processing, success, failed), type, error and error_code if it failed, created_at and finished_at. The id is the request_id that everos_add_messages returned with status queued. 404 means the id is unknown or older than the retention time.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": { "type": "string", "description": "The request_id of the queued write." }
+        },
+        "required": ["task_id"]
+      },
+      "endpointMapping": { "method": "GET", "path": "/api/v2/tasks/{task_id}" }
+    },
+    {
+      "name": "everos_delete_memories",
+      "description": "Delete EverOS memories permanently by owner or session: everything of a user (user_id) or an agent (agent_id), a whole session (session_id, also its buffered messages), or one owner's memories of one session (both). It cannot be undone. Installed switched off. Confirm the exact scope with the user before calling. Needs EverOS 1.6 or newer when self-hosted.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "user_id": { "type": "string", "description": "Delete this user's memories. Not together with agent_id." },
+          "agent_id": { "type": "string", "description": "Delete this agent's cases and skills. Not together with user_id." },
+          "session_id": { "type": "string", "description": "Delete the memories of this session; with user_id or agent_id only that owner's part of it." },
+          "app_id": { "type": "string", "description": "App the memories were written under. Default: default." },
+          "project_id": { "type": "string", "description": "Project the memories were written under. Default: default." }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/memory/delete",
+        "timeoutMs": 120000,
+        "bodyMapping": {
+          "user_id": "$user_id",
+          "agent_id": "$agent_id",
+          "session_id": "$session_id",
+          "app_id": "$app_id",
+          "project_id": "$project_id"
+        }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
+    },
+    {
+      "name": "everos_delete_memories_by_ids",
+      "description": "Delete up to 50 EverOS episodes permanently by id, with the facts extracted from them. Ids that do not exist are skipped; the answer's deleted counts what was removed. It cannot be undone. Installed switched off. Confirm the ids and their text with the user before calling. Needs EverOS 1.6 or newer when self-hosted.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "memory_ids": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string" }, "description": "1 to 50 episode ids, exactly as search or list returned them. One malformed id rejects the whole call." },
+          "user_id": { "type": "string", "description": "Owner guard: only episodes of this user are deleted, others are skipped." },
+          "reason": { "type": "object", "description": "Why, for the audit trail: {\"code\": \"outdated\", \"note\": \"up to 256 characters\"}. code is one of hallucination, outdated, wrong_subject, wrong_time, redundant, missing, privacy, style, other." },
+          "app_id": { "type": "string", "description": "App the episodes are in. A self-hosted server looks in default when left out." },
+          "project_id": { "type": "string", "description": "Project the episodes are in. A self-hosted server looks in default when left out." }
+        },
+        "required": ["memory_ids"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/memory/delete_by_ids",
+        "timeoutMs": 120000,
+        "bodyMapping": {
+          "memory_type": "episode",
+          "memory_ids": "$memory_ids",
+          "user_id": "$user_id",
+          "reason": "$reason",
+          "app_id": "$app_id",
+          "project_id": "$project_id"
+        }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
+    }
+  ]
+}
