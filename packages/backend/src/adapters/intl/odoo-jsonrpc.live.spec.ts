@@ -48,6 +48,32 @@ describe('odoo-jsonrpc adapter: static spec conformance', () => {
     expect(i).toContain('account.account has `company_ids`, not `company_id`, since 18');
   });
 
+  it('keeps computed fields that are not stored out of domains and order', () => {
+    // Odoo answers "Field has no SQL representation because it is not stored in condition (...)".
+    const i = (adapter as unknown as { instructions: string }).instructions;
+    expect(i).toContain('**Computed fields that are not stored**');
+    expect(i).toContain('Field has no SQL representation because it is not stored');
+    expect(i).toContain('`["type","store","searchable","sortable"]`');
+    const props = (name: string) =>
+      (a.tools.find((t) => t.name === name) as unknown as { parameters: { properties: Record<string, { description: string }> } })
+        .parameters.properties;
+    for (const name of ['odoo_search_read', 'odoo_search_count']) {
+      expect(props(name).domain.description).toContain('check `searchable` with odoo_fields_get');
+    }
+    expect(props('odoo_search_read').order.description).toContain('check `sortable` with odoo_fields_get');
+  });
+
+  it('tells the model that record methods need the record ids in args', () => {
+    // Odoo answers "tuple index out of range" to action_confirm, unlink, ... called with args: [].
+    const call = a.tools.find((t) => t.name === 'odoo_call_method') as unknown as {
+      description: string;
+      parameters: { properties: { args: { description: string } } };
+    };
+    expect(call.description).toContain('tuple index out of range');
+    expect(call.parameters.properties.args.description).toContain('e.g. [[42]] or [[42, 43]]');
+    expect(call.parameters.properties.args.description).toContain('tuple index out of range');
+  });
+
   it('checks the connection on a path every Odoo version serves', () => {
     expect(a.connector.healthcheckPath).toBe('/web/health');
   });
