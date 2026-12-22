@@ -200,7 +200,7 @@ describe('wildberries adapter: feedbacks, questions and returns', () => {
       expect(`${name}:${ann.readOnlyHint}`).toBe(`${name}:${method === 'GET'}`);
       if (method !== 'GET') expect(`${name}:${/confirm/i.test(tool(name).description)}`).toBe(`${name}:true`);
     }
-    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name)).toEqual(['wildberries_reject_question']);
+    expect(tool('wildberries_reject_question').enabled).toBe(false);
     expect(annotationsOf(tool('wildberries_answer_return_claim')).destructiveHint).toBe(true);
     expect(annotationsOf(tool('wildberries_answer_question')).destructiveHint).toBe(false);
   });
@@ -217,5 +217,111 @@ describe('wildberries adapter: feedbacks, questions and returns', () => {
       for (const m of s.matchAll(/\bwildberries_[a-z_]+/g)) expect(names).toContain(m[0]);
       expect(s).not.toMatch(/[–—]/);
     }
+  });
+});
+
+/**
+ * Advertising (advert-api, Promotion category) and the sales funnel. Paths,
+ * query names, body fields and limits checked against the promotion and
+ * analytics OpenAPI files of dev.wildberries.ru.
+ */
+describe('wildberries adapter: advertising and sales funnel', () => {
+  const ADV = 'https://advert-api.wildberries.ru';
+  const AN = 'https://seller-analytics-api.wildberries.ru';
+  const engine = new RestEngine({} as OAuth2TokenService, {} as LoginTokenService);
+  const call = (name: string, params: Record<string, unknown>) =>
+    engine.execute(
+      { baseUrl: a.connector.baseUrl, authType: 'API_KEY', authConfig: { headerName: 'Authorization', apiKey: 'tok' } },
+      tool(name).endpointMapping as never,
+      params,
+    );
+  const sent = () => mockedAxios.mock.calls[0][0];
+  const annotationsOf = (t: Tool) =>
+    deriveToolAnnotations({ name: t.name, connectorType: 'REST', endpointMapping: t.endpointMapping, annotations: t.annotations });
+
+  const reads: Array<[string, string, string]> = [
+    ['wildberries_get_ad_balance', 'GET', `${ADV}/adv/v1/balance`],
+    ['wildberries_count_ad_campaigns', 'GET', `${ADV}/adv/v1/promotion/count`],
+    ['wildberries_list_ad_campaigns', 'GET', `${ADV}/api/advert/v3/adverts`],
+    ['wildberries_get_ad_budgets', 'POST', `${ADV}/api/advert/v2/budget`],
+    ['wildberries_get_ad_statistics', 'GET', `${ADV}/api/advert/v4/fullstats`],
+    ['wildberries_list_ad_expenses', 'GET', `${ADV}/adv/v1/upd`],
+    ['wildberries_list_ad_payments', 'GET', `${ADV}/adv/v1/payments`],
+    ['wildberries_get_ad_cluster_statistics', 'POST', `${ADV}/adv/v0/normquery/stats`],
+    ['wildberries_get_ad_cluster_daily_statistics', 'POST', `${ADV}/adv/v1/normquery/stats`],
+    ['wildberries_list_ad_clusters', 'POST', `${ADV}/adv/v0/normquery/list`],
+    ['wildberries_list_ad_minus_phrases', 'POST', `${ADV}/adv/v0/normquery/get-minus`],
+    ['wildberries_list_ad_cluster_bids', 'POST', `${ADV}/adv/v0/normquery/get-bids`],
+    ['wildberries_get_ad_bid_recommendations', 'GET', `${ADV}/api/advert/v0/bids/recommendations`],
+    ['wildberries_get_sales_funnel', 'POST', `${AN}/api/analytics/v3/sales-funnel/products`],
+    ['wildberries_get_sales_funnel_daily', 'POST', `${AN}/api/analytics/v3/sales-funnel/products/history`],
+    ['wildberries_get_sales_funnel_by_group', 'POST', `${AN}/api/analytics/v3/sales-funnel/grouped/history`],
+  ];
+  const writes: Array<[string, string, string]> = [
+    ['wildberries_start_ad_campaign', 'GET', `${ADV}/adv/v0/start`],
+    ['wildberries_pause_ad_campaign', 'GET', `${ADV}/adv/v0/pause`],
+    ['wildberries_stop_ad_campaign', 'GET', `${ADV}/adv/v0/stop`],
+    ['wildberries_set_ad_bids', 'PATCH', `${ADV}/api/advert/v1/bids`],
+    ['wildberries_set_ad_minus_phrases', 'POST', `${ADV}/adv/v0/normquery/set-minus`],
+  ];
+
+  beforeEach(() => mockedAxios.mockReset());
+
+  it.each([...reads, ...writes])('%s is %s on its documented path', (name, method, path) => {
+    expect(tool(name).endpointMapping.method).toBe(method);
+    expect(tool(name).endpointMapping.path).toBe(path);
+    expect(tool(name).description).toMatch(/Limit: .*Base token/);
+  });
+
+  it('reads are on and read-only; campaign changes are off and never look read-only, GET or not', () => {
+    for (const [name] of reads) {
+      expect(tool(name).enabled).not.toBe(false);
+      expect(annotationsOf(tool(name)).readOnlyHint).toBe(true);
+    }
+    for (const [name] of writes) {
+      expect(tool(name).enabled).toBe(false);
+      expect(annotationsOf(tool(name)).readOnlyHint).toBe(false);
+      expect(annotationsOf(tool(name)).destructiveHint).toBe(true);
+      expect(tool(name).description).toMatch(/confirm/i);
+    }
+    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name).sort()).toEqual(
+      ['wildberries_reject_question', ...writes.map(([n]) => n)].sort(),
+    );
+  });
+
+  it('has no budget top-up and none of the methods that are being switched off', () => {
+    const paths = a.tools.map((t) => t.endpointMapping.path).join(' ');
+    for (const gone of ['budget/deposit', '/adv/v3/fullstats', '/api/advert/v2/adverts']) expect(paths).not.toContain(gone);
+  });
+
+  it('sends campaign ids comma-separated, at most 50', async () => {
+    mockedAxios.mockResolvedValue({ data: {} });
+    await call('wildberries_get_ad_statistics', { advert_ids: '11,22', begin_date: '2026-12-01', end_date: '2026-12-07' });
+    expect(sent().params).toEqual({ advertIds: '11,22', beginDate: '2026-12-01', endDate: '2026-12-07' });
+    const p = tool('wildberries_get_ad_statistics').parameters.properties!.advert_ids as { pattern: string };
+    expect('11,22').toMatch(new RegExp(p.pattern));
+    expect(Array.from({ length: 51 }, () => '1').join(',')).not.toMatch(new RegExp(p.pattern));
+  });
+
+  it('keeps an empty minus-phrase list, which clears the list', async () => {
+    mockedAxios.mockResolvedValue({ data: '' });
+    await call('wildberries_set_ad_minus_phrases', { advert_id: 1, nm_id: 2, phrases: [] });
+    expect(sent().data).toEqual({ advert_id: 1, nm_id: 2, norm_queries: [] });
+  });
+
+  it('leaves the comparison period out of the funnel unless given', async () => {
+    mockedAxios.mockResolvedValue({ data: {} });
+    await call('wildberries_get_sales_funnel', { date_from: '2026-12-01', date_to: '2026-12-07', sort_by: 'orderSum', sort_mode: 'desc', limit: 50, offset: 0 });
+    expect(sent().data).toEqual({
+      selectedPeriod: { start: '2026-12-01', end: '2026-12-07' },
+      orderBy: { field: 'orderSum', mode: 'desc' },
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it('names the Promotion category in the setup and in the 403 hint', () => {
+    expect(a.instructions).toContain('**Promotion** for the advertising tools');
+    expect((adapter as unknown as { verifyHints: Record<string, string> }).verifyHints['403']).toContain('Promotion');
   });
 });

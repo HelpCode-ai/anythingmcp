@@ -1,8 +1,8 @@
 {
   "slug": "wildberries",
   "name": "Wildberries",
-  "description": "Run a Wildberries seller account from an AI agent: FBS orders and their statuses, seller warehouses and stock levels, statistics on orders and sales, stock on WB warehouses, the sales report detail, product cards and prices, product feedbacks and buyer questions with answers, and buyer return claims. 34 tools across the WB API hosts, one API token.",
-  "instructions": "This connector uses the Wildberries seller API (WB API). The API is split over several hosts, one per token category: `marketplace-api` (FBS orders, seller warehouses, seller stock), `statistics-api` (orders and sales statistics), `seller-analytics-api` (stock on WB warehouses), `finance-api` (sales report detail), `content-api` (product cards), `discounts-prices-api` (prices), `feedbacks-api` (product feedbacks and buyer questions), `returns-api` (buyer return claims) and `common-api` (connection check, seller information). Every tool already calls the right host; the connector's base URL is the marketplace host.\n\n**Setup**:\n1. In the seller portal open **Settings > API integrations** (Настройки > Доступ к API) and click **Create token**.\n2. Choose the token type. For a cloud service such as this one use a **Base token**; a Personal token must not be used in cloud services according to Wildberries. A Base token has lower limits on statistics and finance methods (see below).\n3. Tick the categories you need: **Marketplace** for orders, warehouses and stock, **Statistics** for the statistics tools, **Analytics** for stock on WB warehouses, **Finance** for the sales report, **Content** for product cards, **Prices and Discounts** for prices, **Feedbacks and Questions** for feedbacks and questions, **Buyers Returns** for return claims. Choose **Read only** unless you want to update stock or prices, answer feedbacks and questions, or decide on returns.\n4. Copy the token (it is shown once) into `WILDBERRIES_API_TOKEN`. Tokens are valid for 180 days.\n\n**Authentication**: the token goes into the `Authorization` header as is, without `Bearer`. A 401 means the token is wrong or expired; a 403 means the token lacks the category of that host, or the method is not available for its token type.\n\n**Rate limits (strict, per seller account, token bucket)**: Marketplace methods allow 300 requests a minute with a burst of 20; any 4xx answer counts as 10 requests. Statistics orders and sales: 1 request a minute (burst 10), and with a Base token only 1 request every 3 hours. Sales report detail: 1 a minute, Base token 2 a day. Stock on WB warehouses: 3 a minute, burst 1. Product cards: 100 a minute, burst 5 (card limits: Base token 2 an hour). Prices: 10 per 6 seconds, Base token 4 an hour. Seller information: Base token once a day. Feedbacks and questions (all of them together): 3 requests a second with a burst of 6, but with a Base token only 5 an hour, one every 12 minutes. Return claims: 20 a minute, Base token 1 an hour. On a 429 the response headers `X-Ratelimit-Retry` (seconds to wait) and `X-Ratelimit-Reset` tell you when to retry; do not retry immediately, and do not loop over statistics tools.\n\n**Where to start**: `wildberries_ping` checks the token cheaply. For live FBS work call `wildberries_list_new_orders`, then `wildberries_get_order_statuses` with the order ids. For history use `wildberries_list_orders` (up to 30 days per call, 3 months back). For figures use `wildberries_list_statistics_orders` and `wildberries_list_statistics_sales` once, with a `date_from`, and work from that result.\n\n**Feedbacks, questions and returns**: `wildberries_count_unanswered_feedbacks` and `wildberries_count_unanswered_questions` say whether there is work. `wildberries_list_feedbacks` / `wildberries_list_questions` with `is_answered` = false, `skip` = 0 and a large `take` fetch everything waiting in one call; then `wildberries_answer_feedback` and `wildberries_answer_question` for each, after the user approved the text. With a Base token the 5-an-hour limit allows only a few answers per hour: plan the batch with the user, and on a 429 stop and resume after the time in `X-Ratelimit-Retry` instead of retrying. A Personal or Service token has the full limit. `wildberries_list_return_claims` shows the open return applications with the decisions allowed for each (`actions`); `wildberries_answer_return_claim` sends one of them.\n\n**Ids**: `warehouse_id` comes from `wildberries_list_warehouses` (seller warehouses, not WB offices). Stock is keyed by size id `chrtId`, found in `sizes[].chrtID` of `wildberries_list_product_cards`. `nmID` is the WB article of a product.\n\n**Pagination**: `wildberries_list_orders` and `wildberries_list_supplies` start with `next` = 0 and continue with the `next` value of the previous answer. Statistics tools return up to 80,000 rows; for more, call again with `date_from` = `lastChangeDate` of the last row. Product cards use a cursor (`updated_at` + `nm_id` from the previous `cursor`). Prices use `limit` + `offset`.\n\n**Writes**: `wildberries_update_stocks` overwrites stock on a seller warehouse and `wildberries_set_prices` changes prices and discounts; both act on the live shop. Wrong field names in a stock update still return 204 without changing anything, so read the stock back afterwards. Answers to feedbacks and questions are public on the product page, and a return decision cannot be undone; `wildberries_reject_question` is installed switched off.\n\n**Removed by Wildberries**: the old statistics stock report (`/api/v1/supplier/stocks`) and `/api/v5/supplier/reportDetailByPeriod` were switched off in June 2026. Use `wildberries_get_sales_report_detail` for the report, and for stock on WB warehouses either `wildberries_get_wb_warehouse_stocks` (Personal, Service or Base-with-secret token only; a Base token gets 403) or the report flow `wildberries_create_stock_report` > `wildberries_get_stock_report_status` > `wildberries_download_stock_report`, which works with a Base token (4 calls an hour).",
+  "description": "Run a Wildberries seller account from an AI agent: FBS orders and their statuses, seller warehouses and stock levels, statistics on orders and sales, stock on WB warehouses, the sales report detail, product cards and prices, product feedbacks and buyer questions with answers, buyer return claims, the sales funnel, and advertising campaigns with their statistics, spend, budgets, search clusters and minus phrases. 55 tools across the WB API hosts, one API token.",
+  "instructions": "This connector uses the Wildberries seller API (WB API). The API is split over several hosts, one per token category: `marketplace-api` (FBS orders, seller warehouses, seller stock), `statistics-api` (orders and sales statistics), `seller-analytics-api` (stock on WB warehouses, sales funnel), `advert-api` (advertising campaigns), `finance-api` (sales report detail), `content-api` (product cards), `discounts-prices-api` (prices), `feedbacks-api` (product feedbacks and buyer questions), `returns-api` (buyer return claims) and `common-api` (connection check, seller information). Every tool already calls the right host; the connector's base URL is the marketplace host.\n\n**Setup**:\n1. In the seller portal open **Settings > API integrations** (Настройки > Доступ к API) and click **Create token**.\n2. Choose the token type. For a cloud service such as this one use a **Base token**; a Personal token must not be used in cloud services according to Wildberries. A Base token has lower limits on statistics and finance methods (see below).\n3. Tick the categories you need: **Marketplace** for orders, warehouses and stock, **Statistics** for the statistics tools, **Analytics** for stock on WB warehouses and the sales funnel, **Promotion** for the advertising tools, **Finance** for the sales report, **Content** for product cards, **Prices and Discounts** for prices, **Feedbacks and Questions** for feedbacks and questions, **Buyers Returns** for return claims. Choose **Read only** unless you want to update stock or prices, answer feedbacks and questions, or decide on returns, or change campaigns. A token keeps the categories it was created with: if yours has no Promotion category, create a new token with all the categories you need and replace the old one.\n4. Copy the token (it is shown once) into `WILDBERRIES_API_TOKEN`. Tokens are valid for 180 days.\n\n**Authentication**: the token goes into the `Authorization` header as is, without `Bearer`. A 401 means the token is wrong or expired; a 403 means the token lacks the category of that host, or the method is not available for its token type.\n\n**Rate limits (strict, per seller account, token bucket)**: Marketplace methods allow 300 requests a minute with a burst of 20; any 4xx answer counts as 10 requests. Statistics orders and sales: 1 request a minute (burst 10), and with a Base token only 1 request every 3 hours. Sales report detail: 1 a minute, Base token 2 a day. Stock on WB warehouses: 3 a minute, burst 1. Product cards: 100 a minute, burst 5 (card limits: Base token 2 an hour). Prices: 10 per 6 seconds, Base token 4 an hour. Seller information: Base token once a day. Feedbacks and questions (all of them together): 3 requests a second with a burst of 6, but with a Base token only 5 an hour, one every 12 minutes. Return claims: 20 a minute, Base token 1 an hour. Advertising statistics: 3 a minute (one every 20 seconds), Base token 1 an hour; the other advertising methods are listed under Advertising. Sales funnel: 3 a minute, Base token 2 an hour. On a 429 the response headers `X-Ratelimit-Retry` (seconds to wait) and `X-Ratelimit-Reset` tell you when to retry; do not retry immediately, and do not loop over statistics tools.\n\n**Where to start**: `wildberries_ping` checks the token cheaply. For live FBS work call `wildberries_list_new_orders`, then `wildberries_get_order_statuses` with the order ids. For history use `wildberries_list_orders` (up to 30 days per call, 3 months back). For figures use `wildberries_list_statistics_orders` and `wildberries_list_statistics_sales` once, with a `date_from`, and work from that result.\n\n**Feedbacks, questions and returns**: `wildberries_count_unanswered_feedbacks` and `wildberries_count_unanswered_questions` say whether there is work. `wildberries_list_feedbacks` / `wildberries_list_questions` with `is_answered` = false, `skip` = 0 and a large `take` fetch everything waiting in one call; then `wildberries_answer_feedback` and `wildberries_answer_question` for each, after the user approved the text. With a Base token the 5-an-hour limit allows only a few answers per hour: plan the batch with the user, and on a 429 stop and resume after the time in `X-Ratelimit-Retry` instead of retrying. A Personal or Service token has the full limit. `wildberries_list_return_claims` shows the open return applications with the decisions allowed for each (`actions`); `wildberries_answer_return_claim` sends one of them.\n\n**Advertising (Promotion category)**: work in this order and reuse each answer, because the limits are tight.\n1. `wildberries_count_ad_campaigns` returns every campaign id by status in one call; `wildberries_list_ad_campaigns` adds names, payment type, products and bids (at most 50 ids per call).\n2. `wildberries_get_ad_statistics` gives views, clicks, spend and orders for up to 50 campaigns and 31 days in one call. Put all ids into one call instead of one call per campaign: the limit is one call every 20 seconds, or one an hour with a Base token. For a longer period split it into blocks of 31 days and wait between the calls.\n3. `wildberries_list_ad_expenses` totals the spend of all campaigns (up to 31 days), `wildberries_get_ad_balance` and `wildberries_get_ad_budgets` show what is left, and `wildberries_list_ad_payments` lists the top-ups.\n4. Search clusters: `wildberries_get_ad_cluster_statistics` (cpm campaigns, totals), `wildberries_get_ad_cluster_daily_statistics` (cpm and cpc, per day), `wildberries_list_ad_clusters`, `wildberries_list_ad_minus_phrases` and `wildberries_list_ad_cluster_bids`. They take pairs of campaign id and nmID, up to 100 per call. Field names differ between them (`advert_id` and `nm_id`, or `advertId` and `nmId`): use the ones each tool describes.\n5. `wildberries_get_ad_bid_recommendations` shows the bids Wildberries suggests.\n\nMost advertising amounts are in whole currency units; bids named kopecks are in hundredths. With a Base token most advertising methods allow 1 to 5 calls an hour (balance 2, campaign count 4, campaign details 1, statistics 1, expenses 1, budgets 4), so plan the calls with the user before starting.\n\n`wildberries_start_ad_campaign`, `wildberries_pause_ad_campaign`, `wildberries_stop_ad_campaign`, `wildberries_set_ad_bids` and `wildberries_set_ad_minus_phrases` change live campaigns and are installed switched off; switch on only what you need, and confirm every change with the user. There is no tool to top up a budget: do that in the seller portal.\n\n**Sales funnel (Analytics category)**: `wildberries_get_sales_funnel` compares products over any period of the last 365 days, `wildberries_get_sales_funnel_daily` shows up to 20 products by day for the last week, and `wildberries_get_sales_funnel_by_group` does the same by brand, subcategory and label. The search query reports of Wildberries need its paid Jam subscription and are not part of this connector.\n\n**Ids**: `warehouse_id` comes from `wildberries_list_warehouses` (seller warehouses, not WB offices). Stock is keyed by size id `chrtId`, found in `sizes[].chrtID` of `wildberries_list_product_cards`. `nmID` is the WB article of a product.\n\n**Pagination**: `wildberries_list_orders` and `wildberries_list_supplies` start with `next` = 0 and continue with the `next` value of the previous answer. Statistics tools return up to 80,000 rows; for more, call again with `date_from` = `lastChangeDate` of the last row. Product cards use a cursor (`updated_at` + `nm_id` from the previous `cursor`). Prices use `limit` + `offset`.\n\n**Writes**: `wildberries_update_stocks` overwrites stock on a seller warehouse and `wildberries_set_prices` changes prices and discounts; both act on the live shop. Wrong field names in a stock update still return 204 without changing anything, so read the stock back afterwards. Answers to feedbacks and questions are public on the product page, and a return decision cannot be undone; `wildberries_reject_question` is installed switched off.\n\n**Removed by Wildberries**: the older campaign methods are being switched off (campaign details v2 on 10 January, `/adv/v3/fullstats` on 8 February according to the API reference); the tools here already use their successors. the old statistics stock report (`/api/v1/supplier/stocks`) and `/api/v5/supplier/reportDetailByPeriod` were switched off in June 2026. Use `wildberries_get_sales_report_detail` for the report, and for stock on WB warehouses either `wildberries_get_wb_warehouse_stocks` (Personal, Service or Base-with-secret token only; a Base token gets 403) or the report flow `wildberries_create_stock_report` > `wildberries_get_stock_report_status` > `wildberries_download_stock_report`, which works with a Base token (4 calls an hour).",
   "region": "intl",
   "category": "e-commerce",
   "icon": "wildberries",
@@ -14,7 +14,7 @@
     "WILDBERRIES_API_TOKEN": {
       "label": "API token",
       "kind": "credential",
-      "help": "Seller portal > Settings > API integrations > Create token. Pick the Base token type, tick the categories you need (Marketplace, Statistics, Analytics, Finance, Content, Prices and Discounts, Feedbacks and Questions, Buyers Returns) and copy the token, which is shown once.",
+      "help": "Seller portal > Settings > API integrations > Create token. Pick the Base token type, tick the categories you need (Marketplace, Statistics, Analytics, Finance, Content, Prices and Discounts, Feedbacks and Questions, Buyers Returns, Promotion for advertising) and copy the token, which is shown once.",
       "link": "https://seller.wildberries.ru/supplier-settings/access-to-api",
       "pattern": "^eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$",
       "patternMessage": "A Wildberries token is a JWT: three dot-separated parts starting with eyJ. Paste it without Bearer."
@@ -22,8 +22,8 @@
   },
   "verifyHints": {
     "401": "Wildberries refused the token. Check that it was copied whole, without Bearer in front, and that it has not expired (tokens last 180 days).",
-    "403": "The token works but lacks the category for this part of the API. Create a token with the Marketplace, Statistics, Content, Prices, Feedbacks and Questions or Buyers Returns categories you need.",
-    "rate_limited": "Wildberries limits requests per seller account. Wait for the time in X-Ratelimit-Retry and try again; statistics methods allow only one call a minute, or one every 3 hours with a Base token."
+    "403": "The token works but lacks the category for this part of the API. Create a token with the Marketplace, Statistics, Analytics, Promotion (advertising), Finance, Content, Prices, Feedbacks and Questions or Buyers Returns categories you need.",
+    "rate_limited": "Wildberries limits requests per seller account. Wait for the time in X-Ratelimit-Retry and try again; statistics methods allow only one call a minute, or one every 3 hours with a Base token. Advertising statistics allow one call every 20 seconds, or one an hour with a Base token."
   },
   "connector": {
     "name": "Wildberries Seller API",
@@ -1140,6 +1140,950 @@
       },
       "annotations": {
         "destructiveHint": true
+      }
+    },
+    {
+      "name": "wildberries_get_ad_balance",
+      "description": "Advertising money of the seller: `balance` (account), `net` (balance), `bonus` and `cashbacks` (promo bonuses with sum, percent of a top-up they may pay and expiration date), in whole units of `currency`. Needs the Promotion category. Limit: 1 request a second (Base token: 2 an hour, one every 30 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/adv/v1/balance"
+      }
+    },
+    {
+      "name": "wildberries_count_ad_campaigns",
+      "description": "All advertising campaigns grouped by type and status, each group with `count` and `advert_list` (advertId, changeTime), plus `all`, the total. The cheapest way to get every campaign id. Statuses: 4 ready to launch, 7 completed, 8 declined, 9 active, 11 paused, -1 being deleted. Needs the Promotion category. Limit: 5 requests a second (Base token: 4 an hour, one every 15 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/adv/v1/promotion/count"
+      }
+    },
+    {
+      "name": "wildberries_list_ad_campaigns",
+      "description": "Advertising campaigns with details: advertId, status, timestamps, settings (name, paymentType cpm or cpc, placements), `nms` (promoted products with nmId, subject and bids) and currency. Either pass up to 50 ids in `advert_ids` and nothing else, or page through all campaigns with the filters and `next` until it comes back empty. Needs the Promotion category. Limit: 5 requests a second (Base token: 1 an hour).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "advert_ids": {
+            "type": "string",
+            "description": "Comma-separated campaign ids, at most 50, without spaces, for example 12345,23456. Do not combine with any other parameter.",
+            "pattern": "^\\d+(,\\d+){0,49}$"
+          },
+          "statuses": {
+            "type": "string",
+            "description": "Comma-separated statuses to return: 4 ready to launch, 7 completed, 9 active, 11 paused. Example: 9,11."
+          },
+          "payment_type": {
+            "type": "string",
+            "description": "Only campaigns paid per thousand views (cpm) or per click (cpc).",
+            "enum": [
+              "cpm",
+              "cpc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Campaigns per page, 1 to 50 (Wildberries uses 50 when left out).",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "next": {
+            "type": "string",
+            "description": "Value of `next` from the previous page. Leave out for the first page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/api/advert/v3/adverts",
+        "queryParams": {
+          "advertIds": "$advert_ids",
+          "statuses": "$statuses",
+          "paymentType": "$payment_type",
+          "limit": "$limit",
+          "next": "$next"
+        }
+      }
+    },
+    {
+      "name": "wildberries_get_ad_budgets",
+      "description": "Remaining budget of up to 50 campaigns: advertId, `total` in whole units of `currency`. Works for campaigns in status 4 (ready to launch), 9 (active) and 11 (paused). Read-only: this connector cannot top up a budget. Needs the Promotion category. Limit: 20 requests a minute, burst 4 (Base token: 4 an hour, one every 15 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "advert_ids": {
+            "type": "array",
+            "description": "Campaign ids, 1 to 50.",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "advert_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://advert-api.wildberries.ru/api/advert/v2/budget",
+        "bodyMapping": {
+          "advertIds": "$advert_ids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wildberries_get_ad_statistics",
+      "description": "Campaign statistics as flat `rows`, one per campaign, product, day, placement (search or recommendation) and conversionType: views, clicks, ctr, cpc, `sum` (ad spend), atbs (added to cart), orders, shks (items ordered), sumPrice (order value), canceled and avgPos. Views, clicks and spend count only on conversionType direct; add multicard and associated rows for all orders the ads brought. At most 50 campaigns and 31 days per call, campaigns in status 7, 9 or 11. Needs the Promotion category. Limit: 3 requests a minute, one every 20 seconds, no burst (Base token: 1 an hour), so ask for all campaigns in one call.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "advert_ids": {
+            "type": "string",
+            "description": "Comma-separated campaign ids, at most 50, without spaces, for example 12345,23456.",
+            "pattern": "^\\d+(,\\d+){0,49}$"
+          },
+          "begin_date": {
+            "type": "string",
+            "description": "First day as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, at most 31 days including the first, as YYYY-MM-DD, for example 2026-12-01."
+          }
+        },
+        "required": [
+          "advert_ids",
+          "begin_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/api/advert/v4/fullstats",
+        "queryParams": {
+          "advertIds": "$advert_ids",
+          "beginDate": "$begin_date",
+          "endDate": "$end_date"
+        }
+      }
+    },
+    {
+      "name": "wildberries_list_ad_expenses",
+      "description": "Advertising spend history: one row per charge with updTime, updSum (whole currency units), advertId, campName, advertType, paymentType (which source paid: balance, bonuses, account or cashback, in Russian) and advertStatus. The period is 1 to 31 days. Covers all campaigns at once, so it is the quickest way to total spend. Needs the Promotion category. Limit: 1 request a second, burst 5 (Base token: 1 an hour).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "description": "First day as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Last day, 1 to 31 days after the first, as YYYY-MM-DD, for example 2026-12-01."
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/adv/v1/upd",
+        "queryParams": {
+          "from": "$date_from",
+          "to": "$date_to"
+        }
+      }
+    },
+    {
+      "name": "wildberries_list_ad_payments",
+      "description": "History of top-ups of the advertising account: id, date, sum, type (0 account, 1 balance, 3 card), statusId (0 error, 1 processed), cardStatus and currency. The period is 1 to 31 days; an empty answer means there were no top-ups. Needs the Promotion category. Limit: 1 request a second, burst 5 (Base token: 1 an hour).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "description": "First day as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Last day, 1 to 31 days after the first, as YYYY-MM-DD, for example 2026-12-01."
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/adv/v1/payments",
+        "queryParams": {
+          "from": "$date_from",
+          "to": "$date_to"
+        }
+      }
+    },
+    {
+      "name": "wildberries_get_ad_cluster_statistics",
+      "description": "Totals per search cluster (`norm_query`, a group of similar buyer searches) for a period: views, clicks, ctr, cpc, cpm, avg_pos, atbs, orders, shks and spend. Only for campaigns paid per thousand views (cpm); for cpc campaigns use wildberries_get_ad_cluster_daily_statistics. Up to 100 campaign and product pairs per call. Needs the Promotion category. Limit: 10 requests a minute, burst 20 (Base token: 5 an hour, one every 12 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "description": "First day as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Last day as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "items": {
+            "type": "array",
+            "description": "Up to 100 campaign and product pairs, for example [{\"advert_id\": 123456789, \"nm_id\": 987654321}]. Campaign ids and their products come from wildberries_list_ad_campaigns.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "advert_id": {
+                  "type": "integer",
+                  "description": "Campaign id."
+                },
+                "nm_id": {
+                  "type": "integer",
+                  "description": "WB article (nmID) promoted in that campaign."
+                }
+              },
+              "required": [
+                "advert_id",
+                "nm_id"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://advert-api.wildberries.ru/adv/v0/normquery/stats",
+        "bodyMapping": {
+          "from": "$date_from",
+          "to": "$date_to",
+          "items": "$items"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wildberries_get_ad_cluster_daily_statistics",
+      "description": "Statistics per search cluster and day, for cpm and cpc campaigns: normQuery, clicks, atbs, orders, cpc, avgPos, shks and spend, plus views, ctr and cpm (null for cpc campaigns). Up to 100 campaign and product pairs per call; the answer grows with days times clusters, so start with one pair and a week. Needs the Promotion category. Limit: 10 requests a minute, burst 20 (Base token: 2 an hour, one every 30 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "description": "First day as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Last day as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "items": {
+            "type": "array",
+            "description": "Up to 100 campaign and product pairs, for example [{\"advertId\": 123456789, \"nmId\": 987654321}]. Campaign ids and their products come from wildberries_list_ad_campaigns.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "advertId": {
+                  "type": "integer",
+                  "description": "Campaign id."
+                },
+                "nmId": {
+                  "type": "integer",
+                  "description": "WB article (nmID) promoted in that campaign."
+                }
+              },
+              "required": [
+                "advertId",
+                "nmId"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://advert-api.wildberries.ru/adv/v1/normquery/stats",
+        "bodyMapping": {
+          "from": "$date_from",
+          "to": "$date_to",
+          "items": "$items"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wildberries_list_ad_clusters",
+      "description": "Search clusters with at least 100 views for each campaign and product: `active`, `excluded` (inactive) and `archived` lists. Up to 100 pairs per call. Needs the Promotion category. Limit: 5 requests a second (Base token: 5 an hour, one every 12 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Up to 100 campaign and product pairs, for example [{\"advertId\": 123456789, \"nmId\": 987654321}]. Campaign ids and their products come from wildberries_list_ad_campaigns.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "advertId": {
+                  "type": "integer",
+                  "description": "Campaign id."
+                },
+                "nmId": {
+                  "type": "integer",
+                  "description": "WB article (nmID) promoted in that campaign."
+                }
+              },
+              "required": [
+                "advertId",
+                "nmId"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://advert-api.wildberries.ru/adv/v0/normquery/list",
+        "bodyMapping": {
+          "items": "$items"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wildberries_list_ad_minus_phrases",
+      "description": "Minus phrases (search phrases the ads are kept out of) for each campaign and product, in `norm_queries`. Up to 100 pairs per call. Needs the Promotion category. Limit: 5 requests a second (Base token: 5 an hour, one every 12 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Up to 100 campaign and product pairs, for example [{\"advert_id\": 123456789, \"nm_id\": 987654321}]. Campaign ids and their products come from wildberries_list_ad_campaigns.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "advert_id": {
+                  "type": "integer",
+                  "description": "Campaign id."
+                },
+                "nm_id": {
+                  "type": "integer",
+                  "description": "WB article (nmID) promoted in that campaign."
+                }
+              },
+              "required": [
+                "advert_id",
+                "nm_id"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://advert-api.wildberries.ru/adv/v0/normquery/get-minus",
+        "bodyMapping": {
+          "items": "$items"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wildberries_list_ad_cluster_bids",
+      "description": "Bids set on single search clusters for each campaign and product: norm_query, `bid` (whole currency units per thousand views) and `bid_kopecks` (hundredths). Up to 100 pairs per call. Needs the Promotion category. Limit: 5 requests a second (Base token: 5 an hour, one every 12 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Up to 100 campaign and product pairs, for example [{\"advert_id\": 123456789, \"nm_id\": 987654321}]. Campaign ids and their products come from wildberries_list_ad_campaigns.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "advert_id": {
+                  "type": "integer",
+                  "description": "Campaign id."
+                },
+                "nm_id": {
+                  "type": "integer",
+                  "description": "WB article (nmID) promoted in that campaign."
+                }
+              },
+              "required": [
+                "advert_id",
+                "nm_id"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://advert-api.wildberries.ru/adv/v0/normquery/get-bids",
+        "bodyMapping": {
+          "items": "$items"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wildberries_get_ad_bid_recommendations",
+      "description": "Bids Wildberries recommends for one product in one campaign. For cpm: competitive, leaders and top bid, and per search cluster the bid for minimum, medium and maximum reach. For cpc: the bid for positions 1-2, 3-10 and 11-34. Values (`bidKopecks`) are hundredths of the currency unit. One pair per call. Needs the Promotion category. Limit: 5 requests a minute, one every 12 seconds (Base token: 20 an hour, one every 3 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nm_id": {
+            "type": "integer",
+            "description": "WB article (nmID) promoted in the campaign."
+          },
+          "advert_id": {
+            "type": "integer",
+            "description": "Campaign id."
+          }
+        },
+        "required": [
+          "nm_id",
+          "advert_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/api/advert/v0/bids/recommendations",
+        "queryParams": {
+          "nmId": "$nm_id",
+          "advertId": "$advert_id"
+        }
+      }
+    },
+    {
+      "name": "wildberries_start_ad_campaign",
+      "description": "Launch one campaign in status 4 (ready to launch) or 11 (paused). It starts spending its budget at once, so check wildberries_get_ad_budgets before. Installed switched off; confirm with the user first. Needs a Promotion token that is not read-only. Limit: 5 requests a second (Base token: 5 an hour, one every 12 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "advert_id": {
+            "type": "integer",
+            "description": "Campaign id."
+          }
+        },
+        "required": [
+          "advert_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/adv/v0/start",
+        "queryParams": {
+          "id": "$advert_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "wildberries_pause_ad_campaign",
+      "description": "Pause one active campaign (status 9). It stops spending and can be started again. Installed switched off; confirm with the user first. Needs a Promotion token that is not read-only. Limit: 5 requests a second (Base token: 5 an hour, one every 12 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "advert_id": {
+            "type": "integer",
+            "description": "Campaign id."
+          }
+        },
+        "required": [
+          "advert_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/adv/v0/pause",
+        "queryParams": {
+          "id": "$advert_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "wildberries_stop_ad_campaign",
+      "description": "End one active or paused campaign (status 9 or 11). The campaign becomes completed; pause it instead if it should run again. Installed switched off; confirm with the user first. Needs a Promotion token that is not read-only. Limit: 5 requests a second (Base token: 5 an hour, one every 12 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "advert_id": {
+            "type": "integer",
+            "description": "Campaign id."
+          }
+        },
+        "required": [
+          "advert_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "https://advert-api.wildberries.ru/adv/v0/stop",
+        "queryParams": {
+          "id": "$advert_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "wildberries_set_ad_bids",
+      "description": "Change bids of products in campaigns in status 4, 9 or 11: up to 50 campaigns with up to 50 products each. Bids are in hundredths of the currency unit (15000 = 150.00) and change what the ads cost at once. Installed switched off; confirm the amounts with the user first. Needs a Promotion token that is not read-only. Limit: 5 requests a second (Base token: 2 an hour, one every 30 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "bids": {
+            "type": "array",
+            "description": "Campaigns with their new bids, for example [{\"advert_id\": 12345, \"nm_bids\": [{\"nm_id\": 13335157, \"bid_kopecks\": 15000, \"placement\": \"combined\"}]}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "advert_id": {
+                  "type": "integer",
+                  "description": "Campaign id."
+                },
+                "nm_bids": {
+                  "type": "array",
+                  "description": "Products and bids, at most 50.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "nm_id": {
+                        "type": "integer",
+                        "description": "WB article (nmID)."
+                      },
+                      "bid_kopecks": {
+                        "type": "integer",
+                        "description": "Bid in hundredths of the currency unit."
+                      },
+                      "placement": {
+                        "type": "string",
+                        "description": "combined for campaigns with a standard bid; search or recommendations for campaigns with a custom bid.",
+                        "enum": [
+                          "combined",
+                          "search",
+                          "recommendations"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "nm_id",
+                      "bid_kopecks",
+                      "placement"
+                    ]
+                  },
+                  "minItems": 1,
+                  "maxItems": 50
+                }
+              },
+              "required": [
+                "advert_id",
+                "nm_bids"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "bids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "https://advert-api.wildberries.ru/api/advert/v1/bids",
+        "bodyMapping": {
+          "bids": "$bids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "wildberries_set_ad_minus_phrases",
+      "description": "Set the minus phrases of one product in one campaign. Send the complete list you want to keep: an empty list deletes all minus phrases, so read wildberries_list_ad_minus_phrases first. Installed switched off; confirm with the user first. Needs a Promotion token that is not read-only. Limit: 5 requests a second (Base token: 5 an hour, one every 12 minutes).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "advert_id": {
+            "type": "integer",
+            "description": "Campaign id."
+          },
+          "nm_id": {
+            "type": "integer",
+            "description": "WB article (nmID)."
+          },
+          "phrases": {
+            "type": "array",
+            "description": "Complete list of minus phrases, at most 1000. An empty list removes all of them.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "advert_id",
+          "nm_id",
+          "phrases"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://advert-api.wildberries.ru/adv/v0/normquery/set-minus",
+        "bodyMapping": {
+          "advert_id": "$advert_id",
+          "nm_id": "$nm_id",
+          "norm_queries": "$phrases"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "wildberries_get_sales_funnel",
+      "description": "Sales funnel per product for a period: card opens, added to cart, orders, purchases, cancellations, conversions and average price, compared with a past period. Any period within the last 365 days, up to 1000 products per page. Needs the Analytics category. Limit: 3 requests a minute (Base token: 2 an hour, one every 30 minutes). Figures refresh every 2 hours; purchases and cancellations are booked on the day of the order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "description": "First day of the period as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Last day of the period as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "past_period": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD."
+              },
+              "end": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD."
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "description": "Optional earlier period to compare with, for example {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}."
+          },
+          "nm_ids": {
+            "type": "array",
+            "description": "Only these WB articles (nmID), at most 1000. Leave out for all products.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 1000
+          },
+          "brand_names": {
+            "type": "array",
+            "description": "Only these brands.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subject_ids": {
+            "type": "array",
+            "description": "Only these subcategory ids.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "tag_ids": {
+            "type": "array",
+            "description": "Only these label ids.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "skip_deleted": {
+            "type": "boolean",
+            "description": "true leaves out deleted products."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Field to sort by.",
+            "enum": [
+              "openCard",
+              "addToCart",
+              "orderCount",
+              "orderSum",
+              "buyoutCount",
+              "buyoutSum",
+              "cancelCount",
+              "cancelSum",
+              "avgPrice",
+              "stockMpQty",
+              "stockWbQty"
+            ],
+            "default": "orderSum"
+          },
+          "sort_mode": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "default": "desc"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Products per page, up to 1000.",
+            "maximum": 1000,
+            "default": 50
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Products to skip, for the next page.",
+            "default": 0
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://seller-analytics-api.wildberries.ru/api/analytics/v3/sales-funnel/products",
+        "bodyMapping": {
+          "selectedPeriod": {
+            "start": "$date_from",
+            "end": "$date_to"
+          },
+          "pastPeriod": "$past_period",
+          "nmIds": "$nm_ids",
+          "brandNames": "$brand_names",
+          "subjectIds": "$subject_ids",
+          "tagIds": "$tag_ids",
+          "skipDeletedNm": "$skip_deleted",
+          "orderBy": {
+            "field": "$sort_by",
+            "mode": "$sort_mode"
+          },
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wildberries_get_sales_funnel_daily",
+      "description": "Sales funnel of 1 to 20 products by day or week: openCount, cartCount, orderCount, orderSum, buyoutCount, buyoutSum, buyoutPercent, conversions and addToWishlistCount. Only the last week is available. Needs the Analytics category. Limit: 3 requests a minute (Base token: 2 an hour, one every 30 minutes). Figures refresh every 2 hours; purchases and cancellations are booked on the day of the order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "description": "First day, no earlier than a week ago, as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Last day as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "nm_ids": {
+            "type": "array",
+            "description": "WB articles (nmID), 1 to 20.",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "aggregation": {
+            "type": "string",
+            "description": "One row per day (default) or per week.",
+            "enum": [
+              "day",
+              "week"
+            ]
+          },
+          "skip_deleted": {
+            "type": "boolean",
+            "description": "true leaves out deleted products."
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "nm_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://seller-analytics-api.wildberries.ru/api/analytics/v3/sales-funnel/products/history",
+        "bodyMapping": {
+          "selectedPeriod": {
+            "start": "$date_from",
+            "end": "$date_to"
+          },
+          "nmIds": "$nm_ids",
+          "aggregationLevel": "$aggregation",
+          "skipDeletedNm": "$skip_deleted"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wildberries_get_sales_funnel_by_group",
+      "description": "Sales funnel by day or week for products grouped by subcategory, brand and label, with the same figures as wildberries_get_sales_funnel_daily. Only the last week is available. The number of brands times subcategories times labels may not exceed 16; without filters all products are covered. Needs the Analytics category. Limit: 3 requests a minute (Base token: 2 an hour, one every 30 minutes). Figures refresh every 2 hours; purchases and cancellations are booked on the day of the order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date_from": {
+            "type": "string",
+            "description": "First day, no earlier than a week ago, as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Last day as YYYY-MM-DD, for example 2026-12-01."
+          },
+          "brand_names": {
+            "type": "array",
+            "description": "Only these brands.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subject_ids": {
+            "type": "array",
+            "description": "Only these subcategory ids.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "tag_ids": {
+            "type": "array",
+            "description": "Only these label ids.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "skip_deleted": {
+            "type": "boolean",
+            "description": "true leaves out deleted products."
+          },
+          "aggregation": {
+            "type": "string",
+            "description": "One row per day (default) or per week.",
+            "enum": [
+              "day",
+              "week"
+            ]
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://seller-analytics-api.wildberries.ru/api/analytics/v3/sales-funnel/grouped/history",
+        "bodyMapping": {
+          "selectedPeriod": {
+            "start": "$date_from",
+            "end": "$date_to"
+          },
+          "brandNames": "$brand_names",
+          "subjectIds": "$subject_ids",
+          "tagIds": "$tag_ids",
+          "skipDeletedNm": "$skip_deleted",
+          "aggregationLevel": "$aggregation"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
       }
     }
   ]

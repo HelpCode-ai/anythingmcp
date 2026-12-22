@@ -1,0 +1,1946 @@
+{
+  "slug": "hostaway",
+  "name": "Hostaway",
+  "aliases": [
+    "Hostaway PMS",
+    "Hostaway vacation rental software"
+  ],
+  "description": "Hostaway vacation rental management from any AI agent: listings, calendar and price quotes, reservations and inquiries from Airbnb, Booking.com, Vrbo and direct bookings, guest conversations with replies, reviews, cleaning and maintenance tasks, guest payments, expenses, owner statements and financial reports. Price changes, new bookings and cancellations are included but switched off.",
+  "instructions": "## Hostaway\nThis connector uses the Hostaway Public API for vacation rental and short-term rental managers: listings, calendar and prices, reservations and inquiries from Airbnb, Booking.com, Vrbo, Expedia and direct bookings, guest conversations, reviews, tasks, guest payments, expenses, owner statements and the financial reports.\n\n**Setup**\n1. Sign in to the Hostaway dashboard (https://dashboard.hostaway.com) as an account administrator and open **Settings, Hostaway API**.\n2. Create an API key there. Copy the **account ID** (a number) into `HOSTAWAY_ACCOUNT_ID` and the **API key** (the client secret; copy it right away) into `HOSTAWAY_API_KEY`.\n3. AnythingMCP exchanges both for an access token and renews it before it runs out. A new token works only one second after it was issued, so if the very first call after setup is refused with 403, run it once more.\n\n**Where to start**\n- Properties: `hostaway_list_listings`, `hostaway_get_listing`, `hostaway_list_listing_fees`. The listing `id` is what other objects call `listingMapId`.\n- Availability and prices: `hostaway_get_calendar` for a date range, `hostaway_get_price_quote` for the total of one stay.\n- Bookings and guests: `hostaway_list_reservations` (today's arrivals are `arrival_from` and `arrival_to` set to today), then `hostaway_get_reservation`. Guest name, email and phone are part of the reservation; there is no separate guest list.\n- Messages: `hostaway_list_conversations` with `reservation_id`, `hostaway_get_conversation`, `hostaway_list_messages`. `hostaway_list_message_templates` with `reservation_id` returns ready texts. `hostaway_send_message` sends at once, so show the text to the user before calling it.\n- Reviews: `hostaway_list_reviews` (`has_host_reply` false finds unanswered ones), `hostaway_get_review`.\n- Operations: `hostaway_list_tasks`, `hostaway_get_task`, `hostaway_create_task`, `hostaway_update_task`, with people from `hostaway_list_users`.\n- Money, read only: `hostaway_report_reservations` and `hostaway_report_listings` for a period, `hostaway_get_reservation_finance` and `hostaway_get_reservation_price_lines` for one booking, `hostaway_list_guest_charges`, `hostaway_list_expenses`, `hostaway_list_owner_statements`, `hostaway_get_owner_statement`.\n- `hostaway_list_custom_fields` explains the custom field ids found on reservations, listings and tasks.\n\n**Reading the data**\n- Every answer has `status` and `result`. Lists add `count`, `limit` and `offset`: raise `offset` for the next page. Reservations page with `after_id`, the id of the last reservation of the previous page.\n- Yes and no are the numbers 1 and 0. Dates are YYYY-MM-DD, times are UTC unless a field name ends in `ListingTime`; check-in and check-out times of a listing are local to the listing.\n- Reservation status: `new` and `modified` are confirmed bookings, `ownerStay` is a stay of the owner, `cancelled`, `declined` and `expired` no longer block the calendar, `pending`, `unconfirmed`, `awaitingPayment` and `awaitingGuestVerification` are not final, and everything starting with `inquiry` is only a question. Leave cancelled bookings and inquiries out of occupancy and revenue figures.\n- Channel ids: 2018 Airbnb, 2002 Vrbo, 2005 Booking.com, 2007 Expedia, 2000 direct, 2013 booking website, 2019 Marriott, 2020 partner, 2022 Google.\n- Review ratings go from 0 to 10, also for channels that show 5 stars.\n- `date_type` in `hostaway_list_reservations` is ignored without an error on accounts that still use the older query. When the answer looks too wide, use the arrival and departure filters.\n\n**Switched off at install**: `hostaway_update_calendar` (prices and availability on all channels), `hostaway_create_reservation`, `hostaway_cancel_reservation`, `hostaway_respond_to_review` (public, once only) and `hostaway_delete_task`. An administrator can switch them on for the connector. No tool charges or refunds a guest or reads card data.\n\n**Limits**: 200 requests in 10 seconds, and 30 guest messages a minute. A 403 for every call means the token or the key was revoked: check the key in the dashboard and save the credentials again.\n",
+  "region": "intl",
+  "category": "travel",
+  "icon": "hostaway",
+  "docsUrl": "https://api.hostaway.com/documentation",
+  "prerequisites": "A Hostaway account with access to Settings, Hostaway API, to create an API key. You need the numeric account ID and the key.",
+  "requiredEnvVars": [
+    "HOSTAWAY_ACCOUNT_ID",
+    "HOSTAWAY_API_KEY"
+  ],
+  "envVarMeta": {
+    "HOSTAWAY_ACCOUNT_ID": {
+      "label": "Account ID",
+      "kind": "credential",
+      "help": "The numeric Hostaway account ID, shown with the API key in the dashboard under Settings > Hostaway API. It is the client ID of the API.",
+      "link": "https://dashboard.hostaway.com/",
+      "example": "10638",
+      "pattern": "^[0-9]{2,12}$",
+      "patternMessage": "Write only the number of your Hostaway account, e.g. 10638."
+    },
+    "HOSTAWAY_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Dashboard > Settings > Hostaway API > create an API key. It is the client secret of the API. Copy it right away.",
+      "link": "https://dashboard.hostaway.com/",
+      "pattern": "^\\S{16,}$",
+      "patternMessage": "Paste the API key without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "Hostaway did not issue a token. Check that the account ID is the number of the account the API key was created in, and paste the key again.",
+    "403": "Hostaway refused the token. Right after setup try once more (a new token needs a second to become valid). If it stays, the key was revoked: create a new one under Settings > Hostaway API.",
+    "404": "Hostaway found nothing with this id in your account. Take the id from the matching list tool.",
+    "rate_limited": "Hostaway allows 200 requests in 10 seconds and 30 guest messages a minute. Wait a moment and try again with fewer calls."
+  },
+  "probe": {
+    "tool": "hostaway_list_listings",
+    "params": {
+      "limit": 1
+    }
+  },
+  "connector": {
+    "name": "Hostaway Public API",
+    "type": "REST",
+    "baseUrl": "https://api.hostaway.com",
+    "authType": "OAUTH2",
+    "authConfig": {
+      "grant": "client_credentials",
+      "clientId": "{{HOSTAWAY_ACCOUNT_ID}}",
+      "clientSecret": "{{HOSTAWAY_API_KEY}}",
+      "tokenUrl": "https://api.hostaway.com/v1/accessTokens",
+      "tokenAuthMethod": "client_secret_post",
+      "scope": "general"
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "healthcheckPath": "/v1/listings?limit=1"
+  },
+  "tools": [
+    {
+      "name": "hostaway_list_listings",
+      "description": "List the properties (listings) of the Hostaway account with name, address, capacity, bedrooms, base price, currency, check-in times and channel names. Search by name, city or country, or find listings free for given dates and guests.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "match": {
+            "type": "string",
+            "description": "Text to look for in the listing name."
+          },
+          "city": {
+            "type": "string",
+            "description": "City of the listing."
+          },
+          "country": {
+            "type": "string",
+            "description": "Country of the listing."
+          },
+          "available_from": {
+            "type": "string",
+            "description": "Only listings free from this arrival date, YYYY-MM-DD."
+          },
+          "available_to": {
+            "type": "string",
+            "description": "Only listings free up to this departure date, YYYY-MM-DD."
+          },
+          "guests": {
+            "type": "integer",
+            "description": "Only listings for at least this many guests.",
+            "minimum": 1
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "active",
+                "archived"
+              ]
+            },
+            "description": "Listing status; without it active and archived listings are both returned."
+          },
+          "sort_order": {
+            "type": "string",
+            "description": "Sort order.",
+            "enum": [
+              "name",
+              "nameReversed",
+              "order",
+              "orderReversed",
+              "contactName",
+              "contactNameReversed",
+              "latestActivity",
+              "latestActivityDesc"
+            ]
+          },
+          "include_resources": {
+            "type": "integer",
+            "description": "1 adds amenities, bed types, images and settings; 0 (default) keeps the answer small.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (default 20).",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 20
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of items to skip, for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/listings",
+        "queryParams": {
+          "match": "$match",
+          "city": "$city",
+          "country": "$country",
+          "availabilityDateStart": "$available_from",
+          "availabilityDateEnd": "$available_to",
+          "availabilityGuestNumber": "$guests",
+          "specialStatus[]": "$status",
+          "sortOrder": "$sort_order",
+          "includeResources": "$include_resources",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_listing",
+      "description": "Get one listing with description, address, capacity, prices, fees, house rules, check-in details, and with include_resources also amenities, beds, images and settings. The answer can contain the Wi-Fi password and access notes: share them only with the booked guest.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing id from hostaway_list_listings.",
+            "minimum": 1
+          },
+          "include_resources": {
+            "type": "integer",
+            "description": "1 adds amenities, bed types, images and settings; 0 (default) keeps the answer small.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "listing_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/listings/{listing_id}",
+        "queryParams": {
+          "includeResources": "$include_resources"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_listing_fees",
+      "description": "List the extra fees set up for a listing (for example parking, mid-stay cleaning, late check-out) with amount, unit and whether they are mandatory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing id from hostaway_list_listings.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "listing_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/listingFeeSettings/{listing_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_calendar",
+      "description": "Read the calendar of a listing day by day: availability, price, minimum and maximum stay, closed for arrival or departure, notes, and with include_resources the reservations on those days. Always give a date range.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing id from hostaway_list_listings.",
+            "minimum": 1
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD."
+          },
+          "include_resources": {
+            "type": "integer",
+            "description": "1 adds the reservations on each day; 0 (default) keeps the answer small.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "listing_id",
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/listings/{listing_id}/calendar",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "includeResources": "$include_resources"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_price_quote",
+      "description": "Calculate the total price of a stay on a listing with its components (nights, cleaning, taxes, fees, discounts). It only calculates; nothing is booked or reserved.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing id from hostaway_list_listings.",
+            "minimum": 1
+          },
+          "arrival_date": {
+            "type": "string",
+            "description": "Arrival date, YYYY-MM-DD."
+          },
+          "departure_date": {
+            "type": "string",
+            "description": "Departure date, YYYY-MM-DD."
+          },
+          "guests": {
+            "type": "integer",
+            "description": "Number of guests.",
+            "minimum": 1
+          },
+          "markup": {
+            "type": "number",
+            "description": "Optional factor above 1.0 to add a markup, e.g. 1.1 for ten percent."
+          },
+          "reservation_coupon_id": {
+            "type": "integer",
+            "description": "Optional reservation coupon id."
+          }
+        },
+        "required": [
+          "listing_id",
+          "arrival_date",
+          "departure_date",
+          "guests"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/listings/{listing_id}/calendar/priceDetails",
+        "bodyMapping": {
+          "startingDate": "$arrival_date",
+          "endingDate": "$departure_date",
+          "numberOfGuests": "$guests",
+          "markup": "$markup",
+          "reservationCouponId": "$reservation_coupon_id",
+          "version": 2
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_reservations",
+      "description": "List reservations and inquiries with guest name and contact, listing, channel, dates, guests, status, total price and payment state. Filter by arrival or departure dates, listing, channel, guest or unread messages. Page with after_id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "arrival_from": {
+            "type": "string",
+            "description": "Earliest arrival, YYYY-MM-DD."
+          },
+          "arrival_to": {
+            "type": "string",
+            "description": "Latest arrival, YYYY-MM-DD."
+          },
+          "departure_from": {
+            "type": "string",
+            "description": "Earliest departure, YYYY-MM-DD."
+          },
+          "departure_to": {
+            "type": "string",
+            "description": "Latest departure, YYYY-MM-DD."
+          },
+          "date_type": {
+            "type": "string",
+            "description": "Which date start_date and end_date apply to. cancellation returns only cancelled reservations. Only served on accounts with the newer reservations query; otherwise Hostaway ignores it without an error.",
+            "enum": [
+              "arrival",
+              "departure",
+              "creation",
+              "cancellation"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day for date_type, YYYY-MM-DD."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day for date_type, YYYY-MM-DD."
+          },
+          "activity_from": {
+            "type": "string",
+            "description": "Only reservations with activity from this day, YYYY-MM-DD."
+          },
+          "activity_to": {
+            "type": "string",
+            "description": "Only reservations with activity up to this day, YYYY-MM-DD."
+          },
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing id from hostaway_list_listings."
+          },
+          "channel_id": {
+            "type": "integer",
+            "description": "Channel id: 2018 Airbnb, 2002 Vrbo, 2005 Booking.com, 2007 Expedia, 2000 direct, 2013 booking website, 2019 Marriott, 2020 partner, 2022 Google."
+          },
+          "guest_name": {
+            "type": "string",
+            "description": "Guest name to search for."
+          },
+          "guest_email": {
+            "type": "string",
+            "description": "Guest email address."
+          },
+          "assignee_user_id": {
+            "type": "integer",
+            "description": "User the reservation is assigned to (hostaway_list_users)."
+          },
+          "has_unread_messages": {
+            "type": "integer",
+            "description": "1 for reservations with unread guest messages.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "sort_order": {
+            "type": "string",
+            "description": "Sort order; without it the most recently updated come first.",
+            "enum": [
+              "arrivalDate",
+              "arrivalDateDesc",
+              "lastConversationMessageSent",
+              "lastConversationMessageSentDesc",
+              "lastConversationMessageReceived",
+              "lastConversationMessageReceivedDesc",
+              "latestActivity",
+              "latestActivityDesc",
+              "updatedOn"
+            ]
+          },
+          "include_resources": {
+            "type": "integer",
+            "description": "1 adds fees, units, finance fields and custom fields; 0 (default) keeps the answer small.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (default 25).",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "after_id": {
+            "type": "integer",
+            "description": "Id of the last reservation of the previous page, to get the next page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/reservations",
+        "queryParams": {
+          "arrivalStartDate": "$arrival_from",
+          "arrivalEndDate": "$arrival_to",
+          "departureStartDate": "$departure_from",
+          "departureEndDate": "$departure_to",
+          "dateType": "$date_type",
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "latestActivityStart": "$activity_from",
+          "latestActivityEnd": "$activity_to",
+          "listingId": "$listing_id",
+          "channelId": "$channel_id",
+          "match": "$guest_name",
+          "guestEmail": "$guest_email",
+          "assigneeUserId": "$assignee_user_id",
+          "hasUnreadConversationMessages": "$has_unread_messages",
+          "sortOrder": "$sort_order",
+          "includeResources": "$include_resources",
+          "limit": "$limit",
+          "afterId": "$after_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_reservation",
+      "description": "Get one reservation with guest details, dates, status, price, fees, notes, door code, custom fields and the cancellation policy the guest booked under.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reservation_id": {
+            "type": "integer",
+            "description": "Reservation id from hostaway_list_reservations.",
+            "minimum": 1
+          },
+          "include_resources": {
+            "type": "integer",
+            "description": "1 adds further related data such as Booking.com special requests; 0 (default) keeps the answer small.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "reservation_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/reservations/{reservation_id}",
+        "queryParams": {
+          "includeResources": "$include_resources"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_reservation_finance",
+      "description": "Get the standard finance fields of a reservation: base rate, cleaning fee, taxes, channel commissions, host payout and the like, as used in the Hostaway financial reports.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reservation_id": {
+            "type": "integer",
+            "description": "Reservation id from hostaway_list_reservations.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "reservation_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/financeStandardField/reservation/{reservation_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_reservation_price_lines",
+      "description": "List the price lines of a reservation (accommodation, fees, taxes, discounts) with amount, and whether each is included in the total price. Use the field total as the amount and skip lines with isDeleted 1.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reservation_id": {
+            "type": "integer",
+            "description": "Reservation id from hostaway_list_reservations.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "reservation_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/financeField/{reservation_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_conversations",
+      "description": "List guest conversations, optionally for one reservation. Each conversation belongs to a reservation or inquiry; its id is needed to read or send messages.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reservation_id": {
+            "type": "integer",
+            "description": "Only the conversations of this reservation."
+          },
+          "include_resources": {
+            "type": "integer",
+            "description": "1 adds the messages and the reservation; 0 (default) keeps the answer small.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (default 20).",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 20
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of items to skip, for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/conversations",
+        "queryParams": {
+          "reservationId": "$reservation_id",
+          "includeResources": "$include_resources",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_conversation",
+      "description": "Get one guest conversation with recipient, channel, reservation and unread state.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "integer",
+            "description": "Conversation id from hostaway_list_conversations.",
+            "minimum": 1
+          },
+          "include_resources": {
+            "type": "integer",
+            "description": "1 adds the messages and the reservation; 0 (default) keeps the answer small.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/conversations/{conversation_id}",
+        "queryParams": {
+          "includeResources": "$include_resources"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_messages",
+      "description": "List the messages of a guest conversation with text, date, direction (isIncoming 1 is from the guest) and channel. By default only sent messages are returned.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "integer",
+            "description": "Conversation id from hostaway_list_conversations.",
+            "minimum": 1
+          },
+          "include_scheduled": {
+            "type": "integer",
+            "description": "1 also returns scheduled, waiting and failed messages.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (default 50).",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 50
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of items to skip, for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "conversation_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/conversations/{conversation_id}/messages",
+        "queryParams": {
+          "includeScheduledMessages": "$include_scheduled",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_message_templates",
+      "description": "List the saved message templates (welcome, check-in details, review request). With reservation_id the placeholders are filled in for that reservation, ready to send.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reservation_id": {
+            "type": "integer",
+            "description": "Fill the placeholders for this reservation."
+          },
+          "listing_id": {
+            "type": "integer",
+            "description": "Only templates of this listing."
+          },
+          "channel_id": {
+            "type": "integer",
+            "description": "Channel id: 2018 Airbnb, 2002 Vrbo, 2005 Booking.com, 2007 Expedia, 2000 direct, 2013 booking website, 2019 Marriott, 2020 partner, 2022 Google."
+          },
+          "group_id": {
+            "type": "integer",
+            "description": "Only templates of this message template group."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/messageTemplates",
+        "queryParams": {
+          "reservationId": "$reservation_id",
+          "listingMapId": "$listing_id",
+          "channelId": "$channel_id",
+          "messageTemplateGroupId": "$group_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_reviews",
+      "description": "List reviews with rating (0 to 10), public text, private feedback, guest, listing, channel and the host reply. Filter by listing, rating, date or missing reply.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only reviews of these listings."
+          },
+          "channel_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only reviews from these channels. Channel id: 2018 Airbnb, 2002 Vrbo, 2005 Booking.com, 2007 Expedia, 2000 direct, 2013 booking website, 2019 Marriott, 2020 partner, 2022 Google."
+          },
+          "reservation_id": {
+            "type": "integer",
+            "description": "Only reviews of this reservation."
+          },
+          "type": {
+            "type": "string",
+            "description": "Direction of the review.",
+            "enum": [
+              "guest-to-host",
+              "host-to-guest"
+            ]
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "awaiting",
+                "pending",
+                "scheduled",
+                "submitted",
+                "published",
+                "expired"
+              ]
+            },
+            "description": "Review status."
+          },
+          "guest_name": {
+            "type": "string",
+            "description": "Part of the guest name."
+          },
+          "rating_min": {
+            "type": "number",
+            "description": "Lowest rating, 0 to 10.",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "rating_max": {
+            "type": "number",
+            "description": "Highest rating, 0 to 10.",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "submitted_from": {
+            "type": "string",
+            "description": "Submitted from this day, YYYY-MM-DD."
+          },
+          "submitted_to": {
+            "type": "string",
+            "description": "Submitted up to this day, YYYY-MM-DD."
+          },
+          "departure_from": {
+            "type": "string",
+            "description": "Guest departed from this day, YYYY-MM-DD."
+          },
+          "departure_to": {
+            "type": "string",
+            "description": "Guest departed up to this day, YYYY-MM-DD."
+          },
+          "has_host_reply": {
+            "type": "boolean",
+            "description": "false returns only reviews without a reply, true only answered ones."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Field to sort by.",
+            "enum": [
+              "id",
+              "rating",
+              "submittedAt",
+              "arrivalDate",
+              "departureDate",
+              "guestName",
+              "status"
+            ]
+          },
+          "sort_order": {
+            "type": "string",
+            "description": "Sort direction (default desc).",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (default 25).",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 25
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of items to skip, for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/reviews",
+        "queryParams": {
+          "listingMapIds[]": "$listing_ids",
+          "channelIds[]": "$channel_ids",
+          "reservationId": "$reservation_id",
+          "type": "$type",
+          "statuses[]": "$statuses",
+          "guestName": "$guest_name",
+          "ratingMin": "$rating_min",
+          "ratingMax": "$rating_max",
+          "submittedAtStart": "$submitted_from",
+          "submittedAtEnd": "$submitted_to",
+          "departureDateStart": "$departure_from",
+          "departureDateEnd": "$departure_to",
+          "hasHostReply": "$has_host_reply",
+          "sortBy": "$sort_by",
+          "sortOrder": "$sort_order",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_review",
+      "description": "Get one review with rating, category ratings, public text, private feedback, status and the host reply.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "review_id": {
+            "type": "integer",
+            "description": "Review id from hostaway_list_reviews.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "review_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/reviews/{review_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_tasks",
+      "description": "List operational tasks (cleaning, maintenance, check-in) with title, listing, reservation, assignee, time window, status, cost and checklist.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Task status.",
+            "enum": [
+              "pending",
+              "confirmed",
+              "inProgress",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "match": {
+            "type": "string",
+            "description": "Text to search tasks for."
+          },
+          "reservation_id": {
+            "type": "integer",
+            "description": "Only tasks of this reservation."
+          },
+          "channel_id": {
+            "type": "integer",
+            "description": "Channel id: 2018 Airbnb, 2002 Vrbo, 2005 Booking.com, 2007 Expedia, 2000 direct, 2013 booking website, 2019 Marriott, 2020 partner, 2022 Google."
+          },
+          "start_from": {
+            "type": "string",
+            "description": "Task can start from this day, YYYY-MM-DD."
+          },
+          "start_to": {
+            "type": "string",
+            "description": "Task can start up to this day, YYYY-MM-DD."
+          },
+          "end_from": {
+            "type": "string",
+            "description": "Task is due from this day, YYYY-MM-DD."
+          },
+          "end_to": {
+            "type": "string",
+            "description": "Task is due up to this day, YYYY-MM-DD."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (default 50).",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 50
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of items to skip, for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/tasks",
+        "queryParams": {
+          "status": "$status",
+          "match": "$match",
+          "reservationId": "$reservation_id",
+          "channelId": "$channel_id",
+          "canStartFromStart": "$start_from",
+          "canStartFromEnd": "$start_to",
+          "shouldEndByStart": "$end_from",
+          "shouldEndByEnd": "$end_to",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_task",
+      "description": "Get one task with description, assignee, time window, status, checklist items, cost, resolution note and feedback.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "description": "Task id from hostaway_list_tasks.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/tasks/{task_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_users",
+      "description": "List the users of the Hostaway account (staff, cleaners, owners) with name, email, group and status. Use their id as task assignee.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/users"
+      },
+      "responseMapping": {
+        "transform": {
+          "exclude": [
+            "result[*].verificationCode"
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_custom_fields",
+      "description": "List the custom fields defined for reservations, listings or tasks, with name, variable name, type and possible values.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "object_type": {
+            "type": "string",
+            "description": "Only fields of this object.",
+            "enum": [
+              "reservation",
+              "listing",
+              "task"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (default 100).",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of items to skip, for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/customFields",
+        "queryParams": {
+          "objectType": "$object_type",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_guest_charges",
+      "description": "List guest payments: charges, holds and refunds with amount, currency, status, method, dates and reservation. Date pairs may be at most 60 days apart. Read only: no tool here can charge or refund a guest.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reservation_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only charges of these reservations (at most 200)."
+          },
+          "listing_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only charges of these listings (at most 200)."
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "paid",
+                "failed",
+                "awaiting",
+                "waitingForConfirmation",
+                "pause",
+                "cancelled",
+                "awaitingHold",
+                "holdSuccess",
+                "holdFail",
+                "holdCancelled",
+                "captureSuccess",
+                "captureFail",
+                "holdReleased",
+                "holdReleasedFail",
+                "succeeded",
+                "pending"
+              ]
+            },
+            "description": "Charge status."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "charge",
+                "preAuth",
+                "refund"
+              ]
+            },
+            "description": "Kind of charge."
+          },
+          "scheduled_from": {
+            "type": "string",
+            "description": "Scheduled charge date from, YYYY-MM-DD."
+          },
+          "scheduled_to": {
+            "type": "string",
+            "description": "Scheduled charge date up to, YYYY-MM-DD."
+          },
+          "arrival_from": {
+            "type": "string",
+            "description": "Guest arrives from, YYYY-MM-DD."
+          },
+          "arrival_to": {
+            "type": "string",
+            "description": "Guest arrives up to, YYYY-MM-DD."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Column to sort by, e.g. chargeDate. Without it upcoming charges come first."
+          },
+          "sort_order": {
+            "type": "string",
+            "description": "Sort direction for sort_by.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (default 50).",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 50
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of items to skip, for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/guestPayments/charges",
+        "queryParams": {
+          "reservationIds[]": "$reservation_ids",
+          "listingMapIds[]": "$listing_ids",
+          "statuses[]": "$statuses",
+          "types[]": "$types",
+          "startDate": "$scheduled_from",
+          "endDate": "$scheduled_to",
+          "arrivalDateFrom": "$arrival_from",
+          "arrivalDateTo": "$arrival_to",
+          "sortBy": "$sort_by",
+          "sortOrder": "$sort_order",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_owner_statements",
+      "description": "List the owner statements of the account with id and name. Read one with hostaway_get_owner_statement.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/ownerStatements"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_get_owner_statement",
+      "description": "Get one owner statement with its filter, financial summary, the reservations behind it, expenses and extras, and the property manager and owner details.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "owner_statement_id": {
+            "type": "integer",
+            "description": "Owner statement id from hostaway_list_owner_statements.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "owner_statement_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/ownerStatement/{owner_statement_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_list_expenses",
+      "description": "List expenses and extras booked on listings, reservations or owner statements, with date, description, amount and category. A negative amount is an expense, a positive one an extra.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (default 100).",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of items to skip, for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/expenses",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_report_reservations",
+      "description": "Run the consolidated financial report: one row per reservation with guest fees, taxes, accommodation fee, commissions, owner payout and totals for a period. Reads only; keep the period or the listings small.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from_date": {
+            "type": "string",
+            "description": "First day of the report, YYYY-MM-DD."
+          },
+          "to_date": {
+            "type": "string",
+            "description": "Last day of the report, YYYY-MM-DD."
+          },
+          "date_type": {
+            "type": "string",
+            "description": "Which date the period applies to.",
+            "enum": [
+              "arrivalDate",
+              "departureDate",
+              "reservationDate"
+            ],
+            "default": "arrivalDate"
+          },
+          "listing_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only these listings; without it all listings."
+          },
+          "channel_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only these channels. Channel id: 2018 Airbnb, 2002 Vrbo, 2005 Booking.com, 2007 Expedia, 2000 direct, 2013 booking website, 2019 Marriott, 2020 partner, 2022 Google."
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these reservation statuses, e.g. new, modified, ownerStay."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Field to sort by, e.g. arrivalDate."
+          },
+          "sort_order": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        },
+        "required": [
+          "from_date",
+          "to_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/finance/report/consolidated",
+        "bodyMapping": {
+          "fromDate": "$from_date",
+          "toDate": "$to_date",
+          "dateType": "$date_type",
+          "listingMapIds": "$listing_ids",
+          "channelIds": "$channel_ids",
+          "statuses": "$statuses",
+          "sortBy": "$sort_by",
+          "sortOrder": "$sort_order",
+          "format": "json"
+        },
+        "bodyEncoding": "form-data"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_report_listings",
+      "description": "Run the listing financials report: one row per listing with guest fees, taxes, accommodation fee, commission, owner payout and totals for a period. Reads only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from_date": {
+            "type": "string",
+            "description": "First day of the report, YYYY-MM-DD."
+          },
+          "to_date": {
+            "type": "string",
+            "description": "Last day of the report, YYYY-MM-DD."
+          },
+          "date_type": {
+            "type": "string",
+            "description": "Which date the period applies to.",
+            "enum": [
+              "arrivalDate",
+              "departureDate",
+              "reservationDate"
+            ],
+            "default": "arrivalDate"
+          },
+          "listing_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only these listings; without it all listings."
+          },
+          "channel_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Only these channels. Channel id: 2018 Airbnb, 2002 Vrbo, 2005 Booking.com, 2007 Expedia, 2000 direct, 2013 booking website, 2019 Marriott, 2020 partner, 2022 Google."
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these reservation statuses, e.g. new, modified, ownerStay."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Field to sort by, e.g. arrivalDate."
+          },
+          "sort_order": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        },
+        "required": [
+          "from_date",
+          "to_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/finance/report/listingFinancials",
+        "bodyMapping": {
+          "fromDate": "$from_date",
+          "toDate": "$to_date",
+          "dateType": "$date_type",
+          "listingMapIds": "$listing_ids",
+          "channelIds": "$channel_ids",
+          "statuses": "$statuses",
+          "sortBy": "$sort_by",
+          "sortOrder": "$sort_order",
+          "format": "json"
+        },
+        "bodyEncoding": "form-data"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "hostaway_send_message",
+      "description": "Send a message to the guest of a conversation, by email or through the booking channel, SMS or WhatsApp. It goes out at once and cannot be recalled: show the text to the user first. No attachments; at most 30 messages a minute.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "conversation_id": {
+            "type": "integer",
+            "description": "Conversation id from hostaway_list_conversations.",
+            "minimum": 1
+          },
+          "body": {
+            "type": "string",
+            "description": "Message text for the guest.",
+            "minLength": 1
+          },
+          "communication_type": {
+            "type": "string",
+            "description": "How to send it. channel answers through the booking platform (Airbnb, Booking.com, Vrbo).",
+            "enum": [
+              "email",
+              "channel",
+              "sms",
+              "whatsapp"
+            ],
+            "default": "email"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "body"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/conversations/{conversation_id}/messages",
+        "bodyMapping": {
+          "body": "$body",
+          "communicationType": "$communication_type"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "hostaway_create_task",
+      "description": "Create an operational task such as a cleaning, a repair or a check-in, for a listing or reservation, with assignee and time window.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Short title of the task.",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "description": "What has to be done."
+          },
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing the task belongs to."
+          },
+          "reservation_id": {
+            "type": "integer",
+            "description": "Reservation the task belongs to."
+          },
+          "assignee_user_id": {
+            "type": "integer",
+            "description": "User who does it (hostaway_list_users)."
+          },
+          "start_at": {
+            "type": "string",
+            "description": "Earliest start, YYYY-MM-DD HH:MM:SS in UTC."
+          },
+          "end_at": {
+            "type": "string",
+            "description": "Due time, YYYY-MM-DD HH:MM:SS in UTC."
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Priority number."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Task categories: 1 cleaning, 2 maintenance, 3 check-in, 4 check-out, 5 back office, 6 other."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/tasks",
+        "bodyMapping": {
+          "title": "$title",
+          "description": "$description",
+          "listingMapId": "$listing_id",
+          "reservationId": "$reservation_id",
+          "assigneeUserId": "$assignee_user_id",
+          "canStartFrom": "$start_at",
+          "shouldEndBy": "$end_at",
+          "priority": "$priority",
+          "categoriesMap": "$categories"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "hostaway_update_task",
+      "description": "Update a task: status, assignee, time window, description or resolution note. Read it first with hostaway_get_task and send its title again; only the fields you give are sent.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "description": "Task id from hostaway_list_tasks.",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the task. Hostaway requires it on every update: repeat the current title when it stays the same.",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "description": "What has to be done."
+          },
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing the task belongs to."
+          },
+          "reservation_id": {
+            "type": "integer",
+            "description": "Reservation the task belongs to."
+          },
+          "assignee_user_id": {
+            "type": "integer",
+            "description": "User who does it (hostaway_list_users)."
+          },
+          "start_at": {
+            "type": "string",
+            "description": "Earliest start, YYYY-MM-DD HH:MM:SS in UTC."
+          },
+          "end_at": {
+            "type": "string",
+            "description": "Due time, YYYY-MM-DD HH:MM:SS in UTC."
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Priority number."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Task categories: 1 cleaning, 2 maintenance, 3 check-in, 4 check-out, 5 back office, 6 other."
+          },
+          "status": {
+            "type": "string",
+            "description": "New status.",
+            "enum": [
+              "pending",
+              "confirmed",
+              "inProgress",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "resolution_note": {
+            "type": "string",
+            "description": "How the task was resolved."
+          }
+        },
+        "required": [
+          "task_id",
+          "title"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/v1/tasks/{task_id}",
+        "bodyMapping": {
+          "title": "$title",
+          "description": "$description",
+          "listingMapId": "$listing_id",
+          "reservationId": "$reservation_id",
+          "assigneeUserId": "$assignee_user_id",
+          "canStartFrom": "$start_at",
+          "shouldEndBy": "$end_at",
+          "priority": "$priority",
+          "categoriesMap": "$categories",
+          "status": "$status",
+          "resolutionNote": "$resolution_note"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "hostaway_respond_to_review",
+      "enabled": false,
+      "description": "Publish a host reply to a guest review on Airbnb, Booking.com or Vrbo. The reply is public and possible only once per review, it cannot be changed here, so this tool is installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "review_id": {
+            "type": "integer",
+            "description": "Id of a published guest-to-host review from hostaway_list_reviews.",
+            "minimum": 1
+          },
+          "response": {
+            "type": "string",
+            "description": "Public reply text; HTML is removed.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "review_id",
+          "response"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/reviews/{review_id}/respond",
+        "bodyMapping": {
+          "revieweeResponse": "$response"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "hostaway_update_calendar",
+      "enabled": false,
+      "description": "Change price, availability or stay rules of a listing for every day of a date range. It takes effect on all connected booking channels, so it is installed switched off. Read the range with hostaway_get_calendar first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing id from hostaway_list_listings.",
+            "minimum": 1
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day to change, YYYY-MM-DD."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day to change, YYYY-MM-DD."
+          },
+          "is_available": {
+            "type": "integer",
+            "description": "1 opens the days, 0 blocks them (single-unit listings).",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "units_to_sell": {
+            "type": "integer",
+            "description": "Units to sell per day (multi-unit listings; 0 blocks).",
+            "minimum": 0
+          },
+          "price": {
+            "type": "number",
+            "description": "Price per night in the listing currency.",
+            "minimum": 0
+          },
+          "minimum_stay": {
+            "type": "integer",
+            "description": "Minimum nights.",
+            "minimum": 1
+          },
+          "maximum_stay": {
+            "type": "integer",
+            "description": "Maximum nights.",
+            "minimum": 1
+          },
+          "closed_on_arrival": {
+            "type": "integer",
+            "description": "1 forbids arrival on these days.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "closed_on_departure": {
+            "type": "integer",
+            "description": "1 forbids departure on these days.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "Internal note on the days."
+          }
+        },
+        "required": [
+          "listing_id",
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/v1/listings/{listing_id}/calendar",
+        "bodyMapping": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "isAvailable": "$is_available",
+          "desiredUnitsToSell": "$units_to_sell",
+          "price": "$price",
+          "minimumStay": "$minimum_stay",
+          "maximumStay": "$maximum_stay",
+          "closedOnArrival": "$closed_on_arrival",
+          "closedOnDeparture": "$closed_on_departure",
+          "note": "$note"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "hostaway_create_reservation",
+      "enabled": false,
+      "description": "Create a direct reservation, which blocks the calendar on all channels. Installed switched off. Check hostaway_get_calendar and take the total from hostaway_get_price_quote first. No card data is sent.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing id from hostaway_list_listings.",
+            "minimum": 1
+          },
+          "channel_id": {
+            "type": "integer",
+            "description": "2000 for a direct booking (default), 2002 Vrbo or 2020 partner; Hostaway accepts no other channel here.",
+            "enum": [
+              2000,
+              2002,
+              2020
+            ],
+            "default": 2000
+          },
+          "arrival_date": {
+            "type": "string",
+            "description": "Arrival date, YYYY-MM-DD."
+          },
+          "departure_date": {
+            "type": "string",
+            "description": "Departure date, YYYY-MM-DD."
+          },
+          "guest_first_name": {
+            "type": "string",
+            "description": "First name of the guest.",
+            "minLength": 1
+          },
+          "guest_last_name": {
+            "type": "string",
+            "description": "Last name of the guest.",
+            "minLength": 1
+          },
+          "guest_name": {
+            "type": "string",
+            "description": "Full name of the guest.",
+            "minLength": 1
+          },
+          "guest_email": {
+            "type": "string",
+            "description": "Email of the guest."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone of the guest in international format, e.g. +4915112345678."
+          },
+          "guests": {
+            "type": "integer",
+            "description": "Number of guests.",
+            "minimum": 1
+          },
+          "adults": {
+            "type": "integer",
+            "description": "Number of adults.",
+            "minimum": 0
+          },
+          "children": {
+            "type": "integer",
+            "description": "Number of children.",
+            "minimum": 0
+          },
+          "total_price": {
+            "type": "number",
+            "description": "Total price of the stay.",
+            "minimum": 0
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 currency, e.g. EUR.",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "host_note": {
+            "type": "string",
+            "description": "Internal note."
+          },
+          "guest_note": {
+            "type": "string",
+            "description": "Note from the guest."
+          }
+        },
+        "required": [
+          "listing_id",
+          "arrival_date",
+          "departure_date",
+          "guest_name",
+          "guests"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/reservations",
+        "bodyMapping": {
+          "channelId": "$channel_id",
+          "listingMapId": "$listing_id",
+          "arrivalDate": "$arrival_date",
+          "departureDate": "$departure_date",
+          "guestName": "$guest_name",
+          "guestFirstName": "$guest_first_name",
+          "guestLastName": "$guest_last_name",
+          "guestEmail": "$guest_email",
+          "phone": "$phone",
+          "numberOfGuests": "$guests",
+          "adults": "$adults",
+          "children": "$children",
+          "totalPrice": "$total_price",
+          "currency": "$currency",
+          "hostNote": "$host_note",
+          "guestNote": "$guest_note"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "hostaway_cancel_reservation",
+      "enabled": false,
+      "description": "Cancel a reservation and free its dates. Installed switched off: it cannot be undone, and penalties of the booking channel can apply.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reservation_id": {
+            "type": "integer",
+            "description": "Reservation id from hostaway_list_reservations.",
+            "minimum": 1
+          },
+          "cancelled_by": {
+            "type": "string",
+            "description": "Who cancels.",
+            "enum": [
+              "host",
+              "guest"
+            ]
+          }
+        },
+        "required": [
+          "reservation_id",
+          "cancelled_by"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/v1/reservations/{reservation_id}/statuses/cancelled",
+        "bodyMapping": {
+          "cancelledBy": "$cancelled_by"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "hostaway_delete_task",
+      "enabled": false,
+      "description": "Delete a task for good. Installed switched off: to close a task set its status with hostaway_update_task instead.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "integer",
+            "description": "Task id from hostaway_list_tasks.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/v1/tasks/{task_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ]
+}

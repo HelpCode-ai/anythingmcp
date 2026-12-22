@@ -171,6 +171,10 @@ describe('catalog search — aliases', () => {
     ['navision', 'dynamics-nav'],
     ['sap b1', 'sap-business-one'],
     ['sendinblue', 'brevo'],
+    ['icloud', 'imap-smtp'],
+    ['icloud mail', 'imap-smtp'],
+    ['yahoo', 'imap-smtp'],
+    ['yahoo mail', 'imap-smtp'],
   ])('"%s" finds %s first', (query, slug) => {
     const hit = first(query);
     expect(hit.entry.slug).toBe(slug);

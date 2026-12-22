@@ -1,0 +1,1147 @@
+{
+  "slug": "channable",
+  "name": "Channable",
+  "description": "Work with Channable marketplace orders from an AI agent: list and search orders, confirm shipments with tracking, check returns, send stock updates to all connected marketplaces, and read order statistics and carrier codes. API token of the Channable company.",
+  "region": "nl",
+  "category": "e-commerce",
+  "icon": "channable",
+  "docsUrl": "https://api.channable.com/v1/docs",
+  "requiredEnvVars": [
+    "CHANNABLE_COMPANY_ID",
+    "CHANNABLE_PROJECT_ID",
+    "CHANNABLE_API_TOKEN"
+  ],
+  "prerequisites": "A Channable company with an order connection in at least one project, and an API token that a company owner generates under Company settings, Channable API.",
+  "envVarMeta": {
+    "CHANNABLE_COMPANY_ID": {
+      "label": "Company id",
+      "kind": "setting",
+      "help": "In Channable: Company settings, Channable API. The number shown as company id.",
+      "link": "https://app.channable.com",
+      "pattern": "^[0-9]+$",
+      "patternMessage": "The company id is a number."
+    },
+    "CHANNABLE_PROJECT_ID": {
+      "label": "Project id",
+      "kind": "setting",
+      "help": "Open the project in Channable, then Settings, and copy the Project id. The tools use this project unless a call names another one.",
+      "link": "https://app.channable.com",
+      "pattern": "^[0-9]+$",
+      "patternMessage": "The project id is a number."
+    },
+    "CHANNABLE_API_TOKEN": {
+      "label": "API token",
+      "kind": "credential",
+      "secret": true,
+      "help": "In Channable: Company settings, Channable API, generate a token. Only company owners can do this. It expires after 1 year.",
+      "link": "https://app.channable.com",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste the token alone, without spaces and without the word Bearer."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "Channable refused the API token. It may be mistyped, revoked or older than 1 year. A company owner generates a new one under Company settings, Channable API.",
+      "field": "CHANNABLE_API_TOKEN"
+    },
+    "403": {
+      "hint": "The token is valid but has no access to this company or project. Check that the company id, the project id and the token belong to the same Channable company.",
+      "field": "CHANNABLE_COMPANY_ID"
+    },
+    "404": {
+      "hint": "Channable does not know this company or project. Copy the Project id again from the project's Settings.",
+      "field": "CHANNABLE_PROJECT_ID"
+    },
+    "429": "Channable allows 4 requests per second per company. Wait a moment and try again."
+  },
+  "probe": {
+    "tool": "channable_list_anonymous_orders",
+    "params": {
+      "limit": 1
+    }
+  },
+  "connector": {
+    "name": "Channable API",
+    "type": "REST",
+    "baseUrl": "https://api.channable.com",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{CHANNABLE_API_TOKEN}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    }
+  },
+  "instructions": "## Channable\nThis connector uses the **Channable order connection API** on `https://api.channable.com` (reference at `https://api.channable.com/v1/docs`): marketplace orders, shipment confirmations, returns, stock updates, order statistics and the carrier list. It reads orders with API v2, because Channable marks the v1 order reads as deprecated, and uses v1 for everything else.\n\n**What the API does not cover**: Channable's documentation describes orders, shipments, stock and returns only. There are no calls for feeds, feed rules, categories, imports, exports, product data, price updates or PPC. There is also no call that lists companies or projects. Do such work in the Channable app.\n\n**Setup (about 5 minutes)**\n1. You need an active order connection in the Channable project (**Setup, Orders**). Channable's support helps to take the first one live.\n2. Sign in at app.channable.com as an **owner of the company** (only owners can create tokens), open **Company settings, Channable API**, copy the **company id** and generate an **API token**. Put them in `CHANNABLE_COMPANY_ID` and `CHANNABLE_API_TOKEN`. The token expires after 1 year; two tokens can be valid at the same time, so you can change over without a gap.\n3. Open the project, then **Settings**, copy the **Project id** and put it in `CHANNABLE_PROJECT_ID`. The tools use this project unless a call names another `project_id` of the same company.\n\n**Where to start**\n- Orders to ship: `channable_list_orders` with `status: [\"not_shipped\"]`, then `channable_get_order`. For counts and product questions use `channable_list_anonymous_orders`, which leaves out names and addresses.\n- Orders with problems: `channable_list_orders` with `errors: true`; read `error_reason`.\n- Confirm a shipment: carrier code from `channable_list_transporter_codes`, check with `channable_list_channel_transporters` or `channable_list_transporter_channels` that the marketplace accepts the carrier, then `channable_confirm_shipment`.\n- Returns: `channable_list_returns`, `channable_get_return`, or `channable_list_anonymous_returns` without personal data.\n- Stock: `channable_update_stock` (up to 50 products per call, whole quantities), then `channable_list_stock_updates` to see what was sent.\n- Turnover: `channable_get_order_statistics`, and `channable_get_order_connection_statistics` for one marketplace.\n- Labels and invoices of an order: `channable_get_order_attachment_url` (link valid for 5 minutes).\n\n**Ids**: `id` is Channable's own order or return id and is what the tools take. `channel_id` is the marketplace's order number and `platform_id` the one in the shop system; find an order by those with `search`. Partial shipments use `channable_order_item_id`, not the product id.\n\n**Statuses**: `status_shipped` is one of not_shipped, waiting, processing, pending_shipment, shipped, partial, pending_cancellation, cancellation_request, awaiting_confirmation, cancelled, manual. After a confirmation an order can stay in `pending_shipment` until the marketplace has accepted it: read it again instead of sending it twice.\n\n**Dates and paging**: date filters are read as UTC and answers are ISO 8601 in UTC. Lists return up to 100 entries; add 100 to `offset` until fewer than `limit` come back.\n\n**Rate limit**: 4 requests per second per company with a burst of 200; more tokens do not raise it. 429 means wait a moment.\n\n**Writes reach real marketplaces.** Before `channable_confirm_shipment` and `channable_update_stock` show what will be sent and wait for a yes. To try things out, connect the **Channable Sandbox** in the project.\n\n**Switched off at install**: `channable_cancel_order`, `channable_create_return` and `channable_update_return_status` (they can refund a buyer), `channable_mark_order_manual` (Channable stops handling the order), and the sandbox helpers `channable_create_test_order` and `channable_create_test_return`. An admin switches them on when the team needs them. Uploading invoices to a marketplace is not included.",
+  "tools": [
+    {
+      "name": "channable_list_orders",
+      "description": "List the marketplace orders of a project, newest first (API v2). Each order has the Channable `id`, `channel_name` (marketplace), `channel_id` (marketplace order number), `platform_id` (order number in the shop system), `status_paid`, `status_shipped`, `error` and `error_reason`, `created`, `modified`, `fulfillments` (tracking per item) and `data` with billing, shipping, customer, price and products. The answer also has `total` and `error_count`. Up to 100 per page; continue with offset. Contains customer data: use channable_list_anonymous_orders when names and addresses are not needed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "shipped",
+                "not_shipped",
+                "waiting",
+                "cancelled",
+                "processing",
+                "pending_shipment",
+                "pending_cancellation",
+                "cancellation_request",
+                "awaiting_confirmation",
+                "partial",
+                "manual"
+              ]
+            },
+            "description": "Only orders with one of these statuses, e.g. [\"not_shipped\"]."
+          },
+          "errors": {
+            "type": "boolean",
+            "description": "true: only orders with an error. Default false: all orders."
+          },
+          "search": {
+            "type": "string",
+            "description": "Free-text search, e.g. a marketplace order number, a name or a product id.",
+            "minLength": 1
+          },
+          "start_date": {
+            "type": "string",
+            "description": "Only entries from this moment on. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Only entries up to this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_after": {
+            "type": "string",
+            "description": "Only entries changed after this moment, for incremental syncs. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_before": {
+            "type": "string",
+            "description": "Only entries changed before this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "retrieved_at_start": {
+            "type": "string",
+            "description": "Only entries Channable retrieved from the marketplace from this moment on. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "retrieved_at_end": {
+            "type": "string",
+            "description": "Only entries Channable retrieved up to this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 100.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of results to skip, for paging. Default 0.",
+            "minimum": 0
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v2/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/orders",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "queryParams": {
+          "status": "$status",
+          "errors": "$errors",
+          "search": "$search",
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "last_modified_after": "$last_modified_after",
+          "last_modified_before": "$last_modified_before",
+          "retrieved_at_start": "$retrieved_at_start",
+          "retrieved_at_end": "$retrieved_at_end",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "channable_list_anonymous_orders",
+      "description": "List orders like channable_list_orders, but with all personal data removed: right for counts, product and revenue questions. Returns `orders`, `total` and `error_count`; up to 100 per page. There is no status filter here: read `status_shipped` of each order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Free-text search, e.g. a marketplace order number, a name or a product id.",
+            "minLength": 1
+          },
+          "start_date": {
+            "type": "string",
+            "description": "Only entries from this moment on. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Only entries up to this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_after": {
+            "type": "string",
+            "description": "Only entries changed after this moment, for incremental syncs. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_before": {
+            "type": "string",
+            "description": "Only entries changed before this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 100.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of results to skip, for paging. Default 0.",
+            "minimum": 0
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/anonymous_orders",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "queryParams": {
+          "search": "$search",
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "last_modified_after": "$last_modified_after",
+          "last_modified_before": "$last_modified_before",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "channable_get_order",
+      "description": "Get one order with its events (API v2): statuses, addresses, prices, `data.products[]` (id, title, ean, quantity, price per piece, `channable_order_item_id`), `fulfillments` with tracking codes, and `attachments`. `price` of a product is per piece; `data.price.total` is the whole order including shipping and fees.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Channable order id: `id` from channable_list_orders, not the marketplace order number (`channel_id`)."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v2/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/orders/{order_id}",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        }
+      }
+    },
+    {
+      "name": "channable_confirm_shipment",
+      "description": "Mark an order as shipped and pass the tracking details on to the marketplace, which usually tells the buyer. Leave order_item_ids out to ship everything; give some item ids for a partial shipment (order status becomes `partial`; Spartoo and Veepee accept no partial updates). Returns `status` and `message`; 409 when the order's state does not allow it. Show the order, carrier and tracking code and get a yes first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Channable order id: `id` from channable_list_orders, not the marketplace order number (`channel_id`)."
+          },
+          "tracking_code": {
+            "type": "string",
+            "description": "Track and trace code of the parcel."
+          },
+          "transporter": {
+            "type": "string",
+            "description": "Channable transporter code, e.g. `POSTNL`, `DHL`, `DPD`, `GLS`, `UPS`. Take it from channable_list_transporter_codes."
+          },
+          "return_tracking_code": {
+            "type": "string",
+            "description": "Track and trace code of the enclosed return label, if there is one."
+          },
+          "return_transporter": {
+            "type": "string",
+            "description": "Channable transporter code of the return label."
+          },
+          "delivery_bill_id": {
+            "type": "string",
+            "description": "Delivery bill number, if the marketplace asks for one."
+          },
+          "order_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "description": "Channable order item id."
+            },
+            "description": "Only for a partial shipment: the order items in this parcel. The ids are `data.products[].channable_order_item_id` of the order.",
+            "minItems": 1
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/orders/{order_id}/shipment",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "bodyMapping": {
+          "tracking_code": "$tracking_code",
+          "transporter": "$transporter",
+          "return_tracking_code": "$return_tracking_code",
+          "return_transporter": "$return_transporter",
+          "delivery_bill_id": "$delivery_bill_id",
+          "order_item_ids": "$order_item_ids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "channable_cancel_order",
+      "description": "Cancel an order, or some of its items, as the seller; Channable passes it on to the marketplace, which normally refunds the buyer. Cannot be undone. Amazon, Cdiscount and Spartoo accept no partial cancellation. When the buyer asked for the cancellation, the marketplace wants it confirmed in its own seller account instead. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Channable order id: `id` from channable_list_orders, not the marketplace order number (`channel_id`)."
+          },
+          "order_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "description": "Channable order item id."
+            },
+            "description": "Only for a partial cancellation: the order items to cancel. Leave out to cancel the whole order. The ids are `data.products[].channable_order_item_id` of the order.",
+            "minItems": 1
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/orders/{order_id}/cancel",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "bodyMapping": {
+          "order_item_ids": "$order_item_ids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "channable_mark_order_manual",
+      "description": "Tell Channable that an order is handled by hand. Channable then takes no further action on it: no shipment or cancellation updates reach the marketplace through Channable any more. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Channable order id: `id` from channable_list_orders, not the marketplace order number (`channel_id`)."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/orders/{order_id}/manual",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "channable_create_return",
+      "description": "Register a return on the marketplace for products of an order. Only some marketplaces support it (among them ANWB, Bol, Kaufland, Otto, TikTok, Zalando, MediaMarkt, Leroy Merlin, Decathlon, La Redoute, fonQ and vtwonen). An `accepted` return can make the marketplace refund the buyer. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Channable order id: `id` from channable_list_orders, not the marketplace order number (`channel_id`)."
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Product id: `data.products[].id` of the order."
+                },
+                "quantity": {
+                  "type": "integer",
+                  "description": "Number of pieces returned.",
+                  "minimum": 1
+                },
+                "status": {
+                  "type": "string",
+                  "description": "`accepted` (default) or `rejected`.",
+                  "enum": [
+                    "accepted",
+                    "rejected"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "quantity"
+              ]
+            },
+            "description": "The returned products.",
+            "minItems": 1
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "order_id",
+          "products"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/orders/{order_id}/return",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "bodyMapping": {
+          "products": "$products"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "channable_get_order_attachment_url",
+      "description": "Get a download link for a file of an order, such as a shipping label or invoice. Take the attachment id from `attachments[].id` of channable_get_order. The `url` works for 5 minutes. 410 means the file is no longer available.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Channable order id: `id` from channable_list_orders, not the marketplace order number (`channel_id`)."
+          },
+          "order_attachment_id": {
+            "type": "integer",
+            "description": "Attachment id: `attachments[].id` of the order."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "order_id",
+          "order_attachment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/orders/{order_id}/attachments/{order_attachment_id}",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        }
+      }
+    },
+    {
+      "name": "channable_list_returns",
+      "description": "List the returns of a project, newest first: Channable `id`, `status`, `channel_name`, `channel_id`, `platform_id`, `created`, `modified`, `error` and `data` with the returned items, reason and customer. Returns `returns` and `total`; up to 100 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Only returns with this status.",
+            "enum": [
+              "new",
+              "accepted",
+              "rejected",
+              "repaired",
+              "keeps",
+              "exchanged",
+              "cancelled",
+              "manual",
+              "processing"
+            ]
+          },
+          "errors": {
+            "type": "boolean",
+            "description": "true: only returns with an error. Default false: all returns."
+          },
+          "search": {
+            "type": "string",
+            "description": "Free-text search, e.g. a marketplace order number, a name or a product id.",
+            "minLength": 1
+          },
+          "start_date": {
+            "type": "string",
+            "description": "Only entries from this moment on. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Only entries up to this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_after": {
+            "type": "string",
+            "description": "Only entries changed after this moment, for incremental syncs. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_before": {
+            "type": "string",
+            "description": "Only entries changed before this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "retrieved_at_start": {
+            "type": "string",
+            "description": "Only entries Channable retrieved from the marketplace from this moment on. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "retrieved_at_end": {
+            "type": "string",
+            "description": "Only entries Channable retrieved up to this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 100.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of results to skip, for paging. Default 0.",
+            "minimum": 0
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/returns",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "queryParams": {
+          "status": "$status",
+          "errors": "$errors",
+          "search": "$search",
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "last_modified_after": "$last_modified_after",
+          "last_modified_before": "$last_modified_before",
+          "retrieved_at_start": "$retrieved_at_start",
+          "retrieved_at_end": "$retrieved_at_end",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "channable_list_anonymous_returns",
+      "description": "List returns like channable_list_returns, with all personal data removed. Returns `returns` and `total`; up to 100 per page. There is no status filter here.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Free-text search, e.g. a marketplace order number, a name or a product id.",
+            "minLength": 1
+          },
+          "start_date": {
+            "type": "string",
+            "description": "Only entries from this moment on. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Only entries up to this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_after": {
+            "type": "string",
+            "description": "Only entries changed after this moment, for incremental syncs. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_before": {
+            "type": "string",
+            "description": "Only entries changed before this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 100.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of results to skip, for paging. Default 0.",
+            "minimum": 0
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/anonymous_returns",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "queryParams": {
+          "search": "$search",
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "last_modified_after": "$last_modified_after",
+          "last_modified_before": "$last_modified_before",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "channable_get_return",
+      "description": "Get one return under `return`: status, marketplace, `data` with items and reason, and `log` with what happened to it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "return_id": {
+            "type": "integer",
+            "description": "Channable return id: `id` from channable_list_returns."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "return_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/returns/{return_id}",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        }
+      }
+    },
+    {
+      "name": "channable_update_return_status",
+      "description": "Decide on a return; Channable passes the status on to the marketplace. Depending on the status the buyer does or does not get the money back (`accepted` normally refunds). 409 when the return can no longer be changed. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "return_id": {
+            "type": "integer",
+            "description": "Channable return id: `id` from channable_list_returns."
+          },
+          "status": {
+            "type": "string",
+            "description": "The decision on the return.",
+            "enum": [
+              "accepted",
+              "rejected",
+              "repaired",
+              "keeps",
+              "exchanged",
+              "cancelled"
+            ]
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "return_id",
+          "status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/returns/{return_id}/status",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "bodyMapping": {
+          "status": "$status"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "channable_list_stock_updates",
+      "description": "List the stock updates (offers) sent to a project, newest first; in Channable they are under Orders, Product updates. Each has `client_id` (your product id), `title`, `gtin`, `stock`, `price`, `created` and `modified`. It is a log of posted updates, not the full product catalogue. Returns `offers` and `total`; up to 100 per page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Free-text search, e.g. a marketplace order number, a name or a product id.",
+            "minLength": 1
+          },
+          "start_date": {
+            "type": "string",
+            "description": "Only entries from this moment on. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Only entries up to this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_after": {
+            "type": "string",
+            "description": "Only entries changed after this moment, for incremental syncs. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "last_modified_before": {
+            "type": "string",
+            "description": "Only entries changed before this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 1 to 100. Default 100.",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of results to skip, for paging. Default 0.",
+            "minimum": 0
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/offers",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "queryParams": {
+          "search": "$search",
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "last_modified_after": "$last_modified_after",
+          "last_modified_before": "$last_modified_before",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "channable_update_stock",
+      "description": "Set the stock of 1 to 50 products; Channable sends it to every marketplace connected to the project. `stock` is the whole new quantity, not a difference: 0 makes the product unavailable. Returns a `status` and `message` per product under `content`. Show the products with their new quantities and get a yes first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Your product id as used in the Channable project."
+                },
+                "stock": {
+                  "type": "integer",
+                  "description": "The whole new stock quantity (not a delta)."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Product title, optional."
+                },
+                "gtin": {
+                  "type": "string",
+                  "description": "EAN or GTIN, optional."
+                }
+              },
+              "required": [
+                "id",
+                "stock"
+              ]
+            },
+            "description": "The products to update, at most 50 per call.",
+            "minItems": 1,
+            "maxItems": 50
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/stock_updates",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "bodyMapping": {
+          "__raw": "$items"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "channable_get_order_statistics",
+      "description": "Order statistics of a project for a period: per order connection the number of orders and products, revenue, marketplace commission and shipping costs with currency and daily `points`, plus the `total` over all connections. Amounts are decimal strings.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "Only entries from this moment on. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Only entries up to this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/statistics/orders",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "queryParams": {
+          "start_date": "$start_date",
+          "end_date": "$end_date"
+        }
+      }
+    },
+    {
+      "name": "channable_get_order_connection_statistics",
+      "description": "Statistics of one order connection (one marketplace of the project) for a period: total and daily revenue, shipping costs, commission, orders and products.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_config_id": {
+            "type": "integer",
+            "description": "Order connection id: `order_config_id` of an order, or `order_statistics[].id` from channable_get_order_statistics."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "Only entries from this moment on. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Only entries up to this moment. Date (`2026-12-01`) or date-time (`2026-12-01T08:00:00`), read as UTC."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "order_config_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/statistics/orders/{order_config_id}",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "queryParams": {
+          "start_date": "$start_date",
+          "end_date": "$end_date"
+        }
+      }
+    },
+    {
+      "name": "channable_list_transporter_codes",
+      "description": "List the codes of all carriers Channable knows (over 2,000, about 30 KB), e.g. `POSTNL`, `DHL_PARCEL`. These codes go into `transporter` of channable_confirm_shipment.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/transporters/all"
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "jmespath",
+          "expression": "{transporter_codes: transporters[].transporter_code}"
+        },
+        "cacheTtl": 86400
+      }
+    },
+    {
+      "name": "channable_list_transporter_channels",
+      "description": "Show how one carrier is named on each marketplace, per country: `channels` maps a marketplace to its labels. A marketplace missing from the answer does not know this carrier.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "transporter_code": {
+            "type": "string",
+            "description": "Channable transporter code from channable_list_transporter_codes, e.g. `DHL`."
+          }
+        },
+        "required": [
+          "transporter_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/transporters/transporter/{transporter_code}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "channable_list_channel_transporters",
+      "description": "List the carriers one marketplace accepts, as `country` (`ALL` or a country code) and `label`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "Marketplace. Mirakl-based marketplaces start with `mirakl_`.",
+            "enum": [
+              "aliexpress",
+              "allegro",
+              "amazon",
+              "arise",
+              "beslist",
+              "bol",
+              "cdiscount",
+              "channable_sandbox",
+              "check24",
+              "ebay",
+              "fnac",
+              "fruugo",
+              "galaxus",
+              "google_ucp",
+              "homedeco",
+              "idealo",
+              "kaufland",
+              "manomano",
+              "miinto",
+              "miinto_new",
+              "mirakl_anwb",
+              "mirakl_boulanger",
+              "mirakl_but",
+              "mirakl_carrefour",
+              "mirakl_carrefour_fr",
+              "mirakl_castorama",
+              "mirakl_conforama",
+              "mirakl_conrad",
+              "mirakl_coolshop",
+              "mirakl_darty",
+              "mirakl_debenhams",
+              "mirakl_decathlon",
+              "mirakl_douglas",
+              "mirakl_eprice",
+              "mirakl_fonq",
+              "mirakl_galeries_lafayette",
+              "mirakl_home24",
+              "mirakl_hornbach",
+              "mirakl_inno",
+              "mirakl_kruidvat",
+              "mirakl_la_redoute",
+              "mirakl_le_bhv_marais",
+              "mirakl_leen_bakker",
+              "mirakl_leroy_merlin",
+              "mirakl_maisons_du_monde",
+              "mirakl_manor",
+              "mirakl_maxeda_brico",
+              "mirakl_maxeda_praxis",
+              "mirakl_mediamarkt",
+              "mirakl_mediahuis",
+              "mirakl_nextail",
+              "mirakl_nocibe",
+              "mirakl_obelink",
+              "mirakl_pccomponentes",
+              "mirakl_shop_apotheke",
+              "mirakl_shop_apotheke_at",
+              "mirakl_shop_apotheke_farmaline",
+              "mirakl_shop_apotheke_redcare",
+              "mirakl_showroomprive",
+              "mirakl_sprinter",
+              "mirakl_teract",
+              "mirakl_vtwonen",
+              "mirakl_worten",
+              "otto",
+              "rakuten",
+              "real",
+              "spartoo",
+              "tiktok",
+              "tiktok_us",
+              "tobedressed",
+              "v_and_d",
+              "veepee",
+              "walmart",
+              "wayfair",
+              "wish",
+              "zalando"
+            ]
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/transporters/channel/{channel}"
+      }
+    },
+    {
+      "name": "channable_create_test_order",
+      "description": "Create a test order with fake data on an order connection, meant for the Channable Sandbox. Channable warns that it is not for automated use and can change without notice. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_config_id": {
+            "type": "integer",
+            "description": "Order connection id to create the test order on; use the Channable Sandbox connection."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Product id for the test order. Leave out for Channable's default."
+          },
+          "country": {
+            "type": "string",
+            "description": "Two-letter country code of the test buyer, e.g. `NL`.",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "order_config_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/orders/test/{order_config_id}",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "bodyMapping": {
+          "item_id": "$item_id",
+          "country": "$country"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "channable_create_test_return",
+      "description": "Create a test return for an order, meant for orders of the Channable Sandbox. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Channable order id: `id` from channable_list_orders, not the marketplace order number (`channel_id`)."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Channable project id (project Settings, Project id). Leave out for the project set on the connector."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/companies/{{CHANNABLE_COMPANY_ID}}/projects/{project_id}/returns/test",
+        "envDefaults": {
+          "project_id": "CHANNABLE_PROJECT_ID"
+        },
+        "bodyMapping": {
+          "order_id": "$order_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "enabled": false
+    }
+  ]
+}

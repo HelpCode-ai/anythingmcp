@@ -321,6 +321,7 @@ import * as firecrawl from './intl/firecrawl.json';
 import * as fireflies from './intl/fireflies.json';
 import * as firma from './intl/firma.json';
 import * as fishAudio from './intl/fish-audio.json';
+import * as floatFinancial from './intl/float-financial.json';
 import * as flowers1800 from './intl/flowers-1800.json';
 import * as flutterwave from './intl/flutterwave.json';
 import * as folk from './intl/folk.json';
@@ -364,6 +365,7 @@ import * as gong from './intl/gong.json';
 import * as googleAdmin from './intl/google-admin.json';
 import * as googleAds from './intl/google-ads.json';
 import * as googleAnalytics4 from './intl/google-analytics-4.json';
+import * as googleBusinessProfile from './intl/google-business-profile.json';
 import * as googleCalendar from './intl/google-calendar.json';
 import * as googleChat from './intl/google-chat.json';
 import * as googleContacts from './intl/google-contacts.json';
@@ -406,6 +408,7 @@ import * as higgsfield from './intl/higgsfield.json';
 import * as homeAssistant from './intl/home-assistant.json';
 import * as home24 from './intl/home24.json';
 import * as horoshop from './intl/horoshop.json';
+import * as hostaway from './intl/hostaway.json';
 import * as hostinger from './intl/hostinger.json';
 import * as hotmart from './intl/hotmart.json';
 import * as housecallPro from './intl/housecall-pro.json';
@@ -415,6 +418,7 @@ import * as hunter from './intl/hunter.json';
 import * as idealista from './intl/idealista.json';
 import * as ideasoft from './intl/ideasoft.json';
 import * as iiko from './intl/iiko.json';
+import * as ikas from './intl/ikas.json';
 import * as imapSmtp from './intl/imap-smtp.json';
 import * as immich from './intl/immich.json';
 import * as incidentIo from './intl/incident-io.json';
@@ -772,6 +776,7 @@ import * as superPharm from './intl/super-pharm.json';
 import * as surveymonkey from './intl/surveymonkey.json';
 import * as synology from './intl/synology.json';
 import * as synologyFileSearch from './intl/synology-file-search.json';
+import * as systemeIo from './intl/systeme-io.json';
 import * as tabby from './intl/tabby.json';
 import * as tableau from './intl/tableau.json';
 import * as tailscale from './intl/tailscale.json';
@@ -782,6 +787,7 @@ import * as targetPlus from './intl/target-plus.json';
 import * as taskade from './intl/taskade.json';
 import * as tavily from './intl/tavily.json';
 import * as tbank from './intl/tbank.json';
+import * as teamup from './intl/teamup.json';
 import * as teamworkProjects from './intl/teamwork-projects.json';
 import * as ted from './intl/ted.json';
 import * as telegramBot from './intl/telegram-bot.json';
@@ -981,6 +987,7 @@ import * as yvesRocher from './fr/yves-rocher.json';
 import * as afasProfit from './nl/afas-profit.json';
 import * as anwb from './nl/anwb.json';
 import * as bolCom from './nl/bol-com.json';
+import * as channable from './nl/channable.json';
 import * as droppery from './nl/droppery.json';
 import * as exactOnline from './nl/exact-online.json';
 import * as kruidvat from './nl/kruidvat.json';
@@ -1659,6 +1666,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   fireflies as unknown as AdapterDefinition,
   firma as unknown as AdapterDefinition,
   fishAudio as unknown as AdapterDefinition,
+  floatFinancial as unknown as AdapterDefinition,
   flowers1800 as unknown as AdapterDefinition,
   flutterwave as unknown as AdapterDefinition,
   folk as unknown as AdapterDefinition,
@@ -1702,6 +1710,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   googleAdmin as unknown as AdapterDefinition,
   googleAds as unknown as AdapterDefinition,
   googleAnalytics4 as unknown as AdapterDefinition,
+  googleBusinessProfile as unknown as AdapterDefinition,
   googleCalendar as unknown as AdapterDefinition,
   googleChat as unknown as AdapterDefinition,
   googleContacts as unknown as AdapterDefinition,
@@ -1744,6 +1753,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   homeAssistant as unknown as AdapterDefinition,
   home24 as unknown as AdapterDefinition,
   horoshop as unknown as AdapterDefinition,
+  hostaway as unknown as AdapterDefinition,
   hostinger as unknown as AdapterDefinition,
   hotmart as unknown as AdapterDefinition,
   housecallPro as unknown as AdapterDefinition,
@@ -1753,6 +1763,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   idealista as unknown as AdapterDefinition,
   ideasoft as unknown as AdapterDefinition,
   iiko as unknown as AdapterDefinition,
+  ikas as unknown as AdapterDefinition,
   imapSmtp as unknown as AdapterDefinition,
   immich as unknown as AdapterDefinition,
   incidentIo as unknown as AdapterDefinition,
@@ -2110,6 +2121,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   surveymonkey as unknown as AdapterDefinition,
   synology as unknown as AdapterDefinition,
   synologyFileSearch as unknown as AdapterDefinition,
+  systemeIo as unknown as AdapterDefinition,
   tabby as unknown as AdapterDefinition,
   tableau as unknown as AdapterDefinition,
   tailscale as unknown as AdapterDefinition,
@@ -2120,6 +2132,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   taskade as unknown as AdapterDefinition,
   tavily as unknown as AdapterDefinition,
   tbank as unknown as AdapterDefinition,
+  teamup as unknown as AdapterDefinition,
   teamworkProjects as unknown as AdapterDefinition,
   ted as unknown as AdapterDefinition,
   telegramBot as unknown as AdapterDefinition,
@@ -2319,6 +2332,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   afasProfit as unknown as AdapterDefinition,
   anwb as unknown as AdapterDefinition,
   bolCom as unknown as AdapterDefinition,
+  channable as unknown as AdapterDefinition,
   droppery as unknown as AdapterDefinition,
   exactOnline as unknown as AdapterDefinition,
   kruidvat as unknown as AdapterDefinition,
