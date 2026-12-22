@@ -639,10 +639,12 @@ describe('DatabaseEngine', () => {
 
     it('stays fast on many unclosed Oracle q-quotes', () => {
       // Each unclosed q' used to search the rest of the statement for its
-      // closer again: ~1.7 s for this input before, a few ms now.
+      // closer again: ~1.7 s for 33,000 of them before (quadratic, so ~15 s
+      // for this input), a few ms now. The budget leaves room for a busy CI
+      // runner, which made the old 300 ms limit fail on correct code.
       const start = Date.now();
-      maskSqlForReadOnlyCheck(" q'".repeat(33_000), 'oracle', false);
-      expect(Date.now() - start).toBeLessThan(300);
+      maskSqlForReadOnlyCheck(" q'".repeat(100_000), 'oracle', false);
+      expect(Date.now() - start).toBeLessThan(2000);
     });
 
     it("still reads a closed q'[…]' after an unclosed one of another kind", async () => {
