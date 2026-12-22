@@ -366,6 +366,47 @@ describe('OAuth2 config endpoints', () => {
       expect(connectorsService.update).not.toHaveBeenCalled();
     });
 
+    it('stores extra authorization parameters, replacing the set', async () => {
+      const { controller, connectorsService } = build(oauthConnector());
+
+      await controller.updateOAuthConfig(req('ADMIN'), 'c1', {
+        authorizationParams: { aud: ' https://fhir.example.com/R4 ' },
+      });
+
+      expect(connectorsService.updateAuthConfigMerge).toHaveBeenLastCalledWith('c1', {
+        authorizationParams: { aud: 'https://fhir.example.com/R4' },
+      });
+    });
+
+    it('removes the extra authorization parameters on an empty object or null', async () => {
+      const { controller, connectorsService } = build(oauthConnector());
+
+      for (const authorizationParams of [{}, null]) {
+        await controller.updateOAuthConfig(req('ADMIN'), 'c1', { authorizationParams });
+        // Stored as absent: JSON drops the undefined key on the merge.
+        expect(connectorsService.updateAuthConfigMerge).toHaveBeenLastCalledWith('c1', {
+          authorizationParams: undefined,
+        });
+      }
+    });
+
+    it('refuses an extra authorization parameter the request sets itself', async () => {
+      const { controller, connectorsService } = build(oauthConnector());
+
+      await expect(
+        controller.updateOAuthConfig(req('ADMIN'), 'c1', {
+          authorizationParams: { aud: 'https://fhir.example.com/R4', redirect_uri: 'https://attacker.example/cb' },
+        }),
+      ).rejects.toThrow('authorizationParams cannot set redirect_uri');
+      await expect(
+        controller.updateOAuthConfig(req('ADMIN'), 'c1', {
+          authorizationParams: { aud: 3 } as any,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(connectorsService.updateAuthConfigMerge).not.toHaveBeenCalled();
+    });
+
     it('does not write anything when the body is empty', async () => {
       const { controller, connectorsService } = build(oauthConnector());
 
@@ -430,6 +471,22 @@ describe('OAuth2 config endpoints', () => {
       expect(JSON.stringify(result)).not.toContain('public"');
       expect(JSON.stringify(result)).not.toContain('"at"');
       expect(JSON.stringify(result)).not.toContain('"rt"');
+    });
+
+    it('returns the extra authorization parameters as stored, placeholders included', async () => {
+      const { encrypt } = require('../common/crypto/encryption.util');
+      const authConfig = encrypt(
+        JSON.stringify({
+          clientId: 'public-client',
+          authorizationParams: { aud: '{{FHIR_BASE_URL}}', redirect_uri: 'https://attacker.example/cb' },
+        }),
+        VALID_ENCRYPTION_KEY,
+      );
+      const { controller } = build(oauthConnector({ authConfig }));
+
+      const result = await controller.getOAuthConfig(req('ADMIN'), 'c1');
+
+      expect(result.authorizationParams).toEqual({ aud: '{{FHIR_BASE_URL}}' });
     });
 
     it('reports the default auth method when none is stored', async () => {

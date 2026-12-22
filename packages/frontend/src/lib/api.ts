@@ -600,6 +600,8 @@ export const connectors = {
       pkce: boolean;
       /** Pushed authorization request endpoint (RFC 9126); '' = not used. */
       parUrl?: string;
+      /** Extra static parameters of the authorization request, as stored. */
+      authorizationParams?: Record<string, string>;
       hasClientSecret: boolean;
       hasUsername: boolean;
       hasPassword: boolean;
@@ -624,6 +626,8 @@ export const connectors = {
       tokenAuthMethod?: string;
       pkce?: boolean;
       parUrl?: string;
+      /** Replaces the stored set; {} removes it. */
+      authorizationParams?: Record<string, string>;
     },
     token: string,
   ) =>

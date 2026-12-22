@@ -1072,6 +1072,7 @@ describe('callers who keep the full view read byte for byte what they read befor
         tokenUrl: '',
         scopes: '',
         parUrl: '',
+        authorizationParams: {},
         tokenAuthMethod: 'client_secret_post',
         pkce: true,
         hasClientSecret: false,

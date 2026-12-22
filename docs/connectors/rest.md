@@ -356,7 +356,8 @@ curl -s -X PATCH http://localhost:4000/api/connectors/$CONNECTOR_ID/oauth-config
 
 With `parUrl` set, **Authorize with Provider** works in two steps:
 
-1. The backend posts `response_type`, `client_id`, `redirect_uri`, `state`, `scope` and the PKCE challenge
+1. The backend posts `response_type`, `client_id`, `redirect_uri`, `state`, `scope`, the PKCE challenge
+   and any [extra authorization parameters](#extra-authorization-parameters-authorizationparams)
    to `parUrl`, authenticated like the code exchange (`tokenAuthMethod`: body credentials, HTTP Basic or
    `private_key_jwt`).
 2. The browser is sent to `authorizationUrl` with only `client_id` and the `request_uri` the provider returned.
@@ -370,6 +371,42 @@ Notes:
   value, the sign-in asks for it instead of starting.
 - Send `""` to turn it off. Without `parUrl` nothing changes: the parameters go in the authorization URL.
 - A catalog adapter can declare `parUrl` in its `authConfig` next to `authorizationUrl` and `tokenUrl`.
+
+#### Extra authorization parameters (`authorizationParams`)
+
+Some providers want a parameter on the authorization request that OAuth 2.0 does not define. A SMART on FHIR
+server requires `aud` with the FHIR base URL, Auth0 takes `audience`, and Google issues a refresh token only
+with `access_type=offline`. Enter them in the connector form under **Extra authorization parameters**, one
+`name=value` per line, or directly as an object:
+
+```bash
+curl -s -X PATCH http://localhost:4000/api/connectors/$CONNECTOR_ID/oauth-config \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"authorizationParams": {"aud": "https://fhir.example.com/R4"}}'
+```
+
+Notes:
+
+- With `parUrl` set, the parameters are sent in the form body of the pushed authorization request, next to
+  the standard ones; the browser still gets only `client_id` and `request_uri`. Without `parUrl` they are
+  added to the authorization URL.
+- They are sent on the authorization request only. The code exchange and the refreshes do not change.
+- The parameters the request sets itself cannot be set here, and are refused with HTTP 400:
+  `response_type`, `client_id`, `client_secret`, `client_assertion`, `client_assertion_type`,
+  `redirect_uri`, `state`, `scope`, `code_challenge`, `code_challenge_method` and `request_uri`. PKCE
+  (S256) and the scopes keep working as configured.
+- A name takes letters, digits, `_`, `-` and `.`; a value is a non-empty string of up to 2,000 characters;
+  at most 20 parameters.
+- A value accepts a `{{VAR}}` placeholder. Until the variable exists, the sign-in asks for it instead of
+  starting; a parameter whose variable is set but empty is left out.
+- The values are settings, not secrets: without PAR they are visible in the browser's address bar, and
+  `GET .../oauth-config` returns them.
+- The object replaces the stored set. Send `{}` or `null` to remove it.
+- Re-run **Authorize with Provider** after a change: a token issued earlier does not change.
+- A catalog adapter can declare `authorizationParams` in its `authConfig`.
+- Cloud and self-hosted behave the same. MCP connectors do not use it: their authorization follows the
+  server's metadata.
 
 #### Grants without a sign-in (`client_credentials`, `password`)
 
