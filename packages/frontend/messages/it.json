@@ -1586,6 +1586,8 @@
       "pkceHint": "Attivo per impostazione predefinita. Disattivalo solo se il provider rifiuta PKCE: il flusso web standard di LinkedIn risponde 401 invalid_client. Dopo la modifica autorizza di nuovo.",
       "parUrl": "URL della pushed authorization request (facoltativo)",
       "parUrlHint": "Solo per i provider che richiedono PAR (RFC 9126), come alcune API sanitarie o bancarie basate su FAPI. Se impostato, la richiesta di autorizzazione viene inviata prima a questo indirizzo e il browser riceve solo un request_uri. Lascialo vuoto negli altri casi.",
+      "authParams": "Parametri di autorizzazione aggiuntivi (facoltativo)",
+      "authParamsHint": "Un nome=valore per riga, per i provider che richiedono altri parametri oltre a quelli standard: aud=… per i server SMART on FHIR, audience=… per Auth0. Con un URL PAR vengono inviati nella pushed authorization request, altrimenti nell'URL di autorizzazione. Non adatto ai segreti. Dopo la modifica autorizza di nuovo.",
       "keepNote": "Lascia vuoti Client ID / Client Secret per mantenere i valori salvati. Gli endpoint sono mostrati come configurati e qui si possono correggere: utile quando un connettore è stato passato a OAuth2 dopo la creazione e non ne ha ancora."
     },
     "oauth1": {
@@ -1722,6 +1724,7 @@
       "oauth1Switch": "Inserisci consumer key e consumer secret per passare a OAuth 1.0a.",
       "loginJson": "Il body del login deve essere un JSON valido.",
       "passwordGrant": "Inserisci il nome utente e la password che il password grant invia all'URL del token.",
+      "authParamsLine": "Parametri di autorizzazione aggiuntivi: \"{line}\" non è una riga nome=valore.",
       "updated": "Connettore aggiornato.",
       "error": "Errore: {message}",
       "exportedSecrets": "Esportato come {format}. Il file contiene valori segreti in chiaro: conservalo in modo sicuro. Le credenziali OAuth non vengono esportate.",
