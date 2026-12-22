@@ -825,6 +825,29 @@ describe('AdaptersService.verifyCredentials', () => {
     expect(out).toMatchObject({ appPending: true });
   });
 
+  it('names one value pasted into both Etsy fields before asking Etsy, not as an app awaiting approval', async () => {
+    outbound.mockReset();
+    const { service, prisma } = build(jest.fn());
+    const id = ETSY_KEYS.ETSY_CLIENT_ID;
+    for (const secret of [id, `  ${id} `]) {
+      const out: any = await service.verifyCredentials('etsy', 'org1', { ETSY_CLIENT_ID: id, ETSY_CLIENT_SECRET: secret });
+      expect(out).toMatchObject({ ok: false, kind: 'invalid_input', sameValue: ['ETSY_CLIENT_SECRET'] });
+      expect(out.fields.ETSY_CLIENT_SECRET).toMatch(/^Keystring and Shared Secret hold the same value\./);
+      expect(out.appPending).toBeUndefined();
+      expect(out.message).not.toMatch(/Pending|yet/);
+      expect(JSON.stringify(out)).not.toContain(id);
+      await expect(
+        service.importAdapter('etsy', 'u1', 'org1', { ETSY_CLIENT_ID: id, ETSY_CLIENT_SECRET: secret }),
+      ).rejects.toMatchObject({ response: { code: 'invalid_values', sameValue: ['ETSY_CLIENT_SECRET'] } });
+    }
+    // Stored on an older connector: the approval watcher does not ask Etsy either.
+    expect(
+      await service.recheckAppKeys('etsy', 'https://openapi.etsy.com/v3/application', { ETSY_CLIENT_ID: id, ETSY_CLIENT_SECRET: id }),
+    ).toBe('unknown');
+    expect(prisma.connector.create).not.toHaveBeenCalled();
+    expect(outbound).not.toHaveBeenCalled();
+  });
+
   it('flags only a 403 of a watched adapter as waiting for approval', async () => {
     outbound.mockReset().mockResolvedValue({ status: 401, data: 'nope' } as any);
     const { service } = build(jest.fn());

@@ -506,6 +506,28 @@ function SetupContent() {
     return t('field.fix.sentence', { changes: `${joined.charAt(0).toUpperCase()}${joined.slice(1)}`, value: fix.value });
   };
 
+  /** "Keystring and Shared Secret hold the same value …", under the second of the two fields. */
+  const sameValueMessage = useCallback(
+    (name: string): string => {
+      const all = info?.envVars ?? [];
+      const f = all.find((x) => x.name === name);
+      const other = all.find((x) => x.name === f?.differsFrom);
+      return t('field.sameValue', { label: f?.label ?? name, other: other?.label ?? '', name: info?.name ?? '' });
+    },
+    [info, t],
+  );
+
+  /**
+   * A server refusal with its same-value fields in the user's language. The
+   * page finds two equal values itself, unless one is a stored secret, which
+   * never reaches the browser.
+   */
+  const inUserLanguage = <T extends { message: string; fields?: Record<string, string>; sameValue?: string[] }>(r: T): T => {
+    if (!r.sameValue?.length) return r;
+    const refused = { ...r.fields, ...Object.fromEntries(r.sameValue.map((n) => [n, sameValueMessage(n)])) };
+    return { ...r, fields: refused, message: Object.values(refused).join(' ') };
+  };
+
   /** Client-side checks: required fields and patterns (of `only`, in a guide step). */
   const validate = (only?: string[]): boolean => {
     const errs: Record<string, string> = {};
@@ -536,6 +558,15 @@ function SetupContent() {
         } catch {
           /* a broken pattern never blocks the form */
         }
+      }
+    }
+    // Two keys that must differ hold one value (Etsy's Keystring pasted twice).
+    for (const f of only ? fields.filter((x) => only.includes(x.name)) : fields) {
+      const v = (values[f.name] ?? '').trim();
+      if (!f.differsFrom || errs[f.name] || hiddenField(f.name) || !v) continue;
+      if (v === (values[f.differsFrom] ?? '').trim()) {
+        errs[f.name] = sameValueMessage(f.name);
+        wrongShape = true;
       }
     }
     setFieldErrors(errs);
@@ -626,7 +657,9 @@ function SetupContent() {
           setFieldErrors(Object.fromEntries(check.missing.map((m) => [m, t('field.required')])));
           showStepOf(check.missing);
         }
-        setVerifyFailed(check);
+        const told = inUserLanguage(check);
+        if (told.sameValue?.length) setFieldErrors(told.fields ?? {});
+        setVerifyFailed(told);
         setPhase('form');
         return;
       }
@@ -649,13 +682,22 @@ function SetupContent() {
     setProviderCheck((c) => ({ ...c, checking: true, error: '' }));
     try {
       const check = await adapters.verify(slug, token, {}, connectorId, source);
+      // One value stored for both keys: nothing to wait for, a field to correct.
+      const same = check.ok === false ? (check.sameValue ?? []) : [];
+      const keysAt = info?.setupGuide?.steps.findIndex((st) => st.fields?.some((n) => same.includes(n))) ?? -1;
+      if (keysAt >= 0) {
+        setProviderCheck({ checking: false, at: null, error: '' });
+        setFieldErrors(Object.fromEntries(same.map((n) => [n, sameValueMessage(n)])));
+        setStepIndex(keysAt);
+        return;
+      }
       setProviderReady(check.ok !== false);
       // Not a refusal of the keys (a value missing, the provider down): say so.
       setProviderCheck({ checking: false, at: new Date(), error: check.ok === false && check.kind !== 'auth_failed' ? check.message : '' });
     } catch (e: any) {
       setProviderCheck((c) => ({ checking: false, at: c.at, error: e?.message || t('genericError') }));
     }
-  }, [token, connectorId, slug, t, source]);
+  }, [token, connectorId, slug, t, source, info, sameValueMessage]);
 
   // On the wait step: check when it opens and whenever the user comes back
   // to the tab (from Etsy's page, or the next day), at most once a minute.
@@ -679,6 +721,14 @@ function SetupContent() {
   const fail = (e: any) => {
     setPhase('form');
     setPlanLimit(planLimitOf(e));
+    // The save itself refused two equal keys, one of them a stored secret.
+    if (Array.isArray(e?.body?.sameValue)) {
+      const told = inUserLanguage(e.body as { message: string; fields?: Record<string, string>; sameValue: string[] });
+      setFieldErrors(told.fields ?? {});
+      showStepOf(told.sameValue);
+      setError(told.message);
+      return;
+    }
     setError(e?.message || t('genericError'));
   };
 
@@ -729,7 +779,7 @@ function SetupContent() {
         } else if (check.fields && Object.keys(check.fields).length > 0) {
           // A value the server refused (an example left in the field, a key
           // pasted twice): the message goes under that field.
-          setFieldErrors(check.fields);
+          setFieldErrors(inUserLanguage(check).fields ?? check.fields);
           showStepOf(Object.keys(check.fields));
         }
         // The app waits for the provider's approval: keep the keys on a draft
@@ -746,7 +796,7 @@ function SetupContent() {
             // Not saved (plan limit): the provider's answer is shown as before.
           }
         }
-        setVerifyFailed(check);
+        setVerifyFailed(inUserLanguage(check));
         setPhase('form');
         return;
       }

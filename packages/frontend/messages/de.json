@@ -1058,6 +1058,7 @@
       "required": "Pflichtfeld",
       "looksWrongExample": "Sieht falsch aus. Beispiel: {example}",
       "looksWrong": "Sieht falsch aus",
+      "sameValue": "{other} und {label} enthalten denselben Wert. {name} zeigt zwei verschiedene an: Kopieren Sie „{label}“ erneut von der Seite Ihrer App bei {name}.",
       "choose": "Bitte wählen…",
       "chooseOne": "Bitte eine der Optionen wählen",
       "optional": "(optional)",

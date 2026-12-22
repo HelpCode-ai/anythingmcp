@@ -198,7 +198,7 @@ export function normalizeShopifyStore(value: string): string {
 }
 
 /** The adapter fields a checker needs. */
-export type CheckedAdapter = Parameters<typeof describeAdapterEnvVars>[0];
+export type CheckedAdapter = Parameters<typeof describeAdapterEnvVars>[0] & { name?: string };
 
 /** A field that holds an address and is shown back as typed (never a secret). */
 function isPlainAddress(d: Pick<EnvVarDescriptor, 'name' | 'kind' | 'secret'>): boolean {
@@ -277,7 +277,53 @@ export function checkAdapterEnvValues(
     const message = checkOne(d, raw.trim());
     if (message) out[d.name] = message;
   }
+  // A value wrong in itself says more than "the same as the other one".
+  return { ...sameValueProblems(adapter, values, only), ...out };
+}
+
+/**
+ * The variables that hold the same value as the one they must differ from
+ * (`envVarMeta.<VAR>.differsFrom`), as `{ VARIABLE: message }`. Etsy answers
+ * a Keystring pasted into both fields with the 403 of an app still Pending,
+ * which reads as "wait" when a field has to be corrected. With `only`, a pair
+ * is checked when either of its two variables is named.
+ */
+export function sameValueProblems(
+  adapter: CheckedAdapter,
+  values: Record<string, unknown>,
+  only?: Iterable<string>,
+): Record<string, string> {
+  const wanted = only ? new Set(only) : undefined;
+  const text = (name: string) => (typeof values[name] === 'string' ? (values[name] as string).trim() : '');
+  const out: Record<string, string> = {};
+  const descriptors = describeAdapterEnvVars(adapter);
+  for (const d of descriptors) {
+    if (!d.differsFrom || (wanted && !wanted.has(d.name) && !wanted.has(d.differsFrom))) continue;
+    const value = text(d.name);
+    if (!value || value !== text(d.differsFrom)) continue;
+    out[d.name] = sameValueMessage(adapter, d, descriptors);
+  }
   return out;
+}
+
+/** The setup page has the same sentence in each of its languages (`connectorSetup.field.sameValue`). */
+function sameValueMessage(adapter: CheckedAdapter, d: EnvVarDescriptor, all: EnvVarDescriptor[]): string {
+  const other = all.find((x) => x.name === d.differsFrom)?.label ?? d.differsFrom;
+  const provider = adapter.name ?? adapter.slug;
+  return (
+    `${other} and ${d.label} hold the same value. ${provider} shows two different ones: ` +
+    `copy the ${d.label} again from your app's page at ${provider}.`
+  );
+}
+
+/**
+ * The part of a refusal that names the fields refused only for holding the
+ * same value as another, so the setup page can say it in the user's language.
+ */
+export function sameValueMark(adapter: CheckedAdapter, fields: Record<string, string>): { sameValue?: string[] } {
+  const all = describeAdapterEnvVars(adapter);
+  const names = all.filter((d) => d.differsFrom && fields[d.name] === sameValueMessage(adapter, d, all)).map((d) => d.name);
+  return names.length > 0 ? { sameValue: names } : {};
 }
 
 function checkOne(d: EnvVarDescriptor, value: string): string | undefined {

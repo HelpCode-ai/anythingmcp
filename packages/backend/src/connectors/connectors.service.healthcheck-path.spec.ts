@@ -57,6 +57,24 @@ describe('ConnectorsService test connection path', () => {
     );
   });
 
+  it('names one key stored in both Etsy fields without calling Etsy, and tests two different ones', async () => {
+    const etsy = (secret: string) => ({
+      ...row,
+      baseUrl: 'https://openapi.etsy.com/v3/application',
+      config: { adapterSlug: 'etsy' },
+      envVars: { ETSY_CLIENT_ID: 'keystring', ETSY_CLIENT_SECRET: secret },
+    });
+    prisma.connector.findUnique.mockResolvedValue(etsy('keystring'));
+    const out = await service.testConnection(row.id);
+    expect(out).toMatchObject({ ok: false, kind: 'auth_failed' });
+    expect(out.message).toMatch(/^Keystring and Shared Secret hold the same value\./);
+    expect(restEngine.execute).not.toHaveBeenCalled();
+
+    prisma.connector.findUnique.mockResolvedValue(etsy('shared-secret'));
+    expect(await service.testConnection(row.id)).toMatchObject({ ok: true });
+    expect(restEngine.execute).toHaveBeenCalledTimes(1);
+  });
+
   const sentPath = () => restEngine.execute.mock.calls[0][1].path;
 
   it('a catalog connector installed without a path uses its adapter\'s current one', async () => {
