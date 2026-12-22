@@ -39,6 +39,21 @@ export function toCamelCase(slug) {
   return slug.replace(/[-_]([a-z0-9])/g, (_, c) => c.toUpperCase());
 }
 
+// Words that cannot name an import binding in a module (strict mode).
+const RESERVED_WORDS = new Set([
+  'arguments', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger',
+  'default', 'delete', 'do', 'else', 'enum', 'eval', 'export', 'extends', 'false', 'finally',
+  'for', 'function', 'if', 'implements', 'import', 'in', 'instanceof', 'interface', 'let',
+  'new', 'null', 'package', 'private', 'protected', 'public', 'return', 'static', 'super',
+  'switch', 'this', 'throw', 'true', 'try', 'typeof', 'var', 'void', 'while', 'with', 'yield',
+]);
+
+/** The import binding catalog.ts uses for an adapter slug. */
+export function importBinding(slug) {
+  const name = toCamelCase(slug);
+  return RESERVED_WORDS.has(name) ? `${name}Adapter` : name;
+}
+
 /**
  * Two adapter files whose slugs map to the same import binding (for example
  * `shopware-6` and `shopware6`, or the same slug in two regions) would write a
@@ -48,7 +63,7 @@ export function toCamelCase(slug) {
 export function findBindingCollisions(adapters) {
   const byBinding = new Map();
   for (const a of adapters) {
-    const binding = toCamelCase(a.slug);
+    const binding = importBinding(a.slug);
     const files = byBinding.get(binding) ?? [];
     files.push(`${a.region}/${a.file}`);
     byBinding.set(binding, files);
@@ -109,13 +124,13 @@ function regenerate() {
   }
 
   const importsBody = adapters
-    .map((a) => `import * as ${toCamelCase(a.slug)} from './${a.region}/${a.file}';`)
+    .map((a) => `import * as ${importBinding(a.slug)} from './${a.region}/${a.file}';`)
     .join('\n');
 
   const arrayBody =
     `const RAW_ADAPTERS: AdapterDefinition[] = [\n` +
     adapters
-      .map((a) => `  ${toCamelCase(a.slug)} as unknown as AdapterDefinition,`)
+      .map((a) => `  ${importBinding(a.slug)} as unknown as AdapterDefinition,`)
       .join('\n') +
     `\n];`;
 
