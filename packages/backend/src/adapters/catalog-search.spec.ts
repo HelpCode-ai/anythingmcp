@@ -41,13 +41,15 @@ describe('catalog search — query words', () => {
   });
 
   it('handles a long run of punctuation in linear time (code scanning alert 655)', () => {
-    // The old trim regex took ~300 ms on 30k characters of this shape.
+    // The old trim regex took ~300 ms on 30k characters of this shape, so
+    // far more than a minute on this input. The budget leaves room for a
+    // busy CI runner, which made a 1 s limit fail on correct code.
     const word = `a${'!'.repeat(400_000)}a`;
     const started = Date.now();
     expect(queryWords(word)).toEqual(['a']);
     expect(queryWords(`x${'!'.repeat(MAX_QUERY_LENGTH)}`)).toEqual(['x']);
     expect(searchCatalog(catalog, word).hits).toEqual([]);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(5000);
   });
 });
 
