@@ -1,0 +1,2089 @@
+{
+  "slug": "ikas",
+  "name": "ikas",
+  "aliases": [
+    "ikas e-ticaret",
+    "ikas e-commerce",
+    "ikas store"
+  ],
+  "description": "ikas, the Turkish e-commerce platform, from any AI agent: products, variants, prices and stock per location, categories and brands, orders with packages, tracking and payments, customers, abandoned checkouts, campaigns and coupons. Can set stock and prices, ship orders, tag them and edit customers. Cancellations are included but switched off.",
+  "instructions": "## ikas\nThis connector uses the ikas Admin API (GraphQL, version 2) for ikas online stores: products and variants, prices, stock per location, categories, brands, orders with packages and tracking, customers, abandoned checkouts, campaigns and coupons.\n\n**Setup**\n1. In the ikas panel open **Uygulamalar** (Apps), **Uygulamalarım** (My Apps) and choose **Özel Uygulamalar** (Private Apps). Create an app of the type **Standart Uygulama** (standard app).\n2. Choose its permissions (scopes): `read_products`, `read_orders`, `read_customers` and `read_campaigns` to read. To let the AI change things also `write_products` or `write_inventories` (stock), `write_products` (prices and product texts), `write_orders` and `write_customers`.\n3. Copy the client ID into `IKAS_CLIENT_ID` and the client secret into `IKAS_CLIENT_SECRET`. ikas shows the secret only once.\nAnythingMCP fetches the access token (valid 4 hours) and renews it by itself. No store address is needed: the credentials belong to one store.\n\n**Where to start**\n- `ikas_get_app` checks the connection and shows the scopes; `ikas_get_store` shows name, currency and time zone.\n- Products: `ikas_list_products` (by text, SKU, barcode, brand, category or stock), `ikas_get_product`, `ikas_list_product_stock`. Helpers for names and ids: `ikas_list_categories`, `ikas_list_brands`, `ikas_list_product_tags`, `ikas_list_price_lists`, `ikas_list_stock_locations`, `ikas_list_sales_channels`.\n- Orders: `ikas_list_orders`, then `ikas_get_order` for addresses, packages and payments, and `ikas_list_order_transactions` for the money side. `ikas_list_order_tags` lists the tags.\n- Customers: `ikas_list_customers`, `ikas_get_customer`, `ikas_list_customer_groups`.\n- Marketing: `ikas_list_abandoned_checkouts`, `ikas_list_campaigns`, `ikas_list_coupons`.\n\n**Changing data**\n- `ikas_set_variant_stock` sets an absolute quantity at one location. `ikas_set_variant_price` replaces the whole price of a variant, so send the discount and buy price again when they should stay. Both answer with an `errors` list; empty means success.\n- `ikas_update_product`, `ikas_create_customer` and `ikas_update_customer` change only the fields you give.\n- Shipping: `ikas_fulfill_order` creates the package (ids from `ikas_list_cargo_companies`), `ikas_update_package_status` moves it to ready, shipped or delivered.\n- `ikas_add_order_tag` and `ikas_add_order_note` mark an order for the team.\n- On the START plan ikas accepts order changes only for orders of the sales channel that belongs to the app.\n\n**Reading the data**\n- Filters are small objects: `eq` for one value, `in` for several, for example `order_number` with `eq` 1001. Dates and amounts use `gte` and `lte`.\n- All times are **Unix time in milliseconds**. Convert them to the time zone of the store, Europe/Istanbul for most.\n- The order `id` is not the `orderNumber` people see. Search by `order_number`, then use the `id`.\n- An order has three states: `status` (CREATED is a normal order), `orderPaymentStatus` and `orderPackageStatus`. Leave CANCELLED and REFUNDED orders out of sales figures; `netTotalFinalPrice` is the total after refunds and later changes.\n- Lists return `count`, `page`, `limit` and `hasNext`. Ask for the next `page` while `hasNext` is true, at most 200 items per page.\n- Amounts are in the currency of the order or price list (`currencyCode`, usually TRY).\n\n**Other queries**: `ikas_graphql_query` runs any other read, for example product attributes. Look the fields up first with a small introspection query in the same tool, such as `{ __type(name: \"Order\") { fields { name type { name kind ofType { name } } } } }`; the documentation is at https://builders.ikas.com/docs/admin-api. ikas publishes no schema file, so `ikas_graphql_schema` is installed switched off. `ikas_graphql_mutation` is switched off too, because it could refund money or delete products.\n\n**Switched off at install**: `ikas_cancel_order_lines` and `ikas_cancel_fulfillment`. None of the ready-made tools refunds money or deletes products, customers or orders.\n\n**Limits**: 50 requests in 10 seconds (then 429). ikas also blocks the app for an hour when more than 25 percent of its requests in the last hour failed, so do not repeat a refused call: read the message and correct it. `LOGIN_REQUIRED` means the token was not accepted.\n",
+  "region": "intl",
+  "category": "e-commerce",
+  "icon": "ikas",
+  "docsUrl": "https://builders.ikas.com/docs/admin-api",
+  "prerequisites": "An ikas store and panel access to Uygulamalar (Apps), Özel Uygulamalar (Private Apps), to create a private app with the scopes you want the AI to use.",
+  "requiredEnvVars": [
+    "IKAS_CLIENT_ID",
+    "IKAS_CLIENT_SECRET"
+  ],
+  "envVarMeta": {
+    "IKAS_CLIENT_ID": {
+      "label": "Client ID",
+      "kind": "credential",
+      "help": "ikas panel > Uygulamalar > Uygulamalarım > Özel Uygulamalar > your app. Copy the client_id.",
+      "link": "https://builders.ikas.com/docs/app-development/private-app",
+      "pattern": "^\\S{10,}$",
+      "patternMessage": "Paste the client_id of the private app without spaces."
+    },
+    "IKAS_CLIENT_SECRET": {
+      "label": "Client secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "Shown once when the private app is created. If it was lost, create a new private app or a new secret in the panel.",
+      "link": "https://builders.ikas.com/docs/app-development/private-app",
+      "pattern": "^\\S{10,}$",
+      "patternMessage": "Paste the client_secret of the private app without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "ikas did not issue a token. Check the client ID and the client secret of the private app; the secret is shown only once, so create a new one if in doubt.",
+    "403": "The private app lacks a scope for this call. Open it in the panel under Uygulamalar and add the read or write permission.",
+    "404": "ikas did not find this address or record. Take ids from the matching list tool.",
+    "rate_limited": "ikas allows 50 requests in 10 seconds and blocks an app for an hour when too many calls fail. Wait and correct the failing call before trying again."
+  },
+  "probe": {
+    "tool": "ikas_get_app"
+  },
+  "connector": {
+    "name": "ikas Admin API v2",
+    "type": "GRAPHQL",
+    "baseUrl": "https://api.myikas.com/api/v2/admin/graphql",
+    "authType": "OAUTH2",
+    "authConfig": {
+      "grant": "client_credentials",
+      "clientId": "{{IKAS_CLIENT_ID}}",
+      "clientSecret": "{{IKAS_CLIENT_SECRET}}",
+      "tokenUrl": "https://api.myikas.com/api/admin/oauth/token",
+      "tokenAuthMethod": "client_secret_post"
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "schemaUrl": "https://builders.ikas.com/docs/admin-api",
+    "config": {
+      "graphqlBuiltinsOff": [
+        "mutation",
+        "subscription",
+        "schema"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "ikas_get_app",
+      "description": "Show the ikas app behind the credentials with its scopes and the sales channel it owns. Cheap; use it to check the connection and to see which reads and writes are allowed.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query App { me { id name scope scopes salesChannelId storeAppId addedDate } }"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_get_store",
+      "description": "Get the ikas store: name, contact, region, default currency, language and time zone.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Store { getMerchant { id merchantName storeName email phoneNumber region } getMerchantSettings { merchantId currencyCode defaultLocale timezone } }"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_products",
+      "description": "List or search products with their variants, SKUs, barcodes, prices and stock per location. Filter by text, SKU, barcode, brand, category, tag or total stock.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Free text, e.g. part of the product name."
+          },
+          "sku": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "SKU of a variant, e.g. eq TSHIRT-RED-M."
+          },
+          "barcode": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Barcode (GTIN/EAN) of a variant."
+          },
+          "brand_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Brand id from ikas_list_brands."
+          },
+          "category_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Category id from ikas_list_categories."
+          },
+          "tag_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Product tag id from ikas_list_product_tags."
+          },
+          "total_stock": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "gte": {
+                "type": "number",
+                "description": "At or above this quantity."
+              },
+              "lte": {
+                "type": "number",
+                "description": "At or below this quantity."
+              },
+              "gt": {
+                "type": "number",
+                "description": "Above this quantity."
+              },
+              "lt": {
+                "type": "number",
+                "description": "Below this quantity."
+              }
+            },
+            "description": "Total stock of the product over all locations; lte 0 finds sold-out products."
+          },
+          "stock_location_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Stock location id from ikas_list_stock_locations."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Field to sort by, with a leading minus for descending, e.g. -updatedAt or name."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (1 to 200, default 20).",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 20
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Products($search: String, $sku: StringFilterInput, $barcode: StringFilterInput, $brand_id: StringFilterInput, $category_id: CategoryFilterInput, $tag_id: StringFilterInput, $total_stock: NumberFilterInput, $stock_location_id: StringFilterInput, $sort: String, $page: Int, $limit: Int) { listProduct(search: $search, sku: $sku, barcodeList: $barcode, brandId: $brand_id, categoryIds: $category_id, tagIds: $tag_id, totalStock: $total_stock, stockLocationId: $stock_location_id, sort: $sort, pagination: { page: $page, limit: $limit }) { count hasNext page limit data { id name type totalStock weight createdAt updatedAt brand { id name } categories { id name } tags { id name } metaData { slug } variants { id sku barcodeList isActive sellIfOutOfStock weight variantValues { variantTypeName variantValueName } prices { priceListId sellPrice discountPrice buyPrice currencyCode } stocks { stockLocationId stockCount } } } } }",
+        "queryParams": {
+          "search": "$search",
+          "sku": "$sku",
+          "barcode": "$barcode",
+          "brand_id": "$brand_id",
+          "category_id": "$category_id",
+          "tag_id": "$tag_id",
+          "total_stock": "$total_stock",
+          "stock_location_id": "$stock_location_id",
+          "sort": "$sort",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_get_product",
+      "description": "Get one product in full: description, brand, categories, tags, sales channel visibility and every variant with SKU, barcodes, prices per price list, images and stock per location.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id from ikas_list_products.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Product($product_id: String!) { listProduct(id: { eq: $product_id }) { count data { id name type totalStock weight createdAt updatedAt brand { id name } categories { id name } tags { id name } metaData { slug } shortDescription description maxQuantityPerCart salesChannels { id status } variants { id sku barcodeList isActive sellIfOutOfStock weight variantValues { variantTypeName variantValueName } prices { priceListId sellPrice discountPrice buyPrice currencyCode } stocks { stockLocationId stockCount } images { imageId fileName isMain order } } } } }",
+        "queryParams": {
+          "product_id": "$product_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_product_stock",
+      "description": "List the stock of one or more products per variant and stock location. Use it before and after changing stock.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Product id from ikas_list_products; give eq for one product or in for several."
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query ProductStock($product_id: StringFilterInput!) { listProductStockLocation(productId: $product_id) { id productId variantId stockLocationId stockCount updatedAt } }",
+        "queryParams": {
+          "product_id": "$product_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_stock_locations",
+      "description": "List the stock locations (warehouses and shops) with type and address. Their ids are needed to read or change stock.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query StockLocations { listStockLocation { id name type address { address city { name } district { name } country { name } postalCode phone } } }"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_categories",
+      "description": "List product categories with parent and path, optionally filtered by name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Part of the category name."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Categories($search: String) { listCategory(search: $search) { id name parentId description categoryPathItems { id name } updatedAt } }",
+        "queryParams": {
+          "search": "$search"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_brands",
+      "description": "List the product brands of the store, optionally filtered by name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Part of the brand name."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Brands($search: String) { listProductBrand(search: $search) { id name description updatedAt } }",
+        "queryParams": {
+          "search": "$search"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_product_tags",
+      "description": "List the tags used on products, optionally filtered by name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Part of the tag name."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query ProductTags($search: String) { listProductTag(search: $search) { id name updatedAt } }",
+        "queryParams": {
+          "search": "$search"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_price_lists",
+      "description": "List the price lists of the store with type and currency. Prices without a price list id are the default prices.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query PriceLists { listPriceList { id name type currency currencyCode addProductsAutomatically updatedAt } }"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_sales_channels",
+      "description": "List the sales channels (storefront, marketplaces, POS, apps) with type, price list and stock locations.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query SalesChannels { listSalesChannel { id name type priceListId stockLocations { id order } } }"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_orders",
+      "description": "List orders with status, payment and shipping state, totals, customer and line items. Filter by order number, customer, date, status, tag or sales channel. Open orders to ship have package_status UNFULFILLED.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Free text search over orders."
+          },
+          "order_number": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Order number as shown in the panel, e.g. eq 1001."
+          },
+          "customer_email": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Email address of the customer."
+          },
+          "customer_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Customer id from ikas_list_customers."
+          },
+          "status": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "enum": [
+                  "DRAFT",
+                  "CREATED",
+                  "WAITING_UPSELL_ACTION",
+                  "PARTIALLY_CANCELLED",
+                  "CANCELLED",
+                  "REFUND_REQUESTED",
+                  "REFUND_REJECTED",
+                  "PARTIALLY_REFUNDED",
+                  "REFUNDED"
+                ],
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "CREATED",
+                    "WAITING_UPSELL_ACTION",
+                    "PARTIALLY_CANCELLED",
+                    "CANCELLED",
+                    "REFUND_REQUESTED",
+                    "REFUND_REJECTED",
+                    "PARTIALLY_REFUNDED",
+                    "REFUNDED"
+                  ]
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "enum": [
+                  "DRAFT",
+                  "CREATED",
+                  "WAITING_UPSELL_ACTION",
+                  "PARTIALLY_CANCELLED",
+                  "CANCELLED",
+                  "REFUND_REQUESTED",
+                  "REFUND_REJECTED",
+                  "PARTIALLY_REFUNDED",
+                  "REFUNDED"
+                ],
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "DRAFT",
+                    "CREATED",
+                    "WAITING_UPSELL_ACTION",
+                    "PARTIALLY_CANCELLED",
+                    "CANCELLED",
+                    "REFUND_REQUESTED",
+                    "REFUND_REJECTED",
+                    "PARTIALLY_REFUNDED",
+                    "REFUNDED"
+                  ]
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Order status."
+          },
+          "package_status": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "enum": [
+                  "UNFULFILLED",
+                  "PLANNED",
+                  "WAITING_FOR_PACKAGING",
+                  "PARTIALLY_READY_FOR_SHIPMENT",
+                  "READY_FOR_SHIPMENT",
+                  "READY_FOR_PICK_UP",
+                  "PARTIALLY_FULFILLED",
+                  "FULFILLED",
+                  "PARTIALLY_DELIVERED",
+                  "DELIVERED",
+                  "UNABLE_TO_DELIVER",
+                  "PARTIALLY_CANCELLED",
+                  "CANCELLED",
+                  "CANCEL_REQUESTED",
+                  "CANCEL_REJECTED",
+                  "PARTIALLY_REFUNDED",
+                  "REFUNDED",
+                  "REFUND_REQUESTED",
+                  "REFUND_REJECTED",
+                  "REFUND_REQUEST_ACCEPTED",
+                  "RETURN_PARCEL_WAITING",
+                  "RETURN_IN_TRANSIT",
+                  "RETURN_DELIVERED",
+                  "RETURN_REJECTED"
+                ],
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "UNFULFILLED",
+                    "PLANNED",
+                    "WAITING_FOR_PACKAGING",
+                    "PARTIALLY_READY_FOR_SHIPMENT",
+                    "READY_FOR_SHIPMENT",
+                    "READY_FOR_PICK_UP",
+                    "PARTIALLY_FULFILLED",
+                    "FULFILLED",
+                    "PARTIALLY_DELIVERED",
+                    "DELIVERED",
+                    "UNABLE_TO_DELIVER",
+                    "PARTIALLY_CANCELLED",
+                    "CANCELLED",
+                    "CANCEL_REQUESTED",
+                    "CANCEL_REJECTED",
+                    "PARTIALLY_REFUNDED",
+                    "REFUNDED",
+                    "REFUND_REQUESTED",
+                    "REFUND_REJECTED",
+                    "REFUND_REQUEST_ACCEPTED",
+                    "RETURN_PARCEL_WAITING",
+                    "RETURN_IN_TRANSIT",
+                    "RETURN_DELIVERED",
+                    "RETURN_REJECTED"
+                  ]
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "enum": [
+                  "UNFULFILLED",
+                  "PLANNED",
+                  "WAITING_FOR_PACKAGING",
+                  "PARTIALLY_READY_FOR_SHIPMENT",
+                  "READY_FOR_SHIPMENT",
+                  "READY_FOR_PICK_UP",
+                  "PARTIALLY_FULFILLED",
+                  "FULFILLED",
+                  "PARTIALLY_DELIVERED",
+                  "DELIVERED",
+                  "UNABLE_TO_DELIVER",
+                  "PARTIALLY_CANCELLED",
+                  "CANCELLED",
+                  "CANCEL_REQUESTED",
+                  "CANCEL_REJECTED",
+                  "PARTIALLY_REFUNDED",
+                  "REFUNDED",
+                  "REFUND_REQUESTED",
+                  "REFUND_REJECTED",
+                  "REFUND_REQUEST_ACCEPTED",
+                  "RETURN_PARCEL_WAITING",
+                  "RETURN_IN_TRANSIT",
+                  "RETURN_DELIVERED",
+                  "RETURN_REJECTED"
+                ],
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "UNFULFILLED",
+                    "PLANNED",
+                    "WAITING_FOR_PACKAGING",
+                    "PARTIALLY_READY_FOR_SHIPMENT",
+                    "READY_FOR_SHIPMENT",
+                    "READY_FOR_PICK_UP",
+                    "PARTIALLY_FULFILLED",
+                    "FULFILLED",
+                    "PARTIALLY_DELIVERED",
+                    "DELIVERED",
+                    "UNABLE_TO_DELIVER",
+                    "PARTIALLY_CANCELLED",
+                    "CANCELLED",
+                    "CANCEL_REQUESTED",
+                    "CANCEL_REJECTED",
+                    "PARTIALLY_REFUNDED",
+                    "REFUNDED",
+                    "REFUND_REQUESTED",
+                    "REFUND_REJECTED",
+                    "REFUND_REQUEST_ACCEPTED",
+                    "RETURN_PARCEL_WAITING",
+                    "RETURN_IN_TRANSIT",
+                    "RETURN_DELIVERED",
+                    "RETURN_REJECTED"
+                  ]
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Shipping state of the order."
+          },
+          "payment_status": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "enum": [
+                  "WAITING",
+                  "PARTIALLY_PAID",
+                  "PAID",
+                  "OVER_PAID",
+                  "REFUNDED",
+                  "FAILED"
+                ],
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "WAITING",
+                    "PARTIALLY_PAID",
+                    "PAID",
+                    "OVER_PAID",
+                    "REFUNDED",
+                    "FAILED"
+                  ]
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "enum": [
+                  "WAITING",
+                  "PARTIALLY_PAID",
+                  "PAID",
+                  "OVER_PAID",
+                  "REFUNDED",
+                  "FAILED"
+                ],
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "WAITING",
+                    "PARTIALLY_PAID",
+                    "PAID",
+                    "OVER_PAID",
+                    "REFUNDED",
+                    "FAILED"
+                  ]
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Payment state of the order."
+          },
+          "ordered_at": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "gte": {
+                "type": "integer",
+                "description": "From this time, Unix time in milliseconds."
+              },
+              "lte": {
+                "type": "integer",
+                "description": "Up to this time, Unix time in milliseconds."
+              }
+            },
+            "description": "When the order was placed. Unix time in milliseconds, e.g. 1764547200000 for 2025-12-01T00:00:00Z."
+          },
+          "updated_at": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "gte": {
+                "type": "integer",
+                "description": "From this time, Unix time in milliseconds."
+              },
+              "lte": {
+                "type": "integer",
+                "description": "Up to this time, Unix time in milliseconds."
+              }
+            },
+            "description": "When the order was last changed. Unix time in milliseconds, e.g. 1764547200000 for 2025-12-01T00:00:00Z."
+          },
+          "order_tag_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Order tag id from ikas_list_order_tags."
+          },
+          "sales_channel_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Sales channel id from ikas_list_sales_channels."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Field to sort by, with a leading minus for descending. Default -orderedAt, newest first.",
+            "default": "-orderedAt"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (1 to 200, default 20).",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 20
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Orders($search: String, $order_number: StringFilterInput, $customer_email: StringFilterInput, $customer_id: StringFilterInput, $status: OrderStatusEnumInputFilter, $package_status: OrderPackageStatusEnumInputFilter, $payment_status: OrderPaymentStatusEnumInputFilter, $ordered_at: DateFilterInput, $updated_at: DateFilterInput, $order_tag_id: StringFilterInput, $sales_channel_id: StringFilterInput, $sort: String, $page: Int, $limit: Int) { listOrder(search: $search, orderNumber: $order_number, customerEmail: $customer_email, customerId: $customer_id, status: $status, orderPackageStatus: $package_status, orderPaymentStatus: $payment_status, orderedAt: $ordered_at, updatedAt: $updated_at, orderTagIds: $order_tag_id, salesChannelId: $sales_channel_id, sort: $sort, pagination: { page: $page, limit: $limit }) { count hasNext page limit data { id orderNumber status orderPaymentStatus orderPackageStatus orderedAt updatedAt cancelledAt currencyCode totalPrice totalFinalPrice netTotalFinalPrice itemCount shippingMethod couponCode orderTagIds customer { id fullName email phone } salesChannel { id name } orderLineItems { id quantity price discountPrice finalPrice status variant { id productId name sku barcodeList variantValues { variantTypeName variantValueName } } } } } }",
+        "queryParams": {
+          "search": "$search",
+          "order_number": "$order_number",
+          "customer_email": "$customer_email",
+          "customer_id": "$customer_id",
+          "status": "$status",
+          "package_status": "$package_status",
+          "payment_status": "$payment_status",
+          "ordered_at": "$ordered_at",
+          "updated_at": "$updated_at",
+          "order_tag_id": "$order_tag_id",
+          "sales_channel_id": "$sales_channel_id",
+          "sort": "$sort",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_get_order",
+      "description": "Get one order in full: line items, packages with tracking, shipping and billing address, payments, discounts, shipping cost, invoices and notes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Order id (not the order number) from ikas_list_orders.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Order($order_id: String!) { listOrder(id: { eq: $order_id }) { count data { id orderNumber status orderPaymentStatus orderPackageStatus orderedAt updatedAt cancelledAt currencyCode totalPrice totalFinalPrice netTotalFinalPrice itemCount shippingMethod couponCode orderTagIds customer { id fullName email phone } salesChannel { id name } createdAt paidAt deliveredAt cancelReason note giftPackageNote orderLineItems { id quantity price discountPrice finalPrice status variant { id productId name sku barcodeList variantValues { variantTypeName variantValueName } } } orderPackages { id orderPackageNumber orderPackageFulfillStatus orderLineItemIds stockLocationId errorMessage trackingInfo { cargoCompany cargoCompanyId trackingNumber trackingLink barcode } } shippingAddress { firstName lastName company addressLine1 addressLine2 postalCode phone city { name } district { name } state { name } country { name iso2 } taxNumber taxOffice } billingAddress { firstName lastName company addressLine1 addressLine2 postalCode phone city { name } district { name } state { name } country { name iso2 } taxNumber taxOffice } shippingLines { title price finalPrice } paymentMethods { type price paymentGatewayName } orderAdjustments { name amount amountType type } invoices { id invoiceNumber type hasPdf createdAt } } } }",
+        "queryParams": {
+          "order_id": "$order_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_order_transactions",
+      "description": "List the payment transactions of an order: sales, refunds and voids with amount, status, method and gateway. Read only: no tool here refunds money.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Order id from ikas_list_orders.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query OrderTransactions($order_id: String!) { listOrderTransactions(orderId: $order_id) { id type status amount currencyCode paymentMethod paymentGatewayName processedAt createdAt refundReason } }",
+        "queryParams": {
+          "order_id": "$order_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_order_tags",
+      "description": "List the tags used to organise orders, optionally filtered by name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Part of the tag name."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query OrderTags($search: String) { listOrderTag(search: $search) { id name systemKey updatedAt } }",
+        "queryParams": {
+          "search": "$search"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_customers",
+      "description": "List or search customers with contact data, number of orders, total spent, first and last order, tags and groups.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Free text, e.g. part of the name."
+          },
+          "email": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Email address."
+          },
+          "phone": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Phone number as stored, e.g. +905321234567."
+          },
+          "updated_at": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "gte": {
+                "type": "integer",
+                "description": "From this time, Unix time in milliseconds."
+              },
+              "lte": {
+                "type": "integer",
+                "description": "Up to this time, Unix time in milliseconds."
+              }
+            },
+            "description": "When the customer was last changed. Unix time in milliseconds, e.g. 1764547200000 for 2025-12-01T00:00:00Z."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Field to sort by, with a leading minus for descending, e.g. -updatedAt."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (1 to 200, default 20).",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 20
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Customers($search: String, $email: StringFilterInput, $phone: StringFilterInput, $updated_at: DateFilterInput, $sort: String, $page: Int, $limit: Int) { listCustomer(search: $search, email: $email, phone: $phone, updatedAt: $updated_at, sort: $sort, pagination: { page: $page, limit: $limit }) { count hasNext page limit data { id firstName lastName fullName email phone accountStatus subscriptionStatus orderCount totalOrderPrice firstOrderDate lastOrderDate createdAt updatedAt tags { id name } customerGroups { id name } } } }",
+        "queryParams": {
+          "search": "$search",
+          "email": "$email",
+          "phone": "$phone",
+          "updated_at": "$updated_at",
+          "sort": "$sort",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_get_customer",
+      "description": "Get one customer with addresses, note, language, marketing consent, tags, groups and order totals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "description": "Customer id from ikas_list_customers.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Customer($customer_id: String!) { listCustomer(id: { eq: $customer_id }) { count data { id firstName lastName fullName email phone accountStatus subscriptionStatus orderCount totalOrderPrice firstOrderDate lastOrderDate createdAt updatedAt tags { id name } customerGroups { id name } note birthDate preferredLanguage smsSubscriptionStatus addresses { id title isDefault firstName lastName company addressLine1 addressLine2 postalCode phone city { name } district { name } state { name } country { name iso2 } taxNumber taxOffice } } } }",
+        "queryParams": {
+          "customer_id": "$customer_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_customer_groups",
+      "description": "List customer groups with their price list and whether customers are added automatically.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Part of the group name."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query CustomerGroups($search: String) { listCustomerGroup(search: $search) { id name isAutomated priceListId updatedAt } }",
+        "queryParams": {
+          "search": "$search"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_abandoned_checkouts",
+      "description": "List abandoned checkouts with customer, cart items, total and whether the sale was recovered. Check notificationsAccepted before contacting anybody.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "recovery_status": {
+            "type": "string",
+            "description": "Only recovered or not recovered checkouts.",
+            "enum": [
+              "NOT_RECOVERED",
+              "RECOVERED"
+            ]
+          },
+          "customer_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Customer id from ikas_list_customers."
+          },
+          "last_activity": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "gte": {
+                "type": "integer",
+                "description": "From this time, Unix time in milliseconds."
+              },
+              "lte": {
+                "type": "integer",
+                "description": "Up to this time, Unix time in milliseconds."
+              }
+            },
+            "description": "Last activity in the cart. Unix time in milliseconds, e.g. 1764547200000 for 2025-12-01T00:00:00Z."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Field to sort by, with a leading minus for descending."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (1 to 200, default 20).",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 20
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query AbandonedCheckouts($recovery_status: CheckoutRecoveryStatusEnum, $customer_id: StringFilterInput, $last_activity: DateFilterInput, $sort: String, $page: Int, $limit: Int) { listAbandonedCheckouts(input: { recoveryStatus: $recovery_status }, customerId: $customer_id, lastActivityDate: $last_activity, sort: $sort, pagination: { page: $page, limit: $limit }) { count hasNext page limit data { id status createdAt updatedAt totalFinalPrice couponCode recoveryStatus recoverEmailStatus customer { id firstName lastName email phone notificationsAccepted } cart { id itemCount totalPrice currencyCode lastActivityDate items { id quantity finalPrice variant { id productId name sku } } } } } }",
+        "queryParams": {
+          "recovery_status": "$recovery_status",
+          "customer_id": "$customer_id",
+          "last_activity": "$last_activity",
+          "sort": "$sort",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_campaigns",
+      "description": "List discount campaigns with type, period, discount, usage and limits.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Part of the campaign title."
+          },
+          "has_coupon": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "boolean",
+                "description": "true for coupon campaigns, false for automatic ones."
+              }
+            },
+            "description": "Filter by coupon use, e.g. eq true."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Field to sort by, with a leading minus for descending, e.g. -updatedAt."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (1 to 200, default 20).",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 20
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Campaigns($search: String, $has_coupon: BooleanFilterInput, $sort: String, $page: Int, $limit: Int) { listCampaign(search: $search, hasCoupon: $has_coupon, sort: $sort, pagination: { page: $page, limit: $limit }) { count hasNext page limit data { id title type hasCoupon isFreeShipping canCombineWithOtherCampaigns dateRange { start end } usageCount usageLimit usageLimitPerCustomer salesChannelIds fixedDiscount { amount } updatedAt } } }",
+        "queryParams": {
+          "search": "$search",
+          "has_coupon": "$has_coupon",
+          "sort": "$sort",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_coupons",
+      "description": "List the coupon codes of discount campaigns with how often each was used, its limits and its validity period.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaign_id": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "eq": {
+                "type": "string",
+                "description": "Exactly this value."
+              },
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Any of these values."
+              },
+              "ne": {
+                "type": "string",
+                "description": "Not this value."
+              },
+              "nin": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "None of these values."
+              }
+            },
+            "description": "Campaign id from ikas_list_campaigns."
+          },
+          "search": {
+            "type": "string",
+            "description": "Part of the coupon code."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Items per page (1 to 200, default 20).",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 20
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query Coupons($campaign_id: StringFilterInput, $search: String, $page: Int, $limit: Int) { listCoupon(campaignId: $campaign_id, search: $search, pagination: { page: $page, limit: $limit }) { count hasNext page limit data { id code campaignId usageCount usageLimit usageLimitPerCustomer dateRange { start end } createdAt } } }",
+        "queryParams": {
+          "campaign_id": "$campaign_id",
+          "search": "$search",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_list_cargo_companies",
+      "description": "List the cargo companies ikas knows, with the id to use as cargo_company_id when an order is shipped.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "query",
+        "path": "query CargoCompanies { listCargoCompany { id name } }"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ikas_set_variant_stock",
+      "description": "Set the stock of one variant at one location to an absolute quantity (not a difference). Read the current value with ikas_list_product_stock first. An empty errors list means it worked.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id from ikas_list_products.",
+            "minLength": 1
+          },
+          "variant_id": {
+            "type": "string",
+            "description": "Variant id of that product.",
+            "minLength": 1
+          },
+          "stock_location_id": {
+            "type": "string",
+            "description": "Stock location id from ikas_list_stock_locations.",
+            "minLength": 1
+          },
+          "stock_count": {
+            "type": "number",
+            "description": "New quantity on stock."
+          }
+        },
+        "required": [
+          "product_id",
+          "variant_id",
+          "stock_location_id",
+          "stock_count"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation SetVariantStock($product_id: String!, $variant_id: String!, $stock_location_id: String!, $stock_count: Float!) { saveVariantStocks(input: { stockInputs: [{ productId: $product_id, variantId: $variant_id, stockLocationId: $stock_location_id, stockCount: $stock_count }] }) { errors { errorCode inputArrayIndex inputData { productId variantId } } } }",
+        "queryParams": {
+          "product_id": "$product_id",
+          "variant_id": "$variant_id",
+          "stock_location_id": "$stock_location_id",
+          "stock_count": "$stock_count"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_set_variant_price",
+      "description": "Set the price of one variant. ikas replaces the whole price, so a discount or buy price you leave out is removed: read the product first and send all values that should stay. It is live in the shop at once.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id from ikas_list_products.",
+            "minLength": 1
+          },
+          "variant_id": {
+            "type": "string",
+            "description": "Variant id of that product.",
+            "minLength": 1
+          },
+          "sell_price": {
+            "type": "number",
+            "description": "Selling price.",
+            "minimum": 0
+          },
+          "discount_price": {
+            "type": "number",
+            "description": "Discounted price. Leave out to have no discount.",
+            "minimum": 0
+          },
+          "buy_price": {
+            "type": "number",
+            "description": "Purchase price (cost). Leave out to have none.",
+            "minimum": 0
+          },
+          "price_list_id": {
+            "type": "string",
+            "description": "Price list id from ikas_list_price_lists. Leave out for the default prices."
+          }
+        },
+        "required": [
+          "product_id",
+          "variant_id",
+          "sell_price"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation SetVariantPrice($price_list_id: String, $product_id: String!, $variant_id: String!, $sell_price: Float!, $discount_price: Float, $buy_price: Float) { updateVariantPrices(input: { priceListId: $price_list_id, variantPriceInputs: [{ productId: $product_id, variantId: $variant_id, price: { sellPrice: $sell_price, discountPrice: $discount_price, buyPrice: $buy_price } }] }) { errors { errorCode inputArrayIndex inputData { productId variantId } } } }",
+        "queryParams": {
+          "price_list_id": "$price_list_id",
+          "product_id": "$product_id",
+          "variant_id": "$variant_id",
+          "sell_price": "$sell_price",
+          "discount_price": "$discount_price",
+          "buy_price": "$buy_price"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_update_product",
+      "description": "Change the name, description or weight of a product. Fields you leave out stay as they are.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product id from ikas_list_products.",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "New product name.",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "description": "New description; HTML is allowed."
+          },
+          "weight": {
+            "type": "number",
+            "description": "Weight of the product.",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation UpdateProduct($product_id: String!, $name: String, $description: String, $weight: Float) { updateProduct(input: { id: $product_id, name: $name, description: $description, weight: $weight }) { id name description weight updatedAt } }",
+        "queryParams": {
+          "product_id": "$product_id",
+          "name": "$name",
+          "description": "$description",
+          "weight": "$weight"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_fulfill_order",
+      "description": "Create a package for an order and mark it as shipped, or only as ready for shipment, with tracking data. Without lines the whole order is packed. The customer is only notified when notify_customer is true.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Order id from ikas_list_orders.",
+            "minLength": 1
+          },
+          "lines": {
+            "type": "array",
+            "description": "Line items to pack, for a partial shipment. Leave out to pack the whole order.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "orderLineItemId": {
+                  "type": "string",
+                  "description": "Id of the order line item from ikas_get_order."
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "Quantity to pack."
+                }
+              },
+              "required": [
+                "orderLineItemId",
+                "quantity"
+              ]
+            }
+          },
+          "ready_only": {
+            "type": "boolean",
+            "description": "true marks the package ready for shipment instead of shipped."
+          },
+          "notify_customer": {
+            "type": "boolean",
+            "description": "true sends the shipping notification to the customer.",
+            "default": false
+          },
+          "tracking_number": {
+            "type": "string",
+            "description": "Tracking number of the parcel."
+          },
+          "tracking_link": {
+            "type": "string",
+            "description": "Tracking link for the customer."
+          },
+          "barcode": {
+            "type": "string",
+            "description": "Barcode of the parcel."
+          },
+          "cargo_company": {
+            "type": "string",
+            "description": "Name of the cargo company, e.g. MNG Kargo."
+          },
+          "cargo_company_id": {
+            "type": "string",
+            "description": "Cargo company id from ikas_list_cargo_companies, e.g. MNG_KARGO."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation FulfillOrder($order_id: String!, $lines: [FulfillOrderLineInput!], $ready_only: Boolean, $notify_customer: Boolean, $tracking_number: String, $tracking_link: String, $barcode: String, $cargo_company: String, $cargo_company_id: String) { fulfillOrder(input: { orderId: $order_id, lines: $lines, markAsReadyForShipment: $ready_only, sendNotificationToCustomer: $notify_customer, trackingInfoDetail: { trackingNumber: $tracking_number, trackingLink: $tracking_link, barcode: $barcode, cargoCompany: $cargo_company, cargoCompanyId: $cargo_company_id } }) { id orderNumber status orderPackageStatus updatedAt orderPackages { id orderPackageNumber orderPackageFulfillStatus orderLineItemIds stockLocationId errorMessage trackingInfo { cargoCompany cargoCompanyId trackingNumber trackingLink barcode } } } }",
+        "queryParams": {
+          "order_id": "$order_id",
+          "lines": "$lines",
+          "ready_only": "$ready_only",
+          "notify_customer": "$notify_customer",
+          "tracking_number": "$tracking_number",
+          "tracking_link": "$tracking_link",
+          "barcode": "$barcode",
+          "cargo_company": "$cargo_company",
+          "cargo_company_id": "$cargo_company_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_update_package_status",
+      "description": "Move an existing package forward: ready for shipment, shipped (FULFILLED) or delivered, with tracking data. Give package_id when the order has more than one package. Orders without a package need ikas_fulfill_order first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Order id from ikas_list_orders.",
+            "minLength": 1
+          },
+          "package_id": {
+            "type": "string",
+            "description": "Package id from the orderPackages of ikas_get_order."
+          },
+          "status": {
+            "type": "string",
+            "description": "New package status.",
+            "enum": [
+              "READY_FOR_SHIPMENT",
+              "FULFILLED",
+              "DELIVERED"
+            ]
+          },
+          "tracking_number": {
+            "type": "string",
+            "description": "Tracking number of the parcel."
+          },
+          "tracking_link": {
+            "type": "string",
+            "description": "Tracking link for the customer."
+          },
+          "barcode": {
+            "type": "string",
+            "description": "Barcode of the parcel."
+          },
+          "cargo_company": {
+            "type": "string",
+            "description": "Name of the cargo company, e.g. MNG Kargo."
+          },
+          "cargo_company_id": {
+            "type": "string",
+            "description": "Cargo company id from ikas_list_cargo_companies, e.g. MNG_KARGO."
+          }
+        },
+        "required": [
+          "order_id",
+          "status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation UpdatePackageStatus($order_id: String!, $package_id: String, $status: OrderPackageFulfillStatusEnum!, $tracking_number: String, $tracking_link: String, $barcode: String, $cargo_company: String, $cargo_company_id: String) { updateOrderPackageStatus(input: { orderId: $order_id, packageId: $package_id, status: $status, trackingInfo: { trackingNumber: $tracking_number, trackingLink: $tracking_link, barcode: $barcode, cargoCompany: $cargo_company, cargoCompanyId: $cargo_company_id } }) { id orderNumber status orderPackageStatus updatedAt orderPackages { id orderPackageNumber orderPackageFulfillStatus orderLineItemIds stockLocationId errorMessage trackingInfo { cargoCompany cargoCompanyId trackingNumber trackingLink barcode } } } }",
+        "queryParams": {
+          "order_id": "$order_id",
+          "package_id": "$package_id",
+          "status": "$status",
+          "tracking_number": "$tracking_number",
+          "tracking_link": "$tracking_link",
+          "barcode": "$barcode",
+          "cargo_company": "$cargo_company",
+          "cargo_company_id": "$cargo_company_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_add_order_tag",
+      "description": "Add a tag to an order by its name, for example to mark it for follow-up. Returns true when it worked.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Order id from ikas_list_orders.",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the tag.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "order_id",
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation AddOrderTag($order_id: String!, $name: String!) { addOrderTag(input: { orderId: $order_id, name: $name }) }",
+        "queryParams": {
+          "order_id": "$order_id",
+          "name": "$name"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_add_order_note",
+      "description": "Add a message to the timeline of an order in the ikas panel. Staff see it there; it is not sent to the customer. Returns true when it worked.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Order id from ikas_list_orders.",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "description": "Text of the entry.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "order_id",
+          "message"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation AddOrderNote($order_id: String!, $message: String!) { addOrderTimelineEntry(input: { sourceId: $order_id, message: $message }) }",
+        "queryParams": {
+          "order_id": "$order_id",
+          "message": "$message"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_create_customer",
+      "description": "Create a customer. Search with ikas_list_customers first: an email address can be used only once.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "description": "First name.",
+            "minLength": 1
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address; it must be unique in the store."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number in international format, e.g. +905321234567."
+          },
+          "note": {
+            "type": "string",
+            "description": "Internal note about the customer."
+          },
+          "preferred_language": {
+            "type": "string",
+            "description": "Language code, e.g. tr or en."
+          }
+        },
+        "required": [
+          "first_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation CreateCustomer($first_name: String!, $last_name: String, $email: String, $phone: String, $note: String, $preferred_language: String) { createCustomer(input: { firstName: $first_name, lastName: $last_name, email: $email, phone: $phone, note: $note, preferredLanguage: $preferred_language }) { id fullName email phone createdAt } }",
+        "queryParams": {
+          "first_name": "$first_name",
+          "last_name": "$last_name",
+          "email": "$email",
+          "phone": "$phone",
+          "note": "$note",
+          "preferred_language": "$preferred_language"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_update_customer",
+      "description": "Change name, email, phone, note or language of a customer. Fields you leave out stay as they are.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "description": "Customer id from ikas_list_customers.",
+            "minLength": 1
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name.",
+            "minLength": 1
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address; it must be unique in the store."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number in international format, e.g. +905321234567."
+          },
+          "note": {
+            "type": "string",
+            "description": "Internal note about the customer."
+          },
+          "preferred_language": {
+            "type": "string",
+            "description": "Language code, e.g. tr or en."
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation UpdateCustomer($customer_id: String!, $first_name: String, $last_name: String, $email: String, $phone: String, $note: String, $preferred_language: String) { updateCustomer(input: { id: $customer_id, firstName: $first_name, lastName: $last_name, email: $email, phone: $phone, note: $note, preferredLanguage: $preferred_language }) { id fullName email phone note preferredLanguage updatedAt } }",
+        "queryParams": {
+          "customer_id": "$customer_id",
+          "first_name": "$first_name",
+          "last_name": "$last_name",
+          "email": "$email",
+          "phone": "$phone",
+          "note": "$note",
+          "preferred_language": "$preferred_language"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_cancel_order_lines",
+      "enabled": false,
+      "description": "Cancel line items of an order and optionally put them back on stock. Installed switched off: it cannot be undone.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Order id from ikas_list_orders.",
+            "minLength": 1
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Line items to cancel.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "orderLineItemId": {
+                  "type": "string",
+                  "description": "Id of the order line item from ikas_get_order."
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "Quantity to cancel."
+                },
+                "price": {
+                  "type": "number",
+                  "description": "Price of the cancelled line, as in ikas_get_order."
+                },
+                "restockItems": {
+                  "type": "boolean",
+                  "description": "true puts the quantity back on stock."
+                }
+              },
+              "required": [
+                "orderLineItemId",
+                "quantity",
+                "price",
+                "restockItems"
+              ]
+            }
+          }
+        },
+        "required": [
+          "order_id",
+          "lines"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation CancelOrderLines($order_id: String!, $lines: [CancelOrderLineItemInput!]!) { cancelOrderLine(input: { orderId: $order_id, orderLineItems: $lines }) { id orderNumber status orderPaymentStatus orderPackageStatus totalFinalPrice orderLineItems { id quantity status } } }",
+        "queryParams": {
+          "order_id": "$order_id",
+          "lines": "$lines"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "ikas_cancel_fulfillment",
+      "enabled": false,
+      "description": "Cancel a package that was created by mistake or never handed to the cargo company; its items can be packed again. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Order id from ikas_list_orders.",
+            "minLength": 1
+          },
+          "package_id": {
+            "type": "string",
+            "description": "Package id from the orderPackages of ikas_get_order."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "mutation",
+        "path": "mutation CancelFulfillment($order_id: String!, $package_id: String) { cancelFulfillment(input: { orderId: $order_id, orderPackageId: $package_id }) { id orderNumber status orderPackageStatus updatedAt orderPackages { id orderPackageNumber orderPackageFulfillStatus orderLineItemIds stockLocationId errorMessage trackingInfo { cargoCompany cargoCompanyId trackingNumber trackingLink barcode } } } }",
+        "queryParams": {
+          "order_id": "$order_id",
+          "package_id": "$package_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ]
+}

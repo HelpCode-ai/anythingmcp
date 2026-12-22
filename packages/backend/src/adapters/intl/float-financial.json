@@ -1,0 +1,1728 @@
+{
+  "slug": "float-financial",
+  "name": "Float Financial",
+  "aliases": [
+    "Float corporate cards",
+    "Float business cards",
+    "floatfinancial.com"
+  ],
+  "description": "Float Financial, the Canadian corporate card and spend platform (not Float, the resource planning tool), from any AI agent: account balances and ledger, card transactions with receipts and coding, cards and limits, bills, reimbursements, payments, users, teams, vendors, GL and tax codes. Read-first: no tool moves money or raises a limit.",
+  "instructions": "## Float Financial\nThis connector uses the public REST API of **Float** (floatfinancial.com), the Canadian platform for corporate cards, bill payments and employee reimbursements. It has nothing to do with Float (float.com), the resource planning and scheduling tool: that product has a different API and its keys do not work here.\n\nIt covers accounts and their ledger, card transactions, receipts, cards and card limits, bills, reimbursements, payments, people and teams, and the coding lists (GL codes, tax codes, vendors, custom fields). It is built for reading: no tool moves money, issues a card, sets or raises a limit, or approves or pays a bill.\n\n**Setup**\n1. Sign in to https://app.floatfinancial.com as an **Administrator** and open **Settings, Business Settings, Developers**.\n2. Create an API token. Give it read permission for the resources you want the AI to see: accounts, transactions, receipts, cards, bills, reimbursements, payments, users, teams and the accounting lists.\n3. Paste the token into `FLOAT_FINANCIAL_API_TOKEN`.\n\n**Where to start**\n- `float_financial_list_accounts` checks the token and shows balances; `float_financial_list_account_transactions` is the full ledger behind them.\n- Card spend: `float_financial_list_card_transactions` with `transacted_from` and `transacted_to`, then `float_financial_get_card_transaction` for the coding lines. Missing receipts are `receipt_status` RECEIPT_NOT_MATCHED; missing coding is `missing_gl_code` or `missing_tax_code`.\n- Receipts: `float_financial_list_receipts` and `float_financial_get_receipt`. For the file itself read `image_url`; when it points to `/api/v1/receipts/download/`, pass its `receipt_id` and `token` to `float_financial_download_receipt`, which returns the image or PDF.\n- Cards: `float_financial_list_cards`, `float_financial_get_card`, `float_financial_list_card_limits`.\n- Payables: `float_financial_list_bills`, `float_financial_get_bill`, `float_financial_list_bill_attachments` (invoice PDFs, links valid for 4 hours), `float_financial_list_payments`, `float_financial_get_payment`.\n- Reimbursements: `float_financial_list_reimbursements`, `float_financial_get_reimbursement`.\n- People and coding: `float_financial_list_users`, `float_financial_get_user`, `float_financial_list_teams`, `float_financial_list_vendors`, `float_financial_list_gl_codes`, `float_financial_list_tax_codes`, `float_financial_list_custom_fields`, `float_financial_list_submission_policies`.\n\n**Reading the data**\n- Amounts are whole **cents** with a currency: `value` 12550 in CAD is 125.50. Divide by 100, name the currency, and never add CAD and USD together.\n- The card transaction list holds captures and refunds; an authorization that is not settled yet can only be read by its id with `float_financial_get_card_transaction`.\n- Ids are UUIDs. A vendor id is not the payee id of a bill.\n- `transacted_from` and `transacted_to` are days in the **America/Toronto** time zone; `created_at` and `updated_at` are ISO 8601 times.\n- Lists answer with `items`, `page`, `page_size`, `pages` and `count`. Ask for the next `page` until `page` equals `pages`. The tools ask for 50 per page; up to 1000 is allowed.\n- Expired card limits and deactivated users are left out unless you ask for them with `status`.\n\n**Switched off at install**: `float_financial_update_card_transaction` (accounting stage and posting date), `float_financial_assign_receipt` (match a receipt, replaces the one already there) and `float_financial_lock_card` (a virtual card declines from then on). An administrator can switch them on for the connector; the token then needs write permission for that resource too.\n\n**Errors**: 401 means the token is wrong or revoked. 403 means the token lacks the permission for that resource: create a token with it. Float publishes no request limit; if a call is refused with 429, wait and use larger pages instead of more calls.\n",
+  "region": "intl",
+  "category": "banking",
+  "icon": "float-financial",
+  "docsUrl": "https://docs.floatfinancial.com/",
+  "prerequisites": "A Float (floatfinancial.com) business account and an Administrator who creates an API token under Settings, Business Settings, Developers.",
+  "requiredEnvVars": [
+    "FLOAT_FINANCIAL_API_TOKEN"
+  ],
+  "envVarMeta": {
+    "FLOAT_FINANCIAL_API_TOKEN": {
+      "label": "API token",
+      "kind": "credential",
+      "secret": true,
+      "help": "Float app > Settings > Business Settings > Developers > create an API token (Administrators only). Read permissions are enough for everything that is switched on.",
+      "link": "https://docs.floatfinancial.com/docs/quickstart",
+      "pattern": "^(?!Bearer )\\S{16,}$",
+      "patternMessage": "Paste the token only, without the word Bearer and without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": "Float does not know this token. Create a new one under Settings > Business Settings > Developers in app.floatfinancial.com. A key from float.com (resource planning) does not work here.",
+    "403": "The token is valid but lacks the permission for this resource. Create a token that may read accounts, transactions, receipts, cards, bills, reimbursements and users.",
+    "404": "Float has no record with this id for your business. Take the id from the matching list tool.",
+    "rate_limited": "Float is throttling this token. Wait a minute and use fewer calls with a larger page_size."
+  },
+  "probe": {
+    "tool": "float_financial_list_accounts",
+    "params": {
+      "page_size": 1
+    }
+  },
+  "connector": {
+    "name": "Float Financial API",
+    "type": "REST",
+    "baseUrl": "https://api.floatfinancial.com",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{FLOAT_FINANCIAL_API_TOKEN}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "healthcheckPath": "/v1/accounts?page_size=1"
+  },
+  "tools": [
+    {
+      "name": "float_financial_list_accounts",
+      "description": "List the Float accounts of the business (one per currency and type) with their type CREDIT or DEBIT, currency and balance. Balances are in cents. Cheap; use it to check the token.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 currency of the accounts, e.g. CAD or USD. Several values can be given comma-separated."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/accounts",
+        "queryParams": {
+          "currency": "$currency",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_account_transactions",
+      "description": "List the ledger of the Float accounts: card captures and refunds, top-ups, withdrawals, bill payments, reimbursements, interest, cashback, billing charges and FX transfers, each with amount, spender, team, GL code and vendor. Use float_financial_list_card_transactions for card purchases with receipts and coding.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "description": "Account id from float_financial_list_accounts."
+          },
+          "transaction_type": {
+            "type": "string",
+            "description": "Only this kind of ledger entry.",
+            "enum": [
+              "CAPTURE",
+              "REFUND",
+              "TOPUP",
+              "TOPUP_REVERSAL",
+              "FUND_WITHDRAWAL",
+              "FUND_WITHDRAWAL_REVERSAL",
+              "BILLING_CHARGE",
+              "BILLING_REFUND",
+              "CASHBACK",
+              "CASHBACK_REFUND",
+              "FLOAT_COMPENSATION",
+              "INTEREST",
+              "INTEREST_REFUND",
+              "BILL_PAY_WITHDRAWAL",
+              "BILL_PAY_RETURN",
+              "DIRECT_PAYMENT_WITHDRAWAL",
+              "DIRECT_PAYMENT_RETURN",
+              "PERSONAL_REIMBURSEMENT_WITHDRAWAL",
+              "PERSONAL_REIMBURSEMENT_RETURN",
+              "TRANSFER_IN",
+              "TRANSFER_OUT",
+              "FX_TRANSFER_DEBIT",
+              "FX_TRANSFER_CREDIT",
+              "INCOMING_PAD",
+              "INCOMING_PAD_REVERSAL"
+            ]
+          },
+          "filter_type": {
+            "type": "string",
+            "description": "ACCOUNTING_EXPORTABLE returns only the entries that belong in an accounting export.",
+            "enum": [
+              "ACCOUNTING_EXPORTABLE"
+            ]
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/account-transactions",
+        "queryParams": {
+          "account_id": "$account_id",
+          "transaction_type": "$transaction_type",
+          "filter_type": "$filter_type",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_card_transactions",
+      "description": "List card transactions with merchant, cardholder, team, vendor, amount, GL and tax coding per line, receipt status, review status and accounting stage. Filter by date, cardholder, card, merchant, amount, missing receipt or missing coding.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "transacted_from": {
+            "type": "string",
+            "description": "First transaction day, YYYY-MM-DD, counted in the America/Toronto time zone."
+          },
+          "transacted_to": {
+            "type": "string",
+            "description": "Last transaction day, YYYY-MM-DD, counted in the America/Toronto time zone."
+          },
+          "user_id": {
+            "type": "string",
+            "description": "Cardholder id from float_financial_list_users. Several values can be given comma-separated."
+          },
+          "card_id": {
+            "type": "string",
+            "description": "Card id from float_financial_list_cards. Several values can be given comma-separated."
+          },
+          "vendor_id": {
+            "type": "string",
+            "description": "Vendor id from float_financial_list_vendors. Several values can be given comma-separated."
+          },
+          "merchant_contains": {
+            "type": "string",
+            "description": "Part of the merchant name, upper or lower case."
+          },
+          "amount_min": {
+            "type": "integer",
+            "description": "Smallest amount in cents, e.g. 10000 for 100.00."
+          },
+          "amount_max": {
+            "type": "integer",
+            "description": "Largest amount in cents."
+          },
+          "receipt_status": {
+            "type": "string",
+            "description": "Receipt state; RECEIPT_NOT_MATCHED finds purchases that still need a receipt. One or more of RECEIPT_NOT_MATCHED, RECEIPT_MATCHED, RECEIPT_NOT_REQUIRED, SPENDER_DECLARED_LOST, SPENDER_DECLARED_NOT_PROVIDED, ADMIN_DECLARED_INVALID, ADMIN_DECLARED_NOT_REQUIRED. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "spend_compliance_status": {
+            "type": "string",
+            "description": "Whether the purchase meets the submission policy.",
+            "enum": [
+              "COMPLIANT",
+              "NOT_COMPLIANT"
+            ]
+          },
+          "accounting_stage": {
+            "type": "string",
+            "description": "Accounting stage.",
+            "enum": [
+              "IN_REVIEW",
+              "READY_TO_EXPORT",
+              "EXPORTED"
+            ]
+          },
+          "gl_code_id": {
+            "type": "string",
+            "description": "GL code id from float_financial_list_gl_codes. Several values can be given comma-separated."
+          },
+          "tax_code_id": {
+            "type": "string",
+            "description": "Tax code id from float_financial_list_tax_codes. Several values can be given comma-separated."
+          },
+          "missing_gl_code": {
+            "type": "boolean",
+            "description": "true returns only transactions without a usable GL code, neither on the transaction nor on its lines."
+          },
+          "missing_tax_code": {
+            "type": "boolean",
+            "description": "true returns only transactions without a usable tax code, neither on the transaction nor on its lines."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at",
+              "amount",
+              "-amount",
+              "transacted_at",
+              "-transacted_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/card-transactions",
+        "queryParams": {
+          "transacted_at__gte": "$transacted_from",
+          "transacted_at__lte": "$transacted_to",
+          "user": "$user_id",
+          "card_id": "$card_id",
+          "vendor_id": "$vendor_id",
+          "merchant_name__icontains": "$merchant_contains",
+          "amount__gte": "$amount_min",
+          "amount__lte": "$amount_max",
+          "receipt_status": "$receipt_status",
+          "spend_compliance_status": "$spend_compliance_status",
+          "accounting_stage": "$accounting_stage",
+          "gl_code": "$gl_code_id",
+          "tax_code": "$tax_code_id",
+          "missing_gl_code": "$missing_gl_code",
+          "missing_tax_code": "$missing_tax_code",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_get_card_transaction",
+      "description": "Get one card transaction with merchant, amounts, coding lines, custom fields, attached receipt ids, exports, authorization data and the link to it in Float.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "description": "Card transaction id from float_financial_list_card_transactions.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "transaction_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/card-transactions/{transaction_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_receipts",
+      "description": "List receipts with who uploaded them, the image link and the card transactions they are matched to. Use matched false to find receipts that belong to no purchase yet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "matched": {
+            "type": "boolean",
+            "description": "true for receipts matched to a transaction, false for unmatched ones."
+          },
+          "user_id": {
+            "type": "string",
+            "description": "Only receipts of this user (float_financial_list_users). Several values can be given comma-separated."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/receipts",
+        "queryParams": {
+          "matched": "$matched",
+          "user_id": "$user_id",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_get_receipt",
+      "description": "Get one receipt: owner, image_url, matched card transactions and dates. The image_url can carry an access token, so read it right before opening or downloading the file.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "string",
+            "description": "Receipt id from float_financial_list_receipts or from the receipts of a card transaction.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "receipt_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/receipts/{receipt_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_download_receipt",
+      "description": "Download the receipt file (image or PDF) itself. Call float_financial_get_receipt first: when its image_url points to /api/v1/receipts/download/, take the receipt_id and token values from the query string of that link and pass them here. Any other image_url opens directly without this tool.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "string",
+            "description": "The receipt_id value from the query string of the receipt image_url.",
+            "minLength": 1
+          },
+          "token": {
+            "type": "string",
+            "description": "The token value from the query string of the same image_url, URL-decoded. It is tied to that receipt; it is not your Float API token.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "receipt_id",
+          "token"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/v1/receipts/download/",
+        "queryParams": {
+          "token": "$token",
+          "receipt_id": "$receipt_id"
+        },
+        "headers": {
+          "Accept": "*/*"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_cards",
+      "description": "List cards with name, holder, type PHYSICAL or VIRTUAL, last four digits, limit, remaining spending power, reload interval, paused and activation state. Full card numbers are never returned.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "description": "Only cards of this holder (float_financial_list_users). Several values can be given comma-separated."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 card currency, e.g. CAD. Several values can be given comma-separated."
+          },
+          "paused_state": {
+            "type": "string",
+            "description": "Active or paused cards.",
+            "enum": [
+              "ACTIVE",
+              "PAUSED"
+            ]
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/cards",
+        "queryParams": {
+          "user_id": "$user_id",
+          "currency": "$currency",
+          "paused_state": "$paused_state",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_get_card",
+      "description": "Get one card with holder, limit, remaining spending power, reload interval, paused state with its reason, activation state and expiry.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "description": "Card id from float_financial_list_cards.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/cards/{card_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_card_limits",
+      "description": "List the spending limits set on cards (recurring or temporary) with amount, start, end and status. Float leaves expired limits out unless status includes EXPIRED. Read only: this connector cannot set or raise a limit.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "description": "Only limits of this card (float_financial_list_cards)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Limit status. One or more of SCHEDULED, ACTIVE, EXPIRED. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "type": {
+            "type": "string",
+            "description": "Limit type. One or more of RECURRING, TEMPORARY. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/card-limits",
+        "queryParams": {
+          "card_id": "$card_id",
+          "status": "$status",
+          "type": "$type",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_bills",
+      "description": "List vendor bills (accounts payable) with invoice number, dates, vendor, payee, lines, total, approval and payment status, payments and export status.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Bill status. One or more of DRAFT, PENDING_APPROVAL, PENDING_PAYMENT_APPROVAL, PENDING_PAYMENT, MARKED_AS_PAID, PAID, PAYMENT_FAILED, VOID. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "due_from": {
+            "type": "string",
+            "description": "Earliest due date, YYYY-MM-DD."
+          },
+          "due_to": {
+            "type": "string",
+            "description": "Latest due date, YYYY-MM-DD."
+          },
+          "invoice_date_from": {
+            "type": "string",
+            "description": "Earliest invoice date, YYYY-MM-DD."
+          },
+          "invoice_date_to": {
+            "type": "string",
+            "description": "Latest invoice date, YYYY-MM-DD."
+          },
+          "invoice_number": {
+            "type": "string",
+            "description": "Invoice number on the bill."
+          },
+          "vendor_id": {
+            "type": "string",
+            "description": "Vendor id from float_financial_list_vendors, at most 100. Several values can be given comma-separated."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 bill currency. Several values can be given comma-separated."
+          },
+          "export_status": {
+            "type": "string",
+            "description": "Accounting export status. One or more of EXPORTED, EXPORT_FAILED, READY_FOR_EXPORT, INVALID_FOR_EXPORT. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at",
+              "due_date",
+              "-due_date",
+              "amount",
+              "-amount"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/bills",
+        "queryParams": {
+          "status": "$status",
+          "due_date__gte": "$due_from",
+          "due_date__lte": "$due_to",
+          "invoice_date__gte": "$invoice_date_from",
+          "invoice_date__lte": "$invoice_date_to",
+          "invoice_number": "$invoice_number",
+          "vendor_id": "$vendor_id",
+          "currency": "$currency",
+          "export_status": "$export_status",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_get_bill",
+      "description": "Get one bill with its lines and coding, approval policy, funding source, payments, exports and the link to it in Float.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "bill_id": {
+            "type": "string",
+            "description": "Bill id from float_financial_list_bills.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "bill_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/bills/{bill_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_bill_attachments",
+      "description": "List the files attached to a bill (usually the invoice PDF) with name and file_url. The file_url is a signed link that works for 4 hours.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "bill_id": {
+            "type": "string",
+            "description": "Bill id from float_financial_list_bills.",
+            "minLength": 1
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        },
+        "required": [
+          "bill_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/bills/{bill_id}/attachments",
+        "queryParams": {
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_reimbursements",
+      "description": "List employee reimbursement reports with requester, team, expenses, total, approval state, payment status and export status.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "approval_state": {
+            "type": "string",
+            "description": "Approval state. One or more of NOT_STARTED, PENDING, APPROVED, CHANGES_REQUESTED, DECLINED, CANCELLED. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "payment_status": {
+            "type": "string",
+            "description": "Payment status. One or more of NOT_STARTED, FAILED, WITHDRAWAL_PENDING, IN_PROGRESS, SENT, CANCELLED, MARKED_AS_PAID. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "export_status": {
+            "type": "string",
+            "description": "Accounting export status. One or more of EXPORTED, EXPORT_FAILED, READY_FOR_EXPORT, INVALID_FOR_EXPORT. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "submitted_from": {
+            "type": "string",
+            "description": "First submission day, YYYY-MM-DD."
+          },
+          "submitted_to": {
+            "type": "string",
+            "description": "Last submission day, YYYY-MM-DD."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at",
+              "amount",
+              "-amount"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/reimbursements",
+        "queryParams": {
+          "approval_state": "$approval_state",
+          "payment_status": "$payment_status",
+          "export_status": "$export_status",
+          "submitted_at__gte": "$submitted_from",
+          "submitted_at__lte": "$submitted_to",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_get_reimbursement",
+      "description": "Get one reimbursement report with every expense, its payments, exports, accounting review status and the link to it in Float.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reimbursement_id": {
+            "type": "string",
+            "description": "Reimbursement id from float_financial_list_reimbursements.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "reimbursement_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/reimbursements/{reimbursement_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_payments",
+      "description": "List payments Float made for bills, bill groups, reimbursement reports and direct payments, with date, amount, status, failure reason, vendor and funding source. Read only: no tool here can start a payment.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Payment status. One or more of QUEUED, PENDING_FUNDING, FUNDS_WITHDRAWN, SENT, RISK_CANCELLED, FAILED, REVERSED, CREATED, MARKED_AS_PAID, CANCELLED. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "resource_type": {
+            "type": "string",
+            "description": "What was paid. One or more of BILL, EXPENSE_REPORT, DIRECT_PAYMENT, BILL_GROUP. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "date_from": {
+            "type": "string",
+            "description": "First payment date, YYYY-MM-DD."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Last payment date, YYYY-MM-DD."
+          },
+          "vendor_id": {
+            "type": "string",
+            "description": "Vendor id, at most 100. Several values can be given comma-separated."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at",
+              "amount",
+              "-amount"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/payments",
+        "queryParams": {
+          "status": "$status",
+          "resource_type": "$resource_type",
+          "date__gte": "$date_from",
+          "date__lte": "$date_to",
+          "vendor_id": "$vendor_id",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_get_payment",
+      "description": "Get one payment with status, failure reason, amount, what it paid (resource_type and resource_id), vendor and the ledger entry behind it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "description": "Payment id from float_financial_list_payments.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "payment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/payments/{payment_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_users",
+      "description": "List people in Float with name, email, role, teams and status. Without status only active users are returned.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "description": "User role. One or more of administrator, ap_clerk, bookkeeper, manager, primary_administrator, spender. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "status": {
+            "type": "string",
+            "description": "User status; ACTIVE,DEACTIVATED returns everybody. One or more of ACTIVE, DEACTIVATED. Several values can be given comma-separated.",
+            "pattern": "^[A-Za-z_, ]+$"
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/users",
+        "queryParams": {
+          "role": "$role",
+          "status": "$status",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_get_user",
+      "description": "Get one Float user by id with name, email, role, team ids, status and identity check status.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "description": "User id from float_financial_list_users.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/users/{user_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_teams",
+      "description": "List teams with their managers, members, approval policies and custom fields.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/teams",
+        "queryParams": {
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_vendors",
+      "description": "List the accounting vendors known to Float with currency and the external id from the accounting system.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/vendors",
+        "queryParams": {
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_gl_codes",
+      "description": "List general ledger codes with name, account number, account type and external id. Their ids are used in the coding lines of transactions and bills.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "GL code name to look for."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/gl-codes",
+        "queryParams": {
+          "name": "$name",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_tax_codes",
+      "description": "List tax codes with name, effective rate, components (for example GST and PST) and external id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Tax code name to look for."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/tax-codes",
+        "queryParams": {
+          "name": "$name",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_custom_fields",
+      "description": "List the custom fields used to code spend (for example department, project or location).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Custom field name to look for."
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/custom-fields",
+        "queryParams": {
+          "name": "$name",
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_list_submission_policies",
+      "description": "List submission policies: which purchases need a receipt or a description, and when a card is paused for missing documents.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "created_from": {
+            "type": "string",
+            "description": "Only records created at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Only records created at or before this ISO 8601 time."
+          },
+          "updated_from": {
+            "type": "string",
+            "description": "Only records updated at or after this ISO 8601 time, e.g. 2026-11-01T00:00:00Z."
+          },
+          "updated_to": {
+            "type": "string",
+            "description": "Only records updated at or before this ISO 8601 time."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order; a leading minus sorts descending (newest first is -created_at).",
+            "enum": [
+              "created_at",
+              "-created_at"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page (1 to 1000). Default 50; Float itself would return 1000.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/submission-policies",
+        "queryParams": {
+          "created_at__gte": "$created_from",
+          "created_at__lte": "$created_to",
+          "updated_at__gte": "$updated_from",
+          "updated_at__lte": "$updated_to",
+          "order_by": "$order_by",
+          "page": "$page",
+          "page_size": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "float_financial_update_card_transaction",
+      "enabled": false,
+      "description": "Change the accounting stage or the posting date of a card transaction. It changes bookkeeping status only, no money. Installed switched off because a wrong stage can keep a purchase out of the accounting export.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "description": "Card transaction id from float_financial_list_card_transactions.",
+            "minLength": 1
+          },
+          "accounting_stage": {
+            "type": "string",
+            "description": "New accounting stage.",
+            "enum": [
+              "IN_REVIEW",
+              "READY_TO_EXPORT",
+              "EXPORTED"
+            ]
+          },
+          "posting_date_type": {
+            "type": "string",
+            "description": "Which date the entry is posted on.",
+            "enum": [
+              "CURRENT_DATE",
+              "LAST_TRANSACTION_DATE",
+              "CUSTOM_DATE"
+            ]
+          },
+          "custom_posting_date": {
+            "type": "string",
+            "description": "Posting date YYYY-MM-DD, only with posting_date_type CUSTOM_DATE."
+          }
+        },
+        "required": [
+          "transaction_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v1/card-transactions/{transaction_id}",
+        "bodyMapping": {
+          "accounting_stage": "$accounting_stage",
+          "posting_date_type": "$posting_date_type",
+          "custom_posting_date": "$custom_posting_date"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "float_financial_assign_receipt",
+      "enabled": false,
+      "description": "Match a receipt to a card transaction. The receipt is taken off any other purchase and replaces a receipt already on this transaction, so it is installed switched off. Compare date, merchant and amount first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "string",
+            "description": "Receipt id from float_financial_list_receipts.",
+            "minLength": 1
+          },
+          "transaction_id": {
+            "type": "string",
+            "description": "Card transaction id the receipt belongs to.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "receipt_id",
+          "transaction_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v1/receipts/{receipt_id}",
+        "bodyMapping": {
+          "transaction_id": "$transaction_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "float_financial_lock_card",
+      "enabled": false,
+      "description": "Lock a virtual card so that it declines new purchases, for example after suspected misuse. Installed switched off because it stops running subscriptions on that card; unlocking is done in the Float app.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "description": "Id of the virtual card from float_financial_list_cards.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "card_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/cards/{card_id}/lock"
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ]
+}
