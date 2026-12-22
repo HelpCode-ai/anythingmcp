@@ -2,19 +2,45 @@
   "slug": "personio",
   "name": "Personio HR",
   "description": "Access employee records, attendances, absences, and time-offs via the Personio REST API. Personio is the dominant HR platform for DACH SMBs.",
-  "instructions": "This connector uses the Personio v1 REST API.\n\n**Authentication model — IMPORTANT**: Personio's /auth endpoint is not a standard OAuth2 flow. You POST {client_id, client_secret} once and get back a short-lived bearer token, which is then passed as `Authorization: Bearer <token>` on every request. Each successful API response ALSO returns a new token in its Authorization response header that must be used for the next call — effectively a token-rotation scheme. This adapter uses a single long-lived bearer token supplied by you (`PERSONIO_TOKEN`).\n\n**Getting a token**: in Personio admin → Settings → Integrations → API credentials, create a new set, then exchange them for a token via `curl -X POST https://api.personio.de/v1/auth -d 'client_id=...&client_secret=...'`. Paste the returned `token` as `PERSONIO_TOKEN` when importing the connector.\n\n**Token rotation limitation**: because the adapter sends the SAME token on each call, the first call succeeds but subsequent ones may fail once Personio starts rotating. In practice Personio tolerates the same token for a few minutes — good enough for ad-hoc AI workflows but not high-volume integrations. For production, generate a fresh token per session or wrap this adapter in a custom proxy.\n\n**Scopes**: the token inherits the API credential's configured scopes (Employees, Attendances, Absences, Time Offs). Configure these in Personio before generating the token.\n\n**Rate limit**: 10 requests/second per API credential.",
+  "instructions": "This connector uses the Personio v1 REST API (employees, absences, attendances). It only reads.\n\n**Setup**:\n1. In Personio create API credentials: **Marketplace → Connected integrations → Create custom integration** (in some accounts under **Settings → API credentials**). Your Personio user needs API access rights for this.\n2. Give the credential read access to Employees, Absences and Attendances, and choose the **readable employee attributes**: Personio returns only the attributes selected there.\n3. Copy the client ID into `PERSONIO_CLIENT_ID` and the client secret into `PERSONIO_CLIENT_SECRET`.\n\n**Authentication**: AnythingMCP exchanges the client ID and secret for an access token (`POST https://api.personio.de/v2/auth/token`, client credentials grant). A token is valid for one day; AnythingMCP gets a new one by itself, so there is no token to paste or renew.\n\n**Installed before with `PERSONIO_TOKEN`?** That token expires after a day, and a catalog update does not change how an installed connector signs in. Add the Personio connector again from the catalog with the client ID and secret, then delete the old one.\n\n**When a call fails**: `invalid_client` means the client ID or secret is wrong. If an employee field is missing, it is not among the readable attributes of the credential.\n\n**Privacy**: the answers hold personal data of employees, and absences can reveal sick leave. Select only the attributes the AI needs, and share only what the user asked for.",
   "region": "de",
   "category": "hr",
   "icon": "personio",
   "docsUrl": "https://developer.personio.de/reference",
-  "requiredEnvVars": ["PERSONIO_TOKEN"],
+  "requiredEnvVars": ["PERSONIO_CLIENT_ID", "PERSONIO_CLIENT_SECRET"],
+  "envVarMeta": {
+    "PERSONIO_CLIENT_ID": {
+      "label": "Client ID",
+      "kind": "credential",
+      "help": "In Personio: Marketplace > Connected integrations > Create custom integration. Copy the client ID of the new credential."
+    },
+    "PERSONIO_CLIENT_SECRET": {
+      "label": "Client secret",
+      "kind": "credential",
+      "secret": true,
+      "help": "The client secret of the same Personio credential. Paste the secret itself, not a token you requested with it."
+    }
+  },
+  "verifyHints": {
+    "invalid_client": "Personio refused the client ID or secret. Copy both again from the custom integration in Personio.",
+    "401": "Personio refused the client ID or secret. Copy both again from the custom integration in Personio.",
+    "403": "The Personio credential has no read access to this data. Allow it in the custom integration in Personio."
+  },
+  "probe": {
+    "tool": "personio_list_employees",
+    "params": { "limit": 1 }
+  },
   "connector": {
     "name": "Personio",
     "type": "REST",
     "baseUrl": "https://api.personio.de/v1",
-    "authType": "BEARER_TOKEN",
+    "authType": "OAUTH2",
     "authConfig": {
-      "token": "{{PERSONIO_TOKEN}}"
+      "grant": "client_credentials",
+      "clientId": "{{PERSONIO_CLIENT_ID}}",
+      "clientSecret": "{{PERSONIO_CLIENT_SECRET}}",
+      "tokenUrl": "https://api.personio.de/v2/auth/token",
+      "tokenAuthMethod": "client_secret_post"
     }
   },
   "tools": [
