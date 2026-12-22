@@ -77,6 +77,15 @@ function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Catalog order: by region (REGIONS order), then alphabetical by slug. */
+export function compareAdapters(a, b) {
+  const r = REGIONS.indexOf(a.region) - REGIONS.indexOf(b.region);
+  if (r !== 0) return r;
+  // Not localeCompare: its order depends on the system locale.
+  if (a.slug === b.slug) return 0;
+  return a.slug < b.slug ? -1 : 1;
+}
+
 function collectAdapters() {
   const out = [];
   for (const region of REGIONS) {
@@ -95,13 +104,7 @@ function collectAdapters() {
       out.push({ region, slug, file });
     }
   }
-  // Stable order: by region (REGIONS order), then alphabetical by slug.
-  out.sort((a, b) => {
-    const r = REGIONS.indexOf(a.region) - REGIONS.indexOf(b.region);
-    if (r !== 0) return r;
-    return a.slug.localeCompare(b.slug);
-  });
-  return out;
+  return out.sort(compareAdapters);
 }
 
 function replaceBlock(source, begin, end, replacement) {

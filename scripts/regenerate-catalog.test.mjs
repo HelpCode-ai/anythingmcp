@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { findBindingCollisions, importBinding, toCamelCase } from './regenerate-catalog.mjs';
 
@@ -54,4 +55,28 @@ test('findBindingCollisions reports a reserved-word slug that meets its suffixed
   assert.deepEqual(collisions, [
     { binding: 'switchAdapter', files: ['intl/switch.json', 'intl/switch-adapter.json'] },
   ]);
+});
+
+test('compareAdapters keeps the same order under every system locale', () => {
+  const generator = new URL('./regenerate-catalog.mjs', import.meta.url).href;
+  const script = `
+    import { compareAdapters } from ${JSON.stringify(generator)};
+    const files = ['intl/airtable', 'de/hrworks', 'de/cleverreach', 'de/checkmk'];
+    const adapters = files.map((f) => ({ region: f.split('/')[0], slug: f.split('/')[1] }));
+    adapters.sort(compareAdapters);
+    console.log(adapters.map((a) => a.region + '/' + a.slug).join(' '));
+  `;
+  // Czech collation puts "ch" after "h".
+  for (const locale of ['en_US.UTF-8', 'cs_CZ.UTF-8']) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      env: { ...process.env, LANG: locale, LC_ALL: locale },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      result.stdout.trim(),
+      'de/checkmk de/cleverreach de/hrworks intl/airtable',
+      locale,
+    );
+  }
 });
