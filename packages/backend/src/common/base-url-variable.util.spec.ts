@@ -228,7 +228,12 @@ describe('catalog adapters whose base URL is a variable', () => {
     '%s: a bare host gets https://, and the variable is one the form asks for',
     (_slug, adapter) => {
       const name = leadingBaseUrlVariable(adapter.connector.baseUrl)!;
-      expect(adapter.requiredEnvVars).toContain(name);
+      // Asked for: required, or optional with a default the install fills in
+      // when the field is left empty (EverOS: its cloud address).
+      const meta = (adapter as { envVarMeta?: Record<string, { default?: string }> }).envVarMeta?.[name];
+      const optionalWithDefault =
+        (adapter.optionalEnvVars ?? []).includes(name) && !!meta?.default?.trim();
+      expect(adapter.requiredEnvVars.includes(name) || optionalWithDefault).toBe(true);
       expect(
         normalizeBaseUrlVariables(
           adapter.connector.baseUrl,
