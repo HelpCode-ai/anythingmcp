@@ -116,6 +116,21 @@ describe('odoo adapter — static spec conformance', () => {
     expect(i).toContain('[["company_ids","in",[1]]]');
   });
 
+  it('keeps computed fields that are not stored out of domains and order', () => {
+    // Odoo answers "Field has no SQL representation because it is not stored in condition (...)".
+    const i = (adapter as unknown as { instructions: string }).instructions;
+    expect(i).toContain('**Computed fields that are not stored**');
+    expect(i).toContain('Field has no SQL representation because it is not stored');
+    expect(i).toContain('`["type","store","searchable","sortable"]`');
+    const props = (name: string) =>
+      (a.tools.find((t) => t.name === name) as unknown as { parameters: { properties: Record<string, { description: string }> } })
+        .parameters.properties;
+    for (const name of ['odoo_search_read', 'odoo_search_count']) {
+      expect(props(name).domain.description).toContain('check `searchable` with odoo_fields_get');
+    }
+    expect(props('odoo_search_read').order.description).toContain('check `sortable` with odoo_fields_get');
+  });
+
   it("ships both a generic search_read and the common wrappers", () => {
     expect(toolNames).toEqual(expect.arrayContaining(['odoo_search_read', 'odoo_list_partners', 'odoo_list_sale_orders', 'odoo_list_invoices']));
   });

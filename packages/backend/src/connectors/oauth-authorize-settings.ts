@@ -57,6 +57,13 @@ export interface RestAuthorizeSettings {
    */
   parUrl?: string;
   /**
+   * Extra static parameters of the authorization request
+   * (`authConfig.authorizationParams`), resolved: sent in the pushed
+   * authorization request when `parUrl` is set, otherwise in the
+   * authorization URL. See readAuthorizationParams.
+   */
+  authorizationParams?: Record<string, string>;
+  /**
    * Settings taken from the catalog because the row lacked them, to be
    * written to the row's authConfig once the authorization succeeds, so the
    * OAuth settings form shows what was used and a later re-authorization
@@ -146,6 +153,101 @@ export function resolveProviderRedirectUri(
   return { raw, ...(resolved ? { value } : {}), fromCatalog: !own };
 }
 
+/**
+ * Parameters the authorization request sets itself, or that authenticate the
+ * client at the pushed authorization request endpoint.
+ * `authConfig.authorizationParams` can never name them, so a typed-in
+ * parameter cannot swap the redirect URI or the state, or weaken PKCE.
+ */
+export const RESERVED_AUTHORIZATION_PARAMS: ReadonlySet<string> = new Set([
+  'response_type',
+  'client_id',
+  'client_secret',
+  'client_assertion',
+  'client_assertion_type',
+  'redirect_uri',
+  'state',
+  'scope',
+  'code_challenge',
+  'code_challenge_method',
+  'request_uri',
+]);
+
+const AUTHORIZATION_PARAM_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+const MAX_AUTHORIZATION_PARAMS = 20;
+const MAX_AUTHORIZATION_PARAM_VALUE = 2000;
+
+/**
+ * `authorizationParams` as the OAuth settings may store it: a flat object of
+ * parameter name to string value. Returns the trimmed parameters, or the
+ * reason they are refused. An empty object is valid and means none.
+ */
+export function parseAuthorizationParams(
+  value: unknown,
+): { params: Record<string, string> } | { error: string } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { error: 'authorizationParams must be an object of parameter names and string values' };
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > MAX_AUTHORIZATION_PARAMS) {
+    return { error: `authorizationParams takes at most ${MAX_AUTHORIZATION_PARAMS} parameters` };
+  }
+  const params: Record<string, string> = {};
+  for (const [rawName, rawValue] of entries) {
+    const name = rawName.trim();
+    if (!AUTHORIZATION_PARAM_NAME.test(name)) {
+      return {
+        error:
+          `authorizationParams: "${rawName.slice(0, 64)}" is not a parameter name ` +
+          '(letters, digits, "_", "-" and ".", at most 64 characters)',
+      };
+    }
+    if (RESERVED_AUTHORIZATION_PARAMS.has(name.toLowerCase())) {
+      return { error: `authorizationParams cannot set ${name}: the authorization request sets it itself` };
+    }
+    if (typeof rawValue !== 'string' || rawValue.trim() === '') {
+      return { error: `authorizationParams: ${name} needs a non-empty string value` };
+    }
+    if (rawValue.length > MAX_AUTHORIZATION_PARAM_VALUE) {
+      return {
+        error: `authorizationParams: the value of ${name} is longer than ${MAX_AUTHORIZATION_PARAM_VALUE} characters`,
+      };
+    }
+    params[name] = rawValue.trim();
+  }
+  return { params };
+}
+
+/**
+ * `authConfig.authorizationParams` as the authorization request uses it:
+ * extra static parameters a provider wants next to the standard ones.
+ *
+ * SMART on FHIR servers are the case that brought it: they require
+ * `aud=<FHIR base URL>` on the authorization request, and with a pushed
+ * authorization request (RFC 9126) it has to sit in the pushed form body,
+ * where a query string on the authorization URL never arrives. Auth0's
+ * `audience` and Google's `access_type=offline` are others.
+ *
+ * Read leniently, because the value may come from a catalog adapter or an
+ * import: anything that is not a name with a non-empty string value is left
+ * out, and so is a reserved name (RESERVED_AUTHORIZATION_PARAMS). A value
+ * whose variable resolved to nothing is left out as well.
+ */
+export function readAuthorizationParams(raw: unknown): Record<string, string> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  const params: Record<string, string> = {};
+  for (const [rawName, rawValue] of Object.entries(raw as Record<string, unknown>)) {
+    const name = rawName.trim();
+    if (!AUTHORIZATION_PARAM_NAME.test(name)) continue;
+    if (RESERVED_AUTHORIZATION_PARAMS.has(name.toLowerCase())) continue;
+    if (typeof rawValue !== 'string' || rawValue.trim() === '') continue;
+    if (rawValue.length > MAX_AUTHORIZATION_PARAM_VALUE) continue;
+    params[name] = rawValue.trim();
+    if (Object.keys(params).length >= MAX_AUTHORIZATION_PARAMS) break;
+  }
+  return params;
+}
+
 export function resolveRestAuthorizeSettings(
   storedAuthConfig: Record<string, unknown>,
   envVars: Record<string, string> | null | undefined,
@@ -208,6 +310,8 @@ export function resolveRestAuthorizeSettings(
   const tokenUrl = str(merged.tokenUrl) ?? '';
   const tokenAuthMethod = str(merged.tokenAuthMethod);
   const parUrl = str(merged.parUrl)?.trim();
+  // The row's own, with {{VAR}} resolved from the env vars.
+  const authorizationParams = readAuthorizationParams(cfg.authorizationParams);
 
   // private_key_jwt signs with a key instead of sending a secret, so the key
   // and the claims (Revolut's `iss` is the redirect domain) are what has to
@@ -230,6 +334,7 @@ export function resolveRestAuthorizeSettings(
     pkce: resolvePkce(cfg, catalogAuthConfig),
     ...(redirect.value ? { providerRedirectUri: redirect.value } : {}),
     ...(parUrl ? { parUrl } : {}),
+    ...(Object.keys(authorizationParams).length > 0 ? { authorizationParams } : {}),
     adopted,
     missingVars: findUnresolvedPlaceholders(
       [
@@ -242,6 +347,8 @@ export function resolveRestAuthorizeSettings(
         // A PAR URL with a tenant placeholder no env var fills would be
         // pushed to a broken address.
         ...(parUrl ? [parUrl] : []),
+        // Nor is `aud={{FHIR_BASE_URL}}` sent while the variable has no value.
+        ...Object.values(authorizationParams),
       ],
     ),
   };

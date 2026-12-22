@@ -280,6 +280,9 @@ describe('cafe24 adapter: static contract', () => {
     const scopes = String(a.connector.authConfig.scopes).split(',');
     for (const s of ['mall.read_order', 'mall.write_order', 'mall.read_product', 'mall.write_product', 'mall.read_store']) expect(scopes).toContain(s);
     expect(a.connector.headers!['X-Cafe24-Api-Version']).toMatch(/^20[0-9]{2}-[0-9]{2}-01$/);
+    // Cafe24 stopped serving 2026-09-01 ("version you requested is not available ... default ... 2026-12-01").
+    expect(a.connector.headers!['X-Cafe24-Api-Version']).toBe('2026-12-01');
+    expect(a.instructions).toContain(`version ${a.connector.headers!['X-Cafe24-Api-Version']})`);
     expect(a.envVarMeta.CAFE24_CLIENT_SECRET.secret).toBe(true);
     const mall = new RegExp(a.envVarMeta.CAFE24_MALL_ID.pattern!);
     expect(mall.test('myshop')).toBe(true);
@@ -368,7 +371,7 @@ live('cafe24 adapter: live reads', () => {
     const base = `https://${process.env.CAFE24_MALL_ID}.cafe24api.com/api/v2/admin`;
     for (const path of ['/store', '/products/count']) {
       const res = await fetch(`${base}${path}`, {
-        headers: { Authorization: `Bearer ${process.env.CAFE24_ACCESS_TOKEN}`, 'X-Cafe24-Api-Version': '2026-09-01' },
+        headers: { Authorization: `Bearer ${process.env.CAFE24_ACCESS_TOKEN}`, 'X-Cafe24-Api-Version': '2026-12-01' },
       });
       expect(res.status).toBe(200);
     }

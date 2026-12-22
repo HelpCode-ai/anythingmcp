@@ -461,6 +461,13 @@ for providers that accept the authorization request only that way: the request
 is posted there first, and the browser gets only `client_id` and the returned
 `request_uri` (see
 [REST connectors](connectors/rest.md#pushed-authorization-requests-parurl)).
+`authConfig.authorizationParams` is an object of extra static parameters for
+the authorization request, for providers that want more than the standard
+ones (`{ "aud": "https://fhir.example.com/R4" }` for a SMART on FHIR server).
+They go in the pushed authorization request when `parUrl` is set, otherwise
+in the authorization URL, and can never replace `client_id`, `redirect_uri`,
+`state`, `scope` or the PKCE challenge (see
+[REST connectors](connectors/rest.md#extra-authorization-parameters-authorizationparams)).
 
 The token answer is read as RFC 6749 has it, with `access_token`,
 `refresh_token` and `expires_in` at the top level. A provider that wraps them

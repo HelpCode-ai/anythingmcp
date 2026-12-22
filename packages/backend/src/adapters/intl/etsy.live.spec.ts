@@ -56,6 +56,13 @@ describe('etsy adapter — static spec conformance', () => {
     }
   });
 
+  it('asks for buyer_country with BuyerPrice on the batch read (Etsy answers 400 without it)', () => {
+    const tool = (adapter as any).tools.find((t: any) => t.name === 'etsy_get_listings_by_ids');
+    expect(tool.endpointMapping.queryParams.buyer_country).toBe('$buyer_country');
+    expect(tool.parameters.properties.includes.description).toContain('BuyerPrice needs buyer_country');
+    expect(tool.parameters.properties.buyer_country.description).toContain('Required when includes contains BuyerPrice');
+  });
+
   it('lists a shop section with the path from the Etsy OpenAPI spec', () => {
     const tool = (adapter as any).tools.find((t: any) => t.name === 'etsy_get_listings_by_shop_section');
     expect(tool.endpointMapping.path).toBe('/shops/{shop_id}/shop-sections/listings');
@@ -92,8 +99,10 @@ describe('etsy adapter — static spec conformance', () => {
     });
     expect(batch.parameters.required).toEqual(['listing_ids']);
     expect(Object.keys(batch.parameters.properties).sort()).toEqual(['buyer_country', 'currency', 'includes', 'listing_ids']);
-    // Same includes as etsy_get_listing: Etsy rejects Inventory and Shipping here too.
-    expect(batch.parameters.properties.includes.description).toBe(
+    // Same includes as etsy_get_listing: Etsy rejects Inventory and Shipping here too. Only the
+    // batch read adds that BuyerPrice needs buyer_country.
+    expect(batch.parameters.properties.includes.pattern).toBe(byName('etsy_get_listing').parameters.properties.includes.pattern);
+    expect(batch.parameters.properties.includes.description.replace(/ \(BuyerPrice needs buyer_country: [^)]*\)/, '')).toBe(
       byName('etsy_get_listing').parameters.properties.includes.description,
     );
     for (const t of [tx, batch]) {

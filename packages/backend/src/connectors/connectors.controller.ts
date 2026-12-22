@@ -66,7 +66,11 @@ import { getRequiredSecret } from '../common/secrets.util';
 import { decrypt, encrypt } from '../common/crypto/encryption.util';
 import { keepMaskedUrlPassword, moveUrlCredentials } from './database-url-credentials.util';
 import { getAdapter } from '../adapters/catalog';
-import { resolvePkce } from './oauth-authorize-settings';
+import {
+  parseAuthorizationParams,
+  readAuthorizationParams,
+  resolvePkce,
+} from './oauth-authorize-settings';
 import { LoginTokenService } from './engines/login-token.service';
 import {
   mergeLoginTokenConfig,
@@ -531,6 +535,25 @@ class UpdateOAuthConfigDto {
   @IsOptional()
   @IsString()
   parUrl?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Extra static parameters of the authorization request, as an object of ' +
+      'parameter name to string value, for providers that want more than the ' +
+      'standard ones: `{"aud": "https://fhir.example.com/R4"}` for a SMART on ' +
+      'FHIR server, `{"audience": "…"}` for Auth0. With `parUrl` they are sent ' +
+      'in the pushed authorization request, otherwise in the authorization ' +
+      'URL. Values may use `{{VARIABLES}}` and are not secret. The parameters ' +
+      'the request sets itself (`client_id`, `redirect_uri`, `state`, `scope`, ' +
+      'the PKCE challenge, …) cannot be set here. Replaces the stored set; an ' +
+      'empty object or null removes it. REST and GraphQL connectors only.',
+    type: 'object',
+    additionalProperties: { type: 'string' },
+    nullable: true,
+  })
+  @IsOptional()
+  @IsObject()
+  authorizationParams?: Record<string, string> | null;
 }
 
 class UpdateLoginTokenConfigDto {
@@ -2061,6 +2084,8 @@ export class ConnectorsController {
       tokenUrl: str(cfg.tokenUrl),
       scopes: str(cfg.scopes),
       parUrl: str(cfg.parUrl),
+      // As stored, {{VARIABLES}} included: they are settings, not secrets.
+      authorizationParams: readAuthorizationParams(cfg.authorizationParams),
       // Report what the token service will actually do. With nothing stored,
       // the client_credentials and password grants send HTTP Basic, not body
       // credentials; showing "in body" there made the form misstate every
@@ -2381,6 +2406,13 @@ export class ConnectorsController {
         throw new BadRequestException('parUrl must be an http(s) URL');
       }
       patch.parUrl = parUrl || undefined;
+    }
+    if (dto.authorizationParams !== undefined) {
+      // The whole set is replaced. None is stored as absent.
+      const parsed = parseAuthorizationParams(dto.authorizationParams ?? {});
+      if ('error' in parsed) throw new BadRequestException(parsed.error);
+      patch.authorizationParams =
+        Object.keys(parsed.params).length > 0 ? parsed.params : undefined;
     }
     if (dto.grant !== undefined) {
       // The authorization-code flow is the default and is stored as no grant

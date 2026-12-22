@@ -539,6 +539,11 @@ export class McpOAuthService {
     scope?: string;
     /** RFC 8707 resource indicator (MCP servers). */
     resource?: string;
+    /**
+     * Extra static parameters (`authConfig.authorizationParams` of a
+     * REST/GraphQL connector). Whatever the request sets itself wins.
+     */
+    extraParams?: Record<string, string>;
   }): string {
     const url = new URL(params.authorizationEndpoint);
     // The browser is sent here, and the address may come from a remote
@@ -547,6 +552,9 @@ export class McpOAuthService {
       throw new Error(
         `The authorization endpoint ${url.protocol}// is not a web address`,
       );
+    }
+    for (const [name, value] of Object.entries(params.extraParams ?? {})) {
+      url.searchParams.set(name, value);
     }
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('client_id', params.clientId);
@@ -776,8 +784,15 @@ export class McpOAuthService {
     resource?: string;
     /** Sent as User-Agent, like the code exchange. */
     userAgent?: string;
+    /**
+     * Extra static parameters (`authConfig.authorizationParams` of a
+     * REST/GraphQL connector), sent in the form body next to the standard
+     * ones. Whatever the request sets itself wins.
+     */
+    extraParams?: Record<string, string>;
   }): Promise<{ requestUri: string; expiresIn?: number }> {
     const body: Record<string, string> = {
+      ...(params.extraParams ?? {}),
       response_type: 'code',
       client_id: params.clientId,
       redirect_uri: params.redirectUri,

@@ -1586,6 +1586,8 @@
       "pkceHint": "On by default. Turn it off only if the provider refuses PKCE: LinkedIn's standard web flow answers 401 invalid_client to it. Re-authorize after changing it.",
       "parUrl": "Pushed authorization request URL (optional)",
       "parUrlHint": "Only for providers that require PAR (RFC 9126), such as FAPI-based healthcare or banking APIs. When set, the authorization request is sent there first and the browser gets only a request_uri. Leave empty for everyone else.",
+      "authParams": "Extra authorization parameters (optional)",
+      "authParamsHint": "One name=value per line, for providers that want more than the standard parameters: aud=… for SMART on FHIR servers, audience=… for Auth0. Sent in the pushed authorization request when a PAR URL is set, otherwise in the authorization URL. Not for secrets. Re-authorize after changing it.",
       "keepNote": "Leave Client ID / Client Secret empty to keep the stored values. Endpoints are shown as configured and can be corrected here — useful when a connector was switched to OAuth2 after creation and has none yet."
     },
     "oauth1": {
@@ -1722,6 +1724,7 @@
       "oauth1Switch": "Enter the consumer key and consumer secret to switch to OAuth 1.0a.",
       "loginJson": "Login body must be valid JSON.",
       "passwordGrant": "Enter the username and password the password grant sends to the token URL.",
+      "authParamsLine": "Extra authorization parameters: \"{line}\" is not a name=value line.",
       "updated": "Connector updated.",
       "error": "Error: {message}",
       "exportedSecrets": "Exported as {format}. The file contains secret values in plain text: store it safely. OAuth credentials are not exported.",

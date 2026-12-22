@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { formatAuthorizationParams, parseAuthorizationParams } from '@/lib/authorization-params';
 import { ApiError, connectors, tools, withSecretsNotice, withImportNotice, isMachineGrant, planLimitOf, type ToolTestResult, type CatalogDiff, type OAuthGrant } from '@/lib/api';
 import { atPlanCap, pausedByPlanSets, usePlanUsage } from '@/lib/use-plan-fit';
 import { PausedByPlanBadge, PlanSwapDialog, type SwapAxis } from '@/components/plan-swap-dialog';
@@ -364,6 +365,11 @@ export default function ConnectorDetailPage() {
   const [editOauthScopes, setEditOauthScopes] = useState('');
   // OAuth2 only: the pushed authorization request endpoint (RFC 9126).
   const [editOauthParUrl, setEditOauthParUrl] = useState('');
+  // OAuth2 only: extra static parameters of the authorization request, one
+  // `name=value` per line (`aud=…` for a SMART on FHIR server). Saving sends
+  // them only when the text changed, so an untouched form never rewrites them.
+  const [editOauthAuthParams, setEditOauthAuthParams] = useState('');
+  const [loadedOauthAuthParams, setLoadedOauthAuthParams] = useState('');
   // OAuth2 grant. `loadedOauthGrant` is what is stored: it decides whether the
   // connector shows "Authorize with Provider" (a machine grant needs no
   // sign-in), and saving sends the grant only when the user changed it.
@@ -529,6 +535,9 @@ export default function ConnectorDetailPage() {
             setEditOauthTokenUrl(r.tokenUrl || '');
             setEditOauthScopes(r.scopes || '');
             setEditOauthParUrl(r.parUrl || '');
+            const authParams = formatAuthorizationParams(r.authorizationParams);
+            setEditOauthAuthParams(authParams);
+            setLoadedOauthAuthParams(authParams);
             setEditOauthGrant(r.grant || 'authorization_code');
             setLoadedOauthGrant(r.grant || 'authorization_code');
             setOauthHasPasswordCreds(r.hasUsername && r.hasPassword);
@@ -838,6 +847,17 @@ export default function ConnectorDetailPage() {
       ) {
         throw new Error(t('msg.passwordGrant'));
       }
+      // Checked before anything is saved: a line that is not `name=value`
+      // would otherwise be dropped without a word.
+      const authParamsChanged =
+        editAuthType === 'OAUTH2' &&
+        connector.type !== 'MCP' &&
+        !isMachineGrant(editOauthGrant) &&
+        editOauthAuthParams.trim() !== loadedOauthAuthParams.trim();
+      const authParams = authParamsChanged ? parseAuthorizationParams(editOauthAuthParams) : null;
+      if (authParams && 'badLine' in authParams) {
+        throw new Error(t('msg.authParamsLine', { line: authParams.badLine }));
+      }
       const data: Record<string, unknown> = {
         name: editName,
         baseUrl: editBaseUrl,
@@ -921,7 +941,7 @@ export default function ConnectorDetailPage() {
       // they are patched separately (a full write would discard the tokens and
       // the endpoints captured during authorization).
       if (editAuthType === 'OAUTH2' && connector.type !== 'MCP') {
-        const oauthPatch: Record<string, string | boolean> = {
+        const oauthPatch: Record<string, string | boolean | Record<string, string>> = {
           // The default (body) is stored as ''. Anything else is sent as
           // chosen: a catalog adapter may use a method this form cannot set
           // up by itself (Revolut's private_key_jwt), and saving an unrelated
@@ -943,6 +963,7 @@ export default function ConnectorDetailPage() {
         oauthPatch.scopes = editOauthScopes.trim();
         if (editPkce !== loadedPkce) oauthPatch.pkce = editPkce;
         oauthPatch.parUrl = editOauthParUrl.trim();
+        if (authParams && 'params' in authParams) oauthPatch.authorizationParams = authParams.params;
         await connectors.updateOAuthConfig(id, oauthPatch, token);
       }
 
@@ -2265,6 +2286,23 @@ export default function ConnectorDetailPage() {
                     />
                     <p className="mt-1 text-xs text-[var(--text-3)]">
                       {t('oauth.parUrlHint')}
+                    </p>
+                  </div>
+                  )}
+                  {!isMachineGrant(editOauthGrant) && (
+                  <div>
+                    <label htmlFor="oauth-authorization-params" className="block text-sm font-medium mb-1">{t('oauth.authParams')}</label>
+                    <textarea
+                      id="oauth-authorization-params"
+                      value={editOauthAuthParams}
+                      onChange={(e) => setEditOauthAuthParams(e.target.value)}
+                      rows={2}
+                      spellCheck={false}
+                      placeholder="aud=https://fhir.provider.example/R4"
+                      className="w-full border border-[var(--border)] rounded-[9px] px-3 py-2 text-sm font-mono bg-[var(--surface)] focus:outline-none focus:border-[var(--border-strong)]"
+                    />
+                    <p className="mt-1 text-xs text-[var(--text-3)]">
+                      {t('oauth.authParamsHint')}
                     </p>
                   </div>
                   )}

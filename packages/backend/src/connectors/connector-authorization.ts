@@ -94,6 +94,11 @@ export async function startConnectorAuthorization(
   // authorization request has to go there first: a REST/GraphQL connector
   // that sets `parUrl`, or an MCP server whose metadata requires it.
   let parUrl: string | undefined;
+  // REST/GraphQL only: extra static parameters of the authorization request
+  // (authConfig.authorizationParams), e.g. the `aud` a SMART on FHIR server
+  // requires. They travel with the request: in the push when there is a PAR
+  // endpoint, otherwise in the authorization URL.
+  let authorizationParams: Record<string, string> | undefined;
 
   if (connector.type === 'MCP') {
     // MCP: discover OAuth metadata from the remote server, then pick the
@@ -211,6 +216,7 @@ export async function startConnectorAuthorization(
     pkce = settings.pkce;
     providerRedirectUri = settings.providerRedirectUri;
     parUrl = settings.parUrl;
+    authorizationParams = settings.authorizationParams;
     // Read from the row alone, as the renewals do (OAuth2TokenService).
     tokenResponsePath = tokenResponsePathOf(authConfig.tokenResponsePath);
     // The client id/secret stay as stored (placeholders included, so a
@@ -283,6 +289,7 @@ export async function startConnectorAuthorization(
         scope,
         resource,
         ...(userAgent ? { userAgent } : {}),
+        ...(authorizationParams ? { extraParams: authorizationParams } : {}),
       });
     } catch (err) {
       // The provider said no: its reason goes back to the user, like a
@@ -310,6 +317,7 @@ export async function startConnectorAuthorization(
     state,
     scope,
     resource,
+    ...(authorizationParams ? { extraParams: authorizationParams } : {}),
   });
 
   return { authorizationUrl, state };
