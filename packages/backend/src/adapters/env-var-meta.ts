@@ -54,6 +54,12 @@ export interface EnvVarMeta {
    * {@link envVarDefaults}.
    */
   default?: string;
+  /**
+   * Another variable of this adapter that never holds the same value, for two
+   * keys the provider shows side by side (Etsy: the Keystring and the Shared
+   * Secret). Opt-in per adapter: elsewhere two equal values can be right.
+   */
+  differsFrom?: string;
 }
 
 export interface EnvVarDescriptor extends Required<Pick<EnvVarMeta, 'label' | 'kind' | 'secret'>> {
@@ -68,6 +74,7 @@ export interface EnvVarDescriptor extends Required<Pick<EnvVarMeta, 'label' | 'k
   options?: EnvVarOption[];
   lookedUp?: boolean;
   default?: string;
+  differsFrom?: string;
 }
 
 /**

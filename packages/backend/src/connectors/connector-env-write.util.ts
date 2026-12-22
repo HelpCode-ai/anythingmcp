@@ -1,12 +1,18 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Connector } from '../generated/prisma/client';
 import { getAdapter } from '../adapters/catalog';
-import { checkAdapterEnvValues, describeFieldProblems, normalizeAdapterEnvValues } from '../adapters/env-var-checks';
+import {
+  checkAdapterEnvValues,
+  describeFieldProblems,
+  normalizeAdapterEnvValues,
+  sameValueMark,
+  sameValueProblems,
+} from '../adapters/env-var-checks';
 import { resolveDerivedEnvVars, withDerivedValues } from '../adapters/derived-settings';
 import { normalizeAddressVariables } from '../common/base-url-variable.util';
 import { decrypt } from '../common/crypto/encryption.util';
 import { mergeMaskedEnvVars, secretContext } from './connector-secrets.util';
-import { describeMissing, rebuildCatalogCredentials } from './catalog-env-rebuild.util';
+import { describeMissing, rebuildCatalogCredentials, variablesForAuthFields } from './catalog-env-rebuild.util';
 import { assertConsumerKeyIsNotEmail } from './oauth1-consumer-key.util';
 import { userVariableNames, variablesKeptEmpty } from './user-credential.util';
 
@@ -55,15 +61,41 @@ export function assertCatalogValues(connector: ConnectorRef, next: Record<string
   const stored = (connector.envVars as Record<string, unknown> | null) ?? {};
   const changed = Object.keys(next).filter((name) => next[name] !== stored[name]);
   if (changed.length === 0) return;
-  const fields = checkAdapterEnvValues(adapter, next, changed);
-  if (Object.keys(fields).length > 0) {
-    throw new BadRequestException({
-      statusCode: 400,
-      code: 'invalid_values',
-      fields,
-      message: describeFieldProblems(fields),
-    });
-  }
+  refuseFields(adapter, checkAdapterEnvValues(adapter, next, changed));
+}
+
+function refuseFields(adapter: NonNullable<ReturnType<typeof adapterOf>>, fields: Record<string, string>): void {
+  if (Object.keys(fields).length === 0) return;
+  throw new BadRequestException({
+    statusCode: 400,
+    code: 'invalid_values',
+    fields,
+    ...sameValueMark(adapter, fields),
+    message: describeFieldProblems(fields),
+  });
+}
+
+/**
+ * The same refusal for client keys typed into the OAuth settings of a catalog
+ * connector, which are copied to its variables afterwards: one value for two
+ * keys that must differ. Only when this edit changes one of them.
+ */
+export function assertClientKeysDiffer(
+  connector: ConnectorRef,
+  storedAuth: Record<string, unknown> | null,
+  patch: Record<string, unknown>,
+): void {
+  const adapter = adapterOf(connector);
+  if (!adapter) return;
+  const keysOf = (auth: Record<string, unknown> | null) =>
+    variablesForAuthFields(adapter.connector.authConfig, { clientId: auth?.clientId, clientSecret: auth?.clientSecret });
+  const before: Record<string, unknown> = {
+    ...((connector.envVars as Record<string, unknown> | null) ?? {}),
+    ...keysOf(storedAuth),
+  };
+  const next = { ...before, ...keysOf(patch) };
+  const changed = Object.keys(next).filter((name) => next[name] !== before[name]);
+  if (changed.length > 0) refuseFields(adapter, sameValueProblems(adapter, next, changed));
 }
 
 /**

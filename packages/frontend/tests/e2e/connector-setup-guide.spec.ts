@@ -19,7 +19,7 @@ const ETSY = {
   setupKind: 'oauth_browser',
   envVars: [
     { name: 'ETSY_CLIENT_ID', required: true, label: 'Keystring', kind: 'credential', secret: false },
-    { name: 'ETSY_CLIENT_SECRET', required: true, label: 'Shared secret', kind: 'credential', secret: true },
+    { name: 'ETSY_CLIENT_SECRET', required: true, label: 'Shared secret', kind: 'credential', secret: true, differsFrom: 'ETSY_CLIENT_ID' },
     { name: 'ETSY_REFRESH_TOKEN', required: false, label: 'Refresh token', kind: 'credential', secret: true, advanced: true },
   ],
   setupGuide: {
@@ -336,6 +336,93 @@ test('Etsy: the setup reports the device, the visit to Etsy and a key the page i
   // Names of fields only: nothing that was typed leaves the page this way.
   expect(JSON.stringify(calls.events)).not.toContain('a1b2c3d4');
   expect(JSON.stringify(calls.events)).not.toContain('s3cr3t0abc');
+});
+
+const SAME = {
+  en: "Keystring and Shared secret hold the same value. Etsy shows two different ones: copy the Shared secret again from your app's page at Etsy.",
+  de: 'Keystring und Shared secret enthalten denselben Wert. Etsy zeigt zwei verschiedene an: Kopieren Sie „Shared secret“ erneut von der Seite Ihrer App bei Etsy.',
+  it: 'Keystring e Shared secret contengono lo stesso valore. Etsy ne mostra due diversi: copia di nuovo “Shared secret” dalla pagina della tua app su Etsy.',
+};
+const KEYSTRING = 'a1b2c3d4e5f6g7h8i9j0k1l2';
+/** The server's answer for a stored pair the page cannot compare (the secret never reaches it). */
+const SAME_REFUSAL = {
+  ok: false,
+  kind: 'invalid_input',
+  fields: { ETSY_CLIENT_SECRET: SAME.en },
+  sameValue: ['ETSY_CLIENT_SECRET'],
+  message: SAME.en,
+};
+
+for (const lang of ['en', 'de', 'it'] as const) {
+  test(`Etsy: one value in both key fields is told at the field, not sent (${lang})`, async ({ page }) => {
+    const calls = await setup(page, { verify: PENDING });
+    await page.context().addCookies([{ name: 'amcp_locale', value: lang, url: 'http://localhost:3100' }]);
+    await page.goto('/connectors/setup/etsy');
+    await page.locator('button', { hasText: /one page|einer Seite|una pagina/i }).click();
+    await page.getByLabel('Keystring').fill(KEYSTRING);
+    // Pasted with spaces around it: still the same value.
+    await page.getByLabel('Shared secret').fill(`  ${KEYSTRING} `);
+    await page.getByRole('button', { name: /Etsy/ }).last().click();
+    await expect(page.getByText(SAME[lang])).toBeVisible();
+    expect(calls.verify).toHaveLength(0);
+    expect(calls.imports).toHaveLength(0);
+  });
+}
+
+test('Etsy: the same value in both fields stays on the keys step; two different ones go on to the wait', async ({ page }) => {
+  const calls = await setup(page, { verify: PENDING });
+  await page.goto('/connectors/setup/etsy');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByLabel('I created the app').check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Keystring').fill(KEYSTRING);
+  await page.getByLabel('Shared secret').fill(KEYSTRING);
+  await page.getByRole('button', { name: 'Save and check with Etsy' }).click();
+  await expect(page.getByText(SAME.en)).toBeVisible();
+  await expect(page.getByText(/does not accept these/)).toHaveCount(0);
+  expect(calls.imports).toHaveLength(0);
+  expect(calls.verify).toHaveLength(0);
+
+  await page.getByLabel('Shared secret').fill('s3cr3t0abc');
+  await page.getByRole('button', { name: 'Save and check with Etsy' }).click();
+  await expect(page.getByRole('heading', { name: "Wait for Etsy's approval" })).toBeVisible();
+  await expect(page.getByText('Etsy does not accept these keys yet')).toBeVisible();
+  expect(JSON.stringify(calls.events)).not.toContain(KEYSTRING);
+});
+
+test('Etsy: a pair stored equal leads from the wait back to the keys, in the language of the page', async ({ page }) => {
+  await setup(page, {
+    verify: SAME_REFUSAL,
+    stored: { envVars: { ETSY_CLIENT_ID: KEYSTRING }, maskedEnvVars: ['ETSY_CLIENT_SECRET'] },
+  });
+  await page.context().addCookies([{ name: 'amcp_locale', value: 'de', url: 'http://localhost:3100' }]);
+  await page.addInitScript(() => localStorage.setItem('amcp:setup_guide:etsy', JSON.stringify({ step: 'approval', connectorId: 'c9' })));
+  await page.goto('/connectors/setup/etsy?connector=c9');
+  await page.getByRole('button', { name: /Wait for Etsy's approval/ }).click();
+  await expect(page.getByRole('heading', { name: 'Copy your two keys' })).toBeVisible();
+  await expect(page.getByText(SAME.de)).toBeVisible();
+});
+
+test('Etsy: a new Keystring equal to the stored secret is refused by the save, and told at the field', async ({ page }) => {
+  const calls = await setup(page, {
+    stored: { envVars: { ETSY_CLIENT_ID: 'zyxwvutsrq9876543210abcd' }, maskedEnvVars: ['ETSY_CLIENT_SECRET'] },
+  });
+  await page.route(/\/api\/connectors\/c9\/env-vars$/, (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ statusCode: 400, code: 'invalid_values', fields: SAME_REFUSAL.fields, sameValue: SAME_REFUSAL.sameValue, message: SAME.en }),
+    }),
+  );
+  await page.context().addCookies([{ name: 'amcp_locale', value: 'it', url: 'http://localhost:3100' }]);
+  await page.addInitScript(() => localStorage.setItem('amcp:setup_guide:etsy', JSON.stringify({ step: 'keys', connectorId: 'c9' })));
+  await page.goto('/connectors/setup/etsy?connector=c9');
+  await page.getByRole('button', { name: /Copy your two keys/ }).click();
+  await page.getByLabel('Keystring').fill(KEYSTRING);
+  await page.getByRole('button', { name: /Salva.*Etsy/ }).click();
+  await expect(page.getByText(SAME.it).first()).toBeVisible();
+  await expect(page.getByLabel('Shared secret')).toHaveAttribute('aria-invalid', 'true');
+  expect(calls.verify).toHaveLength(0);
 });
 
 test('the guide can be left for the one-page form, and back', async ({ page }) => {

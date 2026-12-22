@@ -34,7 +34,8 @@
       "help": "Same row, under Shared Secret: click the eye icon next to it to show it. Paste it on its own: not the Keystring, not \"keystring:secret\".",
       "link": "https://www.etsy.com/developers/your-apps",
       "pattern": "^[a-z0-9]{8,32}$",
-      "patternMessage": "Paste the Shared Secret alone: lowercase letters and digits, without the Keystring and without a colon."
+      "patternMessage": "Paste the Shared Secret alone: lowercase letters and digits, without the Keystring and without a colon.",
+      "differsFrom": "ETSY_CLIENT_ID"
     },
     "ETSY_REFRESH_TOKEN": {
       "label": "Refresh token",

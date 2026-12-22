@@ -1058,6 +1058,7 @@
       "required": "Required",
       "looksWrongExample": "Looks wrong. Example: {example}",
       "looksWrong": "Looks wrong",
+      "sameValue": "{other} and {label} hold the same value. {name} shows two different ones: copy the {label} again from your app's page at {name}.",
       "choose": "Choose…",
       "chooseOne": "Choose one of the options",
       "optional": "(optional)",

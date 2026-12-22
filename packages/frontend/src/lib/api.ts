@@ -1022,6 +1022,8 @@ export interface EnvVarDescriptor {
   options?: EnvVarOption[];
   /** Required, but found by the setup check when left empty (an Odoo database name). */
   lookedUp?: boolean;
+  /** Another variable that never holds the same value (Etsy: the Keystring and the Shared Secret). */
+  differsFrom?: string;
 }
 
 export interface AdapterSetupInfo {
@@ -1105,6 +1107,8 @@ export type VerifyResult =
       corrected?: Record<string, string>;
       missing?: string[];
       fields?: Record<string, string>;
+      /** Those of `fields` refused for holding the same value as another field (`differsFrom`). */
+      sameValue?: string[];
       status?: number | null;
       suggest?: string;
       suggestName?: string;

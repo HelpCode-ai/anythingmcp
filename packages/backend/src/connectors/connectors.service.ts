@@ -45,6 +45,7 @@ import {
   userVariablePlacementProblem,
 } from './user-variable-switch.util';
 import { getAdapter } from '../adapters/catalog';
+import { describeFieldProblems, sameValueProblems } from '../adapters/env-var-checks';
 import { encrypt, decrypt } from '../common/crypto/encryption.util';
 import { FilesWorkerClient } from '../file-search/files-worker.client';
 import { localRootsFromEnv, parseFileSearchConfig, pickSecrets } from '../file-search/file-search-config';
@@ -961,6 +962,15 @@ export class ConnectorsService implements OnApplicationBootstrap {
       } catch (err) {
         return { ok: false, kind: 'error', message: (err as Error).message };
       }
+    }
+
+    // One key stored in both of two fields that must differ (Etsy) is told
+    // here: the provider's refusal of it reads as "not approved yet".
+    const adapterSlug = (connector.config as { adapterSlug?: unknown } | null)?.adapterSlug;
+    const adapter = typeof adapterSlug === 'string' ? getAdapter(adapterSlug) : undefined;
+    const same = adapter ? sameValueProblems(adapter, (connector.envVars as Record<string, unknown> | null) ?? {}) : {};
+    if (Object.keys(same).length > 0) {
+      return { ok: false, kind: 'auth_failed', message: describeFieldProblems(same) };
     }
 
     // The connector's own path, else its catalog adapter's, else "/".

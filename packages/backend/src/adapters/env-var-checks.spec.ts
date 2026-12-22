@@ -7,6 +7,8 @@ import {
   normalizeAdapterEnvValues,
   optionProblem,
   placeholderReason,
+  sameValueMark,
+  sameValueProblems,
   type CheckedAdapter,
 } from './env-var-checks';
 import { getAdapter } from './catalog';
@@ -261,6 +263,45 @@ describe('checkAdapterEnvValues', () => {
     expect(
       checkAdapterEnvValues(adapter('mysql'), { MYSQL_HOST: 'host', MYSQL_DATABASE: 'shop' }, ['MYSQL_DATABASE']),
     ).toEqual({});
+  });
+});
+
+describe('checkAdapterEnvValues — two keys that must differ (envVarMeta.differsFrom)', () => {
+  const etsy = getAdapter('etsy')!;
+  const KEYSTRING = 'abcdefghij0123456789wxyz';
+  const MESSAGE =
+    'Keystring and Shared Secret hold the same value. Etsy shows two different ones: ' +
+    "copy the Shared Secret again from your app's page at Etsy.";
+
+  it('refuses the Etsy Keystring pasted as the Shared Secret too, on the Shared Secret, without repeating it', () => {
+    const fields = checkAdapterEnvValues(etsy, { ETSY_CLIENT_ID: KEYSTRING, ETSY_CLIENT_SECRET: KEYSTRING });
+    expect(fields).toEqual({ ETSY_CLIENT_SECRET: MESSAGE });
+    expect(MESSAGE).not.toContain(KEYSTRING);
+    expect(sameValueMark(etsy, fields)).toEqual({ sameValue: ['ETSY_CLIENT_SECRET'] });
+  });
+
+  it('compares without the spaces around the values', () => {
+    expect(
+      checkAdapterEnvValues(etsy, { ETSY_CLIENT_ID: ` ${KEYSTRING}`, ETSY_CLIENT_SECRET: `${KEYSTRING} \n` }),
+    ).toEqual({ ETSY_CLIENT_SECRET: MESSAGE });
+  });
+
+  it('accepts two different values, and says nothing while one is empty', () => {
+    expect(checkAdapterEnvValues(etsy, { ETSY_CLIENT_ID: KEYSTRING, ETSY_CLIENT_SECRET: 'sharedsecret01' })).toEqual({});
+    expect(sameValueMark(etsy, {})).toEqual({});
+    expect(sameValueProblems(etsy, { ETSY_CLIENT_ID: '', ETSY_CLIENT_SECRET: ' ' })).toEqual({});
+  });
+
+  it('checks the pair when an edit changes either key, and not for another variable', () => {
+    const same = { ETSY_CLIENT_ID: KEYSTRING, ETSY_CLIENT_SECRET: KEYSTRING };
+    expect(checkAdapterEnvValues(etsy, same, ['ETSY_CLIENT_ID'])).toEqual({ ETSY_CLIENT_SECRET: MESSAGE });
+    expect(checkAdapterEnvValues(etsy, same, ['ETSY_CLIENT_SECRET'])).toEqual({ ETSY_CLIENT_SECRET: MESSAGE });
+    expect(checkAdapterEnvValues(etsy, same, ['ETSY_REFRESH_TOKEN'])).toEqual({});
+  });
+
+  it('leaves adapters that did not opt in alone', () => {
+    const value = 'k3yv4lu3k3yv4lu3x';
+    expect(sameValueProblems(getAdapter('woocommerce')!, { WOOCOMMERCE_CONSUMER_KEY: value, WOOCOMMERCE_CONSUMER_SECRET: value })).toEqual({});
   });
 });
 

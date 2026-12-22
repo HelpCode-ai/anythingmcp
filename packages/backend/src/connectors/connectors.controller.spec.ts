@@ -347,6 +347,27 @@ describe('OAuth2 config endpoints', () => {
       expect(mcpServer.reloadConnectorTools).toHaveBeenCalledWith('c1');
     });
 
+    it('refuses the Etsy Keystring as the shared secret, and leaves a stored equal pair to other edits', async () => {
+      const auth = { clientId: 'keystring', clientSecret: 'shared-secret' };
+      const etsy = (secret: string) =>
+        oauthConnector({
+          config: { adapterSlug: 'etsy' },
+          envVars: { ETSY_CLIENT_ID: 'keystring', ETSY_CLIENT_SECRET: secret },
+          authConfig: encrypt(JSON.stringify({ ...auth, clientSecret: secret }), VALID_ENCRYPTION_KEY),
+        });
+      const different = build(etsy('shared-secret'));
+      for (const patch of [{ clientSecret: 'keystring' }, { clientSecret: ' keystring ' }, { clientId: 'shared-secret' }]) {
+        await expect(different.controller.updateOAuthConfig(req('ADMIN'), 'c1', patch)).rejects.toMatchObject({
+          response: { sameValue: ['ETSY_CLIENT_SECRET'], fields: { ETSY_CLIENT_SECRET: expect.stringMatching(/hold the same value/) } },
+        });
+      }
+      expect(different.connectorsService.updateAuthConfigMerge).not.toHaveBeenCalled();
+
+      const equal = build(etsy('keystring'));
+      await equal.controller.updateOAuthConfig(req('ADMIN'), 'c1', { clientId: 'keystring', scopes: 'shops_r' });
+      expect(equal.connectorsService.updateAuthConfigMerge).toHaveBeenCalled();
+    });
+
     it('leaves the variables alone when the auth method alone changes', async () => {
       const connector = oauthConnector({
         config: { adapterSlug: 'etsy' },
@@ -974,6 +995,24 @@ describe('PUT :id/env-vars and PUT :id — the checks of the install form', () =
     await expect(
       controller.updateEnvVars(req('ADMIN'), 'c1', { envVars: { ETSY_CLIENT_ID: 'abcd-efgh-ijkm' } }),
     ).rejects.toMatchObject({ response: { fields: { ETSY_CLIENT_ID: expect.any(String) } } });
+  });
+
+  it('refuses one Etsy key in both variables, also when the stored one is masked', async () => {
+    const keystring = 'abcdefghij0123456789wxyz';
+    const etsy = {
+      ...odoo({}),
+      authType: 'OAUTH2',
+      baseUrl: 'https://openapi.etsy.com/v3',
+      envVars: { ETSY_CLIENT_ID: 'zyxwvutsrq9876543210abcd', ETSY_CLIENT_SECRET: keystring },
+      config: { adapterSlug: 'etsy' },
+    };
+    const { controller, connectorsService } = build(etsy);
+    const refusal = { response: { sameValue: ['ETSY_CLIENT_SECRET'], fields: { ETSY_CLIENT_SECRET: expect.stringMatching(/hold the same value/) } } };
+    // The secret comes back empty: the stored one is what the new Keystring equals.
+    const edit = { ETSY_CLIENT_ID: ` ${keystring} `, ETSY_CLIENT_SECRET: '' };
+    await expect(controller.updateEnvVars(req('ADMIN'), 'c1', { envVars: edit })).rejects.toMatchObject(refusal);
+    await expect(controller.update(req('ADMIN'), 'c1', { envVars: edit } as any)).rejects.toMatchObject(refusal);
+    expect(connectorsService.update).not.toHaveBeenCalled();
   });
 
   describe('the Atlassian site and its looked-up cloudId', () => {

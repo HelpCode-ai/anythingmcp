@@ -114,6 +114,7 @@ import { computeSetupState } from './connector-setup-status.util';
 import { assertConsumerKeyIsNotEmail, looksLikeEmail } from './oauth1-consumer-key.util';
 import {
   assertCatalogValues,
+  assertClientKeysDiffer,
   normalizeConnectorVariables,
   readStoredAuthConfig,
   withDerivedSettings,
@@ -2441,6 +2442,7 @@ export class ConnectorsController {
       return { message: 'Nothing to update' };
     }
 
+    assertClientKeysDiffer(connector, this.readAuthConfig(connector.authConfig), patch);
     await this.connectorsService.updateAuthConfigMerge(id, patch);
     if (patch.clientId !== undefined || patch.clientSecret !== undefined) {
       await this.syncCatalogAuthVariables(connector, ['clientId', 'clientSecret']);

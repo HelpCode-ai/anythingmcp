@@ -1058,6 +1058,7 @@
       "required": "Obbligatorio",
       "looksWrongExample": "Sembra errato. Esempio: {example}",
       "looksWrong": "Sembra errato",
+      "sameValue": "{other} e {label} contengono lo stesso valore. {name} ne mostra due diversi: copia di nuovo “{label}” dalla pagina della tua app su {name}.",
       "choose": "Scegli…",
       "chooseOne": "Scegli una delle opzioni",
       "optional": "(facoltativo)",
