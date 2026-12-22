@@ -1,0 +1,973 @@
+{
+  "slug": "garmin",
+  "name": "Garmin Connect",
+  "aliases": [
+    "Garmin Connect Personal API",
+    "Garmin watch"
+  ],
+  "description": "Read your own Garmin Connect data with Garmin's official Personal API: daily summaries, sleep, HRV, Body Battery, stress, steps, heart rate, SpO2, VO2 max, activities with original files, weight and food log. For personal, non-commercial use with your own key. 28 read-only tools.",
+  "region": "intl",
+  "category": "sports",
+  "icon": "garmin",
+  "docsUrl": "https://developer.garmin.com/gc-developer-program/personal/personal-api/",
+  "instructions": "## Garmin Connect\nThis connector reads one person's own data from the **Garmin Connect Personal API** (`https://personal.connectapi.garmin.com`): daily summaries, steps, stress, Body Battery, sleep, heart rate, HRV, SpO2, VO2 max, activities with the original files, weight, hydration, food log and cycle tracking. 28 tools, all read-only.\n\n**Personal, non-commercial use only.** Garmin offers this API to individual Garmin users for their own data, and its terms prohibit commercial use. Each person connects with their own key and reads their own data. It is not for teams, coaching businesses, or any product or service that works with other people's data; Garmin points those to its Garmin Connect Developer Program. The key owner is also responsible for how other services, AI services included, process, store and use the data.\n\n**Keep this connector private to its owner.** It returns health data. Whoever can use the connector can read this person's sleep, heart rate, weight and cycle data, so do not add it to a shared MCP server or give other members access to it. Share health details only with the owner, and call only the tools the question needs.\n\n**Setup (about 3 minutes)**\n1. Sign in to Garmin Connect in a browser, then open the Personal API key page: https://connect.garmin.com/app/settings/personalApiToken\n2. Click **Create Key** and read the terms and conditions Garmin shows there. They decide whether you may use the key with a hosted service such as AnythingMCP Cloud; continue only if you agree with them. Then choose how long the key is valid: 30, 90 or 180 days, or one year.\n3. Click **Create** and copy the key at once: Garmin shows it only once.\n4. Paste it into `GARMIN_API_KEY`. AnythingMCP exchanges it for an access token that lasts 24 hours and renews that by itself.\n5. Run `garmin_get_user_settings` to check the connection.\n\nGarmin emails the owner about a week before the key expires. Create a new key then and replace the old one here. Deleting a key on the same page also ends the access it gave.\n\n**Where to start**\n- Overview or trend: `garmin_list_daily_summaries` covers up to a year in one call; `garmin_get_daily_summary` is one day.\n- Recovery: `garmin_list_sleep_summaries`, `garmin_list_hrv_summaries` and `garmin_list_body_battery_reports` for a range; `garmin_get_daily_sleep` and `garmin_get_hrv_day` for one night in detail.\n- Daily numbers: `garmin_list_daily_steps`, `garmin_list_daily_stress`, `garmin_list_daily_hydration`; `garmin_get_heart_rate_day` and `garmin_get_pulse_ox_day` hold the readings of one day.\n- Training: `garmin_search_activities` finds activities, `garmin_get_activity` reads one, `garmin_get_activity_workouts` shows its planned steps and `garmin_download_activity_file` fetches the original file. `garmin_list_activity_types` lists the type keys for the search.\n- Fitness: `garmin_list_vo2_max`, `garmin_get_fitness_age`, `garmin_get_heart_rate_zones`. Recorded health measurement sessions: `garmin_list_wellness_activities`.\n- Weight and food: `garmin_list_weigh_ins`, `garmin_get_weight_range`, `garmin_get_weight_goals`, `garmin_get_nutrition_log`.\n- Cycle and pregnancy tracking, only when the user asks: `garmin_get_cycle_summary`, `garmin_get_cycle_day`.\n\n**Reading the answers**\n- Dates are `YYYY-MM-DD` calendar days in the user's time zone (`timeZone` in `garmin_get_user_settings`). Work out relative dates from today; today's values are still growing.\n- Ranges are limited: 28 days for steps and stress, 31 days for sleep, hydration and Body Battery, 364 days for weigh-ins, 1 year for daily summaries. Split longer periods into several calls.\n- Units: distances and elevation in metres, durations in seconds unless a field says otherwise, speed in metres per second (pace in minutes per kilometre = 1000 / speed / 60), weight in kilograms, weight goals in grams, heart rate in beats per minute.\n- Fields ending in `GMT` are UTC, fields ending in `Local` are the user's local time. Some are epoch milliseconds, some are ISO text without an offset.\n- Time series (heart rate, Body Battery, SpO2) come as rows of plain values; the descriptor list next to them names the columns.\n- An empty answer or a missing field means Garmin Connect has no data for that day (for example the watch was not worn or has not synced yet, or it does not measure that value). It does not mean zero.\n- These are consumer wellness estimates, not medical measurements. Do not present them as a diagnosis.\n\n**Limits**: Garmin limits the number of requests without publishing the numbers and may change them. Prefer one range call to many single-day calls, and wait before retrying after a 429. The API does not offer everything the Garmin Connect app shows, and nothing can be written. Garmin Connect accounts in China use a separate host that this connector does not cover.",
+  "requiredEnvVars": [
+    "GARMIN_API_KEY"
+  ],
+  "envVarMeta": {
+    "GARMIN_API_KEY": {
+      "label": "Garmin Personal API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Open the linked Garmin Connect page and click Create Key. Garmin shows the key only once and it expires after the period you choose (30, 90 or 180 days, or one year). Use the key of your own Garmin account.",
+      "link": "https://connect.garmin.com/app/settings/personalApiToken",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste only the key, without spaces and without the word ApiKey in front."
+    }
+  },
+  "prerequisites": "A Garmin Connect account of your own with a synced device, and a Personal API key you create yourself in Garmin Connect (about 3 minutes). Personal, non-commercial use only: every user connects their own key for their own data. Not for teams, coaching businesses or serving other people's data. Read the terms Garmin shows when you create the key before you connect it.",
+  "probe": {
+    "tool": "garmin_get_user_settings",
+    "params": {}
+  },
+  "verifyHints": {
+    "401": "Garmin refused the key. Personal API keys expire (30, 90, 180 days or one year) and stop working when deleted. Create a new key at https://connect.garmin.com/app/settings/personalApiToken and paste it without spaces.",
+    "403": "Garmin refused access with this key. Check at https://connect.garmin.com/app/settings/personalApiToken that the key still exists, or create a new one and paste it here.",
+    "404": "Garmin has no such record. Use an activityId from garmin_search_activities and dates as YYYY-MM-DD.",
+    "rate_limited": "Garmin is limiting the requests of this key. Wait a few minutes and try again, and use one date-range call instead of many single-day calls."
+  },
+  "connector": {
+    "name": "Garmin Connect Personal API",
+    "type": "REST",
+    "baseUrl": "https://personal.connectapi.garmin.com",
+    "authType": "LOGIN_TOKEN",
+    "authConfig": {
+      "loginUrl": "https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token",
+      "loginMethod": "POST",
+      "loginHeaders": {
+        "Authorization": "ApiKey {{GARMIN_API_KEY}}",
+        "Accept": "*/*"
+      },
+      "loginBody": {},
+      "tokenJsonPath": ".",
+      "tokenTTLSeconds": 86400,
+      "proactiveRefreshSeconds": 3600,
+      "refreshOn401": true,
+      "headerName": "Authorization",
+      "headerTemplate": "Bearer ${token}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "healthcheckPath": "/userprofile-service/userprofile/settings"
+  },
+  "tools": [
+    {
+      "name": "garmin_get_user_settings",
+      "description": "Read the Garmin Connect user settings of the key's owner: displayName, preferredLocale, timeZone, measurementSystem, units for hydration, glucose and golf, available training days and preferred long training days. Cheap call to check that the key works and to learn the time zone before working out dates.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/userprofile-service/userprofile/settings"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_daily_summary",
+      "description": "Read the summary of one day: steps, calories, heart rate, stress, Body Battery and other wellness totals. For several days use garmin_list_daily_summaries, which needs one call for the whole range.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Day to read the summary for, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/usersummary-service/usersummary/daily",
+        "queryParams": {
+          "calendarDate": "$date"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_daily_summaries",
+      "description": "List one summary per day for a date range of up to 1 year, in data[]: calendarDate with movement (steps and floors), calories, heartRate, intensityMinutes, stress, bodyBattery, hydration, respiration and pulseOx blocks. Best first call for trends and weekly or monthly reviews. A block is missing on days without that measurement.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive). At most 1 year after the first day; start with 7 to 31 days."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/usersummary-service/v2/dailysummaries",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_daily_steps",
+      "description": "List daily step statistics for up to 28 days: calendarDate, totalSteps, totalDistance in metres and stepGoal.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive). At most 28 days per call."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/usersummary-service/stats/steps/daily/{start_date}/{end_date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_daily_stress",
+      "description": "List daily stress statistics for up to 28 days: calendarDate and values with overallStressLevel, highStressDuration, mediumStressDuration, lowStressDuration and restStressDuration.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive). At most 28 days per call."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/usersummary-service/stats/stress/daily/{start_date}/{end_date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_daily_hydration",
+      "description": "List logged fluid intake for up to 31 days: calendarDate, valueInML (drunk) and goalInML (goal), both in millilitres.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive). At most 31 days per call."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/usersummary-service/stats/hydration/daily/{start_date}/{end_date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_daily_sleep",
+      "description": "Read the sleep of one day in detail: sleepTimeSeconds and napTimeSeconds, deep, light, REM and awake seconds, start and end timestamps, sleepScores (0 to 100), awakeCount, average heart rate, respiration, SpO2 and sleep stress. All durations are seconds. The date is the day Garmin files the night under (calendarDate).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Day to read the sleep for, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sleep-service/sleep/dailySleep",
+        "queryParams": {
+          "date": "$date"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_sleep_summaries",
+      "description": "List the sleep of every day in a range of up to 31 days, with the same fields as garmin_get_daily_sleep (durations in seconds, sleepScores 0 to 100). Use it for sleep trends and averages.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive). At most 31 days per call."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sleep-service/sleep/dailySleepSummariesByDate",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_body_battery_reports",
+      "description": "List daily Body Battery reports for up to 31 days: date, charged and drained (0 to 100 scale), bodyBatteryActivityEvent (what raised or lowered it) and bodyBatteryValuesArray with the readings; each row is described by bodyBatteryValueDescriptorDTOList.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive). At most 31 days per call."
+          },
+          "chunks": {
+            "type": "integer",
+            "description": "Optional: number of time intervals to divide each day into. The answer then holds the lowest and highest reading of each interval, for example 24 for hourly values.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/wellness-service/wellness/bodyBattery/reports/daily",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "chunks": "$chunks"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_hrv_day",
+      "description": "Read heart rate variability for one night: hrvSummary (lastNightAvg, lastNight5MinHigh, weeklyAvg, baseline, status) and hrvReadings with the individual readings. No data for the day gives an empty answer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Day to read HRV for, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/hrv-service/hrv/{date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_hrv_summaries",
+      "description": "List nightly heart rate variability for a date range in hrvSummaries[]: calendarDate, lastNightAvg, lastNight5MinHigh, weeklyAvg, baseline and status (NONE, POOR, LOW, UNBALANCED or BALANCED).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive)."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/hrv-service/hrv/daily/{start_date}/{end_date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_heart_rate_day",
+      "description": "Read the heart rate of one day: restingHeartRate, minHeartRate, maxHeartRate, lastSevenDaysAvgRestingHeartRate and heartRateValues with the readings through the day; each row is described by heartRateValueDescriptors. Beats per minute.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Day to read heart rate for, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/wellness-service/wellness/dailyHeartRate",
+        "queryParams": {
+          "date": "$date"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_pulse_ox_day",
+      "description": "Read blood oxygen saturation (SpO2, in percent) and altitude acclimation for one day: averageSpO2, lowestSpO2, latestSpO2, lastSevenDaysAvgSpO2, avgSleepSpO2, plus single readings and hourly averages whose columns are described by the descriptor lists next to them.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Day to read SpO2 for, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/wellness-service/wellness/daily/spo2acclimation/{date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_vo2_max",
+      "description": "List daily VO2 max estimates for a date range, split into generic, cycling and rowing (vo2MaxValue).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive)."
+          },
+          "sport": {
+            "type": "array",
+            "description": "Optional: only these sport types from the FIT SDK, for example CYCLING, ROWING, RUNNING or WALKING.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/metrics-service/metrics/maxmet/daily/{start_date}/{end_date}",
+        "queryParams": {
+          "sport": "$sport"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_fitness_age",
+      "description": "Read the latest Fitness Age as of a date: chronologicalAge, fitnessAge, achievableFitnessAge, previousFitnessAge, the components behind it (for example vigorous minutes, resting heart rate, BMI or body fat) and invalidReason when there is none. Ages in years.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Day to read Fitness Age for, YYYY-MM-DD."
+          },
+          "full_history_scan": {
+            "type": "boolean",
+            "description": "True (Garmin's default) looks through the whole history for the latest value; false only looks at the last 28 days before the date."
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fitnessage-service/fitnessage/v2/{date}",
+        "queryParams": {
+          "fullHistoryScan": "$full_history_scan"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_heart_rate_zones",
+      "description": "Read the configured heart rate zones per sport (DEFAULT, RUNNING, CYCLING, SWIMMING, ROWING): trainingMethod, zone1Floor to zone5Floor, maxHeartRateUsed, restingHeartRateUsed and lactateThresholdHeartRateUsed, in beats per minute.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "generate_defaults": {
+            "type": "boolean",
+            "description": "True (Garmin's default) returns default zones when none are configured; false returns only configured zones."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/biometric-service/heartRateZones/v2",
+        "queryParams": {
+          "generateDefaults": "$generate_defaults"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_search_activities",
+      "description": "Search recorded activities, newest first, filtered by date, type, distance, duration, elevation or text. Each row has activityId, activityName, startTimeLocal, activityType, distance (metres), duration (seconds, timer time), averageSpeed (metres per second), averageHR, maxHR, calories, elevationGain (metres), training effect and many sport-specific fields. Rows are wide, so keep limit small and filter by date. Page with start.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Optional: earliest local start day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Optional: latest local start day, YYYY-MM-DD (inclusive)."
+          },
+          "activity_type": {
+            "type": "string",
+            "description": "Optional: parent type key such as running or cycling (parent keys from garmin_list_activity_types)."
+          },
+          "activity_sub_type": {
+            "type": "string",
+            "description": "Optional: child type key such as trail_running. With activity_type it must belong to that parent."
+          },
+          "excluded_sub_types": {
+            "type": "array",
+            "description": "Optional: child type keys to leave out.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Optional: only activities with this event label.",
+            "enum": [
+              "race",
+              "training",
+              "recreation",
+              "fitness",
+              "specialEvent",
+              "uncategorized"
+            ]
+          },
+          "search": {
+            "type": "string",
+            "description": "Optional: text to find in activity names and descriptions."
+          },
+          "favorite": {
+            "type": "integer",
+            "description": "Optional: 1 only favourites, 0 only non-favourites, -1 no filter (Garmin's default).",
+            "enum": [
+              -1,
+              0,
+              1
+            ]
+          },
+          "min_distance": {
+            "type": "integer",
+            "description": "Optional: minimum distance in metres."
+          },
+          "max_distance": {
+            "type": "integer",
+            "description": "Optional: maximum distance in metres."
+          },
+          "min_duration": {
+            "type": "integer",
+            "description": "Optional: minimum timer duration in seconds."
+          },
+          "max_duration": {
+            "type": "integer",
+            "description": "Optional: maximum timer duration in seconds."
+          },
+          "min_elevation": {
+            "type": "integer",
+            "description": "Optional: minimum total elevation gain in metres."
+          },
+          "max_elevation": {
+            "type": "integer",
+            "description": "Optional: maximum total elevation gain in metres."
+          },
+          "min_avg_power": {
+            "type": "integer",
+            "description": "Optional: minimum average power in watts."
+          },
+          "exclude_children": {
+            "type": "boolean",
+            "description": "True (Garmin's default) leaves out child activities such as the legs of a multisport activity."
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Optional: field to sort by, such as name, distance or duration. Default is the local start time."
+          },
+          "sort_order": {
+            "type": "string",
+            "description": "Sort direction, desc by default.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "description": "Zero-based offset of the first activity, for paging.",
+            "minimum": 0,
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Activities per call. 20 by default here (Garmin's own default is 99).",
+            "minimum": 1,
+            "default": 20
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/activitylist-service/activities/search/activities",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "activityType": "$activity_type",
+          "activitySubType": "$activity_sub_type",
+          "excludedActivitySubType": "$excluded_sub_types",
+          "eventType": "$event_type",
+          "search": "$search",
+          "favorite": "$favorite",
+          "minDistance": "$min_distance",
+          "maxDistance": "$max_distance",
+          "minDuration": "$min_duration",
+          "maxDuration": "$max_duration",
+          "minElevation": "$min_elevation",
+          "maxElevation": "$max_elevation",
+          "minAvgPower": "$min_avg_power",
+          "excludeChildren": "$exclude_children",
+          "sortBy": "$sort_by",
+          "sortOrder": "$sort_order",
+          "start": "$start",
+          "limit": "$limit"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "[*].ownerId",
+            "[*].ownerDisplayName",
+            "[*].ownerFullName",
+            "[*].ownerProfileImageUrlSmall",
+            "[*].ownerProfileImageUrlMedium",
+            "[*].ownerProfileImageUrlLarge",
+            "[*].activityLikeAuthors",
+            "[*].activityLikeDisplayNames",
+            "[*].activityLikeFullNames",
+            "[*].activityLikeProfileImageUrls",
+            "[*].requestorRelationship",
+            "[*].deviceDisplayUnitsDTO"
+          ]
+        }
+      }
+    },
+    {
+      "name": "garmin_get_activity",
+      "description": "Read one activity: activityName, activityTypeDTO, summaryDTO (distance in metres, duration in seconds, averageSpeed in metres per second, averageHR, elevationGain in metres, calories, training effect and more), metadataDTO and splitSummaries.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "activity_id": {
+            "type": "string",
+            "pattern": "^\\d+$",
+            "description": "Numeric activity id (activityId from garmin_search_activities)."
+          }
+        },
+        "required": [
+          "activity_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/activity-service/activity/{activity_id}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_activity_workouts",
+      "description": "Read the structured workouts performed during an activity: workoutName, sport and the steps with their targets. An empty list means the activity was not based on a workout.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "activity_id": {
+            "type": "string",
+            "pattern": "^\\d+$",
+            "description": "Numeric activity id (activityId from garmin_search_activities)."
+          }
+        },
+        "required": [
+          "activity_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/activity-service/activity/{activity_id}/workouts"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_download_activity_file",
+      "description": "Download the original recording of one activity as a ZIP archive (usually a FIT file with every record). Only use it when the user wants the file or second-by-second data; garmin_get_activity has the totals. Files over 10 MB are refused.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "activity_id": {
+            "type": "string",
+            "pattern": "^\\d+$",
+            "description": "Numeric activity id (activityId from garmin_search_activities)."
+          }
+        },
+        "required": [
+          "activity_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/download-service/files/activity/{activity_id}",
+        "headers": {
+          "Accept": "application/zip, application/x-zip-compressed, application/octet-stream"
+        },
+        "timeoutMs": 60000
+      },
+      "responseMapping": {
+        "binary": {
+          "maxBytes": 10485760
+        }
+      }
+    },
+    {
+      "name": "garmin_list_activity_types",
+      "description": "List every activity type Garmin Connect knows, as key and parent key (for example trail_running under running). Use the keys as activity_type and activity_sub_type in garmin_search_activities.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/activity-service/activity/activityTypes/simple"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_wellness_activities",
+      "description": "List wellness activities (health measurements recorded as a session, type HEALTH_MONITORING) for a date range: activityName, wellnessActivityType, start and end timestamps, summaryTypeDataList with the statistics per metric and timeInZoneList. These are not sport activities; use garmin_search_activities for those.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive)."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/wellnessactivity-service/activity/summary/range/{start_date}/{end_date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_list_weigh_ins",
+      "description": "List every weight entry of a range of up to 364 days: calendarDate, weight in kilograms, bmi, bodyFat, bodyWater, boneMass, muscleMass, visceralFat, metabolicAge and weightDelta. Body composition fields can be empty.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive). At most 364 days per call."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/weight-service/weight/all/{start_date}/{end_date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_weight_range",
+      "description": "Read weight per day for a range: dailyWeightSummaries with the latest weight of each day, totalAverage for the range, and the measurements just before and after it (previousDateWeight, nextDateWeight).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive)."
+          },
+          "include_all": {
+            "type": "boolean",
+            "description": "Optional: true also returns all entries of a day, not only the latest."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/weight-service/weight/range/{start_date}/{end_date}",
+        "queryParams": {
+          "includeAll": "$include_all"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_weight_goals",
+      "description": "Read the weight goals in effect during a date range: userGoals and userGoalRanges. Goal values are in grams, unlike the weight tools, which use kilograms.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD (inclusive)."
+          },
+          "end_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD (inclusive)."
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/goal-service/goal/user/effective/weightgoal/{start_date}/{end_date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_nutrition_log",
+      "description": "Read the food log of one day: nutrition goals, nutrients consumed and the logged foods, by meal. Empty when the person does not log food in Garmin Connect.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Day to read the food log for, YYYY-MM-DD."
+          },
+          "meal_id": {
+            "type": "integer",
+            "description": "Optional: only this meal (id of breakfast, lunch, dinner or snacks, as returned in the log)."
+          },
+          "include_goals": {
+            "type": "boolean",
+            "description": "Include nutrition goals (default true)."
+          },
+          "include_nutrition": {
+            "type": "boolean",
+            "description": "Include nutrient values (default true)."
+          },
+          "include_media": {
+            "type": "boolean",
+            "description": "Include food images. False by default here to keep the answer small.",
+            "default": false
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/nutrition-service/food/logs/{date}",
+        "queryParams": {
+          "mealId": "$meal_id",
+          "includeGoals": "$include_goals",
+          "includeNutrition": "$include_nutrition",
+          "includeMedia": "$include_media"
+        }
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_cycle_summary",
+      "description": "Read the menstrual cycle summary for a date: dayInCycle, currentPhase (an id), lengthOfCurrentPhase, daysUntilNextPhase, periodLength, fertile window, predictedOvulationDate and pregnancy fields when tracked. Very sensitive: only call it when the user asks about their cycle or pregnancy.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Day to read the cycle summary for, YYYY-MM-DD."
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/periodichealth-service/menstrualcycle/summary/{date}"
+      },
+      "responseMapping": {}
+    },
+    {
+      "name": "garmin_get_cycle_day",
+      "description": "Read the detailed cycle view of one day: dayLog (logged symptoms, flow, mood), daySummary and, during a tracked pregnancy, weekly weight goals. Very sensitive: only call it when the user asks about their cycle or pregnancy.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Day to read the cycle view for, YYYY-MM-DD."
+          },
+          "today_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Optional: today's date from the user's point of view, YYYY-MM-DD, used as the reference for predictions."
+          },
+          "include_analysis": {
+            "type": "boolean",
+            "description": "Optional: true adds the cycle analysis."
+          },
+          "reduced_response": {
+            "type": "boolean",
+            "description": "Optional: true returns a shorter answer."
+          }
+        },
+        "required": [
+          "date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/periodichealth-service/menstrualcycle/dayview/{date}",
+        "queryParams": {
+          "todayDate": "$today_date",
+          "includeAnalysis": "$include_analysis",
+          "reducedResponse": "$reduced_response"
+        }
+      },
+      "responseMapping": {}
+    }
+  ]
+}
