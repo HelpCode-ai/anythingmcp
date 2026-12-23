@@ -11,7 +11,11 @@
     "GMX",
     "web.de",
     "Strato Mail",
-    "T-Online Mail"
+    "T-Online Mail",
+    "iCloud Mail",
+    "Yahoo Mail",
+    "AOL Mail",
+    "Fastmail"
   ],
   "description": "Connect any mailbox over IMAP and SMTP: list folders, search and read mail with attachments, mark, flag, move and delete to Trash, save drafts and send or reply. Works with IONOS, Strato, GMX, web.de, T-Online, Gmail (app password), Fastmail, Hetzner, all-inkl, Aruba and self-hosted servers.",
   "region": "intl",

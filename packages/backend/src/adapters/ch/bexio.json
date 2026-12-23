@@ -1,15 +1,22 @@
 {
   "slug": "bexio",
   "name": "bexio",
-  "description": "bexio — the Swiss SMB business suite used by 100,000+ companies: contacts, invoices, quotes, orders, articles, projects and timesheets. REST API, bearer token, amounts in CHF.",
+  "description": "bexio, the Swiss business suite for small companies: contacts, articles, projects and timesheets, and the full sales chain of quotes, orders, delivery notes and invoices, with positions, conversions and PDFs. REST API with a personal access token.",
   "region": "ch",
   "category": "accounting",
   "icon": "bexio",
   "docsUrl": "https://docs.bexio.com/",
-  "instructions": "**Getting a token**\n1. Sign in at **https://developer.bexio.com/pat** with the bexio user the agent should act as, and create a **Personal Access Token (PAT)**. (bexio replaced the old in-app \"API tokens\" with PATs in October 2024.)\n2. Copy it into `BEXIO_API_TOKEN`.\n3. **A PAT expires 60 days after creation.** When calls start failing with 401, create a new PAT and paste it into the connector. Deleting a PAT on developer.bexio.com revokes it (bexio says this can take up to an hour).\n4. For a multi-tenant integration bexio also offers OAuth 2.0 with per-scope consent; this adapter uses the PAT, which is what a single company needs.\n\n**403 \"not allowed to access this resource\" means missing rights, not a wrong endpoint.** A PAT carries all default API scopes, but bexio also applies the rights of the user who created it, as set in bexio's user management. If, say, `bexio_list_invoices` answers 403 while contacts work, that user has no access to invoices (Verkauf → Rechnungen): grant the right in bexio, or create the PAT with a user who has it. With your own OAuth app instead of a PAT, the scope is missing (e.g. `kb_invoice_show` for invoices, `kb_offer_show` quotes, `kb_order_show` orders, `article_show` items, `project_show` projects, `monitoring_show` timesheets, `contact_show` contacts).\n\n**Mixed API versions.** bexio has migrated its resources one at a time, so the path segment differs per object: contacts and articles live under `/2.0/`, invoices under `/2.0/kb_invoice`, and newer resources under `/3.0/` or `/4.0/`. The tools below carry the correct version in each path — do not assume one prefix works for everything.\n\n**Searching**: bexio's list endpoints accept `order_by`, `limit` and `offset` (`order_by` takes only the fields each tool lists, with an optional `_asc`/`_desc` suffix), and each resource has a sibling `/search` endpoint that takes a POST body of `[{field, value, criteria}]`. This adapter exposes the list endpoints; for a precise field match use `bexio_search_contacts`.\n\n**Currency**: bexio is Swiss and most companies book in CHF. Amounts come back as decimal strings — parse, do not round in the prompt.\n\n**Writes**: `bexio_create_contact` writes to the live company. Invoices are not creatable here: bexio requires positions to be posted separately and a half-created invoice is worse than none.\n\n**Cloud reachability**: api.bexio.com is public with a valid certificate; AnythingMCP Cloud reaches it directly.",
+  "instructions": "**Getting a token**\n1. Sign in at **https://developer.bexio.com/pat** with the bexio user the agent should act as, and create a **Personal Access Token (PAT)**. (bexio replaced the old in-app \"API tokens\" with PATs in October 2024.)\n2. Copy it into `BEXIO_API_TOKEN`.\n3. **A PAT expires 60 days after creation.** When calls start failing with 401, create a new PAT and paste it into the connector. Deleting a PAT on developer.bexio.com revokes it (bexio says this can take up to an hour).\n4. For a multi-tenant integration bexio also offers OAuth 2.0 with per-scope consent; this adapter uses the PAT, which is what a single company needs.\n\n**403 \"not allowed to access this resource\" means missing rights, not a wrong endpoint.** A PAT carries all default API scopes, but bexio also applies the rights of the user who created it, as set in bexio's user management. If, say, `bexio_list_invoices` answers 403 while contacts work, that user has no access to invoices (Verkauf → Rechnungen): grant the right in bexio, or create the PAT with a user who has it. With your own OAuth app instead of a PAT, the scope is missing (e.g. `kb_invoice_show` for invoices, `kb_offer_show` quotes, `kb_order_show` orders, `kb_delivery_show` deliveries, `bank_account_show` bank accounts, `article_show` items, `project_show` projects, `monitoring_show` timesheets, `contact_show` contacts; to create or change documents `kb_offer_edit`, `kb_order_edit`, `kb_delivery_edit` and `kb_invoice_edit`, which include reading). A PAT needs no change for the document tools: it already has all default scopes.\n\n**Mixed API versions.** bexio has migrated its resources one at a time, so the path segment differs per object: contacts and articles live under `/2.0/`, invoices under `/2.0/kb_invoice`, and newer resources under `/3.0/` or `/4.0/`. The tools below carry the correct version in each path — do not assume one prefix works for everything.\n\n**Searching**: bexio's list endpoints accept `order_by`, `limit` and `offset` (`order_by` takes only the fields each tool lists, with an optional `_asc`/`_desc` suffix), and each resource has a sibling `/search` endpoint that takes a POST body of `[{field, value, criteria}]`. Use `bexio_search_contacts`, `bexio_search_quotes`, `bexio_search_orders`, `bexio_search_invoices`, `bexio_search_articles` and `bexio_search_accounts` for a precise match; deliveries can only be listed.\n\n**Currency**: bexio is Swiss and most companies book in CHF. Amounts come back as decimal strings — parse, do not round in the prompt.\n\n**Sales documents: quote, order, delivery, invoice**\n\nCollect the ids first (they rarely change, so read them once):\n1. Customer: `bexio_search_contacts` gives `contact_id`; `bexio_create_contact` only if there is no match.\n2. `bexio_get_current_user` gives `user_id` (`bexio_list_users` for a colleague).\n3. `bexio_list_document_settings` shows the company defaults (language, currency, bank account, payment type, VAT mode) and whether numbers are assigned automatically. If they are, never send `document_nr`. The lists behind the ids are `bexio_list_languages`, `bexio_list_currencies`, `bexio_list_bank_accounts`, `bexio_list_payment_types` and `bexio_list_projects`.\n4. For each position: `bexio_search_articles` (or `bexio_list_articles`) gives `article_id`, with price, unit, tax and account; for a free position take `unit_id` from `bexio_list_units`, `tax_id` from `bexio_list_tax_rates` and `account_id` from `bexio_search_accounts`.\n\nThen follow the chain. Each step returns the new document; its `id` goes into the next step:\n1. `bexio_create_quote_draft` with `contact_id`, `user_id` and `positions` returns the quote (`quote_id`), status draft.\n2. `bexio_issue_quote`, then `bexio_send_quote` or `bexio_mark_quote_sent`, then `bexio_accept_quote` or `bexio_reject_quote` (switched off at install, can also be done in bexio).\n3. `bexio_convert_quote_to_order` with `quote_id` returns the order (`order_id`). Or skip the order: `bexio_convert_quote_to_invoice`.\n4. `bexio_convert_order_to_delivery` with `order_id` returns the delivery (`delivery_id`), status draft; `bexio_issue_delivery_note` completes it (switched off).\n5. `bexio_convert_order_to_invoice` with the same `order_id` (not the delivery id) returns the invoice (`invoice_id`).\n6. `bexio_issue_invoice_draft`, then `bexio_send_invoice` or `bexio_mark_invoice_sent` (switched off).\n\nWithout a quote, start at `bexio_create_sales_order` or `bexio_create_invoice_draft`. For a partial delivery or invoice pass `positions` with the position ids of the source document (from `bexio_get_quote` or `bexio_get_order`) and the amounts. Do not repeat a conversion that already answered: it would create a second document. If bexio refuses a step with 422, read its message: usually an id is wrong, a required field is missing or the document has the wrong status.\n\n**Changing documents**: `bexio_update_quote`, `bexio_update_order` and `bexio_update_invoice` change the header data. Positions have their own tools: `bexio_add_item_position`, `bexio_add_custom_position`, `bexio_add_text_position`, `bexio_add_discount_position`, `bexio_update_item_position`, `bexio_update_custom_position` and `bexio_update_text_position`, with `document_type` `kb_offer`, `kb_order` or `kb_invoice`. Change documents while they are drafts. Quantities and prices are sent as text with at most 6 decimals.\n\n**Reading documents**: `bexio_get_quote`, `bexio_get_order`, `bexio_get_delivery_note` and `bexio_get_invoice` include the positions; `bexio_list_quotes`, `bexio_list_orders`, `bexio_list_delivery_notes`, `bexio_list_invoices` and the searches do not. PDFs come from `bexio_get_quote_pdf`, `bexio_get_order_pdf` and `bexio_get_invoice_pdf` as base64 text; bexio documents no PDF for deliveries. `bexio_list_invoice_payments` and `bexio_list_invoice_reminders` show what happened after an invoice was issued.\n\n**Status ids (`kb_item_status_id`)**: quotes 1 draft, 2 pending, 3 confirmed, 4 declined; orders 5 pending, 6 done, 15 partial, 21 canceled; deliveries 10 draft, 18 done, 20 canceled; invoices 7 draft, 8 pending, 9 paid, 16 partial, 19 canceled, 31 unpaid.\n\n**Writes**: everything acts on the live company. Contacts, drafts, orders, conversions and edits are enabled. Installed switched off, because they commit the company, reach the customer or cannot be undone: `bexio_issue_quote`, `bexio_accept_quote`, `bexio_reject_quote`, `bexio_mark_quote_sent`, `bexio_send_quote`, `bexio_issue_delivery_note`, `bexio_issue_invoice_draft`, `bexio_send_invoice`, `bexio_mark_invoice_sent`, `bexio_cancel_invoice`, `bexio_record_invoice_payment`, `bexio_create_invoice_reminder`, `bexio_send_invoice_reminder`, `bexio_delete_quote`, `bexio_delete_order`, `bexio_delete_invoice` and `bexio_delete_position`. Switch on only what you need. Show the user the customer, positions and total before creating a document.\n\n**Rate limit**: bexio limits the requests of a company per minute (headers `RateLimit-Remaining` and `RateLimit-Reset`, in seconds). After a 429 wait for the reset: bexio blocks clients temporarily if they keep calling.\n\n**Cloud reachability**: api.bexio.com is public with a valid certificate; AnythingMCP Cloud reaches it directly.",
   "requiredEnvVars": [
     "BEXIO_API_TOKEN"
   ],
+  "verifyHints": {
+    "401": "bexio refused the token. Personal Access Tokens expire 60 days after creation: create a new one at developer.bexio.com/pat and paste it here.",
+    "403": "The token works, but the bexio user who created it has no right to this area. Grant the right in the bexio user management, or create the token with a user who has it.",
+    "404": "bexio found no record with that id. Use the id field of the record, not its document number.",
+    "422": "bexio could not save the record. Check the required fields, the ids and the status of the document.",
+    "rate_limited": "bexio limits requests per company and minute. Wait for the seconds in RateLimit-Reset before trying again: repeated calls after a 429 lead to a temporary block."
+  },
   "connector": {
     "name": "bexio API",
     "type": "REST",
@@ -399,6 +406,3217 @@
           "user_id": "$user_id",
           "owner_id": "$user_id"
         }
+      }
+    },
+    {
+      "name": "bexio_get_quote",
+      "description": "Read one quote (Offerte) with all positions, totals, taxes, validity dates and status (1 draft, 2 pending, 3 confirmed, 4 declined). `network_link` is the online link for the customer when there is one.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_offer/{quote_id}"
+      }
+    },
+    {
+      "name": "bexio_search_quotes",
+      "description": "Find quotes by number, customer, status, total or date. Status ids: 1 draft, 2 pending, 3 confirmed, 4 declined. Returns quotes without their positions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "array",
+            "description": "Conditions that must all match, for example [{\"field\": \"contact_id\", \"value\": \"14\", \"criteria\": \"=\"}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "Field to search.",
+                  "enum": [
+                    "id",
+                    "kb_item_status_id",
+                    "document_nr",
+                    "title",
+                    "contact_id",
+                    "contact_sub_id",
+                    "user_id",
+                    "currency_id",
+                    "total_gross",
+                    "total_net",
+                    "total",
+                    "is_valid_from",
+                    "is_valid_to",
+                    "is_valid_until",
+                    "updated_at"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Value to compare with, as text. Dates as YYYY-MM-DD."
+                },
+                "criteria": {
+                  "type": "string",
+                  "description": "How to compare. bexio uses `like` (partial match) when left out.",
+                  "enum": [
+                    "=",
+                    "!=",
+                    ">",
+                    ">=",
+                    "<",
+                    "<=",
+                    "like",
+                    "not_like",
+                    "is_null",
+                    "not_null"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "value"
+              ]
+            },
+            "minItems": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Field to sort by: `id`, `total`, `total_net`, `total_gross` or `updated_at`; append `_desc` for descending, e.g. `id_desc`."
+          }
+        },
+        "required": [
+          "filters"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer/search",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset",
+          "order_by": "$order_by"
+        },
+        "bodyMapping": {
+          "__raw": "$filters"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bexio_create_quote_draft",
+      "description": "Create a quote (Offerte) as a draft, with its positions. Nothing is sent to the customer. Returns the quote with its `id`, number and calculated totals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Customer: contact id from bexio_search_contacts."
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "Responsible bexio user, from bexio_get_current_user or bexio_list_users."
+          },
+          "contact_sub_id": {
+            "type": "integer",
+            "description": "Contact person: contact id of the person at the customer."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the document."
+          },
+          "document_nr": {
+            "type": "string",
+            "description": "Document number. Only when automatic numbering is off (use_automatic_enumeration in bexio_list_document_settings); otherwise leave it out."
+          },
+          "pr_project_id": {
+            "type": "integer",
+            "description": "Project id from bexio_list_projects."
+          },
+          "language_id": {
+            "type": "integer",
+            "description": "Language id from bexio_list_languages."
+          },
+          "bank_account_id": {
+            "type": "integer",
+            "description": "Bank account id from bexio_list_bank_accounts."
+          },
+          "currency_id": {
+            "type": "integer",
+            "description": "Currency id from bexio_list_currencies."
+          },
+          "payment_type_id": {
+            "type": "integer",
+            "description": "Payment type id from bexio_list_payment_types."
+          },
+          "header": {
+            "type": "string",
+            "description": "Text above the positions."
+          },
+          "footer": {
+            "type": "string",
+            "description": "Text below the positions."
+          },
+          "mwst_type": {
+            "type": "integer",
+            "description": "VAT: 0 including taxes, 1 excluding taxes, 2 exempt from taxes.",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "mwst_is_net": {
+            "type": "boolean",
+            "description": "Only with mwst_type 0: true adds the tax to the total, false means prices already include it."
+          },
+          "show_position_taxes": {
+            "type": "boolean",
+            "description": "Show the tax on each position."
+          },
+          "is_valid_from": {
+            "type": "string",
+            "description": "Document date, YYYY-MM-DD."
+          },
+          "is_valid_until": {
+            "type": "string",
+            "description": "Quote valid until, YYYY-MM-DD."
+          },
+          "contact_address_manual": {
+            "type": "string",
+            "description": "Address block to print instead of the address of the contact, lines separated by line breaks."
+          },
+          "delivery_address_type": {
+            "type": "integer",
+            "description": "0 uses the invoice address, 1 the text in delivery_address_manual.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "delivery_address_manual": {
+            "type": "string",
+            "description": "Delivery address block, with delivery_address_type 1."
+          },
+          "api_reference": {
+            "type": "string",
+            "description": "Own reference to another system, at most 80 characters. Only visible through the API.",
+            "maxLength": 80
+          },
+          "positions": {
+            "type": "array",
+            "description": "Lines of the document in order, at most 150 per call; add more with the position tools. Example: [{\"type\": \"KbPositionCustom\", \"text\": \"Consulting\", \"amount\": \"5\", \"unit_id\": 2, \"unit_price\": \"120.00\", \"tax_id\": 4, \"account_id\": 101}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Kind of position.",
+                  "enum": [
+                    "KbPositionArticle",
+                    "KbPositionCustom",
+                    "KbPositionText",
+                    "KbPositionDiscount",
+                    "KbPositionSubtotal",
+                    "KbPositionPagebreak"
+                  ]
+                },
+                "article_id": {
+                  "type": "integer",
+                  "description": "KbPositionArticle: article id from bexio_search_articles or bexio_list_articles."
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Article and custom: quantity as text, up to 6 decimals, e.g. \"5\"."
+                },
+                "unit_id": {
+                  "type": "integer",
+                  "description": "Article and custom: unit id from bexio_list_units."
+                },
+                "account_id": {
+                  "type": "integer",
+                  "description": "Article and custom: revenue account id from bexio_search_accounts."
+                },
+                "tax_id": {
+                  "type": "integer",
+                  "description": "Article and custom: Tax id from bexio_list_tax_rates (active sales taxes only)."
+                },
+                "unit_price": {
+                  "type": "string",
+                  "description": "Article and custom: price of one unit as text, up to 6 decimals, e.g. \"120.00\"."
+                },
+                "discount_in_percent": {
+                  "type": "string",
+                  "description": "Article and custom: discount in percent as text, e.g. \"10\"."
+                },
+                "is_optional": {
+                  "type": "boolean",
+                  "description": "Article and custom, quotes and orders only: true marks an optional position."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Text of the position; for subtotal and discount its label."
+                },
+                "show_pos_nr": {
+                  "type": "boolean",
+                  "description": "KbPositionText: show a position number."
+                },
+                "is_percentual": {
+                  "type": "boolean",
+                  "description": "KbPositionDiscount: true when value is a percentage, false for an amount."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "KbPositionDiscount: percentage or amount as text, e.g. \"10\"."
+                },
+                "pagebreak": {
+                  "type": "boolean",
+                  "description": "KbPositionPagebreak: true."
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "maxItems": 150
+          }
+        },
+        "required": [
+          "contact_id",
+          "user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer",
+        "bodyMapping": {
+          "contact_id": "$contact_id",
+          "user_id": "$user_id",
+          "contact_sub_id": "$contact_sub_id",
+          "title": "$title",
+          "document_nr": "$document_nr",
+          "pr_project_id": "$pr_project_id",
+          "language_id": "$language_id",
+          "bank_account_id": "$bank_account_id",
+          "currency_id": "$currency_id",
+          "payment_type_id": "$payment_type_id",
+          "header": "$header",
+          "footer": "$footer",
+          "mwst_type": "$mwst_type",
+          "mwst_is_net": "$mwst_is_net",
+          "show_position_taxes": "$show_position_taxes",
+          "is_valid_from": "$is_valid_from",
+          "is_valid_until": "$is_valid_until",
+          "contact_address_manual": "$contact_address_manual",
+          "delivery_address_type": "$delivery_address_type",
+          "delivery_address_manual": "$delivery_address_manual",
+          "api_reference": "$api_reference",
+          "positions": "$positions"
+        }
+      }
+    },
+    {
+      "name": "bexio_update_quote",
+      "description": "Change the header data of one quote: contact, title, dates, texts, currency, VAT mode. Positions are not part of this call; use the position tools. Pass only what should change and read the quote back afterwards to check the result.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          },
+          "contact_id": {
+            "type": "integer",
+            "description": "Customer: contact id from bexio_search_contacts."
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "Responsible bexio user, from bexio_get_current_user or bexio_list_users."
+          },
+          "contact_sub_id": {
+            "type": "integer",
+            "description": "Contact person: contact id of the person at the customer."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the document."
+          },
+          "document_nr": {
+            "type": "string",
+            "description": "Document number. Only when automatic numbering is off (use_automatic_enumeration in bexio_list_document_settings); otherwise leave it out."
+          },
+          "pr_project_id": {
+            "type": "integer",
+            "description": "Project id from bexio_list_projects."
+          },
+          "language_id": {
+            "type": "integer",
+            "description": "Language id from bexio_list_languages."
+          },
+          "bank_account_id": {
+            "type": "integer",
+            "description": "Bank account id from bexio_list_bank_accounts."
+          },
+          "currency_id": {
+            "type": "integer",
+            "description": "Currency id from bexio_list_currencies."
+          },
+          "payment_type_id": {
+            "type": "integer",
+            "description": "Payment type id from bexio_list_payment_types."
+          },
+          "header": {
+            "type": "string",
+            "description": "Text above the positions."
+          },
+          "footer": {
+            "type": "string",
+            "description": "Text below the positions."
+          },
+          "mwst_type": {
+            "type": "integer",
+            "description": "VAT: 0 including taxes, 1 excluding taxes, 2 exempt from taxes.",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "mwst_is_net": {
+            "type": "boolean",
+            "description": "Only with mwst_type 0: true adds the tax to the total, false means prices already include it."
+          },
+          "show_position_taxes": {
+            "type": "boolean",
+            "description": "Show the tax on each position."
+          },
+          "is_valid_from": {
+            "type": "string",
+            "description": "Document date, YYYY-MM-DD."
+          },
+          "is_valid_until": {
+            "type": "string",
+            "description": "Quote valid until, YYYY-MM-DD."
+          },
+          "contact_address_manual": {
+            "type": "string",
+            "description": "Address block to print instead of the address of the contact, lines separated by line breaks."
+          },
+          "delivery_address_type": {
+            "type": "integer",
+            "description": "0 uses the invoice address, 1 the text in delivery_address_manual.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "delivery_address_manual": {
+            "type": "string",
+            "description": "Delivery address block, with delivery_address_type 1."
+          },
+          "api_reference": {
+            "type": "string",
+            "description": "Own reference to another system, at most 80 characters. Only visible through the API.",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer/{quote_id}",
+        "bodyMapping": {
+          "contact_id": "$contact_id",
+          "user_id": "$user_id",
+          "contact_sub_id": "$contact_sub_id",
+          "title": "$title",
+          "document_nr": "$document_nr",
+          "pr_project_id": "$pr_project_id",
+          "language_id": "$language_id",
+          "bank_account_id": "$bank_account_id",
+          "currency_id": "$currency_id",
+          "payment_type_id": "$payment_type_id",
+          "header": "$header",
+          "footer": "$footer",
+          "mwst_type": "$mwst_type",
+          "mwst_is_net": "$mwst_is_net",
+          "show_position_taxes": "$show_position_taxes",
+          "is_valid_from": "$is_valid_from",
+          "is_valid_until": "$is_valid_until",
+          "contact_address_manual": "$contact_address_manual",
+          "delivery_address_type": "$delivery_address_type",
+          "delivery_address_manual": "$delivery_address_manual",
+          "api_reference": "$api_reference"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bexio_get_quote_pdf",
+      "description": "PDF of one quote: `name`, `size`, `mime` and `content`, the file as base64 text. The base64 is long, so call this only when the user wants the file itself; for the figures read the quote instead.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          },
+          "logopaper": {
+            "type": "integer",
+            "description": "1 with letterhead, 0 without.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_offer/{quote_id}/pdf",
+        "queryParams": {
+          "logopaper": "$logopaper"
+        }
+      }
+    },
+    {
+      "name": "bexio_convert_quote_to_order",
+      "description": "Create an order (Auftrag) from a quote and return the new order with its id. Without `positions` every position is copied; with it only the listed ones, for partial documents. Not idempotent: calling twice creates two documents.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          },
+          "positions": {
+            "type": "array",
+            "description": "Leave out to take over all positions. For a partial document pass the positions to take over with their id and type from the source document, and the amount.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "description": "Position id in the source document."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Position type in the source document.",
+                  "enum": [
+                    "KbPositionArticle",
+                    "KbPositionCustom",
+                    "KbPositionText",
+                    "KbPositionSubposition",
+                    "KbPositionSubtotal",
+                    "KbPositionPagebreak",
+                    "KbPositionDiscount"
+                  ]
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Quantity to take over as text, e.g. \"2.5\"."
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer/{quote_id}/order",
+        "bodyMapping": {
+          "positions": "$positions"
+        }
+      }
+    },
+    {
+      "name": "bexio_convert_quote_to_invoice",
+      "description": "Create an invoice (Rechnung) directly from a quote, without an order, and return the new invoice with its id. Without `positions` every position is copied; with it only the listed ones, for partial documents. Not idempotent: calling twice creates two documents.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          },
+          "positions": {
+            "type": "array",
+            "description": "Leave out to take over all positions. For a partial document pass the positions to take over with their id and type from the source document, and the amount.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "description": "Position id in the source document."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Position type in the source document.",
+                  "enum": [
+                    "KbPositionArticle",
+                    "KbPositionCustom",
+                    "KbPositionText",
+                    "KbPositionSubposition",
+                    "KbPositionSubtotal",
+                    "KbPositionPagebreak",
+                    "KbPositionDiscount"
+                  ]
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Quantity to take over as text, e.g. \"2.5\"."
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer/{quote_id}/invoice",
+        "bodyMapping": {
+          "positions": "$positions"
+        }
+      }
+    },
+    {
+      "name": "bexio_issue_quote",
+      "description": "Issue a draft quote: its status goes from 1 (draft) to 2 (pending). It does not send an e-mail. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer/{quote_id}/issue"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_accept_quote",
+      "description": "Mark a pending quote (status 2) as accepted by the customer. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer/{quote_id}/accept"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_reject_quote",
+      "description": "Mark a pending quote (status 2) as declined by the customer. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer/{quote_id}/reject"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_mark_quote_sent",
+      "description": "Mark a quote as sent, for example after sending it by post. No e-mail goes out. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer/{quote_id}/mark_as_sent"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_send_quote",
+      "description": "Send a quote to the customer by e-mail through bexio, with a link to the document and optionally the PDF. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          },
+          "recipient_email": {
+            "type": "string",
+            "description": "E-mail address of the recipient. During a bexio trial only the address of the token owner is allowed."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Subject of the e-mail."
+          },
+          "message": {
+            "type": "string",
+            "description": "Text of the e-mail. It must contain the placeholder [Network Link], which bexio replaces with the link to the document."
+          },
+          "mark_as_open": {
+            "type": "boolean",
+            "description": "true also marks the document as open."
+          },
+          "attach_pdf": {
+            "type": "boolean",
+            "description": "true attaches the PDF."
+          }
+        },
+        "required": [
+          "quote_id",
+          "recipient_email",
+          "subject",
+          "message"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_offer/{quote_id}/send",
+        "bodyMapping": {
+          "recipient_email": "$recipient_email",
+          "subject": "$subject",
+          "message": "$message",
+          "mark_as_open": "$mark_as_open",
+          "attach_pdf": "$attach_pdf"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_delete_quote",
+      "description": "Delete one quote for good. This cannot be undone. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "quote_id": {
+            "type": "integer",
+            "description": "Quote id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "quote_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/2.0/kb_offer/{quote_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_get_order",
+      "description": "Read one order (Auftrag) with all positions, totals, taxes and status (5 pending, 6 done, 15 partial, 21 canceled).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Order id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_order/{order_id}"
+      }
+    },
+    {
+      "name": "bexio_search_orders",
+      "description": "Find orders by number, customer, status, total or date. Status ids: 5 pending, 6 done, 15 partial, 21 canceled. Returns orders without their positions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "array",
+            "description": "Conditions that must all match, for example [{\"field\": \"kb_item_status_id\", \"value\": \"5\", \"criteria\": \"=\"}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "Field to search.",
+                  "enum": [
+                    "id",
+                    "kb_item_status_id",
+                    "document_nr",
+                    "title",
+                    "contact_id",
+                    "contact_sub_id",
+                    "user_id",
+                    "currency_id",
+                    "total_gross",
+                    "total_net",
+                    "total",
+                    "is_valid_from",
+                    "is_valid_to",
+                    "updated_at"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Value to compare with, as text. Dates as YYYY-MM-DD."
+                },
+                "criteria": {
+                  "type": "string",
+                  "description": "How to compare. bexio uses `like` (partial match) when left out.",
+                  "enum": [
+                    "=",
+                    "!=",
+                    ">",
+                    ">=",
+                    "<",
+                    "<=",
+                    "like",
+                    "not_like",
+                    "is_null",
+                    "not_null"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "value"
+              ]
+            },
+            "minItems": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Field to sort by: `id`, `total`, `total_net`, `total_gross` or `updated_at`; append `_desc` for descending, e.g. `id_desc`."
+          }
+        },
+        "required": [
+          "filters"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_order/search",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset",
+          "order_by": "$order_by"
+        },
+        "bodyMapping": {
+          "__raw": "$filters"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bexio_create_sales_order",
+      "description": "Create an order (Auftrag) with its positions, when there is no quote to convert. Orders have no draft status in bexio: a new one is pending (5). Returns the order with its `id`, number and totals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Customer: contact id from bexio_search_contacts."
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "Responsible bexio user, from bexio_get_current_user or bexio_list_users."
+          },
+          "contact_sub_id": {
+            "type": "integer",
+            "description": "Contact person: contact id of the person at the customer."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the document."
+          },
+          "document_nr": {
+            "type": "string",
+            "description": "Document number. Only when automatic numbering is off (use_automatic_enumeration in bexio_list_document_settings); otherwise leave it out."
+          },
+          "pr_project_id": {
+            "type": "integer",
+            "description": "Project id from bexio_list_projects."
+          },
+          "language_id": {
+            "type": "integer",
+            "description": "Language id from bexio_list_languages."
+          },
+          "bank_account_id": {
+            "type": "integer",
+            "description": "Bank account id from bexio_list_bank_accounts."
+          },
+          "currency_id": {
+            "type": "integer",
+            "description": "Currency id from bexio_list_currencies."
+          },
+          "payment_type_id": {
+            "type": "integer",
+            "description": "Payment type id from bexio_list_payment_types."
+          },
+          "header": {
+            "type": "string",
+            "description": "Text above the positions."
+          },
+          "footer": {
+            "type": "string",
+            "description": "Text below the positions."
+          },
+          "mwst_type": {
+            "type": "integer",
+            "description": "VAT: 0 including taxes, 1 excluding taxes, 2 exempt from taxes.",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "mwst_is_net": {
+            "type": "boolean",
+            "description": "Only with mwst_type 0: true adds the tax to the total, false means prices already include it."
+          },
+          "show_position_taxes": {
+            "type": "boolean",
+            "description": "Show the tax on each position."
+          },
+          "is_valid_from": {
+            "type": "string",
+            "description": "Document date, YYYY-MM-DD."
+          },
+          "contact_address_manual": {
+            "type": "string",
+            "description": "Address block to print instead of the address of the contact, lines separated by line breaks."
+          },
+          "delivery_address_type": {
+            "type": "integer",
+            "description": "0 uses the invoice address, 1 the text in delivery_address_manual.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "delivery_address_manual": {
+            "type": "string",
+            "description": "Delivery address block, with delivery_address_type 1."
+          },
+          "api_reference": {
+            "type": "string",
+            "description": "Own reference to another system, at most 80 characters. Only visible through the API.",
+            "maxLength": 80
+          },
+          "positions": {
+            "type": "array",
+            "description": "Lines of the document in order, at most 150 per call; add more with the position tools. Example: [{\"type\": \"KbPositionCustom\", \"text\": \"Consulting\", \"amount\": \"5\", \"unit_id\": 2, \"unit_price\": \"120.00\", \"tax_id\": 4, \"account_id\": 101}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Kind of position.",
+                  "enum": [
+                    "KbPositionArticle",
+                    "KbPositionCustom",
+                    "KbPositionText",
+                    "KbPositionDiscount",
+                    "KbPositionSubtotal",
+                    "KbPositionPagebreak"
+                  ]
+                },
+                "article_id": {
+                  "type": "integer",
+                  "description": "KbPositionArticle: article id from bexio_search_articles or bexio_list_articles."
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Article and custom: quantity as text, up to 6 decimals, e.g. \"5\"."
+                },
+                "unit_id": {
+                  "type": "integer",
+                  "description": "Article and custom: unit id from bexio_list_units."
+                },
+                "account_id": {
+                  "type": "integer",
+                  "description": "Article and custom: revenue account id from bexio_search_accounts."
+                },
+                "tax_id": {
+                  "type": "integer",
+                  "description": "Article and custom: Tax id from bexio_list_tax_rates (active sales taxes only)."
+                },
+                "unit_price": {
+                  "type": "string",
+                  "description": "Article and custom: price of one unit as text, up to 6 decimals, e.g. \"120.00\"."
+                },
+                "discount_in_percent": {
+                  "type": "string",
+                  "description": "Article and custom: discount in percent as text, e.g. \"10\"."
+                },
+                "is_optional": {
+                  "type": "boolean",
+                  "description": "Article and custom, quotes and orders only: true marks an optional position."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Text of the position; for subtotal and discount its label."
+                },
+                "show_pos_nr": {
+                  "type": "boolean",
+                  "description": "KbPositionText: show a position number."
+                },
+                "is_percentual": {
+                  "type": "boolean",
+                  "description": "KbPositionDiscount: true when value is a percentage, false for an amount."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "KbPositionDiscount: percentage or amount as text, e.g. \"10\"."
+                },
+                "pagebreak": {
+                  "type": "boolean",
+                  "description": "KbPositionPagebreak: true."
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "maxItems": 150
+          }
+        },
+        "required": [
+          "contact_id",
+          "user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_order",
+        "bodyMapping": {
+          "contact_id": "$contact_id",
+          "user_id": "$user_id",
+          "contact_sub_id": "$contact_sub_id",
+          "title": "$title",
+          "document_nr": "$document_nr",
+          "pr_project_id": "$pr_project_id",
+          "language_id": "$language_id",
+          "bank_account_id": "$bank_account_id",
+          "currency_id": "$currency_id",
+          "payment_type_id": "$payment_type_id",
+          "header": "$header",
+          "footer": "$footer",
+          "mwst_type": "$mwst_type",
+          "mwst_is_net": "$mwst_is_net",
+          "show_position_taxes": "$show_position_taxes",
+          "is_valid_from": "$is_valid_from",
+          "contact_address_manual": "$contact_address_manual",
+          "delivery_address_type": "$delivery_address_type",
+          "delivery_address_manual": "$delivery_address_manual",
+          "api_reference": "$api_reference",
+          "positions": "$positions"
+        }
+      }
+    },
+    {
+      "name": "bexio_update_order",
+      "description": "Change the header data of one order: contact, title, dates, texts, currency, VAT mode. Positions are not part of this call; use the position tools. Pass only what should change and read the order back afterwards to check the result.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Order id (the `id` field, not the document number)."
+          },
+          "contact_id": {
+            "type": "integer",
+            "description": "Customer: contact id from bexio_search_contacts."
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "Responsible bexio user, from bexio_get_current_user or bexio_list_users."
+          },
+          "contact_sub_id": {
+            "type": "integer",
+            "description": "Contact person: contact id of the person at the customer."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the document."
+          },
+          "document_nr": {
+            "type": "string",
+            "description": "Document number. Only when automatic numbering is off (use_automatic_enumeration in bexio_list_document_settings); otherwise leave it out."
+          },
+          "pr_project_id": {
+            "type": "integer",
+            "description": "Project id from bexio_list_projects."
+          },
+          "language_id": {
+            "type": "integer",
+            "description": "Language id from bexio_list_languages."
+          },
+          "bank_account_id": {
+            "type": "integer",
+            "description": "Bank account id from bexio_list_bank_accounts."
+          },
+          "currency_id": {
+            "type": "integer",
+            "description": "Currency id from bexio_list_currencies."
+          },
+          "payment_type_id": {
+            "type": "integer",
+            "description": "Payment type id from bexio_list_payment_types."
+          },
+          "header": {
+            "type": "string",
+            "description": "Text above the positions."
+          },
+          "footer": {
+            "type": "string",
+            "description": "Text below the positions."
+          },
+          "mwst_type": {
+            "type": "integer",
+            "description": "VAT: 0 including taxes, 1 excluding taxes, 2 exempt from taxes.",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "mwst_is_net": {
+            "type": "boolean",
+            "description": "Only with mwst_type 0: true adds the tax to the total, false means prices already include it."
+          },
+          "show_position_taxes": {
+            "type": "boolean",
+            "description": "Show the tax on each position."
+          },
+          "is_valid_from": {
+            "type": "string",
+            "description": "Document date, YYYY-MM-DD."
+          },
+          "contact_address_manual": {
+            "type": "string",
+            "description": "Address block to print instead of the address of the contact, lines separated by line breaks."
+          },
+          "delivery_address_type": {
+            "type": "integer",
+            "description": "0 uses the invoice address, 1 the text in delivery_address_manual.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "delivery_address_manual": {
+            "type": "string",
+            "description": "Delivery address block, with delivery_address_type 1."
+          },
+          "api_reference": {
+            "type": "string",
+            "description": "Own reference to another system, at most 80 characters. Only visible through the API.",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_order/{order_id}",
+        "bodyMapping": {
+          "contact_id": "$contact_id",
+          "user_id": "$user_id",
+          "contact_sub_id": "$contact_sub_id",
+          "title": "$title",
+          "document_nr": "$document_nr",
+          "pr_project_id": "$pr_project_id",
+          "language_id": "$language_id",
+          "bank_account_id": "$bank_account_id",
+          "currency_id": "$currency_id",
+          "payment_type_id": "$payment_type_id",
+          "header": "$header",
+          "footer": "$footer",
+          "mwst_type": "$mwst_type",
+          "mwst_is_net": "$mwst_is_net",
+          "show_position_taxes": "$show_position_taxes",
+          "is_valid_from": "$is_valid_from",
+          "contact_address_manual": "$contact_address_manual",
+          "delivery_address_type": "$delivery_address_type",
+          "delivery_address_manual": "$delivery_address_manual",
+          "api_reference": "$api_reference"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bexio_get_order_pdf",
+      "description": "PDF of one order: `name`, `size`, `mime` and `content`, the file as base64 text. The base64 is long, so call this only when the user wants the file itself; for the figures read the order instead.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Order id (the `id` field, not the document number)."
+          },
+          "logopaper": {
+            "type": "integer",
+            "description": "1 with letterhead, 0 without.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_order/{order_id}/pdf",
+        "queryParams": {
+          "logopaper": "$logopaper"
+        }
+      }
+    },
+    {
+      "name": "bexio_convert_order_to_delivery",
+      "description": "Create a delivery note (Lieferschein) as a draft from an order and return it with its id. This is the only way to create a delivery through the API. Without `positions` every position is copied; with it only the listed ones, for partial documents. Not idempotent: calling twice creates two documents.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Order id (the `id` field, not the document number)."
+          },
+          "positions": {
+            "type": "array",
+            "description": "Leave out to take over all positions. For a partial document pass the positions to take over with their id and type from the source document, and the amount.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "description": "Position id in the source document."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Position type in the source document.",
+                  "enum": [
+                    "KbPositionArticle",
+                    "KbPositionCustom",
+                    "KbPositionText",
+                    "KbPositionSubposition",
+                    "KbPositionSubtotal",
+                    "KbPositionPagebreak",
+                    "KbPositionDiscount"
+                  ]
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Quantity to take over as text, e.g. \"2.5\"."
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_order/{order_id}/delivery",
+        "bodyMapping": {
+          "positions": "$positions"
+        }
+      }
+    },
+    {
+      "name": "bexio_convert_order_to_invoice",
+      "description": "Create an invoice (Rechnung) from an order and return it with its id. Without `positions` every position is copied; with it only the listed ones, for partial documents. Not idempotent: calling twice creates two documents.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Order id (the `id` field, not the document number)."
+          },
+          "positions": {
+            "type": "array",
+            "description": "Leave out to take over all positions. For a partial document pass the positions to take over with their id and type from the source document, and the amount.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "description": "Position id in the source document."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Position type in the source document.",
+                  "enum": [
+                    "KbPositionArticle",
+                    "KbPositionCustom",
+                    "KbPositionText",
+                    "KbPositionSubposition",
+                    "KbPositionSubtotal",
+                    "KbPositionPagebreak",
+                    "KbPositionDiscount"
+                  ]
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Quantity to take over as text, e.g. \"2.5\"."
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_order/{order_id}/invoice",
+        "bodyMapping": {
+          "positions": "$positions"
+        }
+      }
+    },
+    {
+      "name": "bexio_delete_order",
+      "description": "Delete one order for good. This cannot be undone. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "description": "Order id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/2.0/kb_order/{order_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_list_delivery_notes",
+      "description": "List delivery notes (Lieferscheine) with number, customer, date, totals and status (10 draft, 18 done, 20 canceled). bexio has no search for deliveries, so sort by `id_desc` and page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Field to sort by: `id`, `total`, `total_net`, `total_gross` or `updated_at`; append `_desc` for descending, e.g. `id_desc`."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_delivery",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset",
+          "order_by": "$order_by"
+        }
+      }
+    },
+    {
+      "name": "bexio_get_delivery_note",
+      "description": "Read one delivery note with its positions, delivery address and status (10 draft, 18 done, 20 canceled).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "delivery_id": {
+            "type": "integer",
+            "description": "Delivery id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "delivery_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_delivery/{delivery_id}"
+      }
+    },
+    {
+      "name": "bexio_issue_delivery_note",
+      "description": "Issue a delivery note that is still a draft (status 10). Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "delivery_id": {
+            "type": "integer",
+            "description": "Delivery id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "delivery_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_delivery/{delivery_id}/issue"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_search_invoices",
+      "description": "Find invoices by number, customer, status, total, date or api_reference. Status ids: 7 draft, 8 pending, 9 paid, 16 partial, 19 canceled, 31 unpaid. Returns invoices without their positions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "array",
+            "description": "Conditions that must all match, for example [{\"field\": \"document_nr\", \"value\": \"RE-00012\"}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "Field to search.",
+                  "enum": [
+                    "id",
+                    "kb_item_status_id",
+                    "document_nr",
+                    "title",
+                    "contact_id",
+                    "contact_sub_id",
+                    "user_id",
+                    "currency_id",
+                    "total_gross",
+                    "total_net",
+                    "total",
+                    "is_valid_from",
+                    "is_valid_to",
+                    "api_reference",
+                    "updated_at"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Value to compare with, as text. Dates as YYYY-MM-DD."
+                },
+                "criteria": {
+                  "type": "string",
+                  "description": "How to compare. bexio uses `like` (partial match) when left out.",
+                  "enum": [
+                    "=",
+                    "!=",
+                    ">",
+                    ">=",
+                    "<",
+                    "<=",
+                    "like",
+                    "not_like",
+                    "is_null",
+                    "not_null"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "value"
+              ]
+            },
+            "minItems": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Field to sort by: `id`, `total`, `total_net`, `total_gross` or `updated_at`; append `_desc` for descending, e.g. `id_desc`."
+          }
+        },
+        "required": [
+          "filters"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice/search",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset",
+          "order_by": "$order_by"
+        },
+        "bodyMapping": {
+          "__raw": "$filters"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bexio_create_invoice_draft",
+      "description": "Create an invoice (Rechnung) as a draft, with its positions, when there is no quote or order to convert. It is neither issued nor sent. Returns the invoice with its `id`, number and calculated totals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Customer: contact id from bexio_search_contacts."
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "Responsible bexio user, from bexio_get_current_user or bexio_list_users."
+          },
+          "contact_sub_id": {
+            "type": "integer",
+            "description": "Contact person: contact id of the person at the customer."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the document."
+          },
+          "document_nr": {
+            "type": "string",
+            "description": "Document number. Only when automatic numbering is off (use_automatic_enumeration in bexio_list_document_settings); otherwise leave it out."
+          },
+          "pr_project_id": {
+            "type": "integer",
+            "description": "Project id from bexio_list_projects."
+          },
+          "language_id": {
+            "type": "integer",
+            "description": "Language id from bexio_list_languages."
+          },
+          "bank_account_id": {
+            "type": "integer",
+            "description": "Bank account id from bexio_list_bank_accounts."
+          },
+          "currency_id": {
+            "type": "integer",
+            "description": "Currency id from bexio_list_currencies."
+          },
+          "payment_type_id": {
+            "type": "integer",
+            "description": "Payment type id from bexio_list_payment_types."
+          },
+          "header": {
+            "type": "string",
+            "description": "Text above the positions."
+          },
+          "footer": {
+            "type": "string",
+            "description": "Text below the positions."
+          },
+          "mwst_type": {
+            "type": "integer",
+            "description": "VAT: 0 including taxes, 1 excluding taxes, 2 exempt from taxes.",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "mwst_is_net": {
+            "type": "boolean",
+            "description": "Only with mwst_type 0: true adds the tax to the total, false means prices already include it."
+          },
+          "show_position_taxes": {
+            "type": "boolean",
+            "description": "Show the tax on each position."
+          },
+          "is_valid_from": {
+            "type": "string",
+            "description": "Document date, YYYY-MM-DD."
+          },
+          "is_valid_to": {
+            "type": "string",
+            "description": "Due date, YYYY-MM-DD."
+          },
+          "reference": {
+            "type": "string",
+            "description": "Reference text of the invoice."
+          },
+          "contact_address_manual": {
+            "type": "string",
+            "description": "Address block to print instead of the address of the contact, lines separated by line breaks."
+          },
+          "api_reference": {
+            "type": "string",
+            "description": "Own reference to another system, at most 80 characters. Only visible through the API.",
+            "maxLength": 80
+          },
+          "positions": {
+            "type": "array",
+            "description": "Lines of the document in order, at most 150 per call; add more with the position tools. Example: [{\"type\": \"KbPositionCustom\", \"text\": \"Consulting\", \"amount\": \"5\", \"unit_id\": 2, \"unit_price\": \"120.00\", \"tax_id\": 4, \"account_id\": 101}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Kind of position.",
+                  "enum": [
+                    "KbPositionArticle",
+                    "KbPositionCustom",
+                    "KbPositionText",
+                    "KbPositionDiscount",
+                    "KbPositionSubtotal",
+                    "KbPositionPagebreak"
+                  ]
+                },
+                "article_id": {
+                  "type": "integer",
+                  "description": "KbPositionArticle: article id from bexio_search_articles or bexio_list_articles."
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Article and custom: quantity as text, up to 6 decimals, e.g. \"5\"."
+                },
+                "unit_id": {
+                  "type": "integer",
+                  "description": "Article and custom: unit id from bexio_list_units."
+                },
+                "account_id": {
+                  "type": "integer",
+                  "description": "Article and custom: revenue account id from bexio_search_accounts."
+                },
+                "tax_id": {
+                  "type": "integer",
+                  "description": "Article and custom: Tax id from bexio_list_tax_rates (active sales taxes only)."
+                },
+                "unit_price": {
+                  "type": "string",
+                  "description": "Article and custom: price of one unit as text, up to 6 decimals, e.g. \"120.00\"."
+                },
+                "discount_in_percent": {
+                  "type": "string",
+                  "description": "Article and custom: discount in percent as text, e.g. \"10\"."
+                },
+                "is_optional": {
+                  "type": "boolean",
+                  "description": "Article and custom, quotes and orders only: true marks an optional position."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Text of the position; for subtotal and discount its label."
+                },
+                "show_pos_nr": {
+                  "type": "boolean",
+                  "description": "KbPositionText: show a position number."
+                },
+                "is_percentual": {
+                  "type": "boolean",
+                  "description": "KbPositionDiscount: true when value is a percentage, false for an amount."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "KbPositionDiscount: percentage or amount as text, e.g. \"10\"."
+                },
+                "pagebreak": {
+                  "type": "boolean",
+                  "description": "KbPositionPagebreak: true."
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "maxItems": 150
+          }
+        },
+        "required": [
+          "contact_id",
+          "user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice",
+        "bodyMapping": {
+          "contact_id": "$contact_id",
+          "user_id": "$user_id",
+          "contact_sub_id": "$contact_sub_id",
+          "title": "$title",
+          "document_nr": "$document_nr",
+          "pr_project_id": "$pr_project_id",
+          "language_id": "$language_id",
+          "bank_account_id": "$bank_account_id",
+          "currency_id": "$currency_id",
+          "payment_type_id": "$payment_type_id",
+          "header": "$header",
+          "footer": "$footer",
+          "mwst_type": "$mwst_type",
+          "mwst_is_net": "$mwst_is_net",
+          "show_position_taxes": "$show_position_taxes",
+          "is_valid_from": "$is_valid_from",
+          "is_valid_to": "$is_valid_to",
+          "reference": "$reference",
+          "contact_address_manual": "$contact_address_manual",
+          "api_reference": "$api_reference",
+          "positions": "$positions"
+        }
+      }
+    },
+    {
+      "name": "bexio_update_invoice",
+      "description": "Change the header data of one invoice: contact, title, dates, texts, currency, VAT mode. Positions are not part of this call; use the position tools. Pass only what should change and read the invoice back afterwards to check the result.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          },
+          "contact_id": {
+            "type": "integer",
+            "description": "Customer: contact id from bexio_search_contacts."
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "Responsible bexio user, from bexio_get_current_user or bexio_list_users."
+          },
+          "contact_sub_id": {
+            "type": "integer",
+            "description": "Contact person: contact id of the person at the customer."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the document."
+          },
+          "document_nr": {
+            "type": "string",
+            "description": "Document number. Only when automatic numbering is off (use_automatic_enumeration in bexio_list_document_settings); otherwise leave it out."
+          },
+          "pr_project_id": {
+            "type": "integer",
+            "description": "Project id from bexio_list_projects."
+          },
+          "language_id": {
+            "type": "integer",
+            "description": "Language id from bexio_list_languages."
+          },
+          "bank_account_id": {
+            "type": "integer",
+            "description": "Bank account id from bexio_list_bank_accounts."
+          },
+          "currency_id": {
+            "type": "integer",
+            "description": "Currency id from bexio_list_currencies."
+          },
+          "payment_type_id": {
+            "type": "integer",
+            "description": "Payment type id from bexio_list_payment_types."
+          },
+          "header": {
+            "type": "string",
+            "description": "Text above the positions."
+          },
+          "footer": {
+            "type": "string",
+            "description": "Text below the positions."
+          },
+          "mwst_type": {
+            "type": "integer",
+            "description": "VAT: 0 including taxes, 1 excluding taxes, 2 exempt from taxes.",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "mwst_is_net": {
+            "type": "boolean",
+            "description": "Only with mwst_type 0: true adds the tax to the total, false means prices already include it."
+          },
+          "show_position_taxes": {
+            "type": "boolean",
+            "description": "Show the tax on each position."
+          },
+          "is_valid_from": {
+            "type": "string",
+            "description": "Document date, YYYY-MM-DD."
+          },
+          "is_valid_to": {
+            "type": "string",
+            "description": "Due date, YYYY-MM-DD."
+          },
+          "reference": {
+            "type": "string",
+            "description": "Reference text of the invoice."
+          },
+          "contact_address_manual": {
+            "type": "string",
+            "description": "Address block to print instead of the address of the contact, lines separated by line breaks."
+          },
+          "api_reference": {
+            "type": "string",
+            "description": "Own reference to another system, at most 80 characters. Only visible through the API.",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice/{invoice_id}",
+        "bodyMapping": {
+          "contact_id": "$contact_id",
+          "user_id": "$user_id",
+          "contact_sub_id": "$contact_sub_id",
+          "title": "$title",
+          "document_nr": "$document_nr",
+          "pr_project_id": "$pr_project_id",
+          "language_id": "$language_id",
+          "bank_account_id": "$bank_account_id",
+          "currency_id": "$currency_id",
+          "payment_type_id": "$payment_type_id",
+          "header": "$header",
+          "footer": "$footer",
+          "mwst_type": "$mwst_type",
+          "mwst_is_net": "$mwst_is_net",
+          "show_position_taxes": "$show_position_taxes",
+          "is_valid_from": "$is_valid_from",
+          "is_valid_to": "$is_valid_to",
+          "reference": "$reference",
+          "contact_address_manual": "$contact_address_manual",
+          "api_reference": "$api_reference"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bexio_get_invoice_pdf",
+      "description": "PDF of one invoice: `name`, `size`, `mime` and `content`, the file as base64 text. The base64 is long, so call this only when the user wants the file itself; for the figures read the invoice instead.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          },
+          "logopaper": {
+            "type": "integer",
+            "description": "1 with letterhead, 0 without.",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_invoice/{invoice_id}/pdf",
+        "queryParams": {
+          "logopaper": "$logopaper"
+        }
+      }
+    },
+    {
+      "name": "bexio_issue_invoice_draft",
+      "description": "Issue a draft invoice (status 7), which makes it a valid open invoice. It does not send an e-mail. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice/{invoice_id}/issue"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_send_invoice",
+      "description": "Send an invoice to the customer by e-mail through bexio, with a link to the document and optionally the PDF. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          },
+          "recipient_email": {
+            "type": "string",
+            "description": "E-mail address of the recipient. During a bexio trial only the address of the token owner is allowed."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Subject of the e-mail."
+          },
+          "message": {
+            "type": "string",
+            "description": "Text of the e-mail. It must contain the placeholder [Network Link], which bexio replaces with the link to the document."
+          },
+          "mark_as_open": {
+            "type": "boolean",
+            "description": "true also marks the document as open."
+          },
+          "attach_pdf": {
+            "type": "boolean",
+            "description": "true attaches the PDF."
+          }
+        },
+        "required": [
+          "invoice_id",
+          "recipient_email",
+          "subject",
+          "message"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice/{invoice_id}/send",
+        "bodyMapping": {
+          "recipient_email": "$recipient_email",
+          "subject": "$subject",
+          "message": "$message",
+          "mark_as_open": "$mark_as_open",
+          "attach_pdf": "$attach_pdf"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_mark_invoice_sent",
+      "description": "Mark an invoice as sent, for example after sending it by post. No e-mail goes out. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice/{invoice_id}/mark_as_sent"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_cancel_invoice",
+      "description": "Cancel an invoice that was already issued. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice/{invoice_id}/cancel"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_delete_invoice",
+      "description": "Delete one invoice for good. This cannot be undone. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/2.0/kb_invoice/{invoice_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_list_invoice_payments",
+      "description": "List the payments booked on one invoice with date, value and bank account.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_invoice/{invoice_id}/payment",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "bexio_record_invoice_payment",
+      "description": "Book a received payment on an invoice in bexio. It moves no money, but it changes the open amount and the accounting. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          },
+          "value": {
+            "type": "string",
+            "description": "Amount received as text, e.g. \"120.50\"."
+          },
+          "date": {
+            "type": "string",
+            "description": "Payment date, YYYY-MM-DD."
+          },
+          "bank_account_id": {
+            "type": "integer",
+            "description": "Bank account id from bexio_list_bank_accounts."
+          }
+        },
+        "required": [
+          "invoice_id",
+          "value"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice/{invoice_id}/payment",
+        "bodyMapping": {
+          "value": "$value",
+          "date": "$date",
+          "bank_account_id": "$bank_account_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_list_invoice_reminders",
+      "description": "List the payment reminders (Mahnungen) of one invoice with their ids, needed to send one.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_invoice/{invoice_id}/kb_reminder"
+      }
+    },
+    {
+      "name": "bexio_create_invoice_reminder",
+      "description": "Create the next payment reminder (Mahnung) for an invoice. It is not sent yet. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          }
+        },
+        "required": [
+          "invoice_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice/{invoice_id}/kb_reminder"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_send_invoice_reminder",
+      "description": "Send a payment reminder to the customer by e-mail through bexio. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "integer",
+            "description": "Invoice id (the `id` field, not the document number)."
+          },
+          "reminder_id": {
+            "type": "integer",
+            "description": "Reminder id from bexio_list_invoice_reminders."
+          },
+          "recipient_email": {
+            "type": "string",
+            "description": "E-mail address of the recipient. During a bexio trial only the address of the token owner is allowed."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Subject of the e-mail."
+          },
+          "message": {
+            "type": "string",
+            "description": "Text of the e-mail. It must contain the placeholder [Network Link], which bexio replaces with the link to the document."
+          }
+        },
+        "required": [
+          "invoice_id",
+          "reminder_id",
+          "recipient_email",
+          "subject",
+          "message"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/kb_invoice/{invoice_id}/kb_reminder/{reminder_id}/send",
+        "bodyMapping": {
+          "recipient_email": "$recipient_email",
+          "subject": "$subject",
+          "message": "$message"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_add_item_position",
+      "description": "Add one article from the product catalogue as a position to a quote, order or invoice. Returns the position with its id and total.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document: kb_offer (quote), kb_order (order) or kb_invoice (invoice). Deliveries have no position endpoints.",
+            "enum": [
+              "kb_offer",
+              "kb_order",
+              "kb_invoice"
+            ]
+          },
+          "document_id": {
+            "type": "integer",
+            "description": "Id of that document."
+          },
+          "article_id": {
+            "type": "integer",
+            "description": "Article id from bexio_search_articles or bexio_list_articles."
+          },
+          "amount": {
+            "type": "string",
+            "description": "quantity as text, up to 6 decimals, e.g. \"5\"."
+          },
+          "unit_id": {
+            "type": "integer",
+            "description": "unit id from bexio_list_units."
+          },
+          "account_id": {
+            "type": "integer",
+            "description": "revenue account id from bexio_search_accounts."
+          },
+          "tax_id": {
+            "type": "integer",
+            "description": "Tax id from bexio_list_tax_rates (active sales taxes only)."
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "price of one unit as text, up to 6 decimals, e.g. \"120.00\"."
+          },
+          "discount_in_percent": {
+            "type": "string",
+            "description": "discount in percent as text, e.g. \"10\"."
+          },
+          "is_optional": {
+            "type": "boolean",
+            "description": "Quotes and orders only: true marks an optional position."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text of the position."
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id",
+          "article_id",
+          "amount"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/{document_type}/{document_id}/kb_position_article",
+        "bodyMapping": {
+          "article_id": "$article_id",
+          "amount": "$amount",
+          "unit_id": "$unit_id",
+          "account_id": "$account_id",
+          "tax_id": "$tax_id",
+          "unit_price": "$unit_price",
+          "discount_in_percent": "$discount_in_percent",
+          "is_optional": "$is_optional",
+          "text": "$text"
+        }
+      }
+    },
+    {
+      "name": "bexio_add_custom_position",
+      "description": "Add one free position (own text and price, no article) to a quote, order or invoice. Returns the position with its id and total.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document: kb_offer (quote), kb_order (order) or kb_invoice (invoice). Deliveries have no position endpoints.",
+            "enum": [
+              "kb_offer",
+              "kb_order",
+              "kb_invoice"
+            ]
+          },
+          "document_id": {
+            "type": "integer",
+            "description": "Id of that document."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text of the position."
+          },
+          "amount": {
+            "type": "string",
+            "description": "quantity as text, up to 6 decimals, e.g. \"5\"."
+          },
+          "unit_id": {
+            "type": "integer",
+            "description": "unit id from bexio_list_units."
+          },
+          "account_id": {
+            "type": "integer",
+            "description": "revenue account id from bexio_search_accounts."
+          },
+          "tax_id": {
+            "type": "integer",
+            "description": "Tax id from bexio_list_tax_rates (active sales taxes only)."
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "price of one unit as text, up to 6 decimals, e.g. \"120.00\"."
+          },
+          "discount_in_percent": {
+            "type": "string",
+            "description": "discount in percent as text, e.g. \"10\"."
+          },
+          "is_optional": {
+            "type": "boolean",
+            "description": "Quotes and orders only: true marks an optional position."
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id",
+          "text",
+          "amount",
+          "unit_price"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/{document_type}/{document_id}/kb_position_custom",
+        "bodyMapping": {
+          "text": "$text",
+          "amount": "$amount",
+          "unit_id": "$unit_id",
+          "account_id": "$account_id",
+          "tax_id": "$tax_id",
+          "unit_price": "$unit_price",
+          "discount_in_percent": "$discount_in_percent",
+          "is_optional": "$is_optional"
+        }
+      }
+    },
+    {
+      "name": "bexio_add_text_position",
+      "description": "Add a text-only position, without quantity or price, to a quote, order or invoice.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document: kb_offer (quote), kb_order (order) or kb_invoice (invoice). Deliveries have no position endpoints.",
+            "enum": [
+              "kb_offer",
+              "kb_order",
+              "kb_invoice"
+            ]
+          },
+          "document_id": {
+            "type": "integer",
+            "description": "Id of that document."
+          },
+          "text": {
+            "type": "string",
+            "description": "Free text shown in the document."
+          },
+          "show_pos_nr": {
+            "type": "boolean",
+            "description": "true shows a position number."
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/{document_type}/{document_id}/kb_position_text",
+        "bodyMapping": {
+          "text": "$text",
+          "show_pos_nr": "$show_pos_nr"
+        }
+      }
+    },
+    {
+      "name": "bexio_add_discount_position",
+      "description": "Add a discount position, in percent or as an amount, to a quote, order or invoice.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document: kb_offer (quote), kb_order (order) or kb_invoice (invoice). Deliveries have no position endpoints.",
+            "enum": [
+              "kb_offer",
+              "kb_order",
+              "kb_invoice"
+            ]
+          },
+          "document_id": {
+            "type": "integer",
+            "description": "Id of that document."
+          },
+          "text": {
+            "type": "string",
+            "description": "Label, e.g. Partner discount."
+          },
+          "is_percentual": {
+            "type": "boolean",
+            "description": "true: value is a percentage. false: value is an amount."
+          },
+          "value": {
+            "type": "string",
+            "description": "Percentage or amount as text, e.g. \"10\"."
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id",
+          "text",
+          "is_percentual",
+          "value"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/{document_type}/{document_id}/kb_position_discount",
+        "bodyMapping": {
+          "text": "$text",
+          "is_percentual": "$is_percentual",
+          "value": "$value"
+        }
+      }
+    },
+    {
+      "name": "bexio_update_item_position",
+      "description": "Change an article position of a quote, order or invoice, for example its quantity or price. Pass only what should change and read the document back afterwards.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document: kb_offer (quote), kb_order (order) or kb_invoice (invoice). Deliveries have no position endpoints.",
+            "enum": [
+              "kb_offer",
+              "kb_order",
+              "kb_invoice"
+            ]
+          },
+          "document_id": {
+            "type": "integer",
+            "description": "Id of that document."
+          },
+          "position_id": {
+            "type": "integer",
+            "description": "Position id from the positions of the document."
+          },
+          "article_id": {
+            "type": "integer",
+            "description": "Article id from bexio_search_articles or bexio_list_articles."
+          },
+          "amount": {
+            "type": "string",
+            "description": "quantity as text, up to 6 decimals, e.g. \"5\"."
+          },
+          "unit_id": {
+            "type": "integer",
+            "description": "unit id from bexio_list_units."
+          },
+          "account_id": {
+            "type": "integer",
+            "description": "revenue account id from bexio_search_accounts."
+          },
+          "tax_id": {
+            "type": "integer",
+            "description": "Tax id from bexio_list_tax_rates (active sales taxes only)."
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "price of one unit as text, up to 6 decimals, e.g. \"120.00\"."
+          },
+          "discount_in_percent": {
+            "type": "string",
+            "description": "discount in percent as text, e.g. \"10\"."
+          },
+          "is_optional": {
+            "type": "boolean",
+            "description": "Quotes and orders only: true marks an optional position."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text of the position."
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id",
+          "position_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/{document_type}/{document_id}/kb_position_article/{position_id}",
+        "bodyMapping": {
+          "article_id": "$article_id",
+          "amount": "$amount",
+          "unit_id": "$unit_id",
+          "account_id": "$account_id",
+          "tax_id": "$tax_id",
+          "unit_price": "$unit_price",
+          "discount_in_percent": "$discount_in_percent",
+          "is_optional": "$is_optional",
+          "text": "$text"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bexio_update_custom_position",
+      "description": "Change a free position of a quote, order or invoice, for example its text, quantity or price. Pass only what should change and read the document back afterwards.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document: kb_offer (quote), kb_order (order) or kb_invoice (invoice). Deliveries have no position endpoints.",
+            "enum": [
+              "kb_offer",
+              "kb_order",
+              "kb_invoice"
+            ]
+          },
+          "document_id": {
+            "type": "integer",
+            "description": "Id of that document."
+          },
+          "position_id": {
+            "type": "integer",
+            "description": "Position id from the positions of the document."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text of the position."
+          },
+          "amount": {
+            "type": "string",
+            "description": "quantity as text, up to 6 decimals, e.g. \"5\"."
+          },
+          "unit_id": {
+            "type": "integer",
+            "description": "unit id from bexio_list_units."
+          },
+          "account_id": {
+            "type": "integer",
+            "description": "revenue account id from bexio_search_accounts."
+          },
+          "tax_id": {
+            "type": "integer",
+            "description": "Tax id from bexio_list_tax_rates (active sales taxes only)."
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "price of one unit as text, up to 6 decimals, e.g. \"120.00\"."
+          },
+          "discount_in_percent": {
+            "type": "string",
+            "description": "discount in percent as text, e.g. \"10\"."
+          },
+          "is_optional": {
+            "type": "boolean",
+            "description": "Quotes and orders only: true marks an optional position."
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id",
+          "position_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/{document_type}/{document_id}/kb_position_custom/{position_id}",
+        "bodyMapping": {
+          "text": "$text",
+          "amount": "$amount",
+          "unit_id": "$unit_id",
+          "account_id": "$account_id",
+          "tax_id": "$tax_id",
+          "unit_price": "$unit_price",
+          "discount_in_percent": "$discount_in_percent",
+          "is_optional": "$is_optional"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bexio_update_text_position",
+      "description": "Change a text position of a quote, order or invoice. Pass only what should change and read the document back afterwards.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document: kb_offer (quote), kb_order (order) or kb_invoice (invoice). Deliveries have no position endpoints.",
+            "enum": [
+              "kb_offer",
+              "kb_order",
+              "kb_invoice"
+            ]
+          },
+          "document_id": {
+            "type": "integer",
+            "description": "Id of that document."
+          },
+          "position_id": {
+            "type": "integer",
+            "description": "Position id from the positions of the document."
+          },
+          "text": {
+            "type": "string",
+            "description": "Free text shown in the document."
+          },
+          "show_pos_nr": {
+            "type": "boolean",
+            "description": "true shows a position number."
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id",
+          "position_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/{document_type}/{document_id}/kb_position_text/{position_id}",
+        "bodyMapping": {
+          "text": "$text",
+          "show_pos_nr": "$show_pos_nr"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "bexio_delete_position",
+      "description": "Delete one position of a quote, order or invoice for good. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document: kb_offer (quote), kb_order (order) or kb_invoice (invoice). Deliveries have no position endpoints.",
+            "enum": [
+              "kb_offer",
+              "kb_order",
+              "kb_invoice"
+            ]
+          },
+          "document_id": {
+            "type": "integer",
+            "description": "Id of that document."
+          },
+          "position_type": {
+            "type": "string",
+            "description": "Kind of position, matching its type: KbPositionArticle is kb_position_article, and so on.",
+            "enum": [
+              "kb_position_article",
+              "kb_position_custom",
+              "kb_position_text",
+              "kb_position_discount",
+              "kb_position_subtotal",
+              "kb_position_pagebreak"
+            ]
+          },
+          "position_id": {
+            "type": "integer",
+            "description": "Position id from the positions of the document."
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id",
+          "position_type",
+          "position_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/2.0/{document_type}/{document_id}/{position_type}/{position_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "bexio_list_tax_rates",
+      "description": "List VAT rates with id, display_name, code, type, value and whether they are active. By default only active sales taxes, the only ones allowed on positions of quotes, orders and invoices.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "description": "active or inactive taxes.",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "default": "active"
+          },
+          "types": {
+            "type": "string",
+            "description": "sales_tax (sales) or pre_tax (purchases).",
+            "enum": [
+              "sales_tax",
+              "pre_tax"
+            ],
+            "default": "sales_tax"
+          },
+          "date": {
+            "type": "string",
+            "description": "Only taxes valid on this date, YYYY-MM-DD."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/3.0/taxes",
+        "queryParams": {
+          "scope": "$scope",
+          "types": "$types",
+          "date": "$date",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "bexio_list_units",
+      "description": "List the units (hour, piece, kg) with their ids, for `unit_id` on a position.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/unit",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "bexio_search_articles",
+      "description": "Find articles by name or code. Returns id, intern_code, intern_name, sale_price, unit_id, tax_income_id and account_id, which are the values an article position needs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "array",
+            "description": "Conditions that must all match, for example [{\"field\": \"intern_name\", \"value\": \"Webhosting\"}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "Field to search.",
+                  "enum": [
+                    "intern_name",
+                    "intern_code"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Value to compare with, as text. Dates as YYYY-MM-DD."
+                },
+                "criteria": {
+                  "type": "string",
+                  "description": "How to compare. bexio uses `like` (partial match) when left out.",
+                  "enum": [
+                    "=",
+                    "!=",
+                    ">",
+                    ">=",
+                    "<",
+                    "<=",
+                    "like",
+                    "not_like",
+                    "is_null",
+                    "not_null"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "value"
+              ]
+            },
+            "minItems": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Field to sort by: `id` or `intern_name`; append `_desc` for descending."
+          }
+        },
+        "required": [
+          "filters"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/article/search",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset",
+          "order_by": "$order_by"
+        },
+        "bodyMapping": {
+          "__raw": "$filters"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bexio_search_accounts",
+      "description": "Find accounts of the chart of accounts by number or name. The `id` goes into `account_id` of a position; it is not the account number (`account_no`). Use an active revenue account.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "type": "array",
+            "description": "Conditions that must all match, for example [{\"field\": \"account_no\", \"value\": \"3\"}].",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "Field to search.",
+                  "enum": [
+                    "account_no",
+                    "name",
+                    "fibu_account_group_id",
+                    "account_type"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Value to compare with, as text. Dates as YYYY-MM-DD."
+                },
+                "criteria": {
+                  "type": "string",
+                  "description": "How to compare. bexio uses `like` (partial match) when left out.",
+                  "enum": [
+                    "=",
+                    "!=",
+                    ">",
+                    ">=",
+                    "<",
+                    "<=",
+                    "like",
+                    "not_like",
+                    "is_null",
+                    "not_null"
+                  ]
+                }
+              },
+              "required": [
+                "field",
+                "value"
+              ]
+            },
+            "minItems": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          }
+        },
+        "required": [
+          "filters"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/2.0/accounts/search",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        },
+        "bodyMapping": {
+          "__raw": "$filters"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "bexio_list_currencies",
+      "description": "List the currencies of the company with id, ISO code in `name` and rounding factor, for `currency_id`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/3.0/currencies",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "bexio_list_payment_types",
+      "description": "List the payment types (for example cash or invoice) with their ids, for `payment_type_id`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/payment_type",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "bexio_list_bank_accounts",
+      "description": "List the bank accounts of the company with id, name, IBAN, currency and QR invoice mode, for `bank_account_id`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/3.0/banking/accounts",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "bexio_list_languages",
+      "description": "List the document languages with id and ISO code, for `language_id`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/language",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "bexio_list_users",
+      "description": "List the bexio users with id, name and e-mail address, for `user_id`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum rows to return, up to 2000.",
+            "default": 100,
+            "maximum": 2000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip, for paging."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/3.0/users",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "bexio_get_current_user",
+      "description": "Read the bexio user the token belongs to. Its `id` is the usual `user_id` for new documents.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/3.0/users/me"
+      }
+    },
+    {
+      "name": "bexio_list_document_settings",
+      "description": "List the settings per document type (kb_item_class, for example KbOffer): automatic numbering and the default language, currency, bank account, payment type, VAT mode and validity in days. Read it once before creating documents and reuse the defaults.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/2.0/kb_item_setting"
       }
     }
   ]

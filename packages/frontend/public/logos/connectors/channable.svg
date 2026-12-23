@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" role="img" aria-label="Channable connector">
+  <polygon points="35 60 0 80 0 120 35 140 70 120 35 100" fill="#FAC51F"/>
+  <polygon points="105 60 105 100 70 120 105 140 140 120 140 80" fill="#E4388E"/>
+  <polygon points="105 60 105 20 70 0 35 20 35 60 70 40" fill="#109CD9"/>
+  <polygon points="35 60 35 100 70 120 70 80" fill="#EC771A"/>
+  <polygon points="105 60 70 80 70 120 105 100" fill="#9E216D"/>
+  <polygon points="105 60 70 40 35 60 70 80" fill="#27418E"/>
+</svg>

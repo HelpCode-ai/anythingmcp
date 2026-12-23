@@ -1,0 +1,1490 @@
+{
+  "slug": "systeme-io",
+  "name": "systeme.io",
+  "description": "Run systeme.io from an AI agent: find and add contacts, manage fields and tags, enrol people in courses and communities, check subscriptions, draft newsletters and read their results, and look up funnels, price plans, coupons and bookings. Public API key.",
+  "aliases": [
+    "systeme",
+    "Systeme IO",
+    "systemeio"
+  ],
+  "region": "intl",
+  "category": "marketing-automation",
+  "icon": "systeme-io",
+  "docsUrl": "https://developer.systeme.io/reference/api",
+  "requiredEnvVars": [
+    "SYSTEME_IO_API_KEY"
+  ],
+  "prerequisites": "A systeme.io account and a public API key from Settings, MCP & API keys.",
+  "envVarMeta": {
+    "SYSTEME_IO_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "In systeme.io: profile picture, Settings, MCP & API keys, then create a public API key. It is shown once. Do not use an MCP key.",
+      "link": "https://systeme.io/dashboard/profile/public-api-settings",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste the key alone, without spaces."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "systeme.io refused the API key. Check that it is a public API key (not an MCP key), copied completely, and not expired or deleted under Settings, MCP & API keys.",
+      "field": "SYSTEME_IO_API_KEY"
+    },
+    "403": "The key works but the account may not use this function. Check the account's plan and the permissions of the user who created the key.",
+    "429": "The account's API rate limit is used up; it is shared by all keys. Wait a moment and try again."
+  },
+  "probe": {
+    "tool": "systeme_io_list_tags",
+    "params": {
+      "limit": 10
+    }
+  },
+  "connector": {
+    "name": "systeme.io API",
+    "type": "REST",
+    "baseUrl": "https://api.systeme.io/api",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "X-API-Key",
+      "apiKey": "{{SYSTEME_IO_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    }
+  },
+  "instructions": "## systeme.io\nThis connector uses the **systeme.io public REST API** (`https://api.systeme.io/api`, reference at `https://developer.systeme.io/reference/api`): contacts with fields and tags, courses and enrolments, communities, subscriptions, products, newsletters, funnels and bookings.\n\n**What the API does not cover**: there is no list of orders or sales, and subscriptions can only be read per contact. systeme.io reports sales by webhook only. Revenue questions need the systeme.io dashboard.\n\n**Setup (about 2 minutes)**\n1. Sign in to systeme.io, click the profile picture and open **Settings**, then **MCP & API keys** (`https://systeme.io/dashboard/profile/public-api-settings`).\n2. Under public API keys click **Create**, give the key a name and, if wanted, an expiry date (empty means it never expires).\n3. Copy the key at once, it is shown only once, and paste it into `SYSTEME_IO_API_KEY`. Take the **API key**, not an MCP key.\n\n**Where to start**\n- Find a person: `systeme_io_list_contacts` with the exact `email`, then `systeme_io_get_contact`.\n- Add a person: `systeme_io_list_contact_fields` for the slugs, `systeme_io_create_contact`, then `systeme_io_add_contact_tag`. Change fields with `systeme_io_update_contact`.\n- Segments: `systeme_io_list_tags`, then `systeme_io_list_contacts` with `tags`. Tidy up with `systeme_io_create_tag`, `systeme_io_rename_tag` and `systeme_io_remove_contact_tag`. New fields: `systeme_io_create_contact_field`.\n- Courses: `systeme_io_list_courses`, `systeme_io_list_enrollments`, `systeme_io_enroll_contact`.\n- Communities: `systeme_io_list_communities`, `systeme_io_list_community_members`, `systeme_io_add_community_member`.\n- What a customer pays: `systeme_io_list_subscriptions` with the contact id. Offers: `systeme_io_list_price_plans`, `systeme_io_list_physical_products`, `systeme_io_list_coupons`.\n- Newsletters: `systeme_io_list_newsletters`, `systeme_io_get_newsletter`, `systeme_io_get_newsletter_statistics`; write a draft with `systeme_io_create_newsletter_draft`.\n- Funnels and appointments: `systeme_io_list_funnels`, `systeme_io_list_funnel_steps`, `systeme_io_list_bookings`.\n\n**Paging**: lists answer with `items` and `hasMore`. Take the `id` of the last item as `starting_after` and keep the other filters. `limit` is 10 to 100. There is no total count: page to the end to count.\n\n**Things to know**\n- **Tags start automations.** Adding or removing a tag can send emails or open a course. Say so before tagging, above all for many contacts.\n- The email address of a contact cannot be changed through the API.\n- Amounts of price plans and products are whole numbers and the documentation does not name the unit. Compare one known price in systeme.io before quoting amounts.\n- Course access and community access given here is not linked to a payment.\n\n**Rate limit**: shared by all keys of the account. On 429 wait for the seconds in `Retry-After`.\n\n**Switched off at install**: `systeme_io_delete_contact`, `systeme_io_delete_contact_field`, `systeme_io_delete_tag`, `systeme_io_delete_enrollment`, `systeme_io_remove_community_member`, `systeme_io_cancel_subscription` and `systeme_io_send_newsletter`. An admin switches them on when the team needs them.",
+  "tools": [
+    {
+      "name": "systeme_io_list_contacts",
+      "description": "List contacts, newest first: `id`, `email`, `registeredAt`, `locale`, `sourceURL`, `unsubscribed`, `bounced`, `needsConfirmation`, `fields` (slug and value) and `tags`. Filter by exact email, tags, status and registration date; there is no search by name. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Exact email address."
+          },
+          "tags": {
+            "type": "string",
+            "description": "Tag ids separated by commas, e.g. `12,15`. Returns contacts that have all of them."
+          },
+          "unsubscribed": {
+            "type": "boolean",
+            "description": "true: only contacts who unsubscribed; false: only those who did not."
+          },
+          "bounced": {
+            "type": "boolean",
+            "description": "true: only contacts whose mails bounced; false: only the others."
+          },
+          "needs_confirmation": {
+            "type": "boolean",
+            "description": "true: only contacts who have not confirmed their address yet; false: only the others."
+          },
+          "registered_after": {
+            "type": "string",
+            "description": "Registered after this moment, ISO 8601 with offset, e.g. `2026-12-01T00:00:00+00:00`."
+          },
+          "registered_before": {
+            "type": "string",
+            "description": "Registered before this moment, ISO 8601 with offset."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contacts",
+        "queryParams": {
+          "email": "$email",
+          "tags": "$tags",
+          "unsubscribed": "$unsubscribed",
+          "bounced": "$bounced",
+          "needsConfirmation": "$needs_confirmation",
+          "registeredAfter": "$registered_after",
+          "registeredBefore": "$registered_before",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_get_contact",
+      "description": "Get one contact by id: email, language, status flags, all fields and tags.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contacts/{contact_id}"
+      }
+    },
+    {
+      "name": "systeme_io_create_contact",
+      "description": "Add a contact by email address, with optional language and fields. Returns the contact with its `id`; assign tags afterwards with systeme_io_add_contact_tag. Look the address up first with systeme_io_list_contacts; 422 means systeme.io refuses the data. Only add people who agreed to be contacted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Email address of the contact."
+          },
+          "locale": {
+            "type": "string",
+            "description": "Language of the contact, systeme.io's own codes.",
+            "enum": [
+              "en",
+              "fr",
+              "es",
+              "it",
+              "pt",
+              "de",
+              "nl",
+              "ru",
+              "jp",
+              "tr",
+              "ar",
+              "zh",
+              "sv",
+              "ro",
+              "cs",
+              "hu",
+              "sk",
+              "dk",
+              "id",
+              "pl",
+              "el",
+              "sr",
+              "hi",
+              "no",
+              "th",
+              "sq",
+              "sl",
+              "ua"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slug": {
+                  "type": "string",
+                  "description": "Field slug from systeme_io_list_contact_fields, e.g. `first_name`."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "The value as text."
+                }
+              },
+              "required": [
+                "slug",
+                "value"
+              ]
+            },
+            "description": "Contact fields to fill. `country` takes a two-letter ISO code.",
+            "minItems": 1
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contacts",
+        "bodyMapping": {
+          "email": "$email",
+          "locale": "$locale",
+          "fields": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "systeme_io_update_contact",
+      "description": "Change the language or fields of a contact. Send only the fields that change; a value of null clears a field. The email address cannot be changed through the API. Returns the contact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          },
+          "locale": {
+            "type": "string",
+            "description": "New language of the contact.",
+            "enum": [
+              "en",
+              "fr",
+              "es",
+              "it",
+              "pt",
+              "de",
+              "nl",
+              "ru",
+              "jp",
+              "tr",
+              "ar",
+              "zh",
+              "sv",
+              "ro",
+              "cs",
+              "hu",
+              "sk",
+              "dk",
+              "id",
+              "pl",
+              "el",
+              "sr",
+              "hi",
+              "no",
+              "th",
+              "sq",
+              "sl",
+              "ua"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slug": {
+                  "type": "string",
+                  "description": "Field slug from systeme_io_list_contact_fields, e.g. `first_name`."
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The value as text. null clears the field."
+                }
+              },
+              "required": [
+                "slug",
+                "value"
+              ]
+            },
+            "description": "The fields to change. `country` takes a two-letter ISO code.",
+            "minItems": 1
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/contacts/{contact_id}",
+        "headers": {
+          "Content-Type": "application/merge-patch+json"
+        },
+        "bodyMapping": {
+          "locale": "$locale",
+          "fields": "$fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "systeme_io_delete_contact",
+      "description": "Delete a contact. systeme.io removes the data over several days; a contact added again with the same address in that time can inherit old properties. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/contacts/{contact_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "systeme_io_add_contact_tag",
+      "description": "Assign a tag to a contact. Tags can trigger automations in systeme.io, such as starting an email campaign or giving access to a course: check with the user what the tag starts. Answers without content.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          },
+          "tag_id": {
+            "type": "integer",
+            "description": "Tag id, from systeme_io_list_tags.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "contact_id",
+          "tag_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contacts/{contact_id}/tags",
+        "bodyMapping": {
+          "tagId": "$tag_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "systeme_io_remove_contact_tag",
+      "description": "Take a tag off a contact. This too can trigger automations. Answers without content.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          },
+          "tag_id": {
+            "type": "integer",
+            "description": "Tag id, from systeme_io_list_tags.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "contact_id",
+          "tag_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/contacts/{contact_id}/tags/{tag_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "systeme_io_list_contact_fields",
+      "description": "List the contact fields of the account with `slug` and `fieldName`. The slugs are what systeme_io_create_contact and systeme_io_update_contact take.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contact_fields"
+      }
+    },
+    {
+      "name": "systeme_io_create_contact_field",
+      "description": "Create a custom contact field for the whole account. Look with systeme_io_list_contact_fields first whether it exists.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "field_name": {
+            "type": "string",
+            "description": "Name shown in systeme.io.",
+            "maxLength": 255
+          },
+          "slug": {
+            "type": "string",
+            "description": "Technical name: letters, digits and underscores only.",
+            "pattern": "^\\w+$"
+          }
+        },
+        "required": [
+          "field_name",
+          "slug"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contact_fields",
+        "bodyMapping": {
+          "fieldName": "$field_name",
+          "slug": "$slug"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "systeme_io_delete_contact_field",
+      "description": "Delete a custom contact field of the account. Expect the values stored in it to be lost. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "Slug of the field from systeme_io_list_contact_fields."
+          }
+        },
+        "required": [
+          "slug"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/contact_fields/{slug}",
+        "encodePathParams": true
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "systeme_io_list_tags",
+      "description": "List tags with `id` and `name`. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Part of the tag name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tags",
+        "queryParams": {
+          "query": "$query",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_create_tag",
+      "description": "Create a tag. Returns its `id`. Look with systeme_io_list_tags first whether it exists.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Tag name, at most 64 characters.",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/tags",
+        "bodyMapping": {
+          "name": "$name"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "systeme_io_rename_tag",
+      "description": "Rename a tag. The id stays the same. Returns the tag with its new name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tag_id": {
+            "type": "integer",
+            "description": "Tag id, from systeme_io_list_tags.",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "New name, at most 64 characters.",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "tag_id",
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/tags/{tag_id}",
+        "bodyMapping": {
+          "name": "$name"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "systeme_io_delete_tag",
+      "description": "Delete a tag from the account. Contacts can no longer be found by it. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tag_id": {
+            "type": "integer",
+            "description": "Tag id, from systeme_io_list_tags.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tag_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/tags/{tag_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "systeme_io_list_courses",
+      "description": "List courses with `id`, `name`, `active` and `modules` (their ids are needed for partial access). Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Part of a course, module or lecture name."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "true: only active courses; false: only inactive ones."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/school/courses",
+        "queryParams": {
+          "query": "$query",
+          "active": "$active",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_list_enrollments",
+      "description": "List course enrolments: which contact has access to which course and with which access type. Filter by course, contact or both. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "course_id": {
+            "type": "integer",
+            "description": "Course id, from systeme_io_list_courses.",
+            "minimum": 1
+          },
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/school/enrollments",
+        "queryParams": {
+          "course": "$course_id",
+          "contact": "$contact_id",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_enroll_contact",
+      "description": "Give a contact access to a course. `full_access` opens everything, `dripping_content` releases lectures over time, `partial_access` and `partial_dripping_access` open only the given modules and need module_ids. Creates access without a payment: confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "course_id": {
+            "type": "integer",
+            "description": "Course id, from systeme_io_list_courses.",
+            "minimum": 1
+          },
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          },
+          "access_type": {
+            "type": "string",
+            "description": "Kind of access.",
+            "enum": [
+              "full_access",
+              "partial_access",
+              "dripping_content",
+              "partial_dripping_access"
+            ]
+          },
+          "module_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "description": "Module id."
+            },
+            "description": "Module ids (`modules[].id` of the course). Required for the two partial access types.",
+            "minItems": 1
+          }
+        },
+        "required": [
+          "course_id",
+          "contact_id",
+          "access_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/school/courses/{course_id}/enrollments",
+        "bodyMapping": {
+          "contactId": "$contact_id",
+          "accessType": "$access_type",
+          "modules": "$module_ids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "systeme_io_delete_enrollment",
+      "description": "Take away a contact's access to a course. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "enrollment_id": {
+            "type": "integer",
+            "description": "Enrolment id, from systeme_io_list_enrollments.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "enrollment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/school/enrollments/{enrollment_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "systeme_io_list_communities",
+      "description": "List communities with `id`, `name`, `communityPublicUrl` and whether they are `private`. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Part of the community name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/community/communities",
+        "queryParams": {
+          "query": "$query",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_list_community_members",
+      "description": "List community memberships. Filter by community, contact or both. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "community_id": {
+            "type": "integer",
+            "description": "Community id, from systeme_io_list_communities.",
+            "minimum": 1
+          },
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/community/memberships",
+        "queryParams": {
+          "community": "$community_id",
+          "contact": "$contact_id",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_add_community_member",
+      "description": "Give a contact access to a community. systeme.io accepts the request (202) and carries it out shortly after: check with systeme_io_list_community_members.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "community_id": {
+            "type": "integer",
+            "description": "Community id, from systeme_io_list_communities.",
+            "minimum": 1
+          },
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "community_id",
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/community/communities/{community_id}/memberships",
+        "bodyMapping": {
+          "contactId": "$contact_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "systeme_io_remove_community_member",
+      "description": "Remove a membership, so the contact loses access to the community. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "membership_id": {
+            "type": "integer",
+            "description": "Membership id, from systeme_io_list_community_members.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "membership_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/community/memberships/{membership_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "systeme_io_list_subscriptions",
+      "description": "List the payment subscriptions of one contact: `id`, `status` (active, cancelled, completed, in_charge, incomplete, incomplete_expired) and `pricePlan` with amount, currency and interval. There is no list over all contacts. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "integer",
+            "description": "Contact id, from systeme_io_list_contacts.",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/payment/subscriptions",
+        "queryParams": {
+          "contact": "$contact_id",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_cancel_subscription",
+      "description": "Cancel a customer's subscription, at once or at the end of the paid period. Cannot be undone through the API. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subscription_id": {
+            "type": "integer",
+            "description": "Subscription id, from systeme_io_list_subscriptions.",
+            "minimum": 1
+          },
+          "when": {
+            "type": "string",
+            "description": "`WhenBillingPeriodEnds` lets the paid period run out; `Now` ends it immediately.",
+            "enum": [
+              "WhenBillingPeriodEnds",
+              "Now"
+            ]
+          }
+        },
+        "required": [
+          "subscription_id",
+          "when"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/payment/subscriptions/{subscription_id}/cancel",
+        "bodyMapping": {
+          "cancel": "$when"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "systeme_io_list_price_plans",
+      "description": "List price plans: name, `type` (one_shot, subscription, limited_subscription), `amount`, currency and interval. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Part of the price plan name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/payment/price-plans",
+        "queryParams": {
+          "query": "$query",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_list_physical_products",
+      "description": "List physical products with `name`, `sku`, `price`, `currency` and `stock`. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Part of the product name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/payment/physical-products",
+        "queryParams": {
+          "query": "$query",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_list_coupons",
+      "description": "List coupons: `code`, `discountAmount`, `discountType` (fixed or percent), `expirationDate`, `limitOfUse` and `active`. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Text to look for."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/payment/coupons",
+        "queryParams": {
+          "query": "$query",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_list_newsletters",
+      "description": "List newsletters with `id`, subject, sender and `state.isSent`. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Text to look for."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/mailing/newsletters",
+        "queryParams": {
+          "query": "$query",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_get_newsletter",
+      "description": "Get one newsletter with its `content` (subject, preview text, sender and body).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "newsletter_id": {
+            "type": "integer",
+            "description": "Newsletter id, from systeme_io_list_newsletters.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "newsletter_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/mailing/newsletters/{newsletter_id}"
+      }
+    },
+    {
+      "name": "systeme_io_create_newsletter_draft",
+      "description": "Create a newsletter as a draft in the classic editor. Nothing is sent: the user checks it, chooses the recipients and sends it in systeme.io. Returns the newsletter with its `id`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "Subject line.",
+            "maxLength": 255
+          },
+          "body_html": {
+            "type": "string",
+            "description": "The email text as simple HTML (paragraphs, links, lists)."
+          },
+          "preview_text": {
+            "type": "string",
+            "description": "Preview text shown after the subject in the inbox, at most 140 characters.",
+            "maxLength": 140
+          },
+          "sender_email": {
+            "type": "string",
+            "description": "Sender address. Leave out for the account's default sender; systeme.io refuses addresses it does not know."
+          },
+          "sender_name": {
+            "type": "string",
+            "description": "Sender name. Leave out for the default."
+          }
+        },
+        "required": [
+          "subject",
+          "body_html"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/mailing/newsletters",
+        "bodyMapping": {
+          "content": {
+            "subject": "$subject",
+            "previewText": "$preview_text",
+            "editorType": "classic",
+            "bodyHtml": "$body_html",
+            "senderEmail": "$sender_email",
+            "senderName": "$sender_name"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "systeme_io_send_newsletter",
+      "description": "Send a newsletter to its recipients. Cannot be taken back. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "newsletter_id": {
+            "type": "integer",
+            "description": "Newsletter id, from systeme_io_list_newsletters.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "newsletter_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/mailing/newsletters/{newsletter_id}/send"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "systeme_io_get_newsletter_statistics",
+      "description": "Get the results of a sent newsletter: numbers and percentages for sent, opened, clicked, bounced and reported as spam. systeme.io marks this call as beta.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "newsletter_id": {
+            "type": "integer",
+            "description": "Newsletter id, from systeme_io_list_newsletters.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "newsletter_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/mailing/newsletters/{newsletter_id}/statistics"
+      }
+    },
+    {
+      "name": "systeme_io_list_funnels",
+      "description": "List sales funnels with `id`, `name` and `isActive`. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Part of the funnel name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/funnels",
+        "queryParams": {
+          "query": "$query",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_list_funnel_steps",
+      "description": "List the steps (pages) of a funnel with name, `type`, `url` and `position`. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "funnel_id": {
+            "type": "integer",
+            "description": "Funnel id, from systeme_io_list_funnels.",
+            "minimum": 1
+          },
+          "query": {
+            "type": "string",
+            "description": "Part of the step name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        },
+        "required": [
+          "funnel_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/funnels/{funnel_id}/steps",
+        "queryParams": {
+          "query": "$query",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    },
+    {
+      "name": "systeme_io_list_bookings",
+      "description": "List booking calendar appointments: `date`, `eventName`, `eventDuration`, `contactName`, `hostEmail`, `status` and `paymentStatus`. Dates are days in the time zone of the systeme.io user. Paged: while `hasMore` is true, repeat with starting_after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "Bookings on or after this day, `YYYY-MM-DD`."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Bookings on or before this day, `YYYY-MM-DD`. Not earlier than start_date."
+          },
+          "status": {
+            "type": "string",
+            "description": "SCHEDULED: still planned; UPCOMING: planned and in the future; PAST: already held; or RESCHEDULED, CANCELLED.",
+            "enum": [
+              "SCHEDULED",
+              "UPCOMING",
+              "PAST",
+              "RESCHEDULED",
+              "CANCELLED"
+            ]
+          },
+          "event_id": {
+            "type": "integer",
+            "description": "Only bookings of this booking calendar event.",
+            "minimum": 1
+          },
+          "host_email": {
+            "type": "string",
+            "description": "Only bookings of this host: email of the workspace owner or a confirmed member."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page, 10 to 100.",
+            "minimum": 10,
+            "maximum": 100
+          },
+          "starting_after": {
+            "type": "integer",
+            "description": "Cursor for the next page: the `id` of the last item of the previous page. Leave out for the first page.",
+            "minimum": 1
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort by id: `desc` (newest first, the default) or `asc`.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/booking-calendar/bookings",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "status": "$status",
+          "eventId": "$event_id",
+          "hostEmail": "$host_email",
+          "limit": "$limit",
+          "startingAfter": "$starting_after",
+          "order": "$order"
+        }
+      }
+    }
+  ]
+}

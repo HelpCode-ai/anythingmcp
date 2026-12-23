@@ -1,0 +1,1254 @@
+{
+  "slug": "teamup",
+  "name": "Teamup Calendar",
+  "description": "Work with a Teamup group calendar from an AI agent: list and search events across sub-calendars, create and update appointments including recurring ones, handle signups and comments, and manage sub-calendars. Free API key plus a calendar link key.",
+  "aliases": [
+    "teamup.com"
+  ],
+  "region": "intl",
+  "category": "scheduling",
+  "icon": "teamup",
+  "docsUrl": "https://apidocs.teamup.com",
+  "requiredEnvVars": [
+    "TEAMUP_API_KEY",
+    "TEAMUP_CALENDAR_KEY"
+  ],
+  "prerequisites": "A free Teamup API key and a calendar link (Settings, Sharing) without password whose permission fits what the AI should do.",
+  "envVarMeta": {
+    "TEAMUP_API_KEY": {
+      "label": "API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Request a free key at teamup.com/api-keys/request.",
+      "link": "https://teamup.com/api-keys/request",
+      "pattern": "^\\S+$",
+      "patternMessage": "Paste the key alone, without spaces."
+    },
+    "TEAMUP_CALENDAR_KEY": {
+      "label": "Calendar key",
+      "kind": "credential",
+      "secret": true,
+      "help": "In the calendar: Settings, Sharing, create a link for the AI. The key is the last part of the link, ks and then letters and digits. It opens the calendar with the link's permission, so keep it secret.",
+      "link": "https://teamup.com",
+      "pattern": "^[kK][sS][A-Za-z0-9_]+$",
+      "patternMessage": "Enter only the key at the end of the calendar link: ks followed by letters and digits, without https://teamup.com/."
+    }
+  },
+  "verifyHints": {
+    "400": {
+      "hint": "Teamup refused the request, most often because the API key is wrong. Copy the key again without spaces, or request a new one at teamup.com/api-keys/request.",
+      "field": "TEAMUP_API_KEY"
+    },
+    "401": {
+      "hint": "This calendar access needs a Teamup user login. Create a plain link under Settings, Sharing and use its key.",
+      "field": "TEAMUP_CALENDAR_KEY"
+    },
+    "403": {
+      "hint": "The calendar link has a password or too little permission. Use a link without password and with the permission the AI needs.",
+      "field": "TEAMUP_CALENDAR_KEY"
+    },
+    "404": {
+      "hint": "Teamup does not know this calendar key. Check that it is complete and that the link is still active.",
+      "field": "TEAMUP_CALENDAR_KEY"
+    },
+    "429": "Teamup is slowing down requests. Wait a moment and try again."
+  },
+  "probe": {
+    "tool": "teamup_list_subcalendars",
+    "params": {
+      "limit": 1
+    }
+  },
+  "connector": {
+    "name": "Teamup Calendar API",
+    "type": "REST",
+    "baseUrl": "https://api.teamup.com",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "Teamup-Token",
+      "apiKey": "{{TEAMUP_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json"
+    },
+    "healthcheckPath": "/check-access"
+  },
+  "instructions": "## Teamup Calendar\nThis connector uses the **Teamup Calendar API** (`https://api.teamup.com`, reference at `https://apidocs.teamup.com`): events with signups and comments, sub-calendars and calendar settings of the group calendar from teamup.com. It is not for the gym software TeamUp (goteamup.com).\n\n**Setup (about 5 minutes)**\n1. **API key**: request a free one at `https://teamup.com/api-keys/request`. Put it in `TEAMUP_API_KEY`.\n2. **Calendar key**: open the calendar as administrator, then **Settings, Sharing**, and create a link for the AI. Give it only the permission it needs: read-only for looking things up, modify for creating and changing events, administration only for sub-calendars. The key is the last part of the link, `ks` followed by letters and digits. Put it in `TEAMUP_CALENDAR_KEY`.\n3. Treat the calendar key like a password: whoever has it opens the calendar with that permission. Create a separate link for the AI, so that you can deactivate it without affecting anyone else.\n\nOne connector works with one calendar. Links with a password and access that needs a Teamup user login are not supported.\n\n**Where to start**\n- `teamup_list_subcalendars` gives the ids of the people, rooms or vehicles; `teamup_get_subcalendar` shows one. `teamup_get_configuration` gives the time zone and the custom fields.\n- What is on: `teamup_list_events` with `start_date` and `end_date`. By keyword: `teamup_search_events`, always with both dates, because Teamup otherwise only looks at today.\n- What changed: `teamup_list_changed_events` (up to 30 days back, including deleted events).\n- New event: `teamup_create_event`. Check with `teamup_list_events` first whether the slot is free.\n- Signups: `teamup_list_signups`, `teamup_add_signup`, `teamup_update_signup`. Comments: `teamup_add_comment`, `teamup_update_comment`.\n- Reminders belong to a signed-in Teamup user, so this connector cannot read or set them.\n- Share one event: `teamup_get_event_page_url`.\n- Sub-calendars (administration permission): `teamup_create_subcalendar`, `teamup_update_subcalendar`.\n\n**Changing an event**: `teamup_update_event` needs the complete event. Read it with `teamup_get_event`, change what is asked, and send everything back with its `version`; fields left out can be emptied. If something goes wrong, `teamup_undo_event_change` takes it back with the `undo_id` for about an hour. The connector sends no file changes, so attached files should stay; if an event has files, check them after the update.\n\n**Recurring events**: each date has its own id such as `123456-rid-1767225600`. With `redit` you say whether a change is for this date (`single`), this and later ones (`future`) or the series (`all`). Ask the user when it is not clear.\n\n**Times**: without an offset, times count in the calendar's time zone (`date_time.tz` of the configuration). Answers are in that zone unless `tz` is given. For all-day events set `all_day`.\n\n**Errors**: Teamup answers 400 `invalid_api_key` for a wrong API key, 404 `calendar_not_found` for a wrong or deactivated calendar key, 403 when the link's permission is not enough, 400 `event_overlapping` for a double booking. Teamup sets no fixed rate limit but may slow down heavy use.\n\n**Switched off at install**: `teamup_delete_event`, `teamup_delete_subcalendar`, `teamup_delete_signup`, `teamup_delete_comment` and `teamup_list_access_keys`. An admin switches them on when the team needs them. Webhooks, file uploads and creating access links are done in Teamup itself.",
+  "tools": [
+    {
+      "name": "teamup_get_configuration",
+      "description": "Get the settings of the calendar: title, time zone (`date_time.tz`), views, custom field definitions (`fields.definitions` with id, name, type and options), sub-calendars and what the plan allows. Large: use teamup_list_subcalendars when only sub-calendar ids are needed.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/configuration"
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "configuration.link.key"
+          ]
+        }
+      }
+    },
+    {
+      "name": "teamup_list_subcalendars",
+      "description": "List the sub-calendars the key can see: `id`, `name`, `active`, `color`, `overlap` (false means double booking is refused), `type` (1 is a read-only iCalendar feed) and `readonly`. Up to 100 per page; continue with offset.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter_by": {
+            "type": "string",
+            "description": "Part of the sub-calendar name."
+          },
+          "include_inactive": {
+            "type": "boolean",
+            "description": "true also returns inactive sub-calendars; needs a key with administration permission."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Results per page. Default 100.",
+            "minimum": 1
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of results to skip, for paging.",
+            "minimum": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/subcalendars",
+        "queryParams": {
+          "filterBy": "$filter_by",
+          "includeInactive": "$include_inactive",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "teamup_get_subcalendar",
+      "description": "Get one sub-calendar: name, colour, active, overlap rule, type and remote id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subcalendar_id": {
+            "type": "integer",
+            "description": "Sub-calendar id from teamup_list_subcalendars."
+          }
+        },
+        "required": [
+          "subcalendar_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/subcalendars/{subcalendar_id}"
+      }
+    },
+    {
+      "name": "teamup_create_subcalendar",
+      "description": "Create a sub-calendar, for example for a new employee, room or vehicle. Needs a calendar key with administration permission. The plan limits the number of sub-calendars.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name, unique in the calendar.",
+            "maxLength": 255
+          },
+          "color": {
+            "type": "integer",
+            "description": "Colour number, 1 to 48. Default 17.",
+            "minimum": 1,
+            "maximum": 48
+          },
+          "overlap": {
+            "type": "boolean",
+            "description": "false refuses overlapping events in this sub-calendar. Default true."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "false creates it switched off. Default true."
+          },
+          "remote_id": {
+            "type": "string",
+            "description": "Id in another system."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/subcalendars",
+        "bodyMapping": {
+          "name": "$name",
+          "color": "$color",
+          "overlap": "$overlap",
+          "active": "$active",
+          "remote_id": "$remote_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "teamup_update_subcalendar",
+      "description": "Change a sub-calendar; only the given fields change. `active: false` hides it and its events without deleting anything. Needs a key with administration permission.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subcalendar_id": {
+            "type": "integer",
+            "description": "Sub-calendar id from teamup_list_subcalendars."
+          },
+          "name": {
+            "type": "string",
+            "description": "New name.",
+            "maxLength": 255
+          },
+          "color": {
+            "type": "integer",
+            "description": "Colour number, 1 to 48.",
+            "minimum": 1,
+            "maximum": 48
+          },
+          "overlap": {
+            "type": "boolean",
+            "description": "false refuses overlapping events."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "false hides the sub-calendar, true shows it again."
+          },
+          "remote_id": {
+            "type": "string",
+            "description": "Id in another system."
+          }
+        },
+        "required": [
+          "subcalendar_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/subcalendars/{subcalendar_id}",
+        "bodyMapping": {
+          "name": "$name",
+          "color": "$color",
+          "overlap": "$overlap",
+          "active": "$active",
+          "remote_id": "$remote_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "teamup_delete_subcalendar",
+      "description": "Delete a sub-calendar. Teamup does not document what happens to its events. Deactivating it with teamup_update_subcalendar is the safe alternative. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subcalendar_id": {
+            "type": "integer",
+            "description": "Sub-calendar id from teamup_list_subcalendars."
+          }
+        },
+        "required": [
+          "subcalendar_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/subcalendars/{subcalendar_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "teamup_list_events",
+      "description": "List the events of a date range, with every date of recurring events as its own entry. Without dates only today is returned. Each event has `id`, `title`, `start_dt`, `end_dt`, `all_day`, `subcalendar_ids`, `who`, `location`, `notes`, `custom`, `version` and `readonly`. There is no paging: keep the range short in busy calendars.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "First day, `YYYY-MM-DD`. Default: today."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, `YYYY-MM-DD`, included. Default: the start date, so one day only."
+          },
+          "subcalendar_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "description": "Sub-calendar id."
+            },
+            "description": "Only events of these sub-calendars. Leave out for all the key can see."
+          },
+          "tz": {
+            "type": "string",
+            "description": "IANA time zone for the returned times, e.g. `Europe/Berlin`. Default: the calendar's time zone."
+          },
+          "notes_format": {
+            "type": "string",
+            "description": "Format of the event notes: `markdown` (default here) or `html`.",
+            "enum": [
+              "markdown",
+              "html"
+            ],
+            "default": "markdown"
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events",
+        "queryParams": {
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "subcalendarId[]": "$subcalendar_ids",
+          "tz": "$tz",
+          "format": "$notes_format"
+        }
+      }
+    },
+    {
+      "name": "teamup_search_events",
+      "description": "Search events by keyword within a date range. Without dates only today is searched, so always give both. Returns the matching events like teamup_list_events.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search text, 2 to 100 characters.",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day, `YYYY-MM-DD`. Default: today."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, `YYYY-MM-DD`, included. Default: the start date, so one day only."
+          },
+          "subcalendar_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "description": "Sub-calendar id."
+            },
+            "description": "Only events of these sub-calendars. Leave out for all the key can see."
+          },
+          "tz": {
+            "type": "string",
+            "description": "IANA time zone for the returned times, e.g. `Europe/Berlin`. Default: the calendar's time zone."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of events.",
+            "minimum": 1
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of events to skip, for paging.",
+            "minimum": 0
+          },
+          "notes_format": {
+            "type": "string",
+            "description": "Format of the event notes: `markdown` (default here) or `html`.",
+            "enum": [
+              "markdown",
+              "html"
+            ],
+            "default": "markdown"
+          }
+        },
+        "required": [
+          "query",
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events",
+        "queryParams": {
+          "query": "$query",
+          "startDate": "$start_date",
+          "endDate": "$end_date",
+          "subcalendarId[]": "$subcalendar_ids",
+          "tz": "$tz",
+          "limit": "$limit",
+          "offset": "$offset",
+          "format": "$notes_format"
+        }
+      }
+    },
+    {
+      "name": "teamup_list_changed_events",
+      "description": "List events created, changed or deleted since a moment, at most 30 days ago. Deleted events carry `delete_dt`. Keep the `timestamp` of the answer as modified_since of the next call.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "modified_since": {
+            "type": "integer",
+            "description": "Unix time in seconds, at most 30 days in the past."
+          }
+        },
+        "required": [
+          "modified_since"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events",
+        "queryParams": {
+          "modifiedSince": "$modified_since"
+        }
+      }
+    },
+    {
+      "name": "teamup_get_event",
+      "description": "Get one event with everything: `version`, signups, comments, reminders, attachments and change history. Call it before teamup_update_event.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "notes_format": {
+            "type": "string",
+            "description": "Format of the event notes: `markdown` (default here) or `html`.",
+            "enum": [
+              "markdown",
+              "html"
+            ],
+            "default": "markdown"
+          }
+        },
+        "required": [
+          "event_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}",
+        "queryParams": {
+          "format": "$notes_format"
+        }
+      }
+    },
+    {
+      "name": "teamup_create_event",
+      "description": "Create an event, single or recurring (with rrule). Returns the event with its `id` and an `undo_id`. 400 `event_overlapping` means a sub-calendar does not allow double booking. Files cannot be attached here.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "subcalendar_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "description": "Sub-calendar id."
+            },
+            "description": "Ids of the sub-calendars the event belongs to, from teamup_list_subcalendars.",
+            "minItems": 1
+          },
+          "title": {
+            "type": "string",
+            "description": "Event title.",
+            "maxLength": 1024
+          },
+          "start_dt": {
+            "type": "string",
+            "description": "Start, `YYYY-MM-DDTHH:MM:SS`, in the calendar's time zone, or with an offset such as `2026-12-22T09:00:00+01:00`."
+          },
+          "end_dt": {
+            "type": "string",
+            "description": "End, `YYYY-MM-DDTHH:MM:SS`, in the calendar's time zone, or with an offset such as `2026-12-22T09:00:00+01:00`."
+          },
+          "all_day": {
+            "type": "boolean",
+            "description": "true for an all-day event. Default false.",
+            "default": false
+          },
+          "rrule": {
+            "type": "string",
+            "description": "Repetition as iCal RRULE, e.g. `FREQ=WEEKLY;BYDAY=MO;COUNT=10`."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Description, in the format given by notes_format.",
+            "maxLength": 65535
+          },
+          "location": {
+            "type": "string",
+            "description": "Place.",
+            "maxLength": 255
+          },
+          "who": {
+            "type": "string",
+            "description": "People, free text.",
+            "maxLength": 255
+          },
+          "remote_id": {
+            "type": "string",
+            "description": "Id of the event in another system, to link the two."
+          },
+          "custom": {
+            "type": "object",
+            "description": "Custom fields: field id to text, or to a list of option ids for choice fields. The ids are under `configuration.fields.definitions` of teamup_get_configuration."
+          },
+          "signup_enabled": {
+            "type": "boolean",
+            "description": "Whether people can sign up for the event. Default false.",
+            "default": false
+          },
+          "signup_limit": {
+            "type": "integer",
+            "description": "Maximum number of signups. Teamup requires it when signups are on.",
+            "minimum": 0
+          },
+          "signup_deadline": {
+            "type": "string",
+            "description": "Last moment to sign up, ISO 8601. Default: the start of the event."
+          },
+          "signup_visibility": {
+            "type": "string",
+            "description": "Who sees the signups.",
+            "enum": [
+              "all_users",
+              "users_with_modify_permission"
+            ]
+          },
+          "comments_enabled": {
+            "type": "boolean",
+            "description": "Whether people can comment on the event. Default false.",
+            "default": false
+          },
+          "comments_visibility": {
+            "type": "string",
+            "description": "Who sees the comments.",
+            "enum": [
+              "all_users",
+              "users_with_modify_permission"
+            ]
+          },
+          "notes_format": {
+            "type": "string",
+            "description": "Format of the event notes: `markdown` (default here) or `html`.",
+            "enum": [
+              "markdown",
+              "html"
+            ],
+            "default": "markdown"
+          }
+        },
+        "required": [
+          "subcalendar_ids",
+          "title",
+          "start_dt",
+          "end_dt"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events",
+        "queryParams": {
+          "inputFormat": "$notes_format",
+          "format": "$notes_format"
+        },
+        "bodyMapping": {
+          "subcalendar_ids": "$subcalendar_ids",
+          "title": "$title",
+          "start_dt": "$start_dt",
+          "end_dt": "$end_dt",
+          "all_day": "$all_day",
+          "rrule": "$rrule",
+          "notes": "$notes",
+          "location": "$location",
+          "who": "$who",
+          "remote_id": "$remote_id",
+          "custom": "$custom",
+          "signup_enabled": "$signup_enabled",
+          "signup_limit": "$signup_limit",
+          "signup_deadline": "$signup_deadline",
+          "signup_visibility": "$signup_visibility",
+          "comments_enabled": "$comments_enabled",
+          "comments_visibility": "$comments_visibility",
+          "attachments": []
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "teamup_update_event",
+      "description": "Update an event. Teamup expects the **whole event**, not only the change: fields left out can fall back to empty defaults, so notes, place or people could be lost. First call teamup_get_event, then send all its values with the change and its `version`. When someone changed the event in between, Teamup refuses the outdated version: read it again. For recurring events choose with redit what changes. Returns the event and an `undo_id`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "version": {
+            "type": "string",
+            "description": "`version` of the event as just read with teamup_get_event.",
+            "maxLength": 12
+          },
+          "subcalendar_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "description": "Sub-calendar id."
+            },
+            "description": "Ids of the sub-calendars the event belongs to, from teamup_list_subcalendars. Send all of them, not only new ones.",
+            "minItems": 1
+          },
+          "title": {
+            "type": "string",
+            "description": "Event title. Leaving it out empties it: send the current value when it does not change.",
+            "maxLength": 1024
+          },
+          "start_dt": {
+            "type": "string",
+            "description": "Start, `YYYY-MM-DDTHH:MM:SS`, in the calendar's time zone, or with an offset such as `2026-12-22T09:00:00+01:00`."
+          },
+          "end_dt": {
+            "type": "string",
+            "description": "End, `YYYY-MM-DDTHH:MM:SS`, in the calendar's time zone, or with an offset such as `2026-12-22T09:00:00+01:00`."
+          },
+          "all_day": {
+            "type": "boolean",
+            "description": "true for an all-day event. Send the current value."
+          },
+          "rrule": {
+            "type": "string",
+            "description": "Repetition as iCal RRULE, e.g. `FREQ=WEEKLY;BYDAY=MO;COUNT=10`. For a whole series send the current value: leaving it out can end the repetition."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Description, in the format given by notes_format. Leaving it out empties it: send the current value when it does not change.",
+            "maxLength": 65535
+          },
+          "location": {
+            "type": "string",
+            "description": "Place. Leaving it out empties it: send the current value when it does not change.",
+            "maxLength": 255
+          },
+          "who": {
+            "type": "string",
+            "description": "People, free text. Leaving it out empties it: send the current value when it does not change.",
+            "maxLength": 255
+          },
+          "remote_id": {
+            "type": "string",
+            "description": "Id of the event in another system, to link the two. Leaving it out empties it: send the current value when it does not change."
+          },
+          "custom": {
+            "type": "object",
+            "description": "Custom fields: field id to text, or to a list of option ids for choice fields. The ids are under `configuration.fields.definitions` of teamup_get_configuration. Leaving it out empties it: send the current value when it does not change."
+          },
+          "signup_enabled": {
+            "type": "boolean",
+            "description": "Whether people can sign up for the event. Send the current value."
+          },
+          "signup_limit": {
+            "type": "integer",
+            "description": "Maximum number of signups. Teamup requires it when signups are on.",
+            "minimum": 0
+          },
+          "signup_deadline": {
+            "type": "string",
+            "description": "Last moment to sign up, ISO 8601. Default: the start of the event."
+          },
+          "signup_visibility": {
+            "type": "string",
+            "description": "Who sees the signups.",
+            "enum": [
+              "all_users",
+              "users_with_modify_permission"
+            ]
+          },
+          "comments_enabled": {
+            "type": "boolean",
+            "description": "Whether people can comment on the event. Send the current value."
+          },
+          "comments_visibility": {
+            "type": "string",
+            "description": "Who sees the comments.",
+            "enum": [
+              "all_users",
+              "users_with_modify_permission"
+            ]
+          },
+          "redit": {
+            "type": "string",
+            "description": "For recurring events: `single` changes this date only, `future` this and all later dates, `all` the whole series.",
+            "enum": [
+              "single",
+              "future",
+              "all"
+            ]
+          },
+          "ristart_dt": {
+            "type": "string",
+            "description": "For one date of a recurring event: its original start, the `ristart_dt` from teamup_get_event."
+          },
+          "notes_format": {
+            "type": "string",
+            "description": "Format of the event notes: `markdown` (default here) or `html`.",
+            "enum": [
+              "markdown",
+              "html"
+            ],
+            "default": "markdown"
+          }
+        },
+        "required": [
+          "event_id",
+          "version",
+          "subcalendar_ids",
+          "start_dt",
+          "end_dt",
+          "all_day",
+          "signup_enabled",
+          "comments_enabled"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}",
+        "queryParams": {
+          "inputFormat": "$notes_format"
+        },
+        "bodyMapping": {
+          "id": "$event_id",
+          "version": "$version",
+          "subcalendar_ids": "$subcalendar_ids",
+          "title": "$title",
+          "start_dt": "$start_dt",
+          "end_dt": "$end_dt",
+          "all_day": "$all_day",
+          "rrule": "$rrule",
+          "notes": "$notes",
+          "location": "$location",
+          "who": "$who",
+          "remote_id": "$remote_id",
+          "custom": "$custom",
+          "signup_enabled": "$signup_enabled",
+          "signup_limit": "$signup_limit",
+          "signup_deadline": "$signup_deadline",
+          "signup_visibility": "$signup_visibility",
+          "comments_enabled": "$comments_enabled",
+          "comments_visibility": "$comments_visibility",
+          "redit": "$redit",
+          "ristart_dt": "$ristart_dt"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "teamup_undo_event_change",
+      "description": "Take back a recent creation, change or deletion of an event with the `undo_id` from that answer. Works for a limited time, about an hour. Answers without content.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "undo_id": {
+            "type": "string",
+            "description": "`undo_id` returned by the create, update or delete.",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        },
+        "required": [
+          "undo_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/undo/{undo_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "teamup_delete_event",
+      "description": "Delete an event. For recurring events redit says which dates go. Returns an `undo_id`. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "version": {
+            "type": "string",
+            "description": "Optional `version` of the event: refuses the deletion when it was changed since."
+          },
+          "redit": {
+            "type": "string",
+            "description": "For recurring events: `single` (default) deletes this date, `future` this and later dates, `all` the series.",
+            "enum": [
+              "single",
+              "future",
+              "all"
+            ]
+          }
+        },
+        "required": [
+          "event_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}",
+        "queryParams": {
+          "version": "$version",
+          "redit": "$redit"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "teamup_get_event_page_url",
+      "description": "Get the web address of an event's own read-only page, to share it with people who have no access to the calendar. Anyone with the link can read the event.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          }
+        },
+        "required": [
+          "event_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}/pointer"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "teamup_list_signups",
+      "description": "List the people signed up for an event: id, name, email and time.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "client_timezone": {
+            "type": "string",
+            "description": "IANA time zone for the created and updated times in the answer. Default: the calendar's."
+          }
+        },
+        "required": [
+          "event_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}/signups",
+        "queryParams": {
+          "clientTimezone": "$client_timezone"
+        }
+      }
+    },
+    {
+      "name": "teamup_add_signup",
+      "description": "Sign a person up for an event with signups switched on. Teamup may send a confirmation email if the calendar is set up that way.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the person."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address of the person."
+          },
+          "remote_id": {
+            "type": "string",
+            "description": "Id in another system."
+          },
+          "client_timezone": {
+            "type": "string",
+            "description": "IANA time zone for the created and updated times in the answer. Default: the calendar's."
+          }
+        },
+        "required": [
+          "event_id",
+          "name",
+          "email"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}/signups",
+        "queryParams": {
+          "clientTimezone": "$client_timezone"
+        },
+        "bodyMapping": {
+          "name": "$name",
+          "email": "$email",
+          "remote_id": "$remote_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "teamup_update_signup",
+      "description": "Correct the name or email address of a signup. Send both values, also the one that stays.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "signup_id": {
+            "type": "integer",
+            "description": "Signup id from teamup_list_signups."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the person."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address of the person."
+          },
+          "remote_id": {
+            "type": "string",
+            "description": "Id in another system."
+          },
+          "client_timezone": {
+            "type": "string",
+            "description": "IANA time zone for the created and updated times in the answer. Default: the calendar's."
+          }
+        },
+        "required": [
+          "event_id",
+          "signup_id",
+          "name",
+          "email"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}/signups/{signup_id}",
+        "queryParams": {
+          "clientTimezone": "$client_timezone"
+        },
+        "bodyMapping": {
+          "name": "$name",
+          "email": "$email",
+          "remote_id": "$remote_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "teamup_delete_signup",
+      "description": "Remove a person's signup from an event. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "signup_id": {
+            "type": "integer",
+            "description": "Signup id from teamup_list_signups."
+          }
+        },
+        "required": [
+          "event_id",
+          "signup_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}/signups/{signup_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "teamup_add_comment",
+      "description": "Add a comment to an event with comments switched on. Teamup needs the author's name or email.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "message": {
+            "type": "string",
+            "description": "The comment, in the format given by notes_format."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the author."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email of the author, optional."
+          },
+          "notes_format": {
+            "type": "string",
+            "description": "Format of the comment: `markdown` (default here) or `html`.",
+            "enum": [
+              "markdown",
+              "html"
+            ],
+            "default": "markdown"
+          },
+          "client_timezone": {
+            "type": "string",
+            "description": "IANA time zone for the created and updated times in the answer. Default: the calendar's."
+          }
+        },
+        "required": [
+          "event_id",
+          "message",
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}/comments",
+        "queryParams": {
+          "inputFormat": "$notes_format",
+          "format": "$notes_format",
+          "clientTimezone": "$client_timezone"
+        },
+        "bodyMapping": {
+          "message": "$message",
+          "name": "$name",
+          "email": "$email"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "teamup_update_comment",
+      "description": "Replace the text of a comment. The comment ids are in `comments` of teamup_get_event.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "comment_id": {
+            "type": "integer",
+            "description": "Comment id from teamup_get_event."
+          },
+          "message": {
+            "type": "string",
+            "description": "The new text."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the author."
+          },
+          "email": {
+            "type": "string",
+            "description": "Email of the author, optional."
+          },
+          "notes_format": {
+            "type": "string",
+            "description": "Format of the comment: `markdown` (default here) or `html`.",
+            "enum": [
+              "markdown",
+              "html"
+            ],
+            "default": "markdown"
+          },
+          "client_timezone": {
+            "type": "string",
+            "description": "IANA time zone for the created and updated times in the answer. Default: the calendar's."
+          }
+        },
+        "required": [
+          "event_id",
+          "comment_id",
+          "message",
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}/comments/{comment_id}",
+        "queryParams": {
+          "inputFormat": "$notes_format",
+          "format": "$notes_format",
+          "clientTimezone": "$client_timezone"
+        },
+        "bodyMapping": {
+          "message": "$message",
+          "name": "$name",
+          "email": "$email"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "teamup_delete_comment",
+      "description": "Delete a comment from an event. There is no documented way to undo it. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Event id from teamup_list_events: a number, or for one date of a recurring event `123456-rid-1767225600`.",
+            "pattern": "^[1-9][0-9]*(-rid-[1-9][0-9]+)?$"
+          },
+          "comment_id": {
+            "type": "integer",
+            "description": "Comment id from teamup_get_event."
+          }
+        },
+        "required": [
+          "event_id",
+          "comment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/events/{event_id}/comments/{comment_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "teamup_list_access_keys",
+      "description": "List who has access to the calendar: links, users and groups with name, `role`, `active`, share type, permissions per sub-calendar and last use. Needs a key with administration permission. The secret link keys are left out of the answer. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter_by": {
+            "type": "string",
+            "description": "Part of the link, user or group name."
+          },
+          "type": {
+            "type": "string",
+            "description": "Kind of access.",
+            "enum": [
+              "anonymous",
+              "user",
+              "group"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of results.",
+            "minimum": 1
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of results to skip, for paging.",
+            "minimum": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{{TEAMUP_CALENDAR_KEY}}/keys",
+        "queryParams": {
+          "filterBy": "$filter_by",
+          "type": "$type",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "keys[*].key"
+          ]
+        }
+      },
+      "enabled": false
+    }
+  ]
+}
