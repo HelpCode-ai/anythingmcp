@@ -1435,7 +1435,7 @@
     },
     {
       "name": "ebay_sell_add_listings_to_campaign",
-      "description": "Promote up to 500 listings in a Promoted Listings campaign by listing id (Marketing API bulkCreateAdsByListingId). In a cost-per-sale campaign each ad takes a bidPercentage (the ad fee charged when the item sells after a click on the ad); in a cost-per-click campaign pass adGroupId instead. Returns an adId or errors per listing; eBay answers 200 or 207 Multi-Status.",
+      "description": "Promote up to 500 listings in a Promoted Listings campaign by listing id (Marketing API bulkCreateAdsByListingId). In a cost-per-sale campaign with a FIXED ad rate each ad takes a bidPercentage (the ad fee charged when the item sells after a click on the ad); when the campaign's fundingStrategy.adRateStrategy is DYNAMIC (see ebay_sell_list_campaigns) leave bidPercentage out, eBay answers 400 otherwise; in a cost-per-click campaign pass adGroupId instead. Returns an adId or errors per listing; eBay answers 200 or 207 Multi-Status.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1455,7 +1455,7 @@
                 },
                 "bidPercentage": {
                   "type": "string",
-                  "description": "Ad rate in percent, e.g. 5.0."
+                  "description": "Ad rate in percent, e.g. 5.0. Only for campaigns with a FIXED ad rate; leave it out in a DYNAMIC one."
                 },
                 "adGroupId": {
                   "type": "string",
