@@ -41,6 +41,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
 import { ConnectorType, AuthType } from '../generated/prisma/client';
+import { caCertificateVariable, hasCaCertificate, storableCaCertificate } from './connector-ca-certificate.util';
 import { ConnectorsService } from './connectors.service';
 import { buildGraphqlBuiltinTools, slugifyForPrefix } from './graphql-builtins';
 import { OpenApiParser } from './parsers/openapi.parser';
@@ -114,6 +115,7 @@ import { computeSetupState } from './connector-setup-status.util';
 import { assertConsumerKeyIsNotEmail, looksLikeEmail } from './oauth1-consumer-key.util';
 import {
   assertCatalogValues,
+  assertClientKeysDiffer,
   normalizeConnectorVariables,
   readStoredAuthConfig,
   withDerivedSettings,
@@ -340,6 +342,14 @@ class CreateConnectorDto {
   @IsOptional()
   @IsString()
   webhookSecret?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'PostgreSQL connectors only: the CA certificate (PEM text, one or several certificates) that verifies the database server, for a server whose certificate comes from a private CA. Stored encrypted with the credentials; never returned by any API.',
+  })
+  @IsOptional()
+  @IsString()
+  caCertificate?: string;
 }
 
 class UpdateConnectorDto {
@@ -435,6 +445,14 @@ class UpdateConnectorDto {
   @IsOptional()
   @IsString()
   webhookSecret?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'PostgreSQL connectors only: the CA certificate (PEM text, one or several certificates) that verifies the database server, for a server whose certificate comes from a private CA. Write-only: never returned by any API (`hasCaCertificate` says whether one is stored). Left out, the stored one stays; empty removes it.',
+  })
+  @IsOptional()
+  @IsString()
+  caCertificate?: string;
 }
 
 class UpdateOAuthConfigDto {
@@ -1106,6 +1124,7 @@ export class ConnectorsController {
    * a badge; MCP does not list connectors that are not ready.
    */
   private withSetupState<C extends Parameters<typeof toPublicConnector>[0] & {
+    type?: string;
     authType: string;
     baseUrl: string;
     config?: unknown;
@@ -1149,6 +1168,11 @@ export class ConnectorsController {
       ...(isIopAuth(connector.authType, authConfig) ? { tokenProvider: IOP_TOKEN_PROVIDER } : {}),
       // A SHEIN store authorization, likewise.
       ...(isSheinAuth(connector.authType, authConfig) ? { tokenProvider: SHEIN_TOKEN_PROVIDER } : {}),
+      // A CA certificate is stored: the edit page offers to replace or remove
+      // it. Never the certificate; absent when there is none.
+      ...(connector.type === 'DATABASE' && hasCaCertificate(authConfig, connector.envVars)
+        ? { hasCaCertificate: true }
+        : {}),
     };
   }
 
@@ -1977,6 +2001,17 @@ export class ConnectorsController {
       }
       data.config = Object.fromEntries(merged);
     }
+    // A catalog connector keeps its certificate in a variable as well: both
+    // copies change together, or the next variable edit would bring back the
+    // old one.
+    const certificateVariable =
+      dto.caCertificate === undefined ? undefined : caCertificateVariable(connector.config);
+    if (certificateVariable) {
+      data.envVars = {
+        ...((data.envVars ?? connector.envVars ?? {}) as Record<string, string>),
+        [certificateVariable]: storableCaCertificate(dto.caCertificate, data.baseUrl ?? connector.baseUrl),
+      };
+    }
     const updated = await this.connectorsService.update(id, data);
 
     // webhookEnabled flipping off -> on or on -> off creates/removes the one
@@ -2441,6 +2476,7 @@ export class ConnectorsController {
       return { message: 'Nothing to update' };
     }
 
+    assertClientKeysDiffer(connector, this.readAuthConfig(connector.authConfig), patch);
     await this.connectorsService.updateAuthConfigMerge(id, patch);
     if (patch.clientId !== undefined || patch.clientSecret !== undefined) {
       await this.syncCatalogAuthVariables(connector, ['clientId', 'clientSecret']);

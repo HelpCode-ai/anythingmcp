@@ -122,6 +122,7 @@ x-backend: &backend
     - DATABASE_POOL_MAX=${DATABASE_POOL_MAX:-20}
     - DATABASE_POOL_MAX_WAIT_MS=${DATABASE_POOL_MAX_WAIT_MS:-5000}
     - DATABASE_POOL_ACQUIRE_TIMEOUT_MS=${DATABASE_POOL_ACQUIRE_TIMEOUT_MS:-30000}
+    - DATABASE_TX_TIMEOUT_MS=${DATABASE_TX_TIMEOUT_MS:-15000}
     # Carries REDIS_PASSWORD when it is set (see the redis service).
     - REDIS_URL=redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}redis:6379
     # Code mode: the out-of-process code-runner the backend connects to over

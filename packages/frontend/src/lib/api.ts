@@ -550,6 +550,8 @@ export interface Connector {
   updatedAt?: string;
   webhookEnabled?: boolean;
   webhookProvider?: string | null;
+  /** DATABASE: whether a CA certificate is stored. The certificate itself is never sent. */
+  hasCaCertificate?: boolean;
   [key: string]: unknown;
 }
 
@@ -1022,6 +1024,10 @@ export interface EnvVarDescriptor {
   options?: EnvVarOption[];
   /** Required, but found by the setup check when left empty (an Odoo database name). */
   lookedUp?: boolean;
+  /** Another variable that never holds the same value (Etsy: the Keystring and the Shared Secret). */
+  differsFrom?: string;
+  /** PEM certificates: the form shows a text area and checks the text. */
+  format?: 'pem-certificate';
 }
 
 export interface AdapterSetupInfo {
@@ -1105,6 +1111,8 @@ export type VerifyResult =
       corrected?: Record<string, string>;
       missing?: string[];
       fields?: Record<string, string>;
+      /** Those of `fields` refused for holding the same value as another field (`differsFrom`). */
+      sameValue?: string[];
       status?: number | null;
       suggest?: string;
       suggestName?: string;

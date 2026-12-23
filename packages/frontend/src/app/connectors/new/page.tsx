@@ -16,6 +16,8 @@ import { HeadersEditor, headerRowsToObject, type HeaderRow } from '@/components/
 import {
   GrpcSourceFields, GrpcTlsFields, grpcCredentials, readGrpcSource, type GrpcSource, type GrpcTls,
 } from '@/components/grpc-settings-fields';
+import { CaCertificateField } from '@/components/ca-certificate-field';
+import { caCertificateProblem, isPostgresUrl, refusedCaCertificate, showCaCertificateField, type CaCertificateProblem } from '@/lib/ca-certificate';
 import { isTrialLimitMessage, TrialLimitNotice } from '@/lib/trial-limit';
 import { cn } from '@/lib/utils';
 import { missingLoginCredential, tokenPathFromInput } from '@/lib/login-token-form';
@@ -122,6 +124,10 @@ export default function NewConnectorPage() {
   const [ltRefreshOn401, setLtRefreshOn401] = useState(true);
   const [headerRows, setHeaderRows] = useState<HeaderRow[]>([]);
   const [dbReadOnly, setDbReadOnly] = useState(true);
+  // PostgreSQL only: verifies a server whose certificate comes from a private CA.
+  const [caCertificate, setCaCertificate] = useState('');
+  const [caProblem, setCaProblem] = useState<CaCertificateProblem | null>(null);
+  const usesCaCertificate = selectedType === 'DATABASE' && isPostgresUrl(baseUrl);
   // EMAIL: servers, login and sender (IMAP + SMTP).
   const [emailForm, setEmailForm] = useState<EmailFormState>(EMPTY_EMAIL_FORM);
   const [error, setError] = useState('');
@@ -274,7 +280,16 @@ export default function NewConnectorPage() {
     const headers = headerRowsToObject(headerRows);
     if (Object.keys(headers).length > 0) data.headers = headers;
     if (selectedType === 'ODATA') data.config = buildODataConfig();
+    if (usesCaCertificate && caCertificate.trim()) data.caCertificate = caCertificate;
     return data;
+  };
+
+  /** False, with the message next to the field, when the pasted certificate cannot be one. */
+  const checkCaCertificate = () => {
+    const problem = usesCaCertificate ? caCertificateProblem(caCertificate) : null;
+    setCaProblem(problem);
+    if (problem) showCaCertificateField();
+    return !problem;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -282,6 +297,7 @@ export default function NewConnectorPage() {
     if (!token || !selectedType) return;
     setError('');
     setPlanLimit(null);
+    if (!checkCaCertificate()) return;
     if (
       authType === 'OAUTH2' &&
       selectedType !== 'MCP' &&
@@ -343,6 +359,12 @@ export default function NewConnectorPage() {
         setCreatedConnector({ id: created.id, name: name || created.name });
       }
     } catch (err: any) {
+      const refused = refusedCaCertificate(err);
+      if (refused) {
+        setCaProblem(refused);
+        showCaCertificateField();
+        return;
+      }
       setPlanLimit(planLimitOf(err));
       setError(err.message);
     } finally {
@@ -353,6 +375,7 @@ export default function NewConnectorPage() {
   const handleTest = async () => {
     if (!token || !selectedType) return;
     setTestResult(null);
+    if (!checkCaCertificate()) return;
     setLoading(true);
 
     try {
@@ -363,7 +386,11 @@ export default function NewConnectorPage() {
         await connectors.delete(created.id, token);
       }
     } catch (err: any) {
-      setTestResult({ ok: false, message: err.message });
+      const refused = refusedCaCertificate(err);
+      if (refused) {
+        setCaProblem(refused);
+        showCaCertificateField();
+      } else setTestResult({ ok: false, message: err.message });
     } finally {
       setLoading(false);
     }
@@ -659,6 +686,17 @@ export default function NewConnectorPage() {
                     {t('odata.toolsHint')}
                   </p>
                 </div>
+              )}
+
+              {usesCaCertificate && (
+                <CaCertificateField
+                  value={caCertificate}
+                  onChange={(v) => {
+                    setCaCertificate(v);
+                    setCaProblem(null);
+                  }}
+                  problem={caProblem}
+                />
               )}
 
               {selectedType === 'DATABASE' && (

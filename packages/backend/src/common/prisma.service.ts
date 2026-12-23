@@ -33,16 +33,24 @@ function positiveInt(raw: string | undefined, fallback: number): number {
  * all 30 and requests (and /health) waited up to 166 s. `acquireTimeoutMs`
  * bounds that wait, so a request fails with an error instead of hanging, and
  * the queue drains instead of growing.
+ *
+ * `txTimeoutMs` is how long a started transaction may run. Prisma's default
+ * is 5 s, and nested reads (the dashboard's user + memberships lookup) run in
+ * an implicit one: on 22 Dec 2026 one took 5.2 s on a busy Cloud backend and
+ * the dashboard request failed. 15 s leaves room under load and still ends a
+ * transaction that hangs.
  */
 export function databasePoolSettings(env: NodeJS.ProcessEnv = process.env): {
   max: number;
   maxWaitMs: number;
   acquireTimeoutMs: number;
+  txTimeoutMs: number;
 } {
   return {
     max: positiveInt(env.DATABASE_POOL_MAX, 20),
     maxWaitMs: positiveInt(env.DATABASE_POOL_MAX_WAIT_MS, 5000),
     acquireTimeoutMs: positiveInt(env.DATABASE_POOL_ACQUIRE_TIMEOUT_MS, 30000),
+    txTimeoutMs: positiveInt(env.DATABASE_TX_TIMEOUT_MS, 15000),
   };
 }
 
@@ -66,7 +74,7 @@ export class PrismaService
   private readonly logger = new Logger(PrismaService.name);
 
   constructor() {
-    super({ adapter, transactionOptions: { maxWait: poolSettings.maxWaitMs } });
+    super({ adapter, transactionOptions: { maxWait: poolSettings.maxWaitMs, timeout: poolSettings.txTimeoutMs } });
     // Hand out the extended client: connector variables are encrypted on
     // write and decrypted on read for every caller (see env-vars-at-rest.ts).
     // $extends keeps this instance as its prototype, so the methods below

@@ -49,6 +49,15 @@ holding an example (`host`, `example.com`, `your-api-key`, `<...>`,
 `PASTE_KEY_HERE`) and a credential pasted more than once (the same string
 repeated). See `packages/backend/src/adapters/env-var-checks.ts`.
 
+`envVarMeta.<VAR>.differsFrom` names another variable of the adapter that
+never holds the same value, for two keys the provider shows side by side: on
+Etsy the Shared Secret differs from the Keystring. Equal values (compared
+without the spaces around them) are refused on this field, before anything is
+sent to the provider: in the setup form, the setup check, the install, the
+variable editor, the OAuth settings and the connection test. It is opt-in: set
+it only when the provider never issues the same value for both, since elsewhere
+a user name may well equal a password or an account id.
+
 `envVarMeta.<VAR>.options` gives a variable a fixed list of choices, for an
 API with one host per country or region. The setup form shows a select with
 the labels instead of a text field, a model setting the connector up from a
@@ -107,6 +116,12 @@ found and hands it back to the page, which fills it in and saves it. Only
 `ODOO_DB` of `odoo` and `odoo-jsonrpc` has a lookup (the one database the
 address lists, or the Odoo Online subdomain; several databases are listed for
 the user to pick), and the validator refuses the flag anywhere else.
+
+`envVarMeta.<VAR>.format: "pem-certificate"` marks a variable that holds one
+or several PEM certificates (`POSTGRES_CA_CERT` of `postgres`). The setup form
+shows a text area, and every path that writes the variable refuses a text that
+is not a readable certificate or that contains a private key. It is the only
+format; use `pattern` for anything else.
 
 `verifyHints` maps a status (`"401"`) or failure kind (`"auth_failed"`,
 `"unreachable"`) to what the setup check tells the user. For a provider that

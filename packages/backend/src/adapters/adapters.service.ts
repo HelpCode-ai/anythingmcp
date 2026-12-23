@@ -34,7 +34,13 @@ import {
   WooCommerceDiscovery,
   wooCommerceSiteOf,
 } from './woocommerce-setup';
-import { checkAdapterEnvValues, describeFieldProblems, normalizeAdapterEnvValues } from './env-var-checks';
+import {
+  checkAdapterEnvValues,
+  describeFieldProblems,
+  normalizeAdapterEnvValues,
+  sameValueMark,
+  sameValueProblems,
+} from './env-var-checks';
 import { outboundRequest } from '../common/outbound-http';
 import { interpolateString } from '../common/env-interpolation.util';
 import { normalizeAddressVariables } from '../common/base-url-variable.util';
@@ -669,7 +675,13 @@ export class AdaptersService {
     // say which field to fix.
     const fields = checkAdapterEnvValues(adapter, prepared.credentials ?? {});
     if (Object.keys(fields).length > 0) {
-      return { ok: false, kind: 'invalid_input', fields, message: describeFieldProblems(fields) };
+      return {
+        ok: false,
+        kind: 'invalid_input',
+        fields,
+        ...sameValueMark(adapter, fields),
+        message: describeFieldProblems(fields),
+      };
     }
     // Settings looked up from a value the user typed (Atlassian's cloudId
     // from the site): a site that answers without one is named on its field.
@@ -931,7 +943,8 @@ export class AdaptersService {
   /**
    * The same call as the setup check, with a connector's stored variables:
    * 'accepted' when the provider answers 2xx, 'refused' on 401/403, 'unknown'
-   * for anything else (provider down, timeout, no check for this adapter).
+   * for anything else (provider down, timeout, no check for this adapter, or
+   * one key stored in both fields, which no approval will make work).
    * Used by AppApprovalWatcherService to notice an app the provider approved.
    */
   async recheckAppKeys(
@@ -941,6 +954,7 @@ export class AdaptersService {
   ): Promise<'accepted' | 'refused' | 'unknown'> {
     const adapter = getAdapter(slug);
     if (!adapter?.checkBeforeAuthorization) return 'unknown';
+    if (Object.keys(sameValueProblems(adapter, envVars)).length > 0) return 'unknown';
     const answer = await this.pingAppKeys(adapter, baseUrl, envVars);
     if (!answer) return 'unknown';
     if (answer.status >= 200 && answer.status < 300) return 'accepted';
@@ -1118,6 +1132,7 @@ export class AdaptersService {
         statusCode: 400,
         code: 'invalid_values',
         fields,
+        ...sameValueMark(adapter, fields),
         message: describeFieldProblems(fields),
       });
     }
@@ -1549,6 +1564,8 @@ export type VerifyResult =
       missing?: string[];
       /** Values refused field by field (a placeholder, a pattern miss, a key pasted twice). */
       fields?: Record<string, string>;
+      /** Those of `fields` refused for holding the same value as another field (envVarMeta.differsFrom). */
+      sameValue?: string[];
       toolName?: string;
       status?: number | null;
       /** Another adapter to offer instead, from the adapter's verifyHints. */

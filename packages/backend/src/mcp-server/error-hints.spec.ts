@@ -142,6 +142,40 @@ describe('deriveErrorHint', () => {
     ).toMatch(/`is_company`/);
   });
 
+  it('says a computed field that is not stored cannot be filtered or sorted', () => {
+    // 22 Dec 2026: 80 errors in 31 workspaces despite the domain text.
+    for (const message of [
+      'Cannot convert mail.message.record_name to SQL because it is not stored',
+      'Field ir.ui.menu.complete_name has no SQL representation because it is not stored in condition',
+    ]) {
+      const hint = deriveErrorHint({ host: 'acme.odoo.com', status: 500, body: { name: 'builtins.ValueError', message } });
+      expect(hint).toMatch(/computed and not stored/);
+      expect(hint).toMatch(/res_id/);
+    }
+  });
+
+  it('points tracking_value_ids to mail.tracking.value', () => {
+    expect(
+      deriveErrorHint({ status: 500, body: { name: 'builtins.ValueError', message: "Invalid field 'tracking_value_ids' on 'mail.message'" } }),
+    ).toMatch(/mail\.tracking\.value/);
+    expect(
+      deriveErrorHint({
+        status: 403,
+        body: { name: 'odoo.exceptions.AccessError', message: 'You do not have enough rights to access the fields "tracking_value_ids" on Message' },
+      }),
+    ).toMatch(/mail_message_id/);
+  });
+
+  it('names note when Odoo 19 refuses notes on purchase.order', () => {
+    expect(
+      deriveErrorHint({ status: 500, body: { name: 'builtins.ValueError', message: "Invalid field 'notes' on 'purchase.order'" } }),
+    ).toMatch(/`note`/);
+    // Other models keep the generic field hint.
+    expect(
+      deriveErrorHint({ status: 500, body: { name: 'builtins.ValueError', message: "Invalid field 'notes' on 'sale.order'" } }),
+    ).toMatch(/fields_get/);
+  });
+
   it('gives the field-list hint for the "in" wording of create and write', () => {
     expect(
       deriveErrorHint({ status: 500, body: { name: 'builtins.ValueError', message: "Invalid field 'x_foo' in 'sale.order'" } }),

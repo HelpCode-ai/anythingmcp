@@ -347,6 +347,27 @@ describe('OAuth2 config endpoints', () => {
       expect(mcpServer.reloadConnectorTools).toHaveBeenCalledWith('c1');
     });
 
+    it('refuses the Etsy Keystring as the shared secret, and leaves a stored equal pair to other edits', async () => {
+      const auth = { clientId: 'keystring', clientSecret: 'shared-secret' };
+      const etsy = (secret: string) =>
+        oauthConnector({
+          config: { adapterSlug: 'etsy' },
+          envVars: { ETSY_CLIENT_ID: 'keystring', ETSY_CLIENT_SECRET: secret },
+          authConfig: encrypt(JSON.stringify({ ...auth, clientSecret: secret }), VALID_ENCRYPTION_KEY),
+        });
+      const different = build(etsy('shared-secret'));
+      for (const patch of [{ clientSecret: 'keystring' }, { clientSecret: ' keystring ' }, { clientId: 'shared-secret' }]) {
+        await expect(different.controller.updateOAuthConfig(req('ADMIN'), 'c1', patch)).rejects.toMatchObject({
+          response: { sameValue: ['ETSY_CLIENT_SECRET'], fields: { ETSY_CLIENT_SECRET: expect.stringMatching(/hold the same value/) } },
+        });
+      }
+      expect(different.connectorsService.updateAuthConfigMerge).not.toHaveBeenCalled();
+
+      const equal = build(etsy('keystring'));
+      await equal.controller.updateOAuthConfig(req('ADMIN'), 'c1', { clientId: 'keystring', scopes: 'shops_r' });
+      expect(equal.connectorsService.updateAuthConfigMerge).toHaveBeenCalled();
+    });
+
     it('leaves the variables alone when the auth method alone changes', async () => {
       const connector = oauthConnector({
         config: { adapterSlug: 'etsy' },
@@ -974,6 +995,24 @@ describe('PUT :id/env-vars and PUT :id — the checks of the install form', () =
     await expect(
       controller.updateEnvVars(req('ADMIN'), 'c1', { envVars: { ETSY_CLIENT_ID: 'abcd-efgh-ijkm' } }),
     ).rejects.toMatchObject({ response: { fields: { ETSY_CLIENT_ID: expect.any(String) } } });
+  });
+
+  it('refuses one Etsy key in both variables, also when the stored one is masked', async () => {
+    const keystring = 'abcdefghij0123456789wxyz';
+    const etsy = {
+      ...odoo({}),
+      authType: 'OAUTH2',
+      baseUrl: 'https://openapi.etsy.com/v3',
+      envVars: { ETSY_CLIENT_ID: 'zyxwvutsrq9876543210abcd', ETSY_CLIENT_SECRET: keystring },
+      config: { adapterSlug: 'etsy' },
+    };
+    const { controller, connectorsService } = build(etsy);
+    const refusal = { response: { sameValue: ['ETSY_CLIENT_SECRET'], fields: { ETSY_CLIENT_SECRET: expect.stringMatching(/hold the same value/) } } };
+    // The secret comes back empty: the stored one is what the new Keystring equals.
+    const edit = { ETSY_CLIENT_ID: ` ${keystring} `, ETSY_CLIENT_SECRET: '' };
+    await expect(controller.updateEnvVars(req('ADMIN'), 'c1', { envVars: edit })).rejects.toMatchObject(refusal);
+    await expect(controller.update(req('ADMIN'), 'c1', { envVars: edit } as any)).rejects.toMatchObject(refusal);
+    expect(connectorsService.update).not.toHaveBeenCalled();
   });
 
   describe('the Atlassian site and its looked-up cloudId', () => {
@@ -1798,6 +1837,59 @@ describe('Connector secrets are never returned', () => {
           name: 'x',
           baseUrl: 'postgresql://db.example.com:5432/shop',
         });
+      });
+    });
+
+    describe('the CA certificate of a PostgreSQL connector', () => {
+      const CA = new (require('crypto').X509Certificate)(require('tls').rootCertificates[0]).toString().trim();
+      const envVars = { POSTGRES_HOST: 'db.example.com', POSTGRES_PASSWORD: 's3cret', POSTGRES_CA_CERT: CA };
+      const connector = (over: Record<string, unknown> = {}) =>
+        catalogConnector({
+          userId: 'u1',
+          type: 'DATABASE',
+          authType: 'CONNECTION_STRING',
+          baseUrl: 'postgres://db.example.com:5432/shop',
+          headers: null,
+          config: { adapterSlug: 'postgres' },
+          envVars,
+          authConfig: encrypt(JSON.stringify({ username: 'app', caCertificate: CA }), VALID_ENCRYPTION_KEY),
+          ...over,
+        });
+
+      it.each(['VIEWER', 'EDITOR', 'ADMIN'])('says that one is stored, never which, to %s', async (role) => {
+        const { controller } = build(connector());
+        const one: any = await controller.findOne(req(role), 'c1');
+        const all: any[] = await controller.list(req(role), {} as any);
+        expect(one.hasCaCertificate).toBe(true);
+        expect(one.maskedEnvVars).toContain('POSTGRES_CA_CERT');
+        expect(JSON.stringify([one, all])).not.toContain('BEGIN CERTIFICATE');
+        // Not installed with values yet: the template is no certificate.
+        for (const authConfig of [null, encrypt(JSON.stringify({ caCertificate: '{{POSTGRES_CA_CERT}}' }), VALID_ENCRYPTION_KEY)]) {
+          const without = build(connector({ authConfig, envVars: null })).controller;
+          expect(await without.findOne(req(role), 'c1')).not.toHaveProperty('hasCaCertificate');
+        }
+      });
+
+      it('a save changes the variable of a catalog connector with it, and does not echo it', async () => {
+        const { controller, connectorsService } = build(connector({ envVars: { ...envVars, POSTGRES_CA_CERT: '' } }));
+        // The mock hands the request back; the service stores no such column.
+        const { caCertificate: _request, ...result }: any = await controller.update(req('EDITOR'), 'c1', {
+          caCertificate: `${CA}\n`,
+        });
+        expect(connectorsService.update).toHaveBeenCalledWith('c1', { caCertificate: `${CA}\n`, envVars });
+        expect(JSON.stringify(result)).not.toContain('BEGIN CERTIFICATE');
+      });
+
+      it('removes it from the variable too, and leaves a hand-built connector without variables', async () => {
+        const catalog = build(connector());
+        await catalog.controller.update(req('EDITOR'), 'c1', { caCertificate: '' });
+        expect(catalog.connectorsService.update).toHaveBeenCalledWith('c1', {
+          caCertificate: '',
+          envVars: { ...envVars, POSTGRES_CA_CERT: '' },
+        });
+        const own = build(connector({ config: null, envVars: null }));
+        await own.controller.update(req('EDITOR'), 'c1', { caCertificate: CA });
+        expect(own.connectorsService.update).toHaveBeenCalledWith('c1', { caCertificate: CA });
       });
     });
   });
