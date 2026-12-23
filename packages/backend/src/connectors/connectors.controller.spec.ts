@@ -1800,6 +1800,59 @@ describe('Connector secrets are never returned', () => {
         });
       });
     });
+
+    describe('the CA certificate of a PostgreSQL connector', () => {
+      const CA = new (require('crypto').X509Certificate)(require('tls').rootCertificates[0]).toString().trim();
+      const envVars = { POSTGRES_HOST: 'db.example.com', POSTGRES_PASSWORD: 's3cret', POSTGRES_CA_CERT: CA };
+      const connector = (over: Record<string, unknown> = {}) =>
+        catalogConnector({
+          userId: 'u1',
+          type: 'DATABASE',
+          authType: 'CONNECTION_STRING',
+          baseUrl: 'postgres://db.example.com:5432/shop',
+          headers: null,
+          config: { adapterSlug: 'postgres' },
+          envVars,
+          authConfig: encrypt(JSON.stringify({ username: 'app', caCertificate: CA }), VALID_ENCRYPTION_KEY),
+          ...over,
+        });
+
+      it.each(['VIEWER', 'EDITOR', 'ADMIN'])('says that one is stored, never which, to %s', async (role) => {
+        const { controller } = build(connector());
+        const one: any = await controller.findOne(req(role), 'c1');
+        const all: any[] = await controller.list(req(role), {} as any);
+        expect(one.hasCaCertificate).toBe(true);
+        expect(one.maskedEnvVars).toContain('POSTGRES_CA_CERT');
+        expect(JSON.stringify([one, all])).not.toContain('BEGIN CERTIFICATE');
+        // Not installed with values yet: the template is no certificate.
+        for (const authConfig of [null, encrypt(JSON.stringify({ caCertificate: '{{POSTGRES_CA_CERT}}' }), VALID_ENCRYPTION_KEY)]) {
+          const without = build(connector({ authConfig, envVars: null })).controller;
+          expect(await without.findOne(req(role), 'c1')).not.toHaveProperty('hasCaCertificate');
+        }
+      });
+
+      it('a save changes the variable of a catalog connector with it, and does not echo it', async () => {
+        const { controller, connectorsService } = build(connector({ envVars: { ...envVars, POSTGRES_CA_CERT: '' } }));
+        // The mock hands the request back; the service stores no such column.
+        const { caCertificate: _request, ...result }: any = await controller.update(req('EDITOR'), 'c1', {
+          caCertificate: `${CA}\n`,
+        });
+        expect(connectorsService.update).toHaveBeenCalledWith('c1', { caCertificate: `${CA}\n`, envVars });
+        expect(JSON.stringify(result)).not.toContain('BEGIN CERTIFICATE');
+      });
+
+      it('removes it from the variable too, and leaves a hand-built connector without variables', async () => {
+        const catalog = build(connector());
+        await catalog.controller.update(req('EDITOR'), 'c1', { caCertificate: '' });
+        expect(catalog.connectorsService.update).toHaveBeenCalledWith('c1', {
+          caCertificate: '',
+          envVars: { ...envVars, POSTGRES_CA_CERT: '' },
+        });
+        const own = build(connector({ config: null, envVars: null }));
+        await own.controller.update(req('EDITOR'), 'c1', { caCertificate: CA });
+        expect(own.connectorsService.update).toHaveBeenCalledWith('c1', { caCertificate: CA });
+      });
+    });
   });
 
   it('create returns the new connector masked', async () => {

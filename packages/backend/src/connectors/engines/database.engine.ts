@@ -27,6 +27,7 @@ import {
   findConnectionParams,
   stripConnectionParams,
 } from './db-connection-params.util';
+import { PostgresConnection, explainCertificateError, withCaCertificate } from './postgres-tls.util';
 
 @Injectable()
 export class DatabaseEngine {
@@ -174,6 +175,21 @@ export class DatabaseEngine {
     );
   }
 
+  /**
+   * What pg connects with. Only the connection string, exactly as before,
+   * unless the connector holds a CA certificate (postgres-tls.util).
+   */
+  private postgresConnection(config: {
+    baseUrl: string;
+    authConfig?: Record<string, unknown>;
+  }): PostgresConnection {
+    const connectionString = this.postgresConnectionString(config);
+    const caCertificate = config.authConfig?.caCertificate;
+    return typeof caCertificate === 'string' && caCertificate.trim() !== ''
+      ? withCaCertificate(connectionString, caCertificate)
+      : { connectionString };
+  }
+
   /** The same for the MongoDB driver, whose option names ignore case. */
   private mongoConnectionString(config: {
     baseUrl: string;
@@ -292,11 +308,12 @@ export class DatabaseEngine {
         db.close();
       }
     } else {
-      const pool = new Pool({
-        connectionString: this.postgresConnectionString(config),
-      });
+      const connection = this.postgresConnection(config);
+      const pool = new Pool(connection);
       try {
         await pool.query('SELECT 1');
+      } catch (err) {
+        throw explainCertificateError(err, connection.ssl !== undefined);
       } finally {
         await pool.end();
       }
@@ -313,25 +330,25 @@ export class DatabaseEngine {
     values: unknown[] = [],
     readOnly = true,
   ): Promise<unknown> {
-    const connectionString = this.postgresConnectionString(config);
+    const connection = this.postgresConnection(config);
     // The host only. What follows the first `@` can be the rest of a
     // password that contains one.
-    const safeHost = this.extractHosts(connectionString).join(',') || 'unknown';
+    const safeHost = this.extractHosts(connection.connectionString).join(',') || 'unknown';
     this.logger.debug(`PostgreSQL query → ${safeHost}`);
 
     try {
-      return await this.runPostgres(connectionString, sql, values, true, readOnly);
+      return await this.runPostgres(connection, sql, values, true, readOnly);
     } catch (err) {
       // PgBouncer refuses statement_timeout as a startup parameter
       // ("unsupported startup parameter: statement_timeout"). Retry with
       // a client-side timeout instead of failing every call.
       if (!/unsupported startup parameter/i.test((err as Error)?.message ?? '')) {
-        throw err;
+        throw explainCertificateError(err, connection.ssl !== undefined);
       }
       this.logger.debug(
         `PostgreSQL ${safeHost} refused statement_timeout; using a client-side timeout`,
       );
-      return this.runPostgres(connectionString, sql, values, false, readOnly);
+      return this.runPostgres(connection, sql, values, false, readOnly);
     }
   }
 
@@ -343,14 +360,14 @@ export class DatabaseEngine {
    * real boundary.
    */
   private async runPostgres(
-    connectionString: string,
+    connection: PostgresConnection,
     sql: string,
     values: unknown[],
     serverTimeout: boolean,
     readOnly = true,
   ): Promise<unknown> {
     const pool = new Pool({
-      connectionString,
+      ...connection,
       ...(serverTimeout
         ? { statement_timeout: this.STATEMENT_TIMEOUT_MS }
         : { query_timeout: this.STATEMENT_TIMEOUT_MS }),

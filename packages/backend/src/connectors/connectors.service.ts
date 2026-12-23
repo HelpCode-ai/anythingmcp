@@ -25,6 +25,7 @@ import { BASE_URL_SECRET_RULES, baseUrlSecrets } from './base-url-secrets.util';
 import { SECRET_GUARDED_TYPES, SecretExtractor } from './secret-extraction.util';
 import { GraphqlEngine } from './engines/graphql.engine';
 import { GrpcEngine } from './engines/grpc.engine';
+import { authConfigWithCaCertificate } from './connector-ca-certificate.util';
 import { DatabaseEngine, assertSafeSqlIdentifierVars } from './engines/database.engine';
 import { McpClientEngine } from './engines/mcp-client.engine';
 import { UserCredentialError, UserCredentialsService } from './user-credentials.service';
@@ -253,6 +254,7 @@ export class ConnectorsService implements OnApplicationBootstrap {
       webhookEnabled?: boolean;
       webhookProvider?: string;
       webhookSecret?: string;
+      caCertificate?: string | null;
     },
   ): Promise<Connector> {
     assertValidHeaderNames(data.headers, data.authConfig);
@@ -261,6 +263,8 @@ export class ConnectorsService implements OnApplicationBootstrap {
     const moved =
       data.type === 'DATABASE' ? moveUrlCredentials(data.baseUrl, data.authConfig) : null;
     if (moved) data = { ...data, baseUrl: moved.baseUrl, authConfig: moved.authConfig };
+    const withCertificate = authConfigWithCaCertificate({ ...data, stored: {} });
+    if (withCertificate) data = { ...data, authConfig: withCertificate };
     const encryptedAuth = data.authConfig
       ? encrypt(JSON.stringify(data.authConfig), this.encryptionKey)
       : null;
@@ -315,6 +319,8 @@ export class ConnectorsService implements OnApplicationBootstrap {
       webhookEnabled: boolean;
       webhookProvider: string;
       webhookSecret: string;
+      /** PostgreSQL only: the CA certificate (PEM). Empty removes it, left out keeps the stored one. */
+      caCertificate: string | null;
     }>,
   ): Promise<Connector> {
     // Only the type (base URL normalisation), the stored credential (auth
@@ -349,7 +355,18 @@ export class ConnectorsService implements OnApplicationBootstrap {
       else if (retyped && typed !== '' && !typed.startsWith(':')) data = { ...data, authConfig };
     }
 
+    const withCertificate = authConfigWithCaCertificate({
+      type: existing.type,
+      baseUrl: data.baseUrl ?? existing.baseUrl,
+      authConfig: data.authConfig,
+      caCertificate: data.caCertificate,
+      stored: existing.type === 'DATABASE' ? this.readAuthConfig(existing.authConfig) : {},
+    });
+    if (withCertificate) data = { ...data, authConfig: withCertificate };
+
     const updateData: any = { ...data };
+    // Part of the encrypted authConfig, not a column of its own.
+    delete updateData.caCertificate;
     if (data.authConfig) {
       updateData.authConfig = encrypt(
         JSON.stringify(data.authConfig),

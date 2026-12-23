@@ -1152,6 +1152,17 @@ The Database connector lets AI clients query databases directly through MCP. It 
 
 **SQL Server encryption.** Add `encrypt` and `trustServerCertificate` to the connection string, for example `mssql://user:pass@myserver.database.windows.net:1433/dbname?encrypt=true`. Names are case-insensitive, as in an ADO.NET connection string, and `encrypt=strict` selects TDS 8.0. Azure SQL hosts (`*.database.windows.net` and the Azure Government, China, Synapse and Fabric endpoints) encrypt and verify the server certificate by default, so they need no parameter. Other hosts stay unencrypted unless `encrypt=true` is set; the certificate is then trusted without verification, because on-premises servers usually present a self-signed one. Add `trustServerCertificate=false` to verify it. This works the same on Cloud and self-hosted instances.
 
+**PostgreSQL encryption.** `sslmode` in the connection string decides. Without it the connection is not encrypted. `sslmode=require`, `prefer`, `verify-ca` and `verify-full` all mean the same: encrypted, and the server's certificate must come from a public authority and match the host name. `sslmode=no-verify` encrypts without checking the certificate.
+
+**PostgreSQL server with a private CA.** A server whose certificate is signed by a private CA, such as Supabase's connection pooler, is refused with `SELF_SIGNED_CERT_IN_CHAIN`. Paste the CA certificate (PEM text) into the optional **CA certificate** field when you create or edit the connector (`POSTGRES_CA_CERT` when you set up PostgreSQL from the catalog). For Supabase, download it in the dashboard under **Database Settings**, **SSL Configuration**.
+
+- With a certificate the connection is always encrypted and always verified against that CA, host name included, whatever `sslmode` says. Only `uselibpqcompat=true` together with `sslmode=require` or `verify-ca` skips the host name, as in `libpq`.
+- The certificate you paste replaces the public authorities for this connector. Several certificates in one text are fine, for example an old and a new CA.
+- It is stored encrypted with the username and password. No API response, export or log contains it; the API only returns `hasCaCertificate`.
+- An empty field changes nothing: the connection works as described above.
+
+This works the same on AnythingMCP Cloud and self-hosted. The other databases have no such field.
+
 On AnythingMCP Cloud, SQLite is not available, and parameters that point at files on the server are ignored with a warning in the log: `sslcert`, `sslkey`, `sslrootcert` and `options` for PostgreSQL, `tlsCAFile`, `tlsCRLFile` and `tlsCertificateKeyFile` for MongoDB. `sslmode` and every other parameter work as usual. Self-hosted instances accept them all.
 
 On AnythingMCP Cloud the connection string must also name the database host in the address itself, and the driver must connect to that host: `host` and `hostaddr` for PostgreSQL and `socketPath` for MySQL are refused, as are Unix sockets and a missing host. For `mongodb+srv://`, every server listed in the DNS SRV record must be a public address. MongoDB `authMechanism=MONGODB-AWS` and `MONGODB-OIDC` are refused, as they take credentials from the server's environment; use a username and password. Self-hosted instances accept all of these.
@@ -1168,6 +1179,8 @@ On AnythingMCP Cloud the connection string must also name the database host in t
 4. Set auth type to **Connection String**
 5. Click **Create**
 
+For PostgreSQL, an optional **CA certificate** field appears below the connection string (see above).
+
 ### Via API
 
 ```bash
@@ -1181,6 +1194,18 @@ curl -s http://localhost:4000/api/connectors \
     "baseUrl": "postgresql://readonly:password@db.example.com:5432/myapp",
     "authType": "CONNECTION_STRING"
   }'
+
+# PostgreSQL server with a private CA
+curl -s http://localhost:4000/api/connectors \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -n --rawfile ca ca.crt '{
+    name: "Supabase",
+    type: "DATABASE",
+    baseUrl: "postgresql://readonly:password@pooler.example.com:5432/postgres",
+    authType: "CONNECTION_STRING",
+    caCertificate: $ca
+  }')"
 
 # MongoDB
 curl -s http://localhost:4000/api/connectors \
@@ -1200,7 +1225,7 @@ You can type the username and password into the connection string, as above. Whe
 
 - The dashboard and the API show the connection string without `user:password@`. An older connection string that still holds its password shows it as `********`.
 - To change the password, type `user:password@` into the connection string again. A string that still shows `********` keeps the stored password.
-- An API request that sends `authConfig` replaces it whole, the moved username and password included.
+- An API request that sends `authConfig` replaces it whole, the moved username and password included. Only a stored CA certificate stays: `PUT /api/connectors/{id}` changes it with `caCertificate`, and an empty `caCertificate` removes it.
 - No export contains a password that has moved, an admin export included, so a connector restored from a backup needs it typed in again.
 - A connection string the parser cannot read, such as a multi-host MongoDB URL typed with its credentials, keeps them in place; the password is shown as `********`.
 - `scripts/secret-literals/report.ts` finds a DATABASE connector whose connection string still carries its password (and the same literal-secret cases other connector types have); `repair.ts` moves it, dry run by default, with a backup table before `--apply`. The backend also moves these at every start (below); the scripts are for checking what that pass could not move, and for an instance that has not restarted onto it yet.
@@ -1383,6 +1408,7 @@ The exceptions above are why a database user with SELECT-only permissions, and n
 |-------|----------|
 | Connection timeout | Ensure the database is reachable from the AnythingMCP backend container. Check firewall rules |
 | SSL required | Add `?sslmode=require` to PostgreSQL connection strings |
+| `SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` or another certificate that could not be verified (PostgreSQL) | The server uses a private CA: paste its certificate in the **CA certificate** field of the connector |
 | MySQL charset issues | Add `?charset=utf8mb4` to MySQL/MariaDB connection strings |
 | Oracle service name | Ensure the service name (not SID) is used in the connection string path |
 | SQLite file not found | Use absolute paths: `sqlite:///absolute/path/to/db.sqlite` |
@@ -4942,6 +4968,12 @@ found and hands it back to the page, which fills it in and saves it. Only
 `ODOO_DB` of `odoo` and `odoo-jsonrpc` has a lookup (the one database the
 address lists, or the Odoo Online subdomain; several databases are listed for
 the user to pick), and the validator refuses the flag anywhere else.
+
+`envVarMeta.<VAR>.format: "pem-certificate"` marks a variable that holds one
+or several PEM certificates (`POSTGRES_CA_CERT` of `postgres`). The setup form
+shows a text area, and every path that writes the variable refuses a text that
+is not a readable certificate or that contains a private key. It is the only
+format; use `pattern` for anything else.
 
 `verifyHints` maps a status (`"401"`) or failure kind (`"auth_failed"`,
 `"unreachable"`) to what the setup check tells the user. For a provider that

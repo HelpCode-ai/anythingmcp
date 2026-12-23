@@ -1282,6 +1282,20 @@
     "requestSchema": "Anfrageschema",
     "schema": "Importieren Sie die Dienstdefinition erneut, um den RPC oder seine Anfragefelder zu ändern."
   },
+  "caCertificate": {
+    "label": "CA-Zertifikat",
+    "optional": "(optional)",
+    "stored": "Gespeichert. Leer lassen, um es zu behalten, oder ein neues einfügen.",
+    "remove": "Gespeichertes CA-Zertifikat entfernen",
+    "hint": "Nur für einen PostgreSQL-Server, dessen Zertifikat von einer privaten Zertifizierungsstelle stammt. Bei Supabase laden Sie es im Dashboard unter Database Settings, SSL Configuration herunter. Die Verbindung ist dann immer verschlüsselt und das Zertifikat des Servers wird mit dieser CA geprüft, unabhängig von sslmode. Es wird verschlüsselt gespeichert und nicht mehr angezeigt.",
+    "problem": {
+      "private_key": "Der Text enthält einen privaten Schlüssel. Fügen Sie nur das Zertifikat ein, von -----BEGIN CERTIFICATE----- bis -----END CERTIFICATE-----.",
+      "no_certificate": "Das ist kein PEM-Zertifikat. Fügen Sie die ganze Datei als Text ein, mit den Zeilen -----BEGIN CERTIFICATE----- und -----END CERTIFICATE-----.",
+      "unreadable": "Dieses Zertifikat ist nicht lesbar. Vielleicht ist es abgeschnitten oder verändert: Kopieren Sie die ganze Datei noch einmal.",
+      "too_large": "Dieser Text ist zu lang. Fügen Sie nur das CA-Zertifikat ein, das Ihr Server braucht.",
+      "not_postgres": "Nur PostgreSQL-Konnektoren verwenden ein CA-Zertifikat."
+    }
+  },
   "connectorNew": {
     "back": "Connectors",
     "title": "Neuer Connector",

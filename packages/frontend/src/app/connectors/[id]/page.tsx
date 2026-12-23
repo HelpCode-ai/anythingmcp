@@ -15,6 +15,8 @@ import { HeadersEditor, headerRowsToObject, objectToHeaderRows, type HeaderRow }
 import {
   GrpcSourceFields, GrpcTlsFields, grpcCredentials, readGrpcSource, type GrpcSource, type GrpcTls,
 } from '@/components/grpc-settings-fields';
+import { CaCertificateField } from '@/components/ca-certificate-field';
+import { caCertificateProblem, isPostgresUrl, refusedCaCertificate, showCaCertificateField, type CaCertificateProblem } from '@/lib/ca-certificate';
 import { AppShell } from '@/components/app-shell';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -401,6 +403,10 @@ export default function ConnectorDetailPage() {
   const [editHeaderRows, setEditHeaderRows] = useState<HeaderRow[]>([]);
   const [editDbReadOnly, setEditDbReadOnly] = useState(true);
   const [editDbDeniedTables, setEditDbDeniedTables] = useState('');
+  // PostgreSQL only. The stored certificate is never sent to the browser.
+  const [editCaCertificate, setEditCaCertificate] = useState('');
+  const [removeCaCertificate, setRemoveCaCertificate] = useState(false);
+  const [caProblem, setCaProblem] = useState<CaCertificateProblem | null>(null);
   const [editOdataSap, setEditOdataSap] = useState(false);
   const [editOdataSapClient, setEditOdataSapClient] = useState('');
   const [editOdataSapLanguage, setEditOdataSapLanguage] = useState('');
@@ -838,6 +844,14 @@ export default function ConnectorDetailPage() {
       setSwap({ axis: 'connectors', max: planUsage?.connectors.max ?? null, activate: () => handleSave({ rethrow: true }) });
       return;
     }
+    if (connector.type === 'DATABASE' && isPostgresUrl(editBaseUrl) && !removeCaCertificate) {
+      const problem = caCertificateProblem(editCaCertificate);
+      setCaProblem(problem);
+      if (problem) {
+        showCaCertificateField();
+        return;
+      }
+    }
     try {
       if (
         editAuthType === 'OAUTH2' &&
@@ -934,6 +948,11 @@ export default function ConnectorDetailPage() {
           readOnly: editDbReadOnly,
           deniedTables: deniedTables.length > 0 ? deniedTables : null,
         };
+        // Left out unless it changes: the server keeps the stored certificate.
+        if (isPostgresUrl(editBaseUrl)) {
+          if (removeCaCertificate) data.caCertificate = '';
+          else if (editCaCertificate.trim()) data.caCertificate = editCaCertificate;
+        }
       }
       const saved = await connectors.update(id, data, token);
 
@@ -968,6 +987,8 @@ export default function ConnectorDetailPage() {
       }
 
       setMsg(withSecretsNotice(t('msg.updated'), saved));
+      setEditCaCertificate('');
+      setRemoveCaCertificate(false);
       setEditing(false);
       fetchConnector();
       if (activating) reloadPlanUsage();
@@ -976,6 +997,12 @@ export default function ConnectorDetailPage() {
       const limit = planLimitOf(err);
       if (limit && limit.axis !== 'users') {
         setSwap({ axis: limit.axis, max: limit.max || null, activate: () => handleSave({ rethrow: true }) });
+        return;
+      }
+      const refused = refusedCaCertificate(err);
+      if (refused) {
+        setCaProblem(refused);
+        showCaCertificateField();
         return;
       }
       setMsg(t('msg.error', { message: err.message }));
@@ -1983,6 +2010,22 @@ export default function ConnectorDetailPage() {
                 />
                 <label htmlFor="isActive" className="text-sm">{t('active')}</label>
               </div>
+              {connector.type === 'DATABASE' && isPostgresUrl(editBaseUrl) && (
+                <CaCertificateField
+                  value={editCaCertificate}
+                  onChange={(v) => {
+                    setEditCaCertificate(v);
+                    setCaProblem(null);
+                  }}
+                  problem={caProblem}
+                  stored={connector.hasCaCertificate === true}
+                  remove={removeCaCertificate}
+                  onRemoveChange={(v) => {
+                    setRemoveCaCertificate(v);
+                    setCaProblem(null);
+                  }}
+                />
+              )}
               {connector.type === 'DATABASE' && (
                 <div>
                   <label className="block text-sm font-medium mb-2">{t('details.accessMode')}</label>

@@ -54,6 +54,12 @@ export interface EnvVarMeta {
    * {@link envVarDefaults}.
    */
   default?: string;
+  /**
+   * `pem-certificate`: one or several PEM certificates. The form shows a text
+   * area, and every path that writes the variable refuses anything else
+   * (ca-certificate.util).
+   */
+  format?: 'pem-certificate';
 }
 
 export interface EnvVarDescriptor extends Required<Pick<EnvVarMeta, 'label' | 'kind' | 'secret'>> {
@@ -68,6 +74,7 @@ export interface EnvVarDescriptor extends Required<Pick<EnvVarMeta, 'label' | 'k
   options?: EnvVarOption[];
   lookedUp?: boolean;
   default?: string;
+  format?: 'pem-certificate';
 }
 
 /**

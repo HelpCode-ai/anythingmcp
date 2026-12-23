@@ -1,5 +1,6 @@
 import { describeAdapterEnvVars, describeEnvVarOptions, EnvVarDescriptor, withEnvVarDefaults } from './env-var-meta';
 import { addressFix, describeAddressFix, withMissingScheme } from './address-fix';
+import { caCertificateProblem, normalizeCaCertificate } from '../common/ca-certificate.util';
 import { normalizeWooCommerceUrl } from './woocommerce-setup';
 
 /**
@@ -197,6 +198,11 @@ export function normalizeShopifyStore(value: string): string {
   return /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(text) ? text.toLowerCase() : value;
 }
 
+/** A readable PEM text written out cleanly; anything else as typed, for the check to refuse. */
+function normalizePem(value: string): string {
+  return value.trim() && !caCertificateProblem(value) ? normalizeCaCertificate(value) : value;
+}
+
 /** The adapter fields a checker needs. */
 export type CheckedAdapter = Parameters<typeof describeAdapterEnvVars>[0];
 
@@ -234,7 +240,9 @@ export function normalizeAdapterEnvValues<T extends Record<string, unknown>>(
     out = withEnvVarDefaults(adapter, out);
     for (const d of describeAdapterEnvVars(adapter)) {
       const value = out[d.name];
-      if (typeof value !== 'string' || !value || !isPlainAddress(d)) continue;
+      if (typeof value !== 'string' || !value) continue;
+      if (d.format === 'pem-certificate') out = { ...out, [d.name]: normalizePem(value) };
+      if (!isPlainAddress(d)) continue;
       const fixed = withMissingScheme(d.pattern, value);
       if (fixed !== value) out = { ...out, [d.name]: fixed };
     }
@@ -252,6 +260,7 @@ export function normalizeAdapterEnvValue(d: EnvVarDescriptor, value: string, slu
   const rules = slug ? NORMALISERS[slug] : undefined;
   const ruled =
     rules && Object.prototype.hasOwnProperty.call(rules, d.name) && value ? rules[d.name](value) : value;
+  if (d.format === 'pem-certificate') return normalizePem(ruled);
   return isPlainAddress(d) ? withMissingScheme(d.pattern, ruled) : ruled;
 }
 
@@ -286,6 +295,7 @@ function checkOne(d: EnvVarDescriptor, value: string): string | undefined {
   // A variable with a fixed list of choices takes one of them and nothing
   // else; a listed value needs no further check.
   if (d.options?.length) return optionProblem(d, value);
+  if (d.format === 'pem-certificate') return caCertificateProblem(value)?.message;
   const isAddress = d.kind === 'address' || ADDRESS_NAME.test(d.name);
   const isCredential = d.secret || d.kind === 'credential';
   if (isAddress || isCredential) {

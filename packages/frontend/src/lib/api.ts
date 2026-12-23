@@ -550,6 +550,8 @@ export interface Connector {
   updatedAt?: string;
   webhookEnabled?: boolean;
   webhookProvider?: string | null;
+  /** DATABASE: whether a CA certificate is stored. The certificate itself is never sent. */
+  hasCaCertificate?: boolean;
   [key: string]: unknown;
 }
 
@@ -1022,6 +1024,8 @@ export interface EnvVarDescriptor {
   options?: EnvVarOption[];
   /** Required, but found by the setup check when left empty (an Odoo database name). */
   lookedUp?: boolean;
+  /** PEM certificates: the form shows a text area and checks the text. */
+  format?: 'pem-certificate';
 }
 
 export interface AdapterSetupInfo {

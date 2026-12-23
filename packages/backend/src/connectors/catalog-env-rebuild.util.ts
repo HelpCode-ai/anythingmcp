@@ -36,6 +36,13 @@ import { envVarDefaults } from '../adapters/env-var-meta';
  * variable existed, saved with the field left empty or not sent, has
  * therefore not changed it: its address is neither reported as incomplete
  * nor, when pointed elsewhere by hand, reset.
+ *
+ * Any other optional variable that was never saved stands for empty in an
+ * auth field that holds nothing yet, as an install stores it: a field the
+ * adapter gained later (PostgreSQL's CA certificate) must not put a literal
+ * `{{VAR}}` into the credentials of a connector that works, which would
+ * report it as "Still empty" and take its tools off MCP. The tokens of an
+ * OAuth connector are left out: their placeholder means "not authorized yet".
  */
 
 const VAR_PATTERN = /\{\{([^{}]+)\}\}/g;
@@ -170,6 +177,11 @@ export function rebuildCatalogCredentials(input: RebuildInput): RebuildResult {
   const missing: MissingVariable[] = [];
   const authFieldVariables: Record<string, string[]> = {};
 
+  const neverSaved =
+    input.adapter.connector.authType === 'OAUTH2'
+      ? []
+      : (input.adapter.optionalEnvVars ?? []).filter((name) => next[name] === undefined && !perUserNames.has(name));
+
   /** Decide one templated string field. */
   const resolveField = (
     template: string,
@@ -192,6 +204,9 @@ export function rebuildCatalogCredentials(input: RebuildInput): RebuildResult {
     const keep = new Set([...keepAsReference].filter((name) => !!input.nextEnvVars[name]));
     for (const name of input.referenceVariables ?? []) keep.add(name);
     const values = Object.fromEntries(Object.entries(next).filter(([name]) => !keep.has(name)));
+    if (field.startsWith('authConfig.') && (!stored || stored === template)) {
+      for (const name of neverSaved) values[name] = '';
+    }
     const resolved = interpolateString(template, values);
     // A secret resolved into the stored value by an older install: the
     // reference form sends the same request, so it replaces it. A value that
