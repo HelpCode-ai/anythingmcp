@@ -9,6 +9,7 @@ import { interpolateConnectorConfig } from '../../common/env-interpolation.util'
 import { applyResponseTransform } from '../../connectors/response-transform.util';
 import { describeAdapterEnvVars } from '../env-var-meta';
 import { getAdapter, listAdapters } from '../catalog';
+import { checkAdapterEnvValues } from '../env-var-checks';
 
 /**
  * Two layers of verification for the Make adapter:
@@ -118,8 +119,17 @@ describe('make adapter: static spec conformance', () => {
     expect(tok.secret).toBe(true);
     expect(tok.kind).toBe('credential');
     const tokRe = new RegExp(tok.pattern!);
-    expect(tokRe.test(TOKEN)).toBe(true);
-    for (const bad of ['', `Token ${TOKEN}`, `${TOKEN} `]) expect(tokRe.test(bad)).toBe(false);
+    // Make's docs name no token format; its SDK (integromat/make-typescript-sdk,
+    // src/utils.ts) knows a bare UUID, mku_ + UUID, and mku_ + 32 hex + a
+    // 6-character checksum. The pattern only catches a wrong paste, so a later
+    // format passes too.
+    const hex = TOKEN.replace(/-/g, '');
+    for (const ok of [TOKEN, `mku_${TOKEN}`, `mku_${hex}1aB2cD`, `mkv2_${hex}.${hex}${hex}`]) {
+      expect(tokRe.test(ok)).toBe(true);
+      expect(checkAdapterEnvValues(adapter as never, { MAKE_API_TOKEN: ok })).toEqual({});
+    }
+    for (const bad of ['', 'mku_', `Token ${TOKEN}`, `Token mku_${hex}1aB2cD`, `${TOKEN} `]) expect(tokRe.test(bad)).toBe(false);
+    expect(checkAdapterEnvValues(adapter as never, { MAKE_API_TOKEN: `Token mku_${hex}1aB2cD` }).MAKE_API_TOKEN).toMatch(/without the word Token/);
     const zone = new RegExp(a.envVarMeta.MAKE_ZONE.pattern!);
     for (const ok of ['eu1.make.com', 'eu2.make.com', 'us1.make.com', 'us2.make.com', 'eu1.make.celonis.com', 'us1.make.celonis.com']) expect(zone.test(ok)).toBe(true);
     for (const bad of ['https://eu1.make.com', 'eu1.make.com/api/v2', 'make.com', 'eu3.make.com', 'evil.com']) expect(zone.test(bad)).toBe(false);
