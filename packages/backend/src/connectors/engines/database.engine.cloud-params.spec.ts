@@ -1,3 +1,4 @@
+import { rootCertificates } from 'tls';
 import { Logger } from '@nestjs/common';
 import { Pool } from 'pg';
 import { MongoClient } from 'mongodb';
@@ -84,6 +85,22 @@ describe('DatabaseEngine — connection parameters on Cloud', () => {
       expect(line).toContain('sslrootcert, sslcert, sslkey, options');
       expect(line).not.toContain('/etc/ca.pem');
       expect(line).not.toContain(':p@');
+    });
+
+    it('removes them for a connector with a CA certificate too, and reads no server file', async () => {
+      await engine.execute(
+        { baseUrl: pgUrl, authType: 'NONE', authConfig: { caCertificate: rootCertificates[0] } },
+        query,
+        { q: 'SELECT 1' },
+      );
+      const options = (Pool as unknown as jest.Mock).mock.calls.at(-1)[0];
+      expect(options.connectionString).toBe('postgres://u:p@db.example.com:5432/app?application_name=x');
+      expect(Object.keys(options.ssl)).toEqual(['ca', 'rejectUnauthorized']);
+    });
+
+    it('gives the driver the connection string alone when there is no certificate', async () => {
+      await engine.testConnection({ baseUrl: pgUrl, authType: 'NONE', authConfig: { caCertificate: '' } });
+      expect(Object.keys((Pool as unknown as jest.Mock).mock.calls.at(-1)[0])).toEqual(['connectionString']);
     });
 
     it('keeps a normal connection string unchanged and logs nothing', async () => {

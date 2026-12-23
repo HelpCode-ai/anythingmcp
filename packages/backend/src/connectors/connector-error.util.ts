@@ -1,3 +1,5 @@
+import { CA_CERTIFICATE_FIELD } from '../common/ca-certificate.util';
+
 /**
  * Turn a raw tool-execution failure into a coarse classification plus a
  * human-readable, actionable hint. The goal is that a trial user testing a
@@ -184,6 +186,14 @@ export function classifyToolExecutionError(input: {
             : 'The API refused the credentials sent with the request. Check each of them.',
       };
     }
+  }
+  // The database answered; its certificate is what is refused, so "check the
+  // address" would send the user to the wrong field (postgres-tls.util).
+  if (msg.includes(CA_CERTIFICATE_FIELD)) {
+    return {
+      kind: 'error',
+      hint: `The server's certificate could not be verified. Check the ${CA_CERTIFICATE_FIELD} in the connector's settings.`,
+    };
   }
   if (/ENOTFOUND|EAI_AGAIN|getaddrinfo|SSRF|ECONNREFUSED|ETIMEDOUT|certificate/i.test(msg)) {
     return {

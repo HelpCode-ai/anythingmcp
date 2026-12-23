@@ -1283,6 +1283,20 @@
     "requestSchema": "Schema della richiesta",
     "schema": "Per modificare la RPC o i campi della richiesta, importa di nuovo la definizione del servizio."
   },
+  "caCertificate": {
+    "label": "Certificato CA",
+    "optional": "(facoltativo)",
+    "stored": "Salvato. Lascia vuoto per mantenerlo, oppure incollane uno nuovo.",
+    "remove": "Rimuovi il certificato CA salvato",
+    "hint": "Solo per un server PostgreSQL il cui certificato è firmato da una CA privata. Per Supabase, scaricalo nella dashboard in Database Settings, SSL Configuration. La connessione è allora sempre cifrata e il certificato del server viene verificato con questa CA, qualunque sia sslmode. Viene salvato cifrato e non viene più mostrato.",
+    "problem": {
+      "private_key": "Il testo contiene una chiave privata. Incolla solo il certificato, da -----BEGIN CERTIFICATE----- a -----END CERTIFICATE-----.",
+      "no_certificate": "Questo non è un certificato PEM. Incolla l'intero file come testo, comprese le righe -----BEGIN CERTIFICATE----- e -----END CERTIFICATE-----.",
+      "unreadable": "Questo certificato non è leggibile. Forse è incompleto o modificato: copia di nuovo l'intero file.",
+      "too_large": "Questo testo è troppo lungo. Incolla solo il certificato CA che serve al tuo server.",
+      "not_postgres": "Solo i connettori PostgreSQL usano un certificato CA."
+    }
+  },
   "connectorNew": {
     "back": "Connettori",
     "title": "Nuovo connettore",

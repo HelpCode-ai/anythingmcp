@@ -24,6 +24,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { ConnectorLogo } from '@/components/connector-logo';
 import { isTrialLimitMessage, TrialLimitNotice } from '@/lib/trial-limit';
 import { PlanLimitNotice } from '@/components/plan-swap-dialog';
+import { caCertificateProblem } from '@/lib/ca-certificate';
 import { cn } from '@/lib/utils';
 import { fileSearchSetupPath } from '@/lib/file-search-catalog';
 import { copyText } from '@/lib/clipboard';
@@ -88,6 +89,7 @@ function SetupContent() {
   }, [fileSearchPath, router]);
   const { token } = useAuth();
   const t = useTranslations('connectorSetup');
+  const tCa = useTranslations('caCertificate');
   const existingId = params.get('connector');
   const replaces = params.get('replaces');
   const back = returnAssistant(params.get('from'));
@@ -543,6 +545,12 @@ function SetupContent() {
         // list existed, one handed over in a link) is not accepted.
         if (v && !f.options.some((o) => o.value === v)) {
           errs[f.name] = t('field.chooseOne');
+          wrongShape = true;
+        }
+      } else if (f.format === 'pem-certificate') {
+        const problem = caCertificateProblem(v);
+        if (problem) {
+          errs[f.name] = tCa(`problem.${problem}`);
           wrongShape = true;
         }
       } else if (v && f.pattern) {
@@ -1065,10 +1073,12 @@ function SetupContent() {
     // A fixed list of choices (one API host per country) is a select.
     const options = f.options?.length ? f.options : null;
     const chosen = values[f.name] ?? '';
+    // The database's CA certificate, in the words of the connector's own pages.
+    const isDbCertificate = f.format === 'pem-certificate' && info?.connector.type === 'DATABASE';
     return (
       <div key={f.name}>
         <label htmlFor={id} className="mb-1 block text-sm font-medium text-[var(--text)]">
-          {f.label}
+          {isDbCertificate ? tCa('label') : f.label}
           {!f.required && <span className="ml-1 font-normal text-[var(--text-3)]">{t('field.optional')}</span>}
           {f.required && f.lookedUp && (
             <span className="ml-1 font-normal text-[var(--text-3)]">{t('field.lookedUp')}</span>
@@ -1109,6 +1119,22 @@ function SetupContent() {
               </option>
             ))}
           </select>
+        ) : f.format === 'pem-certificate' ? (
+          <textarea
+            id={id}
+            name={`amcp-connector-var-${f.name}`}
+            rows={4}
+            autoComplete="off"
+            spellCheck={false}
+            value={chosen}
+            placeholder={storedSecrets.includes(f.name) ? t('field.stored') : '-----BEGIN CERTIFICATE-----'}
+            onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+            aria-invalid={!!fieldErrors[f.name]}
+            className={cn(
+              'block w-full rounded-[9px] border bg-[var(--surface)] px-3 py-2 font-mono text-[16px] text-[var(--text)] placeholder:text-[var(--text-3)] focus:outline-none sm:text-xs',
+              fieldErrors[f.name] ? 'border-[var(--danger)]' : 'border-[var(--border)] focus:border-[var(--border-strong)]',
+            )}
+          />
         ) : (
           <div className="relative">
             <input
@@ -1149,7 +1175,7 @@ function SetupContent() {
         {fieldErrors[f.name] && <p className="mt-1 text-xs text-[var(--danger)]">{fieldErrors[f.name]}</p>}
         {(f.help || f.link) && (
           <p className="mt-1 text-xs text-[var(--text-3)]">
-            {f.help}
+            {isDbCertificate ? tCa('hint') : f.help}
             {f.link && (
               <>
                 {' '}

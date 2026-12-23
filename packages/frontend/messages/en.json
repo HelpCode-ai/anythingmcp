@@ -1283,6 +1283,20 @@
     "requestSchema": "Request schema",
     "schema": "Reimport the service definition to change the RPC or its request fields."
   },
+  "caCertificate": {
+    "label": "CA certificate",
+    "optional": "(optional)",
+    "stored": "Stored. Leave empty to keep it, or paste a new one.",
+    "remove": "Remove the stored CA certificate",
+    "hint": "Only for a PostgreSQL server whose certificate comes from a private CA. For Supabase, download it in the dashboard under Database Settings, SSL Configuration. The connection is then always encrypted and the server's certificate is checked against this CA, whatever sslmode says. Stored encrypted and never shown again.",
+    "problem": {
+      "private_key": "This contains a private key. Paste only the certificate, from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.",
+      "no_certificate": "This is not a PEM certificate. Paste the whole file as text, including the -----BEGIN CERTIFICATE----- and -----END CERTIFICATE----- lines.",
+      "unreadable": "This certificate cannot be read. It may be cut off or changed: copy the whole file again.",
+      "too_large": "This text is too long. Paste only the CA certificate your server needs.",
+      "not_postgres": "Only PostgreSQL connectors use a CA certificate."
+    }
+  },
   "connectorNew": {
     "back": "Connectors",
     "title": "New connector",

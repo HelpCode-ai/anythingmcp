@@ -6,6 +6,7 @@ const a = adapter as unknown as {
   category: string;
   requiredEnvVars: string[];
   optionalEnvVars?: string[];
+  envVarMeta?: Record<string, { secret?: boolean; format?: string }>;
   probe?: { tool: string };
   connector: {
     type: string;
@@ -34,6 +35,12 @@ describe('postgres adapter — static spec conformance', () => {
     expect(a.connector.authConfig?.username).toBe('{{POSTGRES_USER}}');
     expect(a.connector.authConfig?.password).toBe('{{POSTGRES_PASSWORD}}');
     expect(a.connector.baseUrl).not.toContain('@');
+  });
+
+  it('asks for a CA certificate as an optional secret PEM text', () => {
+    expect(a.connector.authConfig?.caCertificate).toBe('{{POSTGRES_CA_CERT}}');
+    expect(a.optionalEnvVars).toEqual(['POSTGRES_CA_CERT']);
+    expect(a.envVarMeta?.POSTGRES_CA_CERT).toMatchObject({ secret: true, format: 'pem-certificate' });
   });
 
   it("declares a probe, since a database has no HTTP healthcheck", () => {

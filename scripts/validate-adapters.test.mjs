@@ -540,6 +540,9 @@ test('comments and commas before the operation do not hide its variables', () =>
 test('envVarMeta describes declared variables with known fields only', () => {
   const ok = validateAdapter(adapter({ envVarMeta: { GOOD_KEY: { label: 'API key', kind: 'credential', secret: true, help: 'Settings > API', link: 'https://example.test/keys', pattern: '^[a-z0-9]+$' } } }), 'good.json', 'de');
   assert.deepEqual(ok.errors, []);
+  const pem = (format) => validateAdapter(adapter({ envVarMeta: { GOOD_KEY: { format } } }), 'good.json', 'de').errors.map((e) => e.rule);
+  assert.deepEqual(pem('pem-certificate'), []);
+  assert.deepEqual(pem('jwt'), ['env-meta-format']);
   const unknown = validateAdapter(adapter({ envVarMeta: { OTHER: { label: 'x' } } }), 'good.json', 'de');
   assert.ok(unknown.errors.some((e) => e.rule === 'env-meta-unknown'));
   const bad = validateAdapter(adapter({ envVarMeta: { GOOD_KEY: { kind: 'password', pattern: '(', link: 'http://x', colour: 'red' } } }), 'good.json', 'de');

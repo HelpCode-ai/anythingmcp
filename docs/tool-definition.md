@@ -117,6 +117,12 @@ found and hands it back to the page, which fills it in and saves it. Only
 address lists, or the Odoo Online subdomain; several databases are listed for
 the user to pick), and the validator refuses the flag anywhere else.
 
+`envVarMeta.<VAR>.format: "pem-certificate"` marks a variable that holds one
+or several PEM certificates (`POSTGRES_CA_CERT` of `postgres`). The setup form
+shows a text area, and every path that writes the variable refuses a text that
+is not a readable certificate or that contains a private key. It is the only
+format; use `pattern` for anything else.
+
 `verifyHints` maps a status (`"401"`) or failure kind (`"auth_failed"`,
 `"unreachable"`) to what the setup check tells the user. For a provider that
 answers every refusal with the same status and says which one in the body, a

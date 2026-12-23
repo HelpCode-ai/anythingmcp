@@ -60,6 +60,12 @@ export interface EnvVarMeta {
    * Secret). Opt-in per adapter: elsewhere two equal values can be right.
    */
   differsFrom?: string;
+  /**
+   * `pem-certificate`: one or several PEM certificates. The form shows a text
+   * area, and every path that writes the variable refuses anything else
+   * (ca-certificate.util).
+   */
+  format?: 'pem-certificate';
 }
 
 export interface EnvVarDescriptor extends Required<Pick<EnvVarMeta, 'label' | 'kind' | 'secret'>> {
@@ -75,6 +81,7 @@ export interface EnvVarDescriptor extends Required<Pick<EnvVarMeta, 'label' | 'k
   lookedUp?: boolean;
   default?: string;
   differsFrom?: string;
+  format?: 'pem-certificate';
 }
 
 /**

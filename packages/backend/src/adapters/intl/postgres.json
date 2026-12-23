@@ -6,7 +6,7 @@
   "category": "database",
   "icon": "postgres",
   "docsUrl": "https://www.postgresql.org/docs/current/",
-  "instructions": "**Setup**\n1. Create a dedicated role for the agent and grant it only what it needs:\n   ```sql\n   CREATE ROLE amcp_reader LOGIN PASSWORD 'change-me';\n   GRANT CONNECT ON DATABASE sales TO amcp_reader;\n   GRANT USAGE ON SCHEMA public TO amcp_reader;\n   GRANT SELECT ON ALL TABLES IN SCHEMA public TO amcp_reader;\n   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO amcp_reader;\n   ```\n   The last line matters: without it, tables created tomorrow are invisible.\n2. Set `POSTGRES_HOST`, `POSTGRES_PORT` (5432), `POSTGRES_DATABASE`, `POSTGRES_USER` and `POSTGRES_PASSWORD`.\n\n**`search_path` is not set for you.** Unqualified table names resolve against the role's default search path, which on a fresh role is `\"$user\", public`. Schema-qualify (`analytics.orders`) when in doubt.\n\n**How a database connector behaves**\n\n- **It installs read-only.** The engine rejects anything that is not a read\n  until you flip the switch in the connector's settings. That is a guard rail,\n  not a security boundary: give the connection a database role that is itself\n  read-only, and the guard rail never has to matter.\n- **Credentials live in the encrypted `authConfig`**, not in the connection\n  string. `POSTGRES_USER` and `POSTGRES_PASSWORD` are stored encrypted and spliced into the\n  DSN at call time; the host and database name are stored in the plaintext\n  `baseUrl` column.\n- **Results are capped at 1000 rows.** A query that would return more comes\n  back truncated with a flag. Aggregate in SQL rather than in the agent.\n- **A statement runs exactly as written.** There is no query rewriting and no\n  automatic LIMIT — an unbounded scan on a large table is a real unbounded\n  scan on your production database. Say LIMIT.\n\n**Reachable from where?**\n\n- On **AnythingMCP Cloud** the server must accept connections from the public\n  internet, which for a production database usually means it should not. Point\n  the connector at a read replica, or self-host AnythingMCP inside the network.\n- **Self-hosted**, add the host to `SSRF_ALLOWED_HOSTS`: the outbound guard\n  blocks private address space by default, and `10.0.0.5` is exactly the shape\n  it is there to block.\n\n**Supersedes the marketing site's `postgres` placeholder**, which advertised a `POSTGRES_URL` connection string. This adapter takes host, port and database separately and keeps the password encrypted, which the single-URL form could not do.\n",
+  "instructions": "**Setup**\n1. Create a dedicated role for the agent and grant it only what it needs:\n   ```sql\n   CREATE ROLE amcp_reader LOGIN PASSWORD 'change-me';\n   GRANT CONNECT ON DATABASE sales TO amcp_reader;\n   GRANT USAGE ON SCHEMA public TO amcp_reader;\n   GRANT SELECT ON ALL TABLES IN SCHEMA public TO amcp_reader;\n   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO amcp_reader;\n   ```\n   The last line matters: without it, tables created tomorrow are invisible.\n2. Set `POSTGRES_HOST`, `POSTGRES_PORT` (5432), `POSTGRES_DATABASE`, `POSTGRES_USER` and `POSTGRES_PASSWORD`.\n3. Only if the server's certificate comes from a private CA (your own CA, or Supabase's connection pooler): paste the CA certificate (PEM text) in `POSTGRES_CA_CERT`. The connection is then always encrypted and the server's certificate is checked against that CA. Left empty, the connection works without it as before.\n\n**`search_path` is not set for you.** Unqualified table names resolve against the role's default search path, which on a fresh role is `\"$user\", public`. Schema-qualify (`analytics.orders`) when in doubt.\n\n**How a database connector behaves**\n\n- **It installs read-only.** The engine rejects anything that is not a read\n  until you flip the switch in the connector's settings. That is a guard rail,\n  not a security boundary: give the connection a database role that is itself\n  read-only, and the guard rail never has to matter.\n- **Credentials live in the encrypted `authConfig`**, not in the connection\n  string. `POSTGRES_USER` and `POSTGRES_PASSWORD` are stored encrypted and spliced into the\n  DSN at call time; the host and database name are stored in the plaintext\n  `baseUrl` column.\n- **Results are capped at 1000 rows.** A query that would return more comes\n  back truncated with a flag. Aggregate in SQL rather than in the agent.\n- **A statement runs exactly as written.** There is no query rewriting and no\n  automatic LIMIT — an unbounded scan on a large table is a real unbounded\n  scan on your production database. Say LIMIT.\n\n**Reachable from where?**\n\n- On **AnythingMCP Cloud** the server must accept connections from the public\n  internet, which for a production database usually means it should not. Point\n  the connector at a read replica, or self-host AnythingMCP inside the network.\n- **Self-hosted**, add the host to `SSRF_ALLOWED_HOSTS`: the outbound guard\n  blocks private address space by default, and `10.0.0.5` is exactly the shape\n  it is there to block.\n\n**Supersedes the marketing site's `postgres` placeholder**, which advertised a `POSTGRES_URL` connection string. This adapter takes host, port and database separately and keeps the password encrypted, which the single-URL form could not do.\n",
   "requiredEnvVars": [
     "POSTGRES_HOST",
     "POSTGRES_PORT",
@@ -14,6 +14,18 @@
     "POSTGRES_USER",
     "POSTGRES_PASSWORD"
   ],
+  "optionalEnvVars": [
+    "POSTGRES_CA_CERT"
+  ],
+  "envVarMeta": {
+    "POSTGRES_CA_CERT": {
+      "label": "CA certificate",
+      "kind": "credential",
+      "secret": true,
+      "format": "pem-certificate",
+      "help": "Only for a server whose certificate comes from a private CA (PEM text). For Supabase, download it in the dashboard under Database Settings, SSL Configuration. When set, the connection is always encrypted and the server's certificate is verified."
+    }
+  },
   "connector": {
     "name": "PostgreSQL",
     "type": "DATABASE",
@@ -21,7 +33,8 @@
     "authType": "CONNECTION_STRING",
     "authConfig": {
       "username": "{{POSTGRES_USER}}",
-      "password": "{{POSTGRES_PASSWORD}}"
+      "password": "{{POSTGRES_PASSWORD}}",
+      "caCertificate": "{{POSTGRES_CA_CERT}}"
     }
   },
   "probe": {
