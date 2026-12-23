@@ -76,7 +76,7 @@
           },
           "domain": {
             "type": "array",
-            "description": "Odoo domain as a list of triples, e.g. [[\"state\",\"=\",\"sale\"]]. Empty list matches everything. Only stored or searchable fields: a computed field that is not stored (e.g. current_balance, record_name) fails with \"Field has no SQL representation because it is not stored\"; check `searchable` with odoo_fields_get.",
+            "description": "Odoo domain as a list of triples, e.g. [[\"state\",\"=\",\"sale\"]]. Empty list matches everything. Only stored or searchable fields: a computed field that is not stored (e.g. current_balance, record_name) fails with \"Field has no SQL representation because it is not stored\"; check `searchable` with odoo_fields_get. For mail.message filter by `model` and `res_id`, not `record_name`.",
             "items": {
               "type": "array"
             },
@@ -168,7 +168,7 @@
           },
           "domain": {
             "type": "array",
-            "description": "Odoo domain as a list of triples. Required by Odoo; pass [] to count every record. Only stored or searchable fields: a computed field that is not stored (e.g. current_balance, record_name) fails with \"Field has no SQL representation because it is not stored\"; check `searchable` with odoo_fields_get.",
+            "description": "Odoo domain as a list of triples. Required by Odoo; pass [] to count every record. Only stored or searchable fields: a computed field that is not stored (e.g. current_balance, record_name) fails with \"Field has no SQL representation because it is not stored\"; check `searchable` with odoo_fields_get. For mail.message filter by `model` and `res_id`, not `record_name`.",
             "items": {
               "type": "array"
             },

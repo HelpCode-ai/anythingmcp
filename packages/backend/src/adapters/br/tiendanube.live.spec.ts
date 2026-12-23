@@ -54,6 +54,14 @@ describe('tiendanube adapter: static spec conformance', () => {
     expect(fields.description).toContain('tiendanube_get_order');
   });
 
+  it('refuses the shipping details in list_orders fields before the call', () => {
+    // 22 Dec 2026: the model still named them after the text listed them.
+    const t = a.tools.find((x) => x.name === 'tiendanube_list_orders')!;
+    const re = new RegExp((t.parameters?.properties as Record<string, { pattern: string }>).fields.pattern);
+    for (const ok of ['id,number,status', 'id, shipping_status,total', 'shipping_address,customer']) expect(re.test(ok)).toBe(true);
+    for (const bad of ['id,shipping_option', 'shipping', 'id,next_action ,total', 'shipped_at,id']) expect(re.test(bad)).toBe(false);
+  });
+
   it('never sends published and visibility together (the API answers 422)', () => {
     for (const t of a.tools) {
       const body = Object.keys(t.endpointMapping.bodyMapping ?? {});

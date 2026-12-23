@@ -110,6 +110,30 @@ const ODOO_ATTACHMENT_RAW_HINT =
   'This Odoo database (saas-19.3 or later) has no `datas` field on ir.attachment. Send the same ' +
   'base64 content as `raw` instead of `datas` and call again. Retrying with `datas` will not help.';
 
+// A computed field that is not stored has no column: Odoo refuses it in a
+// domain or an order ("Cannot convert mail.message.record_name to SQL because
+// it is not stored", "Field has no SQL representation because it is not
+// stored"). The adapters' domain text says so since #2161, yet on 22 Dec 2026
+// it still failed 80 times in 31 workspaces; the model needs it at error time.
+const ODOO_NOT_STORED_HINT =
+  'That field is computed and not stored, so Odoo cannot filter or sort on it. Remove it from ' +
+  'domain and order: read it in fields and filter or sort the rows yourself, or check ' +
+  'searchable / sortable with odoo_fields_get first. For mail.message, filter by model and ' +
+  'res_id (look up the record id by its name first) instead of record_name.';
+
+// mail.message refuses tracking_value_ids over the API (Invalid field, or an
+// AccessError for a non-admin key); the tracked changes are their own model.
+const ODOO_TRACKING_VALUES_HINT =
+  'mail.message does not give tracking_value_ids over the API. Read the tracked changes from the ' +
+  'mail.tracking.value model instead, filtered by its message field (mail_message_id), and leave ' +
+  'tracking_value_ids out of the mail.message call.';
+
+// Odoo 19 renamed purchase.order `notes` (terms and conditions) to `note`;
+// older versions still have `notes`. 0 successes with `notes` on Odoo 19 in Dec 2026.
+const ODOO_PURCHASE_NOTE_HINT =
+  'This Odoo database (Odoo 19 or later) has no `notes` field on purchase.order: the terms and ' +
+  'conditions are in `note`. Use `note` instead of `notes` and call again.';
+
 const ODOO_PARTNER_MOBILE_HINT =
   'Odoo 18.3 and later (Odoo 19 included) have no `mobile` field on contacts: every number is ' +
   'in `phone`. Ask for `phone` instead and leave `mobile` out of fields and domains.';
@@ -879,6 +903,15 @@ function ruleHint(input: ErrorHintInput, text: string): string | undefined {
   // JSON-RPC "Odoo Server Error", and the host is the customer's own domain.
   if (/_check_contents should handle that/.test(text)) {
     return ODOO_ATTACHMENT_RAW_HINT;
+  }
+  if (/no SQL representation because it is not stored|to SQL because it is not stored/i.test(text)) {
+    return ODOO_NOT_STORED_HINT;
+  }
+  if (/tracking_value_ids/.test(text) && /Invalid field|AccessError|access/i.test(text)) {
+    return ODOO_TRACKING_VALUES_HINT;
+  }
+  if (/Invalid field '?(?:purchase\.order\.)?notes'? (?:on|in) '?purchase\.order'?/i.test(text)) {
+    return ODOO_PURCHASE_NOTE_HINT;
   }
   if (/Invalid field '?(?:res\.(?:partner|users)\.)?mobile'? (?:on '?res\.(?:partner|users)|in leaf)/i.test(text)) {
     return ODOO_PARTNER_MOBILE_HINT;
