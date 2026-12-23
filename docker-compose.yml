@@ -56,6 +56,7 @@ services:
       - DATABASE_POOL_MAX=${DATABASE_POOL_MAX:-20}
       - DATABASE_POOL_MAX_WAIT_MS=${DATABASE_POOL_MAX_WAIT_MS:-5000}
       - DATABASE_POOL_ACQUIRE_TIMEOUT_MS=${DATABASE_POOL_ACQUIRE_TIMEOUT_MS:-30000}
+      - DATABASE_TX_TIMEOUT_MS=${DATABASE_TX_TIMEOUT_MS:-15000}
       - JWT_SECRET=${JWT_SECRET:-change-me-in-production-min-32-chars}
       # Signs the cookies of the sign-in and connect flows; empty = JWT_SECRET.
       - COOKIE_SECRET=${COOKIE_SECRET:-}
