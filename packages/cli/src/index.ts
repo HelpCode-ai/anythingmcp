@@ -49,7 +49,8 @@ async function readToolArgs(value?: string): Promise<Record<string, unknown>> {
   let source = value ?? '{}';
   if (value === '-') {
     source = '';
-    try { for await (const chunk of process.stdin) source += chunk.toString(); }
+    // Decode as a stream: a character can be split between two chunks.
+    try { for await (const chunk of process.stdin.setEncoding('utf8')) source += chunk; }
     catch { throw new CliError('Could not read --args from stdin', 2); }
   } else if (value?.startsWith('@')) {
     if (value.length === 1) throw new CliError('Specify a file after @ in --args', 2);
@@ -71,7 +72,7 @@ async function readData(value: string): Promise<unknown> {
   let source = value;
   if (value === '-') {
     source = '';
-    try { for await (const chunk of process.stdin) source += chunk.toString(); }
+    try { for await (const chunk of process.stdin.setEncoding('utf8')) source += chunk; }
     catch { throw new CliError('Could not read --data from stdin', 2); }
   } else if (value.startsWith('@')) {
     if (value.length === 1) throw new CliError('Specify a file after @ in --data', 2);

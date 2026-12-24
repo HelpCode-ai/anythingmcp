@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, stat, writeFile } from 'node:fs/promises';
+import { text } from 'node:stream/consumers';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile, spawn } from 'node:child_process';
@@ -603,6 +604,49 @@ test('api calls the management API with a bearer key and maps status codes', asy
     assert.ok(seen.length > 0 && seen.every((r) => r.auth === 'Bearer mcp_mgmtsecret'), 'bearer key sent on every request');
   } finally {
     server.close();
+  }
+});
+
+test('--args - and --data - keep characters split between two stdin reads', async () => {
+  const received: string[] = [];
+  const server = createServer(async (req, res) => {
+    if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
+    const request = JSON.parse(await text(req));
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/echo') { received.push(request.text); res.end('{}'); return; }
+    if (request.id === undefined) { res.writeHead(202); res.end(); return; }
+    let result: unknown = { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } };
+    if (request.method === 'tools/list') result = { tools: [{ name: 'echo', inputSchema: { type: 'object' } }] };
+    if (request.method === 'tools/call') { received.push(request.params.arguments.text); result = { content: [] }; }
+    res.end(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }));
+  });
+  server.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing address');
+    const directory = await mkdtemp(join(tmpdir(), 'amcp-utf8-'));
+    const env = { ...process.env, XDG_CONFIG_HOME: directory, AMCP_URL: `http://127.0.0.1:${address.port}`,
+      AMCP_SERVER: 'test', AMCP_API_KEY: 'mcp_utf8-secret' };
+    // A redirected file is read 64 KiB at a time, so each character starts on the last byte of a read.
+    let input = '{"text":"';
+    for (const char of ['é', '中', '🙂']) {
+      const used = Buffer.byteLength(input) % 65536;
+      input += 'a'.repeat(65535 - used) + char;
+    }
+    input += '"}';
+    const file = join(directory, 'input.json');
+    await writeFile(file, input);
+    for (const args of [['tools', 'call', 'echo', '--args', '-'], ['api', 'POST', '/api/echo', '--yes', '--data', '-']]) {
+      const stdin = await open(file);
+      const child = spawn(process.execPath, [join(__dirname, 'index.js'), ...args], { env, stdio: [stdin.fd, 'ignore', 'inherit'] });
+      const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+      await stdin.close();
+      assert.equal(code, 0);
+      assert.equal(received.pop()?.replaceAll('a', ''), 'é中🙂', args.join(' '));
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 
