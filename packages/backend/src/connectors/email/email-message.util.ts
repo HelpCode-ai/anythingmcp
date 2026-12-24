@@ -51,7 +51,7 @@ export function parseDay(field: string, value: unknown): Date | undefined {
   if (!raw) return undefined;
   const m = DATE_RE.exec(raw);
   const date = m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
-  if (!m || !date || Number.isNaN(date.getTime()) || date.getUTCDate() !== Number(m[3])) {
+  if (!m || !date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== raw.slice(0, 10)) {
     throw new EmailConnectorError(`${field} must be a date as YYYY-MM-DD, e.g. 2026-10-01.`, 'invalid_input');
   }
   return date;
