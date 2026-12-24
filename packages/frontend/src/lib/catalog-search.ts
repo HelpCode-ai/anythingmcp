@@ -16,7 +16,9 @@
  * 2. Direct matches: every word equals or starts a word of the adapter's slug,
  *    name or aliases, or starts a word of its other text (description,
  *    category). The order is: the whole query is the name or an alias, then
- *    whole words, then word starts, then the other text.
+ *    whole words, then word starts, then the other text. Between equals, a
+ *    name or alias typed in full goes first: "Odoo (MCP server)" is that
+ *    connector, not Odoo, which it equals only without the words left out.
  * 3. Fuzzy matches, only when there are fewer than MIN_RESULTS direct ones:
  *    a word within a Damerau-Levenshtein distance of 1 (words of 4-6 letters)
  *    or 2 (7 or more) of a word of the slug, name or aliases, with the same
@@ -420,6 +422,8 @@ interface Scored<T> {
   /** Query words matched only fuzzily, and their summed distance. */
   fuzzy: number;
   distance: number;
+  /** The query as typed, stopwords included, is the name or an alias. */
+  exact?: boolean;
   /** A File Search entry a query about something else met only through an alias. */
   weak?: boolean;
 }
@@ -427,6 +431,7 @@ interface Scored<T> {
 function byRank<T extends CatalogSearchEntry>(a: Scored<T>, b: Scored<T>): number {
   return (
     b.score - a.score ||
+    Number(!!b.exact) - Number(!!a.exact) ||
     (b.entry.priority ?? 0) - (a.entry.priority ?? 0) ||
     a.entry.name.localeCompare(b.entry.name)
   );
@@ -507,7 +512,8 @@ export function searchCatalog<T extends CatalogSearchEntry>(
   if (!terms.length) return { hits: [], terms, missing: [], match: 'none', fileSearch: [] };
 
   // The whole query as one name: "mercado livre", "amo crm", "telegram bot".
-  const wholeQuery = [compact(query), compact(terms.join(''))].filter((q) => q.length > 1);
+  const typed = compact(query);
+  const wholeQuery = [typed, compact(terms.join(''))].filter((q) => q.length > 1);
   const matchedTerms = new Set<string>();
   const scored: Scored<T>[] = [];
 
@@ -573,7 +579,8 @@ export function searchCatalog<T extends CatalogSearchEntry>(
       scored.push({ entry, score: Math.min(score, SCORE.text - 1), direct, fuzzy, distance, weak: true });
       continue;
     }
-    scored.push({ entry, score, direct, fuzzy, distance });
+    const exact = p.phrases.includes(typed) || p.aliasPhrases.includes(typed);
+    scored.push({ entry, score, direct, fuzzy, distance, exact });
   }
 
   const all = terms.length;
