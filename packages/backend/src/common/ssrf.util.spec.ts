@@ -71,19 +71,111 @@ describe('the public-address rule', () => {
     'http://[febf::1]/',
     'http://[fd00::1]/',
     'http://[ff02::1]/',
+    'http://192.0.0.192/',
+    'http://192.0.0.1/',
+    'http://168.63.129.16/',
+    'http://100.100.100.200/',
+    'http://192.88.99.1/',
+    'http://[64:ff9b:1::7f00:1]/',
+    'http://[64:ff9b:1::a9fe:a9fe]/',
+    'http://[64:ff9b:1:a00:0:100::]/',
+    'http://[::ffff:0:7f00:1]/',
+    'http://[::ffff:0:a9fe:a9fe]/',
+    // Teredo: a private client (127.0.0.1), then a private server (10.0.0.1)
+    'http://[2001:0:4136:e378:8000:63bf:80ff:fffe]/',
+    'http://[2001:0:a00:1:8000:63bf:f7f7:f7f7]/',
+    'http://[fec0::1]/',
+    'http://[feff::1]/',
   ])('blocks %s', async (url) => {
     const { assertSafeOutboundUrl, SsrfBlockedError } = await import('./ssrf.util');
     await expect(assertSafeOutboundUrl(url, env)).rejects.toBeInstanceOf(SsrfBlockedError);
     await expect(assertSafeOutboundUrl(url, env)).rejects.toThrow(/is not a public IP/);
   });
 
-  it.each(['http://93.184.216.34/', 'http://[2606:2800:220:1:248:1893:25c8:1946]/'])(
+  it.each([
+    'http://93.184.216.34/',
+    'http://[2606:2800:220:1:248:1893:25c8:1946]/',
+    // Neighbours of the blocked ranges
+    'http://192.0.1.1/',
+    'http://192.88.98.1/',
+    'http://192.88.100.1/',
+    'http://198.17.255.255/',
+    'http://198.20.0.1/',
+    'http://168.63.129.17/',
+    'http://100.63.255.255/',
+    'http://100.128.0.1/',
+    'http://[2001:4860:4860::8888]/',
+    'http://[2001:1::1]/',
+    // IPv6 forms of a public IPv4 address (8.8.8.8)
+    'http://[64:ff9b::808:808]/',
+    'http://[64:ff9b:1::808:808]/',
+    'http://[::ffff:0:808:808]/',
+    'http://[2002:808:808::1]/',
+  ])(
     'allows %s',
     async (url) => {
       const { assertSafeOutboundUrl } = await import('./ssrf.util');
       await expect(assertSafeOutboundUrl(url, env)).resolves.toBeUndefined();
     },
   );
+
+  describe('with SSRF_ALLOW_PRIVATE=true', () => {
+    const privateEnv = { ...env, SSRF_ALLOW_PRIVATE: 'true' };
+
+    it.each([
+      'http://169.254.169.254/',
+      'http://100.100.100.200/',
+      'http://192.0.0.192/',
+      'http://168.63.129.16/',
+      'http://[::ffff:100.100.100.200]/',
+      'http://[fd00:ec2::254]/',
+      'http://[fd20:ce::254]/',
+      'http://[fd00:c1::a9fe:a9fe]/',
+    ])('still blocks the metadata address %s', async (url) => {
+      const { assertSafeOutboundUrl } = await import('./ssrf.util');
+      await expect(assertSafeOutboundUrl(url, privateEnv)).rejects.toThrow(/is not a public IP/);
+    });
+
+    it.each([
+      'http://10.1.2.3/',
+      'http://172.18.0.2/',
+      'http://192.168.1.50/',
+      'http://100.64.0.1/',
+      'http://100.100.100.100/',
+      'http://198.18.0.1/',
+      'http://[fd00::1]/',
+      'http://[fd20:ce::1]/',
+      'http://[fec0::1]/',
+    ])('allows the private address %s', async (url) => {
+      const { assertSafeOutboundUrl } = await import('./ssrf.util');
+      await expect(assertSafeOutboundUrl(url, privateEnv)).resolves.toBeUndefined();
+      await expect(
+        assertSafeOutboundUrl(url, { ...privateEnv, DEPLOYMENT_MODE: 'cloud' }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  // Proxies in "fake IP" mode resolve every public name to this range.
+  it.each(['http://198.18.0.1/', 'http://198.19.255.254/'])(
+    'blocks the benchmarking address %s on Cloud only',
+    async (url) => {
+      const { assertSafeOutboundUrl } = await import('./ssrf.util');
+      await expect(assertSafeOutboundUrl(url, { ...env, DEPLOYMENT_MODE: 'cloud' })).rejects.toThrow(
+        /is not a public IP/,
+      );
+      await expect(assertSafeOutboundUrl(url, env)).resolves.toBeUndefined();
+      await expect(
+        assertSafeOutboundUrl(url, { ...env, DEPLOYMENT_MODE: 'self-hosted' }),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  it('lets an allowlisted metadata address through', async () => {
+    const { assertSafeOutboundUrl } = await import('./ssrf.util');
+    await expect(
+      assertSafeOutboundUrl('http://168.63.129.16/', { ...env, SSRF_ALLOWED_HOSTS: '168.63.129.16' }),
+    ).resolves.toBeUndefined();
+  });
 
   it('lets the allowlist through for an IPv6 literal', async () => {
     const { assertSafeOutboundUrl } = await import('./ssrf.util');

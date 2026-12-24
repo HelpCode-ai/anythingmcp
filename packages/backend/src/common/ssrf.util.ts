@@ -23,7 +23,8 @@ import { urlForLog } from './log-safe-url.util';
  *   - SSRF_GUARD=disabled            disable the check entirely (NOT recommended)
  *   - SSRF_ALLOW_LOCALHOST=true      allow loopback (only useful in dev / e2e)
  *   - SSRF_ALLOW_PRIVATE=true        allow RFC1918 ranges (NOT recommended; use
- *                                    SSRF_ALLOWED_HOSTS for specific hosts)
+ *                                    SSRF_ALLOWED_HOSTS for specific hosts).
+ *                                    Cloud metadata addresses stay blocked.
  *   - SSRF_ALLOWED_HOSTS=a,b,c       comma-separated hostname allowlist
  *                                    (exact match or *.suffix)
  */
@@ -39,6 +40,8 @@ interface SsrfPolicy {
   enabled: boolean;
   allowLoopback: boolean;
   allowPrivate: boolean;
+  /** 198.18.0.0/15, see {@link isPublicIp}. */
+  allowBenchmarking: boolean;
   allowedHosts: string[];
 }
 
@@ -67,10 +70,12 @@ function readPolicy(env: NodeJS.ProcessEnv = process.env): SsrfPolicy {
   const disabled =
     env.SSRF_GUARD === 'disabled' ||
     (isTest && env.SSRF_GUARD !== 'enabled');
+  const allowPrivate = env.SSRF_ALLOW_PRIVATE === 'true';
   return {
     enabled: !disabled,
     allowLoopback: env.SSRF_ALLOW_LOCALHOST === 'true',
-    allowPrivate: env.SSRF_ALLOW_PRIVATE === 'true',
+    allowPrivate,
+    allowBenchmarking: allowPrivate || env.DEPLOYMENT_MODE !== 'cloud',
     allowedHosts: (env.SSRF_ALLOWED_HOSTS || '')
       .split(',')
       .map((s) => s.trim().toLowerCase())
@@ -120,9 +125,31 @@ function hostMatchesAllowlist(hostname: string, allowed: string[]): boolean {
 }
 
 /**
+ * IPv4 metadata and platform endpoints outside link-local 169.254.0.0/16.
+ * They hand out instance credentials or configuration, so no policy flag
+ * opens them; only the host allowlists do.
+ */
+const METADATA_IPV4 = new Set([
+  '100.100.100.200', // Alibaba Cloud metadata, inside the CGNAT range
+  '168.63.129.16', // Azure WireServer, a public address served by the host
+  '192.0.0.192', // Oracle Cloud (Classic) metadata
+]);
+
+/** The IPv6 counterpart, all inside the unique local range fc00::/7. */
+function isMetadataIpv6(g: number[]): boolean {
+  // AWS keeps fd00:ec2::/32 for its instance services (metadata is ::254).
+  if (g[0] === 0xfd00 && g[1] === 0x0ec2) return true;
+  const is = (...groups: number[]) => groups.every((x, i) => g[i] === x);
+  return (
+    is(0xfd20, 0x00ce, 0, 0, 0, 0, 0, 0x0254) || // Google Cloud fd20:ce::254
+    is(0xfd00, 0x00c1, 0, 0, 0, 0, 0xa9fe, 0xa9fe) // Oracle fd00:c1::a9fe:a9fe
+  );
+}
+
+/**
  * Returns true if `ip` is a routable public address — i.e. NOT loopback,
- * link-local, RFC1918 private, CGNAT, multicast, broadcast, or
- * IPv6-mapped private equivalents.
+ * link-local, RFC1918 private, CGNAT, multicast, broadcast, a cloud metadata
+ * endpoint, or an IPv6 form that embeds such an IPv4 address.
  */
 function isPublicIp(ip: string, policy: SsrfPolicy): boolean {
   const family = isIP(ip);
@@ -131,8 +158,9 @@ function isPublicIp(ip: string, policy: SsrfPolicy): boolean {
   if (family === 4) {
     const parts = ip.split('.').map((p) => parseInt(p, 10));
     if (parts.length !== 4 || parts.some((p) => Number.isNaN(p))) return false;
-    const [a, b] = parts;
+    const [a, b, c] = parts;
 
+    if (METADATA_IPV4.has(ip)) return false;
     // Loopback 127.0.0.0/8
     if (a === 127) return policy.allowLoopback;
     // RFC1918 private
@@ -143,6 +171,14 @@ function isPublicIp(ip: string, policy: SsrfPolicy): boolean {
     if (a === 169 && b === 254) return false;
     // CGNAT 100.64.0.0/10
     if (a === 100 && b >= 64 && b <= 127) return policy.allowPrivate;
+    // IETF protocol assignments 192.0.0.0/24
+    if (a === 192 && b === 0 && c === 0) return false;
+    // Retired 6to4 relay anycast 192.88.99.0/24
+    if (a === 192 && b === 88 && c === 99) return false;
+    // Benchmarking 198.18.0.0/15. Not public, but proxies in "fake IP" mode
+    // (Clash, Surge) answer every DNS query from it, so on a self-hosted
+    // install behind one, blocking it would stop every connector.
+    if (a === 198 && (b === 18 || b === 19)) return policy.allowBenchmarking;
     // 0.0.0.0/8
     if (a === 0) return false;
     // Multicast 224.0.0.0/4
@@ -164,15 +200,37 @@ function isPublicIp(ip: string, policy: SsrfPolicy): boolean {
   if (zeroUpTo(7) && (g[7] === 0 || g[7] === 1)) return policy.allowLoopback;
   // IPv4-mapped ::ffff:a.b.c.d
   if (zeroUpTo(5) && g[5] === 0xffff) return isPublicIp(embeddedV4(g[6], g[7]), policy);
+  // IPv4-translated ::ffff:0:a.b.c.d (RFC 2765)
+  if (zeroUpTo(4) && g[4] === 0xffff && g[5] === 0) {
+    return isPublicIp(embeddedV4(g[6], g[7]), policy);
+  }
   // IPv4-compatible ::a.b.c.d (deprecated, still routed by some stacks)
   if (zeroUpTo(6)) return isPublicIp(embeddedV4(g[6], g[7]), policy);
   // NAT64 64:ff9b::a.b.c.d reaches the embedded IPv4 address
   if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) {
     return isPublicIp(embeddedV4(g[6], g[7]), policy);
   }
+  // Local-use NAT64 64:ff9b:1::/48 (RFC 8215). With the /96 prefix DNS64 uses,
+  // the last 32 bits are the IPv4 address; other layouts put it elsewhere, so
+  // those count as the private network the prefix belongs to.
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) {
+    return g.slice(3, 6).every((x) => x === 0)
+      ? isPublicIp(embeddedV4(g[6], g[7]), policy)
+      : policy.allowPrivate;
+  }
   // 6to4 2002:AABB:CCDD::/48 embeds a.b.c.d
   if (g[0] === 0x2002) return isPublicIp(embeddedV4(g[1], g[2]), policy);
+  // Teredo 2001::/32 embeds the server's IPv4 address and, with every bit
+  // flipped, the client's
+  if (g[0] === 0x2001 && g[1] === 0) {
+    return (
+      isPublicIp(embeddedV4(g[2], g[3]), policy) &&
+      isPublicIp(embeddedV4(g[6] ^ 0xffff, g[7] ^ 0xffff), policy)
+    );
+  }
+  if (isMetadataIpv6(g)) return false;
   if ((g[0] & 0xffc0) === 0xfe80) return false; // link-local fe80::/10
+  if ((g[0] & 0xffc0) === 0xfec0) return policy.allowPrivate; // site-local fec0::/10
   if ((g[0] & 0xfe00) === 0xfc00) return policy.allowPrivate; // ULA fc00::/7
   if ((g[0] & 0xff00) === 0xff00) return false; // multicast
   return true;
