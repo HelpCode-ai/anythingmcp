@@ -46,6 +46,17 @@ describe('buildSearchQuery', () => {
     expect(buildSearchQuery({ since: '2026-10-01T13:00:00Z' }).since).toEqual(new Date(Date.UTC(2026, 9, 1)));
   });
 
+  it.each(['2026-00-01', '2026-13-01', '2026-10-00', '0026-10-01'])('refuses %s instead of moving it to another date', (day) => {
+    expect(() => buildSearchQuery({ since: day })).toThrow(/^since must be a date as YYYY-MM-DD/);
+    expect(() => buildSearchQuery({ before: day })).toThrow(/^before must be a date as YYYY-MM-DD/);
+  });
+
+  it('accepts the first and last day of a year and a leap day', () => {
+    for (const day of ['2026-01-01', '2026-12-31', '2028-02-29']) {
+      expect(buildSearchQuery({ since: day }).since).toEqual(new Date(`${day}T00:00:00Z`));
+    }
+  });
+
   it('refuses impossible dates, inverted ranges and multi-line criteria', () => {
     expect(() => buildSearchQuery({ since: '2026-02-30' })).toThrow(/YYYY-MM-DD/);
     expect(() => buildSearchQuery({ since: 'yesterday' })).toThrow(EmailConnectorError);
