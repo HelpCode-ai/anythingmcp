@@ -274,6 +274,27 @@ describe('catalog search — ranking', () => {
     const tied = [entry('acme-b', 'Acme B'), entry('acme-a', 'Acme A', { priority: 5 })];
     expect(searchCatalog(tied, 'acme').hits.map((h) => h.entry.slug)).toEqual(['acme-a', 'acme-b']);
   });
+
+  it('puts a name typed in full before one that equals it only without the stopwords', () => {
+    const pair = [entry('acme', 'Acme', { priority: 5 }), entry('acme-mcp', 'Acme (MCP server)')];
+    const order = (query: string) => searchCatalog(pair, query).hits.map((h) => h.entry.slug);
+    expect(order('Acme (MCP server)')).toEqual(['acme-mcp', 'acme']);
+    expect(order('acme mcp')).toEqual(['acme-mcp', 'acme']);
+    expect(order('Acme')).toEqual(['acme', 'acme-mcp']);
+    // Neither name: the stopwords still say nothing.
+    expect(order('acme connector')).toEqual(['acme', 'acme-mcp']);
+  });
+
+  it.each([
+    ['Odoo (MCP server)', 'odoo-mcp'],
+    ['Odoo', 'odoo'],
+    ['SISTRIX (MCP server)', 'sistrix-mcp'],
+    ['SISTRIX', 'sistrix'],
+    ['Sichtbarkeitsindex MCP', 'sistrix-mcp'],
+    ['Sichtbarkeitsindex', 'sistrix'],
+  ])('"%s" finds %s first', (query, slug) => {
+    expect(first(query).entry.slug).toBe(slug);
+  });
 });
 
 describe('catalog search — File Search suggestions', () => {
