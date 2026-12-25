@@ -323,6 +323,7 @@ import * as firma from './intl/firma.json';
 import * as fishAudio from './intl/fish-audio.json';
 import * as floatFinancial from './intl/float-financial.json';
 import * as flowers1800 from './intl/flowers-1800.json';
+import * as floo from './intl/floo.json';
 import * as flutterwave from './intl/flutterwave.json';
 import * as folk from './intl/folk.json';
 import * as footballCharts from './intl/football-charts.json';
@@ -1669,6 +1670,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   fishAudio as unknown as AdapterDefinition,
   floatFinancial as unknown as AdapterDefinition,
   flowers1800 as unknown as AdapterDefinition,
+  floo as unknown as AdapterDefinition,
   flutterwave as unknown as AdapterDefinition,
   folk as unknown as AdapterDefinition,
   footballCharts as unknown as AdapterDefinition,
