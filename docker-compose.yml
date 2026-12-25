@@ -132,6 +132,8 @@ services:
       # Largest upstream response one tool call reads, in bytes. Empty = the
       # default, 10 MB (see .env.example).
       - TOOL_MAX_RESPONSE_BYTES=${TOOL_MAX_RESPONSE_BYTES:-}
+      # Responses of at least this size are processed one at a time; empty = 1 MB, 0 = off.
+      - TOOL_LARGE_RESULT_BYTES=${TOOL_LARGE_RESULT_BYTES:-}
       # Public IPs this server calls APIs from, shown to users who must
       # allowlist them (see .env.example). Empty = not shown.
       - EGRESS_IPS=${EGRESS_IPS:-}

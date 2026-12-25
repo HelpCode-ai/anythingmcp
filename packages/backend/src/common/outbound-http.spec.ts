@@ -9,6 +9,7 @@ import {
   outboundRequest,
   ssrfGuardedFetch,
 } from './outbound-http';
+import { DEFAULT_LARGE_RESULT_BYTES, withLargeResultLease } from './large-result-gate';
 import {
   assertSafeOutboundUrl,
   setDbAllowedHostsProvider,
@@ -95,6 +96,31 @@ describe('outbound HTTP', () => {
         }),
       ),
     );
+  });
+
+  it('parses large bodies of parallel tool calls one call after the other', async () => {
+    const body = JSON.stringify({ items: 'x'.repeat(DEFAULT_LARGE_RESULT_BYTES) });
+    const { port, hits } = await serve((_q, _b, res) => res.end(body));
+    let processing = 0;
+    let most = 0;
+    const toolCall = () =>
+      withLargeResultLease(async () => {
+        await outboundRequest({
+          url: `http://localhost:${port}/`,
+          responseType: 'arraybuffer',
+          transformResponse: [
+            (data: Buffer) => {
+              most = Math.max(most, ++processing);
+              return data.length;
+            },
+          ],
+        });
+        await new Promise((ok) => setTimeout(ok, 10));
+        processing--;
+      });
+    await Promise.all([toolCall(), toolCall(), toolCall()]);
+    expect(hits).toHaveLength(3);
+    expect(most).toBe(1);
   });
 
   describe('outboundRequest: redirects to internal addresses', () => {

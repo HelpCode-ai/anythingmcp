@@ -20,6 +20,7 @@ import {
   createSsrfGuardedDispatcher,
   SsrfBlockedError,
 } from './ssrf.util';
+import { claimLargeResultSlot, releaseLargeResultSlot } from './large-result-gate';
 import { restateResponseTooLarge } from './response-size-limit';
 
 /**
@@ -150,6 +151,7 @@ function createOutboundAdapter(options: OutboundRequestOptions): AxiosAdapter {
     const limit = options.maxRedirects ?? config.maxRedirects ?? OUTBOUND_MAX_REDIRECTS;
     const accept = config.validateStatus;
     const deadline = config.timeout ? Date.now() + config.timeout : 0;
+    releaseLargeResultSlot();
 
     let url = axios.getUri(config);
     let hop: InternalAxiosRequestConfig = {
@@ -189,6 +191,9 @@ function createOutboundAdapter(options: OutboundRequestOptions): AxiosAdapter {
 
       const location = res.headers?.['location'];
       if (!REDIRECT_STATUSES.has(res.status) || typeof location !== 'string' || limit <= 0) {
+        // The body is complete here but not parsed yet (axios does that after
+        // the adapter): a large one takes its turn. See large-result-gate.ts.
+        await claimLargeResultSlot(res.data);
         return settle(res, accept);
       }
       discardBody(res);
