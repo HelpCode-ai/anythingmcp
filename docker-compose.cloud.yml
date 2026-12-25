@@ -194,6 +194,8 @@ x-backend: &backend
     # Largest upstream response one tool call reads, in bytes. Empty = the
     # default, 10 MB, the same as self-hosted (see .env.example).
     - TOOL_MAX_RESPONSE_BYTES=${TOOL_MAX_RESPONSE_BYTES:-}
+    # Responses of at least this size are processed one at a time; empty = 1 MB, 0 = off.
+    - TOOL_LARGE_RESULT_BYTES=${TOOL_LARGE_RESULT_BYTES:-}
     # Public IPs the backend calls APIs from, shown on the setup and connector
     # pages and named when an IP allowlist refuses a call (see .env.example).
     - EGRESS_IPS=${EGRESS_IPS:-}

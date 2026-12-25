@@ -128,6 +128,7 @@ interface CodeExecContext {
 
 import { ResponseBodyError } from '../connectors/engines/response-error.util';
 import { connectorSecretValues } from '../connectors/connector-secrets.util';
+import { withLargeResultLease } from '../common/large-result-gate';
 import { redactSecretsDeep } from '../common/secret-literals.util';
 import { withTokenRenewal } from '../connectors/engines/bearer-token-renewal.service';
 import {
@@ -489,7 +490,10 @@ export class DynamicMcpTools {
     }
     this.workspaceLimits?.noteRepeat(context?.organizationId, toolName, params);
     try {
-      return await this.executeToolUnlimited(toolName, params, context);
+      // Several large API responses at once are processed one after the other.
+      return await withLargeResultLease(() =>
+        this.executeToolUnlimited(toolName, params, context),
+      );
     } finally {
       admission?.release();
     }

@@ -101,6 +101,8 @@ services:
       - SSRF_ALLOWED_HOSTS=${SSRF_ALLOWED_HOSTS:-}
       # Largest upstream response one tool call reads, in bytes. Empty = 10 MB.
       - TOOL_MAX_RESPONSE_BYTES=${TOOL_MAX_RESPONSE_BYTES:-}
+      # Responses of at least this size are processed one at a time; empty = 1 MB, 0 = off.
+      - TOOL_LARGE_RESULT_BYTES=${TOOL_LARGE_RESULT_BYTES:-}
       # Public IPs this server calls APIs from (see .env.example). Empty = not shown.
       - EGRESS_IPS=${EGRESS_IPS:-}
       # Per-user values for API key and token connectors (Enterprise): off unless true.
