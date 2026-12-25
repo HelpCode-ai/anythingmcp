@@ -2,7 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { Readable } from 'node:stream';
-import { ImapFlow, type FetchMessageObject, type ImapFlowOptions, type ListResponse } from 'imapflow';
+import { ImapFlow, type ImapFlowOptions, type ListResponse } from 'imapflow';
 import * as nodemailer from 'nodemailer';
 import { simpleParser } from 'mailparser';
 import { DeploymentService } from '../../common/deployment.service';
@@ -509,7 +509,9 @@ export class EmailEngine {
         { uid: true, envelope: true, flags: true, size: true, internalDate: true, bodyStructure: true },
         { uid: true },
       );
-      fetched.sort((a, b) => dateOf(b) - dateOf(a) || b.uid - a.uid);
+      // Same order as the cut above, so a larger limit only appends rows. A message
+      // copied or moved in keeps its old date but is the newest arrival here.
+      fetched.sort((a, b) => b.uid - a.uid);
       const messages: Array<Record<string, unknown>> = [];
       for (const [i, msg] of fetched.entries()) {
         const parts = analyseStructure(msg.bodyStructure);
@@ -1013,12 +1015,6 @@ function kindOf(err: EmailConnectorError | SsrfBlockedError): string {
 function roleOf(specialUse: string | undefined): string | undefined {
   if (!specialUse) return undefined;
   return specialUse.replace(/^\\/, '').toLowerCase();
-}
-
-function dateOf(msg: FetchMessageObject): number {
-  const d = msg.internalDate ?? msg.envelope?.date;
-  const t = d ? new Date(d).getTime() : NaN;
-  return Number.isNaN(t) ? 0 : t;
 }
 
 function isoDate(value: Date | string | undefined): string | undefined {

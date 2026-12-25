@@ -281,6 +281,21 @@ describe('EmailEngine: search', () => {
     expect(downloads.every((c) => (c[3] as { maxBytes: number }).maxBytes <= 4096)).toBe(true);
   });
 
+  it('keeps the first result when only the limit grows, also for a message copied in with an old date', async () => {
+    const { imap, run } = setup();
+    imap.searchResult = [7, 12];
+    imap.messages = [
+      { uid: 7, internalDate: new Date('2026-10-20T10:00:00Z') },
+      { uid: 12, internalDate: new Date('2026-10-10T10:00:00Z') },
+    ];
+    const ids = async (limit: number) => {
+      const out = (await run('email_search', { limit, include_snippets: false })) as any;
+      return out.messages.map((m: { uid: number }) => m.uid);
+    };
+    expect(await ids(1)).toEqual([12]);
+    expect(await ids(2)).toEqual([12, 7]);
+  });
+
   it('caps the limit at 100 and skips snippets when asked', async () => {
     const { imap, run } = setup();
     imap.searchResult = Array.from({ length: 250 }, (_, i) => i + 1);

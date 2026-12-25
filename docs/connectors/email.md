@@ -20,7 +20,7 @@ Every Email connector carries the same tools, named `<prefix>_…`. The prefix i
 | Tool | What it does | MCP hints |
 |------|--------------|-----------|
 | `<prefix>_list_folders` | Folders with their role (inbox, sent, drafts, trash, junk, archive), message count and unread count | read-only |
-| `<prefix>_search_messages` | One folder (default INBOX), by `from`, `to`, `subject`, `text`, `since`/`before` (YYYY-MM-DD), `unread_only`, `flagged_only`. Newest first, `limit` default 20 and at most 100. Returns uid, date, from, to, subject, flags, size, whether there are attachments, and a snippet | read-only |
+| `<prefix>_search_messages` | One folder (default INBOX), by `from`, `to`, `subject`, `text`, `since`/`before` (YYYY-MM-DD), `unread_only`, `flagged_only`. Newest first (by arrival in the folder, so a message moved in keeps its place even with an older date), `limit` default 20 and at most 100. Returns uid, date, from, to, subject, flags, size, whether there are attachments, and a snippet | read-only |
 | `<prefix>_get_message` | Headers, Message-ID, the body as plain text (an HTML-only body is converted to text), and the attachments with index, name, type and approximate size. The body is cut at `max_chars` (default 20,000, at most 100,000) with a marker. Does not mark the message as read unless `mark_as_read` is true | read-only |
 | `<prefix>_get_attachment` | One attachment by its index. Text types (txt, csv, json, xml, html, calendar) come back as text; images and other files are attached to the tool result as image or embedded resource. Above 4 MB it is refused | read-only |
 | `<prefix>_set_flags` | `seen` (read/unread) and `flagged`, for up to 100 UIDs | write, idempotent |
