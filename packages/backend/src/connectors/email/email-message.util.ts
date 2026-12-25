@@ -165,7 +165,7 @@ function filenameOf(node: MessageStructureObject): string | undefined {
   if (typeof name !== 'string') return undefined;
   // eslint-disable-next-line no-control-regex
   const base = name.split(/[\\/]/).pop()?.replace(/[\x00-\x1F\x7F]/g, '').trim();
-  return base ? base.slice(0, 200) : undefined;
+  return base ? cutText(base, 200) : undefined;
 }
 
 function decodedSize(node: MessageStructureObject): number | undefined {
@@ -251,13 +251,20 @@ export interface TruncatedText {
   totalChars: number;
 }
 
+/** The first `max` characters, one fewer when the cut would split a surrogate pair. */
+function cutText(text: string, max: number): string {
+  const splitsPair = (text.codePointAt(max - 1) ?? 0) > 0xffff;
+  return text.slice(0, splitsPair ? max - 1 : max);
+}
+
 /** Cut text at `max` characters with a marker that says how to get more. */
 export function truncateText(text: string, max: number, what = 'body'): TruncatedText {
   const totalChars = text.length;
   if (totalChars <= max) return { text, truncated: false, totalChars };
+  const shown = cutText(text, max);
   return {
     text:
-      `${text.slice(0, max)}\n\n[... ${what} truncated: showing ${max} of ${totalChars} characters. ` +
+      `${shown}\n\n[... ${what} truncated: showing ${shown.length} of ${totalChars} characters. ` +
       'Call again with a larger max_chars to read more.]',
     truncated: true,
     totalChars,
@@ -267,7 +274,7 @@ export function truncateText(text: string, max: number, what = 'body'): Truncate
 /** Whitespace collapsed, at most SNIPPET_CHARS. */
 export function snippetOf(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > SNIPPET_CHARS ? `${flat.slice(0, SNIPPET_CHARS)}…` : flat;
+  return flat.length > SNIPPET_CHARS ? `${cutText(flat, SNIPPET_CHARS)}…` : flat;
 }
 
 /** "Name <address>" for each envelope address. */
