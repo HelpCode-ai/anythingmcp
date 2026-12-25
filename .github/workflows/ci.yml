@@ -112,7 +112,9 @@ jobs:
       # controllers guarded by JwtOrManagementKeyGuard. A new management route
       # must not ship without the CLI (and `amcp api --list`) knowing about it.
       - name: Verify the CLI management operation catalogue is up to date
-        run: node scripts/generate-cli-operations.mjs --check
+        run: |
+          node scripts/generate-cli-operations.mjs --check
+          node --test scripts/generate-cli-operations.test.mjs
 
       # The Docker image ships only hoisted dependencies; a nested one passes
       # every test here and then crashes the container (see the script).

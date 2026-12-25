@@ -97,6 +97,12 @@ function joinPath(base, sub) {
   return `/${parts.join('/')}`;
 }
 
+// Not localeCompare: its order depends on the system locale.
+function compareText(a, b) {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 function collect() {
   const ops = [];
   for (const file of walk(BACKEND_SRC)) {
@@ -138,7 +144,7 @@ function collect() {
       }
     });
   }
-  ops.sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+  ops.sort((a, b) => compareText(a.path, b.path) || compareText(a.method, b.method));
   return ops;
 }
 
