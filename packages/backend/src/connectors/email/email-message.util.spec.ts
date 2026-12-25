@@ -138,6 +138,15 @@ describe('analyseStructure', () => {
     expect(parts.attachments).toHaveLength(1);
     expect(parts.attachments[0].filename).toBe('notes.txt');
   });
+
+  it('caps a long file name without cutting a surrogate pair in half', () => {
+    const nameOf = (node: Partial<MessageStructureObject>) =>
+      analyseStructure({ type: 'application/pdf', disposition: 'attachment', ...node }).attachments[0].filename;
+    const split = 'x'.repeat(199) + '📦.txt';
+    expect(nameOf({ dispositionParameters: { filename: split } })).toBe('x'.repeat(199));
+    expect(nameOf({ parameters: { name: `dir/${split}` } })).toBe('x'.repeat(199));
+    expect(nameOf({ parameters: { name: 'x'.repeat(198) + '📦.txt' } })).toBe('x'.repeat(198) + '📦');
+  });
 });
 
 describe('text helpers', () => {
@@ -149,6 +158,17 @@ describe('text helpers', () => {
     expect(out.text).toMatch(/truncated: showing 20 of 50 characters/);
     expect(out.text).toMatch(/max_chars/);
     expect(truncateText('short', 20)).toEqual({ text: 'short', truncated: false, totalChars: 5 });
+  });
+
+  it('never cuts a surrogate pair in half', () => {
+    const cut = truncateText('A📦B', 2);
+    expect(cut.text.startsWith('A\n\n[... body truncated: showing 1 of 4 characters.')).toBe(true);
+    expect(cut.totalChars).toBe(4);
+    expect(truncateText('A📦B', 3).text.startsWith('A📦\n\n[... body truncated: showing 3 of 4 characters.')).toBe(true);
+    expect(truncateText('📦B', 1, 'attachment').text).toMatch(/^\n\n\[\.\.\. attachment truncated: showing 0 of 3 /);
+
+    expect(snippetOf('x'.repeat(199) + '📦B')).toBe('x'.repeat(199) + '…');
+    expect(snippetOf('x'.repeat(198) + '📦B')).toBe('x'.repeat(198) + '📦…');
   });
 
   it('collapses whitespace in a snippet and caps it', () => {
