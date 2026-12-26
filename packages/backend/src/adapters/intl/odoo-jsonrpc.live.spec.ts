@@ -47,13 +47,15 @@ describe('odoo-jsonrpc adapter: static spec conformance', () => {
     // A trial read ir.attachment `datas` record by record (Dec 2026): ~2 MB per
     // call, 4.3 GB in a day, the two slowest hours on Cloud.
     const i = (adapter as unknown as { instructions: string }).instructions;
-    expect(i).toContain('read `datas` only for a file the user asked for');
+    expect(i).toContain('read the content only for a file the user asked for');
+    // Odoo 19.3+ has no `datas` on read either (Invalid field, Dec 2026): name `raw`.
+    expect(i).toContain('the whole file is in `raw` on 19.3 and later');
     const tools = (adapter as unknown as {
       tools: Array<{ name: string; parameters: { properties: { fields?: { description: string } } } }>;
     }).tools;
     for (const name of ['odoo_search_read', 'odoo_read']) {
       const fields = tools.find((t) => t.name === name)?.parameters.properties.fields;
-      expect(fields?.description).toContain('ir.attachment `datas` return the whole file as base64');
+      expect(fields?.description).toContain('ir.attachment `datas` (`raw` on Odoo 19.3 and later) return the whole file');
     }
   });
 
