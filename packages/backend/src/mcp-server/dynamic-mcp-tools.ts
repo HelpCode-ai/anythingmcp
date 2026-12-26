@@ -499,8 +499,9 @@ export class DynamicMcpTools {
     this.workspaceLimits?.noteRepeat(context?.organizationId, toolName, params);
     try {
       // Several large API responses at once are processed one after the other.
-      return await withLargeResultLease(() =>
-        this.executeToolUnlimited(toolName, params, context),
+      return await withLargeResultLease(
+        () => this.executeToolUnlimited(toolName, params, context),
+        context?.organizationId,
       );
     } finally {
       admission?.release();

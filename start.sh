@@ -76,6 +76,20 @@ case "${NODE_MAX_SEMI_SPACE_MB:-}" in
   *) SEMI_SPACE_FLAG="--max-semi-space-size=${NODE_MAX_SEMI_SPACE_MB}" ;;
 esac
 BACKEND_CMD="node --max-old-space-size=${NODE_MAX_OLD_SPACE_MB:-2048} ${SEMI_SPACE_FLAG} ${REPORT_FLAGS} dist/src/main.js"
+# BACKEND_MCP_WORKERS=N (0 or unset = off) runs the backend as N+1 processes:
+# one for the dashboard, API and OAuth on port 4000 and N that answer /mcp on
+# ports 4001 to 4000+N, so one busy or collecting process cannot stop everybody
+# (packages/backend/src/backend-supervisor.ts). Something in front has to send
+# /mcp to those ports, as deploy/cloud/Caddyfile does. The supervisor is
+# exec'd as PID 1 and passes SIGTERM on. Heap sizes are then per process:
+# WEB_MAX_OLD_SPACE_MB and MCP_WORKER_MAX_OLD_SPACE_MB.
+case "${BACKEND_MCP_WORKERS:-0}" in
+  0|*[!0-9]*) ;;
+  *)
+    export BACKEND_NODE_FLAGS="${SEMI_SPACE_FLAG} ${REPORT_FLAGS}"
+    BACKEND_CMD="node --max-old-space-size=64 dist/src/backend-supervisor.main.js"
+    ;;
+esac
 
 case "$MODE" in
   backend)

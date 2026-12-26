@@ -19,6 +19,11 @@ import { processGauges } from './process-vitals';
  * another request. The bytes it waits with are a Buffer outside the V8 heap.
  * First come, first served; smaller responses are never held.
  *
+ * The vitals line counts, since the start of the process: `largeResults`
+ * (claims), `largeResultsWaited` (claims that found the slot taken),
+ * `largeResultsWaitMs` (their waits together) and `largeResultsNoSlot` (gave
+ * up waiting). Too many waits mean the threshold is too low for this load.
+ *
  * Nothing fails because of this: after LARGE_RESULT_MAX_WAIT_MS a call goes on
  * without the slot. Cloud and self-hosted behave the same; the slot belongs to
  * the process.
@@ -47,6 +52,9 @@ class Lease {
   giveBack: (() => void) | null = null;
   /** The call is over: work it left in the background never claims. */
   closed = false;
+
+  /** `organizationId` is only for the log line of a long wait. */
+  constructor(readonly organizationId?: string) {}
 }
 
 const logger = new Logger('LargeResultGate');
@@ -65,10 +73,12 @@ function acquire(maxWaitMs: number): Promise<(() => void) | null> {
       else busy = false;
     });
   };
+  processGauges.inc('largeResults');
   if (!busy) {
     busy = true;
     return Promise.resolve(giveBack);
   }
+  processGauges.inc('largeResultsWaited');
   return new Promise((resolve) => {
     processGauges.inc('largeResultsWaiting');
     const grant = () => {
@@ -79,6 +89,7 @@ function acquire(maxWaitMs: number): Promise<(() => void) | null> {
     const timer = setTimeout(() => {
       waiting.splice(waiting.indexOf(grant), 1);
       processGauges.dec('largeResultsWaiting');
+      processGauges.inc('largeResultsNoSlot');
       resolve(null);
     }, maxWaitMs);
     waiting.push(grant);
@@ -86,8 +97,11 @@ function acquire(maxWaitMs: number): Promise<(() => void) | null> {
 }
 
 /** Runs a tool call; whatever slot it claims is given back when it ends. */
-export async function withLargeResultLease<T>(call: () => Promise<T>): Promise<T> {
-  const lease = new Lease();
+export async function withLargeResultLease<T>(
+  call: () => Promise<T>,
+  organizationId?: string,
+): Promise<T> {
+  const lease = new Lease(organizationId);
   try {
     return await leases.run(lease, call);
   } finally {
@@ -136,8 +150,9 @@ export async function claimLargeResultSlot(
     const startedAt = Date.now();
     const giveBack = await acquire(maxWaitMs);
     const waitedMs = Date.now() - startedAt;
+    processGauges.inc('largeResultsWaitMs', waitedMs);
     if (waitedMs >= LOG_WAIT_MS) {
-      logger.log({ msg: 'large_result_waited', waitedMs, bytes: size, gotSlot: giveBack !== null });
+      logger.log({ msg: 'large_result_waited', waitedMs, bytes: size, gotSlot: giveBack !== null, organizationId: lease.organizationId });
     }
     // The call can end while it waits (another request of it failed).
     if (lease.closed) giveBack?.();

@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { McpServerService } from '../mcp-server/mcp-server.service';
@@ -29,6 +30,7 @@ export class FileSearchBackfillService implements OnApplicationBootstrap {
   ) {}
 
   onApplicationBootstrap(): void {
+    if (!runsBackgroundJobs()) return;
     if (process.env.NODE_ENV === 'test') return;
     void this.backfillBuiltinTools().catch((err) => this.logger.error(`File Search tool backfill failed: ${(err as Error).message}`));
   }

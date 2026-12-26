@@ -11,7 +11,7 @@ import {
 import * as v8 from 'node:v8';
 import {
   heapStatus,
-  readCgroupMemoryLimit,
+  readProcessMemoryLimit,
   readHealthDbTimeoutMs,
   readHealthHeapPercent,
 } from '../common/process-vitals';
@@ -112,7 +112,7 @@ export class HealthController {
    * without SSH.
    */
   /** Read once: it does not change for the life of the container. */
-  private static readonly cgroupLimit = readCgroupMemoryLimit();
+  private static readonly cgroupLimit = readProcessMemoryLimit();
 
   private checkHeap(): HealthIndicatorResult {
     const mem = process.memoryUsage();

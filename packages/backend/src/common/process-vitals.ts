@@ -231,6 +231,43 @@ export function readCgroupMemoryLimit(
   return undefined;
 }
 
+/**
+ * The memory limit this process should respect. One of several processes in a
+ * container (backend-supervisor.ts) gets a share of its own, because each of
+ * them alone would look small next to the container's limit.
+ */
+export function readProcessMemoryLimit(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  const share = intEnv(env, 'PROCESS_RSS_LIMIT_MB', 0) * 1048576;
+  const cgroup = readCgroupMemoryLimit();
+  if (share <= 0) return cgroup;
+  return cgroup === undefined ? share : Math.min(share, cgroup);
+}
+
+/** CPU time counters of the machine, from /proc/stat; undefined outside Linux. */
+export interface HostCpu {
+  total: number;
+  steal: number;
+}
+
+export function readHostCpu(
+  readFile: (p: string) => string = (p) => readFileSync(p, 'utf8'),
+): HostCpu | undefined {
+  try {
+    // cpu  user nice system idle iowait irq softirq steal guest guest_nice
+    const fields = readFile('/proc/stat').split('\n', 1)[0].trim().split(/\s+/).slice(1, 9).map(Number);
+    if (fields.length < 8 || fields.some((n) => !Number.isFinite(n))) return undefined;
+    return { total: fields.reduce((a, b) => a + b, 0), steal: fields[7] };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Percent of the machine's CPU time that the hypervisor gave to others between two reads. */
+export function stealPercent(before: HostCpu | undefined, after: HostCpu | undefined): number | undefined {
+  if (!before || !after || after.total <= before.total) return undefined;
+  return Math.round(((after.steal - before.steal) / (after.total - before.total)) * 1000) / 10;
+}
+
 export interface HeapStatus {
   status: 'up' | 'down';
   usedMb: number;

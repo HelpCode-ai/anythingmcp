@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import axios from 'axios';
 import * as crypto from 'crypto';
@@ -266,6 +267,7 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     await this.ensureInstanceId();
+    if (!runsBackgroundJobs()) return;
     await this.verifyOnStartup();
     // A self-hosted instance can run for months without a restart; without
     // this, a cancelled or renewed licence would only be noticed at the next

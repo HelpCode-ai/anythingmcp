@@ -1,7 +1,13 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { monitorEventLoopDelay, IntervalHistogram, PerformanceObserver } from 'node:perf_hooks';
+import {
+  monitorEventLoopDelay,
+  EventLoopUtilization,
+  IntervalHistogram,
+  performance,
+  PerformanceObserver,
+} from 'node:perf_hooks';
 import * as v8 from 'node:v8';
 import {
   evaluateHeap,
@@ -12,12 +18,16 @@ import {
   HeapState,
   INITIAL_HEAP_STATE,
   processGauges,
-  readCgroupMemoryLimit,
+  HostCpu,
+  readHostCpu,
+  readProcessMemoryLimit,
+  stealPercent,
   readHeapPolicy,
   readSnapshotDir,
   readVitalsIntervalSec,
   snapshotCost,
 } from './process-vitals';
+import { processLabel } from './process-role';
 
 /** What a tick reads. Overridable so tests can feed numbers. */
 export interface VitalsCollector {
@@ -39,7 +49,7 @@ export interface VitalsEffects {
 const defaultCollector: VitalsCollector = {
   memory: () => process.memoryUsage(),
   heapLimit: () => v8.getHeapStatistics().heap_size_limit,
-  rssLimit: () => readCgroupMemoryLimit(),
+  rssLimit: () => readProcessMemoryLimit(),
   activeResources: () => process.getActiveResourcesInfo(),
 };
 
@@ -100,6 +110,8 @@ export class ProcessVitalsService implements OnModuleInit, OnModuleDestroy {
   private exitRequested = false;
   private rssLimit: number | undefined;
   private ticking = false;
+  private lastUtilization: EventLoopUtilization = performance.eventLoopUtilization();
+  private lastHostCpu: HostCpu | undefined = readHostCpu();
 
   /** Public so tests (and only tests) can swap the world out. */
   collector: VitalsCollector = defaultCollector;
@@ -180,8 +192,19 @@ export class ProcessVitalsService implements OnModuleInit, OnModuleDestroy {
       ? { meanMs: Math.round(this.loopDelay.mean / 1e6), maxMs: Math.round(this.loopDelay.max / 1e6) }
       : undefined;
     this.loopDelay?.reset();
+    // How much of the interval the event loop was busy: near 100 there is no
+    // room left in this process. And how much CPU the hypervisor withheld.
+    const utilization = performance.eventLoopUtilization();
+    const busyPercent = Math.round(
+      performance.eventLoopUtilization(utilization, this.lastUtilization).utilization * 100,
+    );
+    this.lastUtilization = utilization;
+    const hostCpu = readHostCpu();
+    const hostStealPercent = stealPercent(this.lastHostCpu, hostCpu);
+    this.lastHostCpu = hostCpu;
 
     const vitals = {
+      process: processLabel(),
       rssMb: mb(mem.rss),
       rssLimitMb: mb(this.rssLimit),
       rssPercent: rssPct === undefined ? undefined : Math.round(rssPct * 10) / 10,
@@ -194,6 +217,8 @@ export class ProcessVitalsService implements OnModuleInit, OnModuleDestroy {
       activeResources: resources.length,
       activeByType: byType,
       eventLoop: loop,
+      busyPercent,
+      hostStealPercent,
       gc: this.gc.snapshotAndReset(),
       gauges: processGauges.snapshot(),
     };

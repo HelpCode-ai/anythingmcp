@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import {
   BadRequestException,
   ConflictException,
@@ -86,6 +87,7 @@ export class FileUploadService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
+    if (!runsBackgroundJobs()) return;
     if (process.env.NODE_ENV === 'test') return;
     const sweep = () => void this.sweep().catch((err) => this.logger.warn(`upload sweep: ${(err as Error).message}`));
     this.firstSweep = setTimeout(sweep, SWEEP_FIRST_MS);

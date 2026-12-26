@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 
@@ -65,6 +66,7 @@ export class WebhookEventsService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly prisma: PrismaService) {}
 
   onModuleInit(): void {
+    if (!runsBackgroundJobs()) return;
     const sweep = () => void this.sweepExpired();
     this.firstSweep = setTimeout(sweep, RETENTION_SWEEP_FIRST_MS);
     this.firstSweep.unref?.();

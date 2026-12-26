@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import axios from 'axios';
 import { PrismaService } from '../common/prisma.service';
@@ -33,6 +34,7 @@ export class TrustStatsService implements OnApplicationBootstrap {
   constructor(private readonly prisma: PrismaService) {}
 
   onApplicationBootstrap(): void {
+    if (!runsBackgroundJobs()) return;
     // Warm the cache without holding up the boot.
     if (process.env.NODE_ENV !== 'test') void this.refresh();
   }

@@ -1,3 +1,4 @@
+import { onForget, processBus } from '../common/process-bus';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { ProductEvents, ProductEventService } from '../audit/product-event.service';
@@ -109,7 +110,13 @@ export class McpConnectionGrantService {
     // Not @Optional: Nest refuses to boot without it. It is missing only in
     // unit specs that build the service by hand and predate the setting.
     private readonly visibility?: MemberVisibilityService,
-  ) {}
+  ) {
+    onForget(
+      'grant',
+      (key) => this.grantRows.delete(key),
+      () => this.grantRows.clear(),
+    );
+  }
 
   /**
    * Resolve what `clientId` may see on behalf of `userId`, re-validating every
@@ -153,9 +160,10 @@ export class McpConnectionGrantService {
    * more often than a grant changes. A cached row is only trusted to let a
    * request through: before a refusal the row is read again, so a grant that
    * was just extended (possibly by another process) takes effect at once and a
-   * client never loops on a stale refusal. The other way round, a revoke or a
-   * narrowed grant can take up to a minute to apply here on another process;
-   * this process forgets the row on every write.
+   * client never loops on a stale refusal. The other way round, every write
+   * makes this process and, over the process bus, the others forget the row.
+   * Only without Redis can a revoke or a narrowed grant take up to a minute to
+   * apply on another process.
    */
   async serverScope(
     clientId: string | undefined,
@@ -203,6 +211,13 @@ export class McpConnectionGrantService {
 
   private grantRowKey(clientId: string, userId: string): string {
     return `${clientId}\n${userId}`;
+  }
+
+  /** After a write: here and in the other backend processes. */
+  private forgetGrantRow(clientId: string, userId: string): void {
+    const key = this.grantRowKey(clientId, userId);
+    this.grantRows.delete(key);
+    processBus.publish({ type: 'forget', cache: 'grant', key });
   }
 
   private async readGrantRow(clientId: string, userId: string): Promise<GrantRow | null> {
@@ -286,7 +301,7 @@ export class McpConnectionGrantService {
           },
           data: { serverIds: { push: server.id } },
         });
-        this.grantRows.delete(this.grantRowKey(clientId, userId));
+        this.forgetGrantRow(clientId, userId);
         return true;
       }
     }
@@ -369,7 +384,7 @@ export class McpConnectionGrantService {
       where: { clientId, userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
-    this.grantRows.delete(this.grantRowKey(clientId, userId));
+    this.forgetGrantRow(clientId, userId);
     return count > 0;
   }
 
@@ -633,7 +648,7 @@ export class McpConnectionGrantService {
       // client may reach, which is the opposite of having revoked it.
       update: { ...data, revokedAt: null },
     });
-    this.grantRows.delete(this.grantRowKey(clientId, userId));
+    this.forgetGrantRow(clientId, userId);
     if (!existing) await this.reportConnected(clientId, userId, eventOrganizationId);
   }
 

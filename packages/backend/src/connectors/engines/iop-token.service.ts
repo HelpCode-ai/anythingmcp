@@ -1,3 +1,4 @@
+import { onCredentialsReplaced, processBus } from '../../common/process-bus';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
@@ -443,6 +444,14 @@ export class IopTokenService {
     private readonly configService: ConfigService,
     @Optional() private readonly authStatus?: ConnectorAuthStatusService,
   ) {
+    // Replaced in another backend process.
+    onCredentialsReplaced(
+      (key) => this.drop(key),
+      () => {
+        this.cache.clear();
+        this.refused.clear();
+      },
+    );
     this.encryptionKey = getRequiredSecret('ENCRYPTION_KEY', this.configService.get<string>('ENCRYPTION_KEY'));
   }
 
@@ -515,6 +524,12 @@ export class IopTokenService {
 
   /** The credentials changed (a new authorization, new app keys): start over. */
   forget(connectorId: string): void {
+    this.drop(connectorId);
+    processBus.publish({ type: 'credentials', key: connectorId });
+  }
+
+  /** Only what this process holds in memory. */
+  private drop(connectorId: string): void {
     this.cache.delete(connectorId);
     this.refused.delete(connectorId);
   }

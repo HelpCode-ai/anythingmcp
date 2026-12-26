@@ -37,6 +37,7 @@ import { cookieSecrets } from './common/cookie-secrets.util';
 import { oauthPopupOpenerPolicy } from './common/security-headers';
 import { resolveTrustProxy } from './common/trust-proxy.util';
 import { startMetricsServer, stopMetricsServer } from './common/metrics';
+import { reportAlive } from './backend-supervisor';
 import { listenWithBacklog } from './common/listen-backlog.util';
 
 async function bootstrap() {
@@ -199,6 +200,8 @@ async function bootstrap() {
   const server = await listenWithBacklog(app, port);
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
+
+  reportAlive();
 
   // Second, separate listener — never the main app or port 4000, since
   // /health* is proxied publicly on both Cloud and self-hosted.

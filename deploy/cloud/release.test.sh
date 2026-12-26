@@ -13,12 +13,15 @@
 #      failed request (see the Caddyfile's header) — and a slow request that
 #      was in flight on the old containers when Caddy switched completes;
 #   1. a healthy release swaps blue → green with zero failed requests and no
-#      Caddy reload, waits for a cron run in progress before it stops the old
+#      Caddy reload, lets a slow request in flight on an MCP worker port of the
+#      old colour finish, waits for a cron run in progress before it stops the old
 #      colour, and the new backend's registry catch-up is called;
 #   2. a broken image never serves a request: zero failed requests, the old
 #      colour still serving, no container of the new one left behind;
 #   3. a broken compose change (the 2026-09-24 case: an env var the image
 #      cannot start with): the same, and the compose file is restored;
+#   3b. an MCP worker process that does not start (its port never answers
+#      while the main one does): the same, no traffic reaches the release;
 #   4. a Caddyfile whose routes are wrong is caught by the preview Caddy,
 #      before any traffic: zero failed requests, the host file untouched;
 #   5. a release that passes every private check but fails through the real
@@ -58,11 +61,13 @@ trap cleanup EXIT
 # Answers 200 on the probed paths with its release name. BROKEN: refuses to
 # start (a backend that cannot boot). /tmp/broken inside the container: every
 # answer becomes 500 (a release that breaks after passing its checks). /slow:
-# a 3-second request, to prove in-flight requests survive the switch. It dies
+# and /mcp/slow: a 3-second request, to prove in-flight requests survive the switch. It dies
 # on SIGTERM without draining, so only release.sh's drain can save them.
+# Port 8000 stands for the backend's main process and 8001 for an MCP worker
+# (backend-supervisor.ts); WORKER_DOWN leaves the second one closed.
 mkdir -p "$WORK/img" "$WORK/app" "$WORK/staged"
 cat > "$WORK/img/server.py" <<'EOF'
-import os, signal, sys, time
+import os, signal, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # PID 1 ignores SIGTERM unless it handles it; exit at once, no draining.
 signal.signal(signal.SIGTERM, lambda *a: os._exit(0))
@@ -75,8 +80,8 @@ class H(BaseHTTPRequestHandler):
             print("registry catch-up called", flush=True)
             body, code = b'{"reloaded":0}', 200
         else:
-            if path == "/slow": time.sleep(3)
-            ok = path in ("/health", "/mcp/demo", "/login", "/slow")
+            if path in ("/slow", "/mcp/slow"): time.sleep(3)
+            ok = path in ("/health", "/mcp/demo", "/login", "/slow", "/mcp/slow")
             code = 200 if ok else 404
             if os.path.exists("/tmp/broken"): code = 500
             body = os.environ.get("RELEASE", "?").encode()
@@ -84,6 +89,9 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
     do_GET = do_POST = _answer
     def log_message(self, *a): pass
+if not os.environ.get("WORKER_DOWN"):
+    worker = ThreadingHTTPServer(("0.0.0.0", 8001), H)
+    threading.Thread(target=worker.serve_forever, daemon=True).start()
 ThreadingHTTPServer(("0.0.0.0", 8000), H).serve_forever()
 EOF
 cat > "$WORK/img/Dockerfile" <<'EOF'
@@ -105,7 +113,7 @@ EOF
 
 HEALTH='
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8000/health"]
+      test: ["CMD-SHELL", "for p in 8000 8001; do wget -q --spider http://127.0.0.1:$$p/health || exit 1; done"]
       interval: 1s
       timeout: 2s
       retries: 3
@@ -207,6 +215,19 @@ template_caddyfile() {
 		respond "No live release selected" 503
 	}
 }
+(mcp) {
+	@blue vars amcp_colour blue
+	@green vars amcp_colour green
+	handle @blue {
+		reverse_proxy backend-blue:8001
+	}
+	handle @green {
+		reverse_proxy backend-green:8001
+	}
+	handle {
+		respond "No live release selected" 503
+	}
+}
 (frontend) {
 	@blue vars amcp_colour blue
 	@green vars amcp_colour green
@@ -226,7 +247,7 @@ template_caddyfile() {
 		import backend
 	}
 	handle /mcp/* {
-		import backend
+		import mcp
 	}
 ${login_route}
 	handle {
@@ -259,12 +280,12 @@ fail() {
   echo "--- release.sh output ---"; cat "$WORK/release.log"; exit 1
 }
 
-# One request every 100 ms, alternating the backend route and a frontend page,
+# One request every 100 ms, in turn the backend, a worker and a frontend page,
 # each line "<path> <code>".
 load_start() {
   : > "$WORK/load.txt"
   ( while :; do
-      for p in /health /login; do
+      for p in /health /mcp/demo /login; do
         c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "${SITE}${p}" || true)
         echo "$(date -u +%H:%M:%S) $p ${c:-000}" >> "$WORK/load.txt"
         sleep "${LOAD_INTERVAL:-0.1}"
@@ -344,8 +365,12 @@ mkdir -p "$WORK/bin"
 printf '#!/bin/sh\n[ "$1 $2 $3 $4" = "show -p ActiveState --value" ] || exit 1\nn=$(cat "%s" 2>/dev/null || echo 0)\necho $((n + 1)) > "%s"\nif [ "$n" -lt 2 ]; then echo activating; else echo inactive; fi\n' \
   "$WORK/cron-checks" "$WORK/cron-checks" > "$WORK/bin/systemctl"
 chmod +x "$WORK/bin/systemctl"
-load_start; code=$(release PATH="$WORK/bin:$PATH" CRON_UNITS=fake-cron.service CRON_POLL=1); sleep 1; load_stop
+load_start
+code=$(release PATH="$WORK/bin:$PATH" CRON_UNITS=fake-cron.service CRON_POLL=1 \
+  RELEASE_HOOK_BEFORE_CUTOVER="curl -s --max-time 20 ${SITE}/mcp/slow > $WORK/slow-mcp.txt 2>&1 & sleep 0.5")
+sleep 1; load_stop
 [ "$code" = 0 ] || fail "healthy release exited $code"
+[ "$(cat "$WORK/slow-mcp.txt")" = r2 ] || fail "healthy release: the request in flight on the worker port got '$(cat "$WORK/slow-mcp.txt")', expected r2"
 grep -q "waiting for fake-cron.service to finish" "$WORK/release.log" || fail "healthy release: did not wait for the running cron"
 [ "$(cat "$WORK/cron-checks")" = 3 ] || fail "healthy release: cron checked $(cat "$WORK/cron-checks") times, expected 3"
 [ "$(serving)" = r3 ] && [ "$(serving_backend)" = r3 ] || fail "healthy release: site serves '$(serving)'/'$(serving_backend)'"
@@ -387,6 +412,16 @@ grep -q "BROKEN" "$WORK/app/docker-compose.cloud.yml" && fail "broken compose: c
 [ "$(load_failed)" = 0 ] || fail "broken compose: $(load_failed) failed requests"
 assert_clean "broken compose"
 report "3. broken compose: $(load_total) requests, $(load_failed) failed; compose file restored"
+
+# ── 3b. an MCP worker that does not start ──
+bluegreen_compose "    - WORKER_DOWN=1" > "$WORK/staged/docker-compose.cloud.yml"
+load_start; code=$(release); sleep 1; load_stop
+[ "$code" = 1 ] || fail "worker down: release.sh exited $code, expected 1"
+grep -q "did not become healthy" "$WORK/release.log" || fail "worker down: no health failure reported"
+[ "$(serving)" = r3 ] || fail "worker down: site serves '$(serving)'"
+[ "$(load_failed)" = 0 ] || fail "worker down: $(load_failed) failed requests"
+assert_clean "worker down"
+report "3b. MCP worker does not start: $(load_total) requests, $(load_failed) failed; green kept serving"
 bluegreen_compose "" > "$WORK/staged/docker-compose.cloud.yml"
 
 # ── 4. wrong Caddyfile ──

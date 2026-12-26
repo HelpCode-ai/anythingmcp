@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { timingSafeEqual } from 'crypto';
@@ -209,6 +210,7 @@ export class TelegramManagedBotService implements TelegramOneTap, OnApplicationB
 
   /** Never awaited and never throws: Telegram being slow or down must not delay or stop the boot. */
   onApplicationBootstrap(): void {
+    if (!runsBackgroundJobs()) return;
     void this.register();
   }
 

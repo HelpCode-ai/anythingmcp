@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import { withCatalogUserAgent } from './catalog-user-agent.util';
 import {
   BadRequestException,
@@ -153,6 +154,7 @@ export class ConnectorsService implements OnApplicationBootstrap {
   }
 
   onApplicationBootstrap() {
+    if (!runsBackgroundJobs()) return;
     // Not awaited, so a large table never holds up the start. The pass
     // catches its own errors; the catch here is for anything it did not
     // foresee, so that nothing it does can stop the boot. The base URL pass

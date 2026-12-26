@@ -1,3 +1,4 @@
+import { processBus } from '../common/process-bus';
 import {
   McpConnectionGrantService,
   ResolvedGrant,
@@ -631,6 +632,25 @@ describe('McpConnectionGrantService on a server URL', () => {
       await svc.grantServers('client-1', 'user-1', ['srv-B']);
       await expect(svc.serverScope('client-1', 'user-1', B)).resolves.toBe('granted');
       await expect(svc.serverScope('client-1', 'user-1', A)).resolves.toBe('outside');
+    });
+
+    it('a revoke in one backend process applies in the others', async () => {
+      const row = { organizationId: null, serverIds: ['srv-A'], revokedAt: null };
+      const { svc: other, prisma } = store(row);
+      await expect(other.serverScope('client-1', 'user-1', A)).resolves.toBe('granted');
+      prisma.mcpConnectionGrant.findUnique.mockResolvedValue({ ...row, revokedAt: new Date() });
+
+      const sent: string[] = [];
+      processBus.connect({ publish: async (_channel, raw) => void sent.push(raw) });
+      try {
+        await store(row).svc.revoke('client-1', 'user-1');
+      } finally {
+        processBus.connect(null);
+      }
+      expect(sent).toHaveLength(1);
+      await expect(other.serverScope('client-1', 'user-1', A)).resolves.toBe('granted');
+      processBus.receive(JSON.stringify({ ...JSON.parse(sent[0]), from: 'another process' }));
+      await expect(other.serverScope('client-1', 'user-1', A)).resolves.toBe('revoked');
     });
 
     it('serverScopeById looks the workspace up, and leaves an unknown server alone', async () => {
