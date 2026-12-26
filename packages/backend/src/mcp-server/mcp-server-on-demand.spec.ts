@@ -11,9 +11,13 @@ type Row = { id: string; organizationId: string; isActive: boolean; tools: { id:
 function setup(rows: Row[]) {
   const prisma = {
     connector: {
-      findMany: jest.fn(async ({ where, include }: any) =>
+      findMany: jest.fn(async ({ where, include, take }: any) =>
         rows
-          .filter((r) => (where.id ? where.id.in.includes(r.id) : r.organizationId === where.organizationId))
+          .filter((r) =>
+            where.id.in ? where.id.in.includes(r.id) : r.organizationId === where.organizationId && r.id > where.id.gt,
+          )
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .slice(0, take)
           .map((r) => ({
             ...r,
             name: r.id,
@@ -104,6 +108,15 @@ describe('McpServerService, tools on demand', () => {
     await registry.ensureOrganization('a');
     expect(registry.getAllTools().map((t) => t.id)).toEqual(['1']);
     expect(registry.organizationOf('paused')).toBe('a');
+  });
+
+  it('reads a workspace with many connectors in pages, and all of it', async () => {
+    const { registry, prisma } = await start(
+      Array.from({ length: 50 }, (_, i) => connector(`c${String(i).padStart(2, '0')}`, [`${i}`])),
+    );
+    await registry.ensureOrganization('a');
+    expect(names()).toHaveLength(50);
+    expect(prisma.connector.findMany.mock.calls.map(([q]: any) => q.take)).toEqual([25, 25, 25]);
   });
 
   it('a change here is applied before the reload resolves, and announced to the others', async () => {

@@ -117,20 +117,33 @@ export class McpServerService implements OnModuleInit, OnModuleDestroy {
     this.stopListening?.();
   }
 
-  /** What ToolRegistry holds for one organization in on-demand mode. */
+  /**
+   * What ToolRegistry holds for one organization in on-demand mode. In pages,
+   * so that a workspace with thousands of tools does not keep every other
+   * request waiting while its rows are turned into objects. A change between
+   * two pages announces itself and is read after this.
+   */
   private async readOrganizationTools(
     organizationId: string,
   ): Promise<{ connectorIds: string[]; tools: RegisteredTool[] }> {
-    const connectors = await this.prisma.connector.findMany({
-      where: { organizationId },
-      include: { tools: { where: { isEnabled: true, connector: { isActive: true } } } },
-      orderBy: { id: 'asc' },
-    });
-    return {
-      // Inactive ones too: they are known, and have no tools.
-      connectorIds: connectors.map((c) => c.id),
-      tools: connectors.filter((c) => c.isActive).flatMap((c) => this.connectorToolDefs(c)),
-    };
+    const connectorIds: string[] = [];
+    const tools: RegisteredTool[] = [];
+    let last = '';
+    for (;;) {
+      const page = await this.prisma.connector.findMany({
+        where: { organizationId, id: { gt: last } },
+        include: { tools: { where: { isEnabled: true, connector: { isActive: true } } } },
+        orderBy: { id: 'asc' },
+        take: McpServerService.LOAD_PAGE_SIZE,
+      });
+      for (const connector of page) {
+        // Inactive ones too: they are known, and have no tools.
+        connectorIds.push(connector.id);
+        if (connector.isActive) tools.push(...this.connectorToolDefs(connector));
+      }
+      if (page.length < McpServerService.LOAD_PAGE_SIZE) return { connectorIds, tools };
+      last = page[page.length - 1].id;
+    }
   }
 
   private async organizationsOf(connectorIds: string[]): Promise<Map<string, string>> {
