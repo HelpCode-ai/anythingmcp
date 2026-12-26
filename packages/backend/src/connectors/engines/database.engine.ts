@@ -19,9 +19,10 @@ import {
 } from './hana.driver';
 import { renderStaticResponse } from '../static-response.util';
 import {
+  asUrlParserInput,
+  CLOUD_ALLOWED_MONGODB_AUTH_MECHANISMS,
   CLOUD_BLOCKED_MONGODB_PARAMS,
   CLOUD_BLOCKED_POSTGRES_PARAMS,
-  CLOUD_REFUSED_MONGODB_AUTH_MECHANISMS,
   CLOUD_REFUSED_MYSQL_PARAMS,
   CLOUD_REFUSED_POSTGRES_PARAMS,
   findConnectionParams,
@@ -69,6 +70,8 @@ export class DatabaseEngine {
     ) {
       return { text: renderStaticResponse(endpointMapping, params) };
     }
+
+    config = this.asDriverReads(config);
 
     // SSRF guard: a connector's connection string is user-supplied, so block it
     // from reaching internal/metadata hosts before any driver opens a socket.
@@ -221,6 +224,17 @@ export class DatabaseEngine {
     return out.connectionString;
   }
 
+  /**
+   * On AnythingMCP Cloud, the connector with its connection string as the
+   * drivers' URL parser reads it (asUrlParserInput), so that the checks below
+   * and the driver work on the same text. Self-hosted instances have no Cloud
+   * checks to agree with and keep the string as it was typed.
+   */
+  private asDriverReads<T extends { baseUrl: string }>(config: T): T {
+    if (process.env.DEPLOYMENT_MODE !== 'cloud') return config;
+    return { ...config, baseUrl: asUrlParserInput(config.baseUrl) };
+  }
+
   private detectDriver(baseUrl: string): SqlDriver {
     if (this.isHana(baseUrl)) return 'hana';
     if (this.isMssql(baseUrl)) return 'mssql';
@@ -262,6 +276,7 @@ export class DatabaseEngine {
     authType: string;
     authConfig?: Record<string, unknown>;
   }): Promise<void> {
+    config = this.asDriverReads(config);
     await this.assertSafeDbHost(config.baseUrl);
     if (this.isMongodb(config.baseUrl)) {
       const client = new MongoClient(this.mongoConnectionString(config), {
@@ -1004,6 +1019,14 @@ export class DatabaseEngine {
       }
       return;
     }
+    if (this.isMongodb(baseUrl) && /^[^/]*:\/\/[^/?]*#/.test(baseUrl)) {
+      // For a URL parser the address ends at the `#`, but the MongoDB driver
+      // reads on, up to the first `/` or `?`: it would connect to hosts, and
+      // take options, that are not checked here.
+      throw new SsrfBlockedError(
+        'The MongoDB connection string has a # in its address part. Write it as %23 if it belongs to the user name or password, or remove it.',
+      );
+    }
     const hosts = this.extractHosts(baseUrl);
     if (process.env.DEPLOYMENT_MODE === 'cloud') {
       this.assertCloudConnectionString(baseUrl, hosts);
@@ -1041,8 +1064,9 @@ export class DatabaseEngine {
    * - a host that is a Unix socket path (`%2Fvar%2Frun%2F...`);
    * - pg `host` / `hostaddr`, which replace the URL host;
    * - mysql2 `socketPath`, which replaces the host with a Unix socket;
-   * - MongoDB `authMechanism=MONGODB-AWS` / `MONGODB-OIDC`, which read
-   *   credentials from the server's environment or metadata service.
+   * - a MongoDB `authMechanism` other than those that take their credentials
+   *   from the connection string: MONGODB-AWS and MONGODB-OIDC read them from
+   *   the server's environment or metadata service.
    */
   private assertCloudConnectionString(baseUrl: string, hosts: string[]): void {
     const unavailable = 'This is not available on AnythingMCP Cloud.';
@@ -1073,14 +1097,14 @@ export class DatabaseEngine {
       );
     };
     if (this.isMongodb(baseUrl)) {
-      const refused = new Set<string>(CLOUD_REFUSED_MONGODB_AUTH_MECHANISMS);
-      const mechanism = findConnectionParams(baseUrl, ['authMechanism'], { caseInsensitive: true }).find((p) =>
-        refused.has(p.value.trim().toUpperCase()),
+      const allowed = new Set<string>(CLOUD_ALLOWED_MONGODB_AUTH_MECHANISMS);
+      const refusedMechanism = findConnectionParams(baseUrl, ['authMechanism'], { caseInsensitive: true }).some(
+        (p) => !allowed.has(p.value.toUpperCase()),
       );
-      if (mechanism) {
+      if (refusedMechanism) {
         throw new SsrfBlockedError(
-          `MongoDB authMechanism ${mechanism.value.trim().toUpperCase()} reads credentials from the server environment. ` +
-            `${unavailable} Use a username and password (SCRAM) instead.`,
+          `MongoDB authMechanism must be one of ${CLOUD_ALLOWED_MONGODB_AUTH_MECHANISMS.join(', ')} on AnythingMCP Cloud: ` +
+            'any other reads credentials from the server environment. Use a username and password (SCRAM) instead.',
         );
       }
       return;

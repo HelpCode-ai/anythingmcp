@@ -21,14 +21,35 @@ export const CLOUD_BLOCKED_POSTGRES_PARAMS = ['sslcert', 'sslkey', 'sslrootcert'
 export const CLOUD_BLOCKED_MONGODB_PARAMS = ['tlsCAFile', 'tlsCRLFile', 'tlsCertificateKeyFile'] as const;
 
 /**
+ * The connection string as the URL parser inside pg, mysql2 and mongodb reads
+ * it: without the control characters and spaces around it, and without any
+ * tab or line break in it (https://url.spec.whatwg.org/#concept-basic-url-parser).
+ * `URLSearchParams` alone keeps those, so a check on the raw string would read
+ * other parameter names than the driver does.
+ */
+export function asUrlParserInput(connectionString: string): string {
+  // Loops rather than /[\x00-\x20]+$/, which backtracks on a long run of spaces.
+  let start = 0;
+  let end = connectionString.length;
+  while (start < end && connectionString.charCodeAt(start) <= 0x20) start++;
+  while (end > start && connectionString.charCodeAt(end - 1) <= 0x20) end--;
+  return withoutTabsAndLineBreaks(connectionString.slice(start, end));
+}
+
+function withoutTabsAndLineBreaks(text: string): string {
+  return text.replace(/[\t\n\r]/g, '');
+}
+
+/**
  * Decode one `key=value` pair's key the way the drivers do: as
- * `URLSearchParams` does, and also after pg-connection-string's pre-encoding
- * step (applied when the string has a space or a malformed `%` escape). A
- * pair is removed when either reading names a blocked key, so a key the
- * driver would decode to a blocked name cannot slip through.
+ * `URLSearchParams` does once the URL parser has dropped tabs and line breaks,
+ * and also after pg-connection-string's pre-encoding step (applied when the
+ * string has a space or a malformed `%` escape). A pair is removed when either
+ * reading names a blocked key, so a key the driver would decode to a blocked
+ * name cannot slip through.
  */
 function decodedKeys(pair: string, preEncode: boolean): string[] {
-  const rawKey = pair.split('=')[0];
+  const rawKey = withoutTabsAndLineBreaks(pair.split('=')[0]);
   const keys = new Set<string>();
   const read = (k: string) => {
     for (const key of new URLSearchParams(`${k}=`).keys()) keys.add(key);
@@ -102,13 +123,24 @@ export const CLOUD_REFUSED_POSTGRES_PARAMS = ['host', 'hostaddr'] as const;
 export const CLOUD_REFUSED_MYSQL_PARAMS = ['socketPath'] as const;
 
 /**
- * MongoDB authentication mechanisms that take their credentials from the
- * server's environment rather than from the connection string: MONGODB-AWS
- * reads AWS environment variables and the instance metadata service,
- * MONGODB-OIDC can call the cloud provider's metadata endpoint. Refused on
- * AnythingMCP Cloud.
+ * The MongoDB authentication mechanisms a connection string may name on
+ * AnythingMCP Cloud: those that take their credentials from the connection
+ * string. The others take them from the server itself: MONGODB-AWS reads AWS
+ * environment variables and the instance metadata service, MONGODB-OIDC can
+ * call the cloud provider's metadata endpoint, GSSAPI uses the server's
+ * Kerberos tickets.
+ *
+ * A list of what is allowed, compared in full, because the driver matches the
+ * value as a regular expression: `AWS`, `MONGODB.AWS` and `MONGODB` all select
+ * MONGODB-AWS.
  */
-export const CLOUD_REFUSED_MONGODB_AUTH_MECHANISMS = ['MONGODB-AWS', 'MONGODB-OIDC'] as const;
+export const CLOUD_ALLOWED_MONGODB_AUTH_MECHANISMS = [
+  'DEFAULT',
+  'SCRAM-SHA-1',
+  'SCRAM-SHA-256',
+  'PLAIN',
+  'MONGODB-X509',
+] as const;
 
 /**
  * Find the given query parameters in a connection string and return each
@@ -137,7 +169,7 @@ export function findConnectionParams(
     const eq = pair.indexOf('=');
     let value = '';
     if (eq !== -1) {
-      for (const v of new URLSearchParams(`x=${pair.slice(eq + 1)}`).values()) value = v;
+      for (const v of new URLSearchParams(`x=${withoutTabsAndLineBreaks(pair.slice(eq + 1))}`).values()) value = v;
     }
     found.push({ name: wanted.get(norm(hit))!, value });
   }
