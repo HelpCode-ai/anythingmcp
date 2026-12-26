@@ -6,11 +6,14 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
+import { PROCESS_BUS_CHANNEL, processBus } from './process-bus';
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private client: Redis | null = null;
+  /** A connection in subscribe mode can do nothing else, hence its own. */
+  private subscriber: Redis | null = null;
   private lastError: string | null = null;
 
   constructor(private readonly configService: ConfigService) {}
@@ -39,6 +42,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     this.client.on('ready', () => {
       if (this.lastError) this.logger.log('Redis connection restored');
       this.lastError = null;
+      processBus.recovered();
     });
 
     try {
@@ -47,9 +51,46 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     } catch (err: any) {
       this.logger.warn(`Redis not available: ${err.message}. Caching disabled until it is.`);
     }
+    this.connectProcessBus(url);
+  }
+
+  /**
+   * Changes made in other backend processes (see process-bus.ts). Never
+   * awaited: ioredis keeps reconnecting on its own, and a server without
+   * Redis starts as it always did.
+   */
+  private connectProcessBus(url: string): void {
+    const client = this.client!;
+    processBus.connect({
+      publish: (channel, message) =>
+        this.isConnected ? client.publish(channel, message) : Promise.reject(new Error('Redis is not connected')),
+    });
+    const subscriber = new Redis(url, { lazyConnect: true, autoResubscribe: false, maxRetriesPerRequest: null });
+    this.subscriber = subscriber;
+    subscriber.on('error', () => undefined); // the main client logs the same failure
+    subscriber.on('message', (_channel, message) => processBus.receive(message));
+    let subscribedBefore = false;
+    subscriber.on('ready', () => {
+      subscriber.subscribe(PROCESS_BUS_CHANNEL).then(
+        () => {
+          // Only after a break: at the first connect nothing was missed yet.
+          if (subscribedBefore) processBus.gap();
+          subscribedBefore = true;
+        },
+        (err: Error) => {
+          this.logger.warn(`Changes made in other processes are not received: ${err.message}`);
+          subscriber.disconnect(true);
+        },
+      );
+    });
+    subscriber.connect().catch(() => undefined);
   }
 
   async onModuleDestroy() {
+    if (this.subscriber) {
+      processBus.connect(null);
+      this.subscriber.disconnect();
+    }
     if (this.client?.status === 'ready') {
       await this.client.quit();
     }

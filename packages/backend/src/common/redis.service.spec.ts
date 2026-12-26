@@ -58,7 +58,8 @@ describe('RedisService', () => {
     const svc = new RedisService(config({ REDIS_URL: 'redis://redis:6379' }));
     await svc.onModuleInit();
 
-    expect(instances).toHaveLength(1);
+    // The second connection only listens for changes made in other processes.
+    expect(instances).toHaveLength(2);
     expect(instances[0].url).toBe('redis://redis:6379');
     expect(svc.isConfigured).toBe(true);
     warn.mockClear(); // the failed first connect() is reported on its own

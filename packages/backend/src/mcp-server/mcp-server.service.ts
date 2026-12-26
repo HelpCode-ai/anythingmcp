@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { z } from 'zod';
@@ -7,7 +7,9 @@ import type { Connector, McpTool } from '../generated/prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { decrypt } from '../common/crypto/encryption.util';
 import { getRequiredSecret } from '../common/secrets.util';
-import { ToolRegistry } from './tool-registry';
+import { RegisteredTool, ToolRegistry } from './tool-registry';
+import { toolRegistryMode } from './tool-registry-mode';
+import { processBus, ProcessMessage } from '../common/process-bus';
 import { DynamicMcpTools } from './dynamic-mcp-tools';
 import { stripEnvVarParams, toolSchemaProperties } from './tool-schema.util';
 import { RolesService } from '../roles/roles.service';
@@ -53,7 +55,7 @@ interface CallScope {
 }
 
 @Injectable()
-export class McpServerService implements OnModuleInit {
+export class McpServerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(McpServerService.name);
   private mcpRegistry!: McpStrategy;
   private readonly encryptionKey: string;
@@ -85,11 +87,72 @@ export class McpServerService implements OnModuleInit {
       strict: false,
     });
 
+    // Changes made by another backend process (several processes, or the two
+    // backends of a release).
+    this.stopListening = processBus.onMessage((message) => {
+      this.applyRemoteChange(message).catch((err) =>
+        this.logger.warn(`A change made in another process was not applied: ${err?.message ?? err}`),
+      );
+    });
+
+    if (toolRegistryMode() === 'on-demand') {
+      this.toolRegistry.serveOnDemand({
+        readOrganization: (id) => this.readOrganizationTools(id),
+        organizationsOf: (ids) => this.organizationsOf(ids),
+      });
+      this.logger.log('MCP server ready: the tools of a workspace are loaded when it is used');
+      return;
+    }
+
     this.logger.log('Initializing dynamic MCP server...');
     await this.loadAllTools();
     this.logger.log(
       `MCP server ready with ${this.toolRegistry.getToolCount()} tools`,
     );
+  }
+
+  private stopListening?: () => void;
+
+  onModuleDestroy() {
+    this.stopListening?.();
+  }
+
+  /** What ToolRegistry holds for one organization in on-demand mode. */
+  private async readOrganizationTools(
+    organizationId: string,
+  ): Promise<{ connectorIds: string[]; tools: RegisteredTool[] }> {
+    const connectors = await this.prisma.connector.findMany({
+      where: { organizationId },
+      include: { tools: { where: { isEnabled: true, connector: { isActive: true } } } },
+      orderBy: { id: 'asc' },
+    });
+    return {
+      // Inactive ones too: they are known, and have no tools.
+      connectorIds: connectors.map((c) => c.id),
+      tools: connectors.filter((c) => c.isActive).flatMap((c) => this.connectorToolDefs(c)),
+    };
+  }
+
+  private async organizationsOf(connectorIds: string[]): Promise<Map<string, string>> {
+    const rows = await this.prisma.connector.findMany({
+      where: { id: { in: connectorIds } },
+      select: { id: true, organizationId: true },
+    });
+    return new Map(rows.map((r) => [r.id, r.organizationId]));
+  }
+
+  private async applyRemoteChange(message: ProcessMessage): Promise<void> {
+    if (message.type === 'all') {
+      if (this.toolRegistry.onDemand) this.toolRegistry.expireAll();
+      else if (this.toolsLoadedFrom) await this.catchUpRegistry();
+      return;
+    }
+    if (message.type !== 'connector') return;
+    await this.reloadConnectorTools(message.connectorId, {
+      syncKg: false,
+      announce: false,
+      organizationId: message.organizationId,
+    });
   }
 
   /**
@@ -144,6 +207,33 @@ export class McpServerService implements OnModuleInit {
   private registerConnectorTools(
     connector: Connector & { tools: McpTool[] },
   ): void {
+    for (const toolDef of this.connectorToolDefs(connector)) {
+      // Register in our internal registry (for execution lookup)
+      this.toolRegistry.registerTool(toolDef);
+
+      // Strip params covered by env vars so the AI doesn't need to provide them
+      const envVars = connector.envVars as Record<string, string> | undefined;
+      const effectiveSchema = this.stripEnvVarParams(toolDef.parameters, envVars);
+
+      // Register as a native MCP tool so it appears directly in tools/list,
+      // but only the first time we see this name. The upstream library's
+      // McpRegistryService is single-tenant (one tool per name); our
+      // ToolRegistry resolves cross-org collisions at handler-dispatch
+      // time via getToolForOrg/getTool, so the second+ registration with
+      // the same name would just overwrite and emit a warning.
+      if (this.toolRegistry.countByName(toolDef.name) === 1) {
+        this.registerMcpTool(
+          toolDef.name,
+          toolDef.description,
+          effectiveSchema,
+          deriveToolAnnotations(toolDef),
+        );
+      }
+    }
+  }
+
+  /** One connector's enabled tools as the registry holds them. */
+  private connectorToolDefs(connector: Connector & { tools: McpTool[] }): RegisteredTool[] {
     const authConfig = this.decryptAuthConfig(connector.authConfig);
     // Computed once per connector: a connector that cannot serve calls yet is
     // registered (calls by name still get a precise error) but not listed.
@@ -157,7 +247,7 @@ export class McpServerService implements OnModuleInit {
       credentialScope: connector.credentialScope,
       toolMappings: connector.tools.map((t) => t.endpointMapping),
     }).status;
-    for (const tool of connector.tools) {
+    return connector.tools.map((tool) => {
       const toolDef = {
         id: tool.id,
         connectorId: connector.id,
@@ -186,32 +276,8 @@ export class McpServerService implements OnModuleInit {
         outputSchema: tool.outputSchema as unknown,
         annotations: tool.annotations as unknown,
       };
-
-      // Register in our internal registry (for execution lookup)
-      this.toolRegistry.registerTool(toolDef);
-
-      // Strip params covered by env vars so the AI doesn't need to provide them
-      const envVars = connector.envVars as Record<string, string> | undefined;
-      const effectiveSchema = this.stripEnvVarParams(
-        tool.parameters as Record<string, unknown>,
-        envVars,
-      );
-
-      // Register as a native MCP tool so it appears directly in tools/list,
-      // but only the first time we see this name. The upstream library's
-      // McpRegistryService is single-tenant (one tool per name); our
-      // ToolRegistry resolves cross-org collisions at handler-dispatch
-      // time via getToolForOrg/getTool, so the second+ registration with
-      // the same name would just overwrite and emit a warning.
-      if (this.toolRegistry.countByName(tool.name) === 1) {
-        this.registerMcpTool(
-          tool.name,
-          tool.description,
-          effectiveSchema,
-          deriveToolAnnotations(toolDef),
-        );
-      }
-    }
+      return toolDef;
+    });
   }
 
   /**
@@ -252,6 +318,14 @@ export class McpServerService implements OnModuleInit {
     reloaded: number;
     toolCount: number;
   }> {
+    if (this.toolRegistry.onDemand) {
+      // Nothing to compare: what is held, here and in the other processes, is
+      // read again on its next use.
+      const expired = this.toolRegistry.expireAll();
+      processBus.publish({ type: 'all' });
+      this.logger.log(`Registry catch-up: the tools of ${expired} workspace(s) will be read again`);
+      return { since: null, reloaded: expired, toolCount: this.toolRegistry.getToolCount() };
+    }
     const startedAt = new Date();
     const since = this.toolsLoadedFrom
       ? new Date(this.toolsLoadedFrom.getTime() - 60_000)
@@ -303,6 +377,7 @@ export class McpServerService implements OnModuleInit {
       await this.reloadConnectorTools(connectorId, {
         syncKg: false,
         notifySessions: false,
+        announce: false,
       });
     }
     if (toReload.size > 0) {
@@ -329,11 +404,55 @@ export class McpServerService implements OnModuleInit {
     };
   }
 
+  /**
+   * A connector, its tools or its access changed: make this process, and
+   * every other one, serve it as it is now. `announce: false` is for a change
+   * this process heard about from another one. `organizationId` is needed only
+   * for a connector that no longer exists.
+   */
   async reloadConnectorTools(
     connectorId: string,
-    opts: { syncKg?: boolean; notifySessions?: boolean } = {},
+    opts: { syncKg?: boolean; notifySessions?: boolean; announce?: boolean; organizationId?: string } = {},
   ): Promise<void> {
-    const { syncKg = true, notifySessions = true } = opts;
+    const { syncKg = true, notifySessions = true, announce = true } = opts;
+
+    let connector: { organizationId: string } | null;
+    if (this.toolRegistry.onDemand) {
+      connector = await this.prisma.connector.findUnique({
+        where: { id: connectorId },
+        select: { organizationId: true },
+      });
+      const organizationId =
+        connector?.organizationId ?? opts.organizationId ?? this.toolRegistry.organizationOf(connectorId);
+      if (announce) processBus.publish({ type: 'connector', connectorId, organizationId });
+      if (organizationId) await this.toolRegistry.organizationChanged(organizationId);
+    } else {
+      connector = await this.reloadEagerly(connectorId);
+      if (announce) {
+        processBus.publish({ type: 'connector', connectorId, organizationId: connector?.organizationId });
+      }
+    }
+
+    // Keep the knowledge-graph static layer in sync with this connector's tool
+    // surface. Fire-and-forget: it must never block or fail the tool reload.
+    if (syncKg && connector?.organizationId) {
+      this.kgStatic
+        .syncConnector(connectorId)
+        .catch((e) =>
+          this.logger.warn(`KG static sync failed for ${connectorId}: ${e.message}`),
+        );
+    }
+
+    // Push tools/list_changed to any live stateful MCP sessions whose surface
+    // this affects. Fire-and-forget: must never block or fail a tool reload.
+    if (notifySessions) {
+      this.notifySessionsOfConnector(connectorId, !!connector).catch((e) =>
+        this.logger.warn(`MCP session notify failed: ${e.message}`),
+      );
+    }
+  }
+
+  private async reloadEagerly(connectorId: string): Promise<{ organizationId: string } | null> {
     // Remove old tools from both registries
     const oldTools = this.toolRegistry.getToolsForConnectors([connectorId]);
     this.toolRegistry.unregisterConnectorTools(connectorId);
@@ -359,24 +478,7 @@ export class McpServerService implements OnModuleInit {
     this.logger.log(
       `Reloaded tools for connector ${connectorId}. Total tools: ${this.toolRegistry.getToolCount()}`,
     );
-
-    // Keep the knowledge-graph static layer in sync with this connector's tool
-    // surface. Fire-and-forget: it must never block or fail the tool reload.
-    if (syncKg && connector?.organizationId) {
-      this.kgStatic
-        .syncConnector(connectorId)
-        .catch((e) =>
-          this.logger.warn(`KG static sync failed for ${connectorId}: ${e.message}`),
-        );
-    }
-
-    // Push tools/list_changed to any live stateful MCP sessions whose surface
-    // this affects. Fire-and-forget: must never block or fail a tool reload.
-    if (notifySessions) {
-      this.notifySessionsOfConnector(connectorId, !!connector).catch((e) =>
-        this.logger.warn(`MCP session notify failed: ${e.message}`),
-      );
-    }
+    return connector;
   }
 
   /**

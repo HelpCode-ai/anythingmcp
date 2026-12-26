@@ -155,7 +155,7 @@ describe('McpServerService.catchUpRegistry', () => {
     await svc.catchUpRegistry();
     expect(reload).toHaveBeenCalledTimes(3);
     for (const call of reload.mock.calls) {
-      expect(call[1]).toEqual({ syncKg: false, notifySessions: false });
+      expect(call[1]).toEqual({ syncKg: false, notifySessions: false, announce: false });
     }
     expect(sessionManager.notifyToolsChanged).toHaveBeenCalledTimes(1);
   });

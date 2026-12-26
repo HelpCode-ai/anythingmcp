@@ -403,6 +403,13 @@ export class DynamicMcpTools {
     return Number.isFinite(envDefault) && envDefault >= 0 ? envDefault : 100;
   }
 
+  /** In on-demand mode, wait until the tools of a call's scope are here. */
+  private async ensureToolsOf(context?: { organizationId?: string; connectorIds?: string[] }): Promise<void> {
+    if (!this.toolRegistry?.onDemand) return;
+    if (context?.connectorIds) await this.toolRegistry.ensureConnectors(context.connectorIds);
+    else await this.toolRegistry.ensureOrganization(context?.organizationId);
+  }
+
   /**
    * The tool a call resolves to, in the one scope the caller is entitled to
    * (see executeTool): its server's connectors, else its organization, else
@@ -472,6 +479,7 @@ export class DynamicMcpTools {
     params: Record<string, unknown>,
     context?: ExecuteToolContext,
   ): Promise<ExecuteToolResult> {
+    await this.ensureToolsOf(context);
     // A call made from inside a code run never waits for a slot: the code run
     // that made it holds one, so the workspace could end up waiting on itself.
     const admission = this.workspaceLimits
@@ -2081,6 +2089,7 @@ export class DynamicMcpTools {
       return fail('Code mode is not available on this instance (no code-runner configured).', 'Unavailable');
     }
 
+    await this.ensureToolsOf(opts);
     // Inline code is always read-only, invoker rights, over exactly the
     // connectors the caller can reach on this server.
     const spec = {
@@ -2225,8 +2234,10 @@ export class DynamicMcpTools {
         const seen = new Set<string>();
         const out: { tool: string; description: string; readOnly: boolean }[] = [];
         for (const connectorId of reachableIds) {
-          for (const t of this.toolRegistry.getAllTools()) {
-            if (t.connectorId !== connectorId || isCodeMethod(t.endpointMapping)) continue;
+          // The connector's own tools: reading the whole registry here, once
+          // per connector, held the event loop for every other workspace.
+          for (const t of this.toolRegistry.getToolsForConnectors([connectorId])) {
+            if (isCodeMethod(t.endpointMapping)) continue;
             if (!inOrg(t)) continue;
             if (searchable && !searchable.has(t.id)) continue;
             if (seen.has(t.name)) continue;
