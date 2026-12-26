@@ -141,6 +141,7 @@ export class OpenApiParser {
     const declaredVersion =
       typeof (rawSpec as any).openapi === 'string' ? ((rawSpec as any).openapi as string) : '';
     const isOpenApi31 = declaredVersion.startsWith('3.1');
+    assertSpecShape(rawSpec as Record<string, unknown>);
 
     // swagger-parser only recognises OAS 3.0.0–3.0.3; newer patch releases
     // (3.0.4 is current as of 2024 — e.g. the canonical Swagger Petstore) are
@@ -724,3 +725,25 @@ function mergeParameters(pathItemParameters: unknown, operationParameters: unkno
   return [...list(pathItemParameters).filter((p) => !ownKeys.has(`${p.in}:${p.name}`)), ...own];
 }
 
+/**
+ * Refuses a JSON or YAML object that is not an OpenAPI or Swagger document
+ * with a message the user can act on. swagger-parser's own message for it is
+ * "[object Object] is not a valid Openapi API definition" (Cloud, Dec 2026:
+ * users retried the same file four times). Same conditions as swagger-parser:
+ * `openapi` or `swagger`, plus `info` and `paths` (its dereference step for
+ * 3.1 documents asks for `paths` too).
+ */
+function assertSpecShape(doc: Record<string, unknown>): void {
+  if (doc.openapi === undefined && doc.swagger === undefined) {
+    throw new Error(
+      'This is not an OpenAPI document: it has no `openapi` or `swagger` field. ' +
+        'Paste the JSON or YAML of the API spec (often linked as openapi.json or swagger.json), or import it from its URL.',
+    );
+  }
+  const missing = ['info', 'paths'].filter((key) => doc[key] === undefined);
+  if (missing.length) {
+    throw new Error(
+      `This OpenAPI document has no \`${missing.join('` or `')}\` section, which every OpenAPI document needs.`,
+    );
+  }
+}
