@@ -58,6 +58,20 @@ describe('large result gate', () => {
     await calls[2].done;
   });
 
+  it('counts claims, waits and the claims that got no slot', async () => {
+    const names = ['largeResults', 'largeResultsWaited', 'largeResultsNoSlot'] as const;
+    const before = names.map((n) => processGauges.get(n));
+    const waitedBefore = processGauges.get('largeResultsWaitMs');
+    const first = call(LARGE);
+    const second = call(LARGE, 20);
+    const small = call(LARGE.subarray(1));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(names.map((n, i) => processGauges.get(n) - before[i])).toEqual([2, 1, 1]);
+    expect(processGauges.get('largeResultsWaitMs') - waitedBefore).toBeGreaterThanOrEqual(15);
+    for (const c of [first, second, small]) c.finish();
+    await Promise.all([first.done, second.done, small.done]);
+  });
+
   it('never holds a small result', async () => {
     const large = call(LARGE);
     const small = call(LARGE.subarray(1));

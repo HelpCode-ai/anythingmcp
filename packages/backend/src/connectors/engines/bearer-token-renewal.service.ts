@@ -1,3 +1,4 @@
+import { onCredentialsReplaced, processBus } from '../../common/process-bus';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
@@ -199,6 +200,16 @@ export class BearerTokenRenewalService {
     private readonly configService: ConfigService,
     @Optional() private readonly authStatus?: ConnectorAuthStatusService,
   ) {
+    // Replaced in another backend process.
+    onCredentialsReplaced(
+      (key) => this.drop(key),
+      () => {
+        this.state.clear();
+        this.loaded.clear();
+        this.blocked.clear();
+        this.warned.clear();
+      },
+    );
     this.encryptionKey = getRequiredSecret(
       'ENCRYPTION_KEY',
       this.configService.get<string>('ENCRYPTION_KEY'),
@@ -303,6 +314,12 @@ export class BearerTokenRenewalService {
 
   /** The credentials changed (new token, new app id/secret): start over. */
   forget(connectorId: string): void {
+    this.drop(connectorId);
+    processBus.publish({ type: 'credentials', key: connectorId });
+  }
+
+  /** Only what this process holds in memory. */
+  private drop(connectorId: string): void {
     this.state.delete(connectorId);
     this.loaded.delete(connectorId);
     this.blocked.delete(connectorId);

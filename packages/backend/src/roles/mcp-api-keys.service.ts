@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import {
   ForbiddenException,
   Injectable,
@@ -24,6 +25,7 @@ export class McpApiKeysService implements OnApplicationBootstrap {
   constructor(private readonly prisma: PrismaService) {}
 
   onApplicationBootstrap() {
+    if (!runsBackgroundJobs()) return;
     // Fire-and-forget so a slow table never blocks boot. Idempotent, so two
     // containers running it during a blue/green release do no harm.
     void this.backfillKeyHashes().catch((err) =>

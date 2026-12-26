@@ -1,3 +1,4 @@
+import { onForget, processBus } from '../common/process-bus';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client';
 import { RolesService } from '../roles/roles.service';
@@ -164,8 +165,9 @@ export function canSeeServer(scope: VisibilityScope, server: { userId: string | 
  * - An ADMIN of the active workspace is never restricted, and the answer
  *   comes before any database read.
  * - The mode is cached per workspace for 30 s in this process and dropped when
- *   `setMode` writes it. A stale `open` for up to 30 s after another process
- *   switched to `restricted` is accepted.
+ *   `setMode` writes it, here and (over the process bus) in the other backend
+ *   processes. Without Redis a stale `open` for up to 30 s after another
+ *   process switched to `restricted` is accepted.
  * - Allowed tool ids are read on every call, never cached: a role change must
  *   apply at once, as on the MCP endpoint.
  * - Fails closed: if the mode or the role lookup throws, the error reaches the
@@ -179,7 +181,13 @@ export class MemberVisibilityService {
   constructor(
     private readonly orgSettings: OrgSettingsService,
     private readonly roles: RolesService,
-  ) {}
+  ) {
+    onForget(
+      'visibility',
+      (organizationId) => this.cache.delete(organizationId),
+      () => this.cache.clear(),
+    );
+  }
 
   async scopeFor(user: VisibilityUser): Promise<VisibilityScope> {
     if (user?.role === 'ADMIN') return UNRESTRICTED;
@@ -230,6 +238,7 @@ export class MemberVisibilityService {
       this.logger.log(`Member visibility of workspace ${organizationId} changed from ${before} to ${mode}`);
     }
     this.cache.delete(organizationId);
+    if (changed) processBus.publish({ type: 'forget', cache: 'visibility', key: organizationId });
     return { before, after: mode, changed };
   }
 }

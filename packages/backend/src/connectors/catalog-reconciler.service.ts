@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
@@ -34,6 +35,7 @@ export class CatalogReconciler implements OnApplicationBootstrap {
   ) {}
 
   onApplicationBootstrap() {
+    if (!runsBackgroundJobs()) return;
     if (this.config.get<string>('CATALOG_AUTOSYNC') === 'false') {
       this.logger.log('Catalog auto-sync disabled (CATALOG_AUTOSYNC=false).');
       return;

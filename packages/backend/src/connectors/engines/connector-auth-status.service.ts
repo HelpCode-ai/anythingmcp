@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../../common/process-role';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { pbkdf2Sync } from 'crypto';
 import { PrismaService } from '../../common/prisma.service';
@@ -97,6 +98,7 @@ export class ConnectorAuthStatusService implements OnModuleInit, OnModuleDestroy
   ) {}
 
   onModuleInit(): void {
+    if (!runsBackgroundJobs()) return;
     const sweep = () => void this.expireLapsedTokens();
     this.firstSweep = setTimeout(sweep, EXPIRY_SWEEP_FIRST_MS);
     this.firstSweep.unref?.();
