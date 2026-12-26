@@ -161,6 +161,13 @@ export class McpServerService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     if (message.type !== 'connector') return;
+    if (this.toolRegistry.onDemand && !this.sessionManager.hasSessions()) {
+      // Without a query: the start-up jobs of a release announce thousands of
+      // connectors, most of workspaces nobody is using.
+      const organizationId = message.organizationId ?? this.toolRegistry.organizationOf(message.connectorId);
+      if (organizationId) await this.toolRegistry.organizationChanged(organizationId);
+      return;
+    }
     await this.reloadConnectorTools(message.connectorId, {
       syncKg: false,
       announce: false,

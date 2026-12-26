@@ -52,6 +52,7 @@ function setup(rows: Row[]) {
     moduleRef: { get: () => ({ registerTool: jest.fn() }) },
     kgStatic: { syncConnector: jest.fn(async () => undefined) },
     logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+    sessionManager: { hasSessions: () => false },
     notifySessionsOfConnector: jest.fn(async () => undefined),
   });
   return { svc, registry, prisma, rows };
@@ -137,6 +138,13 @@ describe('McpServerService, tools on demand', () => {
     expect(names()).toEqual([]);
     expect(sent).toEqual([]);
     expect(svc.kgStatic.syncConnector).not.toHaveBeenCalled();
+  });
+
+  it('a change elsewhere in a workspace nobody uses here costs no query', async () => {
+    const { prisma } = await start([connector('c1', ['1'])]);
+    await hear({ type: 'connector', connectorId: 'c1', organizationId: 'a' });
+    expect(prisma.connector.findUnique).not.toHaveBeenCalled();
+    expect(prisma.connector.findMany).not.toHaveBeenCalled();
   });
 
   it('a connector deleted here or elsewhere loses its tools', async () => {
