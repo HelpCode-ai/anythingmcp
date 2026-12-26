@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import * as Sentry from '@sentry/nestjs';
 import { PrismaService } from '../common/prisma.service';
+import { connectorKeepsNoContent, isContentNotStored } from '../audit/call-content-policy';
 import { extractEntity } from './static/entity-extraction';
 import { fkCandidate } from './static/fk-inference';
 import { deriveSlug, KgStaticService } from './kg-static.service';
@@ -123,12 +124,15 @@ export class KgObservationalService {
     // Per-connector slug + watermark.
     const connectors = await this.prisma.connector.findMany({
       where: { organizationId },
-      select: { id: true, tools: { select: { name: true } } },
+      select: { id: true, baseUrl: true, config: true, envVars: true, tools: { select: { name: true } } },
     });
     if (connectors.length === 0) return { invocations: 0, edges: 0 };
     const slugByConnector = new Map(
       connectors.map((c) => [c.id, deriveSlug(c.tools.map((t) => t.name))]),
     );
+    // Connectors whose calls are recorded without content: a row stored before
+    // that rule applied still has some, and none of it goes into the graph.
+    const contentFree = new Set(connectors.filter((c) => connectorKeepsNoContent(c)).map((c) => c.id));
     // The organization's connectors as of this run. correlate() only pairs
     // values of these: a value row of a connector deleted since can never get
     // a node (kg_nodes has a foreign key), so trying cost a failed insert.
@@ -222,6 +226,8 @@ export class KgObservationalService {
         if (!prevMax || inv.createdAt > prevMax) {
           maxTsByConnector.set(connectorId, inv.createdAt);
         }
+
+        if (contentFree.has(connectorId) || isContentNotStored(input)) continue;
 
         const slug = slugByConnector.get(connectorId) ?? '';
         const ent = extractEntity(inv.tool?.name ?? '', slug);

@@ -472,7 +472,9 @@
       "auth": "Auth: {method}",
       "key": "Key: {name}",
       "server": "Server: {name}",
-      "connector": "Connector: {name} ({type})"
+      "connector": "Connector: {name} ({type})",
+      "notStoredTitle": "Content is not stored for this connector",
+      "notStoredBody": "AnythingMCP records that the call was made, how it ended and how long it took, but not its arguments or the response. This always applies to eBay, and to a code run that uses it."
     },
     "replay": {
       "sharedEndpoint": "Replay unavailable: call ran through the shared /mcp endpoint",
@@ -481,7 +483,8 @@
       "hint": "Copy as cURL to replay this MCP tool call",
       "copy": "Copy as cURL",
       "copied": "Copied!",
-      "copyFailed": "Copy failed"
+      "copyFailed": "Copy failed",
+      "notStored": "The arguments of this call are not stored, so there is nothing to copy"
     },
     "pagination": {
       "previous": "Previous",

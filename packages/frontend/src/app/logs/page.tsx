@@ -61,6 +61,11 @@ function statusDot(status: string | undefined): string {
   }
 }
 
+/** Input the server writes for a call it records without content (audit/call-content-policy.ts). */
+function isContentNotStored(input: unknown): boolean {
+  return !!input && typeof input === 'object' && '_amcp_not_stored' in input;
+}
+
 /** Visual response-code chip derived from the invocation status (no extra data). */
 function statusCode(status: string | undefined): string {
   switch (status) {
@@ -379,6 +384,7 @@ export default function LogsPage() {
           logs.map((log) => {
             const tone = statusTone(log.status);
             const isExpanded = expandedId === log.id;
+            const contentNotStored = isContentNotStored(log.input);
             return (
               <Fragment key={log.id}>
                 {/* Phone row: stacked, no fixed columns */}
@@ -446,20 +452,32 @@ export default function LogsPage() {
                 {isExpanded && (
                   <div className="min-w-0 border-b border-[var(--border)] bg-[var(--surface-2)] px-4 py-4 sm:px-[18px]">
                     <div className="grid max-w-full grid-cols-1 gap-4 md:grid-cols-2">
-                      <div>
-                        <h4 className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-3)]">{t('details.input')}</h4>
-                        <pre className="max-h-64 overflow-x-auto overflow-y-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-xs">
-                          {formatJson(log.input)}
-                        </pre>
-                      </div>
-                      <div>
-                        <h4 className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-3)]">
-                          {log.status === 'ERROR' ? t('details.error') : t('details.output')}
-                        </h4>
-                        <pre className="max-h-64 overflow-x-auto overflow-y-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-xs">
-                          {log.error || formatJson(log.output)}
-                        </pre>
-                      </div>
+                      {contentNotStored ? (
+                        <div
+                          data-testid="content-not-stored"
+                          className="rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--text-2)]"
+                        >
+                          <p className="font-semibold text-[var(--text)]">{t('details.notStoredTitle')}</p>
+                          <p className="mt-1">{t('details.notStoredBody')}</p>
+                        </div>
+                      ) : (
+                        <div>
+                          <h4 className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-3)]">{t('details.input')}</h4>
+                          <pre className="max-h-64 overflow-x-auto overflow-y-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-xs">
+                            {formatJson(log.input)}
+                          </pre>
+                        </div>
+                      )}
+                      {(!contentNotStored || log.error) && (
+                        <div>
+                          <h4 className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--text-3)]">
+                            {log.status === 'ERROR' ? t('details.error') : t('details.output')}
+                          </h4>
+                          <pre className="max-h-64 overflow-x-auto overflow-y-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-xs">
+                            {log.error || formatJson(log.output)}
+                          </pre>
+                        </div>
+                      )}
                     </div>
                     {(() => {
                       const isSharedEndpoint = !log.mcpServer;
@@ -470,6 +488,8 @@ export default function LogsPage() {
                       ) || (typeof log.input === 'string' && log.input.includes('_amcp_truncated'));
                       const cannotCopyReason = isSharedEndpoint
                         ? t('replay.sharedEndpoint')
+                        : contentNotStored
+                        ? t('replay.notStored')
                         : isTruncated
                         ? t('replay.truncated')
                         : !log.tool?.name

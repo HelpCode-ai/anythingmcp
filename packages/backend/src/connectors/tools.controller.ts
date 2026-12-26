@@ -1002,7 +1002,8 @@ export class ToolsController {
           sampleSource: 'none' as const,
           error:
             'No sample available. Run the tool once (Test, or from a connected ' +
-            'client), or pass a `sample` in the request body.',
+            'client), or pass a `sample` in the request body. Calls to eBay ' +
+            'leave no sample, because their content is not stored: pass one.',
         };
       }
       sample = last.output;
@@ -1107,6 +1108,11 @@ export class ToolsController {
           connectorType: tool.connector.type,
           organizationId: tool.connector.organizationId,
           endpointMapping: tool.endpointMapping,
+          connectorConfig: {
+            baseUrl: tool.connector.baseUrl,
+            config: tool.connector.config,
+            envVars: tool.connector.envVars,
+          },
         },
         inputs,
         {

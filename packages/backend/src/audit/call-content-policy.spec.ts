@@ -1,0 +1,57 @@
+import { getAdapter, listAdapters } from '../adapters/catalog';
+import { isContentFreeAddress } from '../common/content-free-hosts.util';
+import { connectorKeepsNoContent, errorWithoutContent, toolKeepsNoContent } from './call-content-policy';
+
+describe('which calls are recorded without content', () => {
+  it.each([
+    'https://api.ebay.com', 'https://ebay.com', 'https://API.EBAY.COM:443/ws', 'https://api.sandbox.ebay.com/x', 'api.ebay.com/sell',
+    '//api.ebay.com', 'https://user:p@api.ebay.com./x', 'https:\\\\api.ebay.com\\x', 'https://{site}.ebay.com/x',
+  ])('eBay: %s', (address) => expect(isContentFreeAddress(address)).toBe(true));
+
+  it.each([
+    'https://notebay.com', 'https://ebay.com.example.org', 'https://example.org/api.ebay.com', 'https://example.org?u=https://api.ebay.com',
+    'https://api.ebay.com@example.org', '{{BASE_URL}}', '', undefined,
+  ])('not eBay: %s', (address) => expect(isContentFreeAddress(address)).toBe(false));
+
+  it('covers every catalog connector and tool on ebay.com', () => {
+    const onEbay = listAdapters()
+      .map((meta) => getAdapter(meta.slug)!)
+      .filter((a) => /https?:\/\/[a-z.]*ebay\.com/.test(JSON.stringify([a.connector.baseUrl, a.tools.map((t) => t.endpointMapping.path)])));
+    expect(onEbay.map((a) => a.slug)).toEqual(expect.arrayContaining(['ebay-sell', 'ebay-browse']));
+    for (const a of onEbay) {
+      const connector = { baseUrl: a.connector.baseUrl };
+      expect(a.tools.every((t) => toolKeepsNoContent({ connectorConfig: connector, endpointMapping: t.endpointMapping }))).toBe(true);
+      // Also when somebody points the installed connector at a gateway of their own.
+      expect(connectorKeepsNoContent({ baseUrl: 'https://proxy.example.com', config: { adapterSlug: a.slug } })).toBe(true);
+    }
+  });
+
+  it('no setting of the connector turns it off', () => {
+    const config = { adapterSlug: 'ebay-sell', storeContent: true, contentNotStored: false, metadataOnly: false };
+    expect(connectorKeepsNoContent({ baseUrl: 'https://api.ebay.com', config })).toBe(true);
+  });
+
+  it('fills a parameter in the host of an absolute address', () => {
+    const mapped = { connectorConfig: { baseUrl: 'https://example.org' }, endpointMapping: { path: 'https://{host}/x' } };
+    expect(toolKeepsNoContent(mapped, { host: 'api.ebay.com' })).toBe(true);
+    expect(toolKeepsNoContent(mapped, { host: 'api.example.org' })).toBe(false);
+  });
+});
+
+describe('errorWithoutContent', () => {
+  const TAIL = '. Details are not stored for this connector.';
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['REST', { status: 404, responseBody: { errors: [{ errorId: 32100, message: 'secret' }] } }, '404 Not Found: eBay error 32100'],
+    ['several', { status: 400, responseBody: '{"errors":[{"errorId":1},{"errorId":"2"},{"errorId":1}]}' }, '400 Bad Request: eBay error 1, 2'],
+    ['Finding API', { status: 500, responseBody: { errorMessage: [{ error: [{ errorId: ['11002'] }] }] } }, '500 Internal Server Error: eBay error 11002'],
+    ['Trading XML', { error: 'secret', responseBody: '<Errors><ErrorCode>21916711</ErrorCode><LongMessage>secret</LongMessage></Errors>' }, 'eBay error 21916711'],
+    ['OAuth', { status: 400, responseBody: { error: 'invalid_scope', error_description: 'secret' } }, '400 Bad Request: invalid_scope'],
+    ['not authorized', { error: 'OAuth2: this connector has not been authorized yet. secret' }, 'The connector has not been authorized yet, no request was sent'],
+    ['nothing known', { status: 'secret', code: 'secret', error: 'secret', statusText: 'secret' }, 'The call failed'],
+    // An id too long to be an error number is not taken for one.
+    ['long id', { status: 400, responseBody: '{"errorId": 123456789012}' }, '400 Bad Request'],
+  ])('%s', (_label, detail, expected) => {
+    expect(errorWithoutContent(detail)).toBe(expected + TAIL);
+  });
+});

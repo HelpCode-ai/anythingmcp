@@ -146,3 +146,27 @@ describe('trace URL redaction (without the SDK)', () => {
     });
   });
 });
+
+describe('requests to eBay', () => {
+  const id = '12-34567-89012';
+  const url = `https://api.ebay.com/sell/fulfillment/v1/order/${id}?fieldGroups=TAX`;
+
+  it('exports the host and no path or query', () => {
+    expect(redactTraceUrl(url)).toBe('https://api.ebay.com');
+    expect(redactTraceUrl(`//api.ebay.com/order/${id}`)).toBe('//api.ebay.com');
+    expect(redactTraceText(`GET ${url} failed`)).toBe('GET https://api.ebay.com failed');
+  });
+
+  it('drops the path attributes of such a request and keeps the rest', () => {
+    const attributes = {
+      'url.full': url, 'server.address': 'api.ebay.com', 'url.path': `/order/${id}`, 'http.target': `/order/${id}?a=b`,
+      'url.query': 'fieldGroups=TAX', 'http.request.method': 'GET', 'http.response.status_code': 404,
+    };
+    expect(redactTraceAttributes<string | number>(attributes)).toEqual({
+      'url.full': 'https://api.ebay.com', 'server.address': 'api.ebay.com', 'http.request.method': 'GET', 'http.response.status_code': 404,
+    });
+    expect(redactTraceAttributes({ 'server.address': 'api.example.com', 'url.path': '/order/12' })).toEqual({
+      'server.address': 'api.example.com', 'url.path': '/order/12',
+    });
+  });
+});
