@@ -7,6 +7,9 @@ import {
   INITIAL_HEAP_STATE,
   ProcessGauges,
   readCgroupMemoryLimit,
+  readHostCpu,
+  readProcessMemoryLimit,
+  stealPercent,
   readHeapPolicy,
   readHealthHeapPercent,
   readVitalsIntervalSec,
@@ -211,6 +214,30 @@ describe('readCgroupMemoryLimit', () => {
   });
   it('is undefined outside a cgroup', () => {
     expect(readCgroupMemoryLimit(files({}))).toBeUndefined();
+  });
+});
+
+describe('readProcessMemoryLimit', () => {
+  it('is the share of one of several processes, never above the container limit', () => {
+    expect(readProcessMemoryLimit({ PROCESS_RSS_LIMIT_MB: '100' })).toBe(100 * 1048576);
+    expect(readProcessMemoryLimit({})).toBe(readCgroupMemoryLimit());
+  });
+});
+
+describe('CPU time withheld by the hypervisor', () => {
+  const stat = (steal: number, idle: number) => () => `cpu  100 0 50 ${idle} 10 0 5 ${steal} 0 0\ncpu0 1 1 1`;
+  it('is the share of the time between two reads', () => {
+    const before = readHostCpu(stat(20, 1000));
+    expect(before).toEqual({ total: 1185, steal: 20 });
+    expect(stealPercent(before, readHostCpu(stat(30, 1090)))).toBe(10);
+  });
+  it('is not reported without the counters', () => {
+    const none = readHostCpu(() => {
+      throw new Error('ENOENT');
+    });
+    expect(none).toBeUndefined();
+    expect(readHostCpu(() => 'cpu 1 2')).toBeUndefined();
+    expect(stealPercent(none, readHostCpu(stat(1, 1)))).toBeUndefined();
   });
 });
 

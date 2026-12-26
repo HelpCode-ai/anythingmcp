@@ -1,3 +1,4 @@
+import { onCredentialsReplaced, processBus } from '../../common/process-bus';
 import { Injectable, Logger } from '@nestjs/common';
 import { RestEngine } from './rest.engine';
 import { ODataEntitySet, ODataEntityType, ODataServiceModel, parseEdmx } from '../odata/edmx.parser';
@@ -94,7 +95,16 @@ export class ODataEngine {
   private readonly catalogCache = new Map<string, { at: number; entries: CatalogEntry[] }>();
   private readonly metadataCache = new Map<string, { at: number; model: ODataServiceModel }>();
 
-  constructor(private readonly rest: RestEngine) {}
+  constructor(private readonly rest: RestEngine) {
+    // Replaced in another backend process.
+    onCredentialsReplaced(
+      (key) => this.drop(key),
+      () => {
+        this.catalogCache.clear();
+        this.metadataCache.clear();
+      },
+    );
+  }
 
   async execute(
     config: ODataCallConfig,
@@ -523,6 +533,12 @@ export class ODataEngine {
    * entries until the same key overwrites them.
    */
   forget(connectorId: string): void {
+    this.drop(connectorId);
+    processBus.publish({ type: 'credentials', key: connectorId });
+  }
+
+  /** Only what this process holds in memory. */
+  private drop(connectorId: string): void {
     for (const cache of [this.catalogCache, this.metadataCache] as Array<Map<string, unknown>>) {
       for (const key of [...cache.keys()]) {
         if (key.startsWith(`${connectorId}|`)) cache.delete(key);

@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from './process-role';
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
@@ -84,7 +85,7 @@ export class PrismaService
 
   async onModuleInit() {
     await this.$connect();
-    await this.reconcileEnvVarsAtRest();
+    if (runsBackgroundJobs()) await this.reconcileEnvVarsAtRest();
   }
 
   async onModuleDestroy() {

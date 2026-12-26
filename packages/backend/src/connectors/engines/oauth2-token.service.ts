@@ -1,3 +1,4 @@
+import { onCredentialsReplaced, processBus } from '../../common/process-bus';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
@@ -127,6 +128,15 @@ export class OAuth2TokenService {
     private readonly configService: ConfigService,
     @Optional() private readonly authStatus?: ConnectorAuthStatusService,
   ) {
+    // Replaced in another backend process.
+    onCredentialsReplaced(
+      (key) => this.drop(key),
+      () => {
+        this.tokenCache.clear();
+        this.lastRefreshError.clear();
+        this.refused.clear();
+      },
+    );
     this.encryptionKey = getRequiredSecret(
       'ENCRYPTION_KEY',
       this.configService.get<string>('ENCRYPTION_KEY'),
@@ -783,6 +793,12 @@ export class OAuth2TokenService {
    * uses the stored ones instead of a token or an error from before.
    */
   forget(connectorId: string): void {
+    this.drop(connectorId);
+    processBus.publish({ type: 'credentials', key: connectorId });
+  }
+
+  /** Only what this process holds in memory. */
+  private drop(connectorId: string): void {
     this.tokenCache.delete(connectorId);
     this.lastRefreshError.delete(connectorId);
     this.refused.delete(connectorId);

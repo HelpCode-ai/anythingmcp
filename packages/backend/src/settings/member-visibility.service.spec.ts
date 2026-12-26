@@ -1,3 +1,4 @@
+import { processBus } from '../common/process-bus';
 import { OrgSettingsService } from './org-settings.service';
 import {
   MEMBER_VISIBILITY_CACHE_TTL_MS,
@@ -199,6 +200,25 @@ describe('MemberVisibilityService mode cache', () => {
 });
 
 describe('MemberVisibilityService.setMode', () => {
+  it('tells the other backend processes, and forgets a mode another one changed', async () => {
+    const sent: string[] = [];
+    processBus.connect({ publish: async (_channel, raw) => void sent.push(raw) });
+    try {
+      await make().service.setMode(ORG, 'restricted');
+      await make().service.setMode(ORG, 'open');
+    } finally {
+      processBus.connect(null);
+    }
+    expect(sent).toHaveLength(1); // no change, no message
+
+    const { service, orgSettings } = make();
+    await service.mode(ORG);
+    const reads = orgSettings.findUnique.mock.calls.length;
+    processBus.receive(JSON.stringify({ ...JSON.parse(sent[0]), from: 'another process' }));
+    await service.mode(ORG);
+    expect(orgSettings.findUnique.mock.calls.length).toBe(reads + 1);
+  });
+
   it('writes the new mode and reports the old one', async () => {
     const { service, orgSettings } = make();
     await expect(service.setMode(ORG, 'restricted')).resolves.toEqual({

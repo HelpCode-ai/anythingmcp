@@ -1,3 +1,4 @@
+import { runsBackgroundJobs } from '../common/process-role';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { decrypt } from '../common/crypto/encryption.util';
@@ -80,6 +81,7 @@ export class AppApprovalWatcherService implements OnModuleInit, OnModuleDestroy 
   ) {}
 
   onModuleInit(): void {
+    if (!runsBackgroundJobs()) return;
     const sweep = () => void this.sweep().catch((err) => this.logger.warn(`App approval sweep failed: ${err?.message ?? err}`));
     this.first = setTimeout(sweep, SWEEP_FIRST_MS);
     this.first.unref?.();

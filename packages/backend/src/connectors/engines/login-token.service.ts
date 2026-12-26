@@ -1,3 +1,4 @@
+import { onCredentialsReplaced, processBus } from '../../common/process-bus';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { type AxiosResponse } from 'axios';
@@ -261,6 +262,14 @@ export class LoginTokenService {
       'ENCRYPTION_KEY',
       this.configService.get<string>('ENCRYPTION_KEY'),
     );
+    // Replaced in another backend process.
+    onCredentialsReplaced(
+      (key) => this.drop(key),
+      () => {
+        this.cache.clear();
+        this.retryAfter.clear();
+      },
+    );
   }
 
   /**
@@ -350,17 +359,27 @@ export class LoginTokenService {
    * of reusing a token the old settings obtained.
    */
   async forget(connectorId: string): Promise<void> {
-    this.cache.delete(connectorId);
-    this.retryAfter.delete(connectorId);
+    this.drop(connectorId);
     try {
       await this.prisma.connectorAuthCache.deleteMany({ where: { connectorId } });
     } catch (err: any) {
       this.logger.warn(`LOGIN_TOKEN: failed to drop the cached token for ${connectorId}: ${err.message}`);
     }
+    // After the row is gone, so no process reads it back.
+    processBus.publish({ type: 'credentials', key: connectorId });
+  }
+
+  /** Only what this process holds in memory. */
+  private drop(connectorId: string): void {
+    this.cache.delete(connectorId);
+    this.retryAfter.delete(connectorId);
   }
 
   /**
-   * Force a fresh login regardless of cache state (called on 401 retry).
+   * Replace a token the API refused (called on 401 retry): with the newer one
+   * another backend process has already logged in for, else by a fresh login.
+   * Without that look at the database, two processes serving one connector
+   * whose API allows a single session would log each other out on every call.
    */
   async forceRelogin(
     authConfig: LoginTokenAuthConfig,
@@ -368,7 +387,20 @@ export class LoginTokenService {
     request: LoginRequestOptions = {},
   ): Promise<LoginTokenBundle> {
     const key = this.cacheKey(authConfig, connectorId);
+    const refused = this.cache.get(key);
     this.cache.delete(key);
+    if (connectorId && refused?.obtainedAt !== undefined && !this.inFlight.has(key)) {
+      const stored = await this.loadFromDb(connectorId);
+      if (
+        stored &&
+        stored.token !== refused.token &&
+        (stored.obtainedAt ?? 0) > refused.obtainedAt &&
+        this.isFresh(stored, authConfig)
+      ) {
+        this.cache.set(key, stored);
+        return stored;
+      }
+    }
     return this.loginWithMutex(authConfig, connectorId, request);
   }
 

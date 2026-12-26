@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { LoggerModule as PinoLoggerModule } from 'nestjs-pino';
 import { randomUUID } from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
+import { hostname } from 'os';
+import { processLabel } from './process-role';
 import { serializeRequest, serializeResponse } from './log-serializers';
 
 /**
@@ -23,6 +25,8 @@ import { serializeRequest, serializeResponse } from './log-serializers';
     PinoLoggerModule.forRoot({
       pinoHttp: {
         level: process.env.LOG_LEVEL || 'info',
+        // Which of several backend processes wrote the line.
+        ...(processLabel() ? { base: { pid: process.pid, hostname: hostname(), process: processLabel() } } : {}),
         autoLogging: {
           ignore: (req: IncomingMessage) => {
             const url = req.url || '';

@@ -4,9 +4,11 @@ import { Logger } from '@nestjs/common';
 /**
  * Tells the other backend processes that a connector changed.
  *
- * The tools a process holds in memory (ToolRegistry) used to be refreshed only
- * by the process that made the change. For the minutes in which a release
- * runs two backends, the other one has to hear about it.
+ * A process holds two things in memory that used to be refreshed only by the
+ * process that made the change: the tools of a connector (ToolRegistry) and
+ * its access token (the token services). With several processes
+ * (backend-supervisor.ts), and in the minutes in which a release runs two
+ * backends, the others have to hear about it.
  *
  * Messages carry ids, never values: the receiver reads the database again.
  * Transport is one Redis channel. Without Redis there is no transport and the
@@ -19,8 +21,15 @@ import { Logger } from '@nestjs/common';
 export type ProcessMessage =
   /** The connector, its tools or its access changed: read it again. */
   | { type: 'connector'; connectorId: string; organizationId?: string }
+  /** The credentials cached under this key (a connector, or a connector and user) were replaced. */
+  | { type: 'credentials'; key: string }
+  /** One entry of a small in-memory cache is out of date. */
+  | { type: 'forget'; cache: ForgetCache; key: string }
   /** Anything may have changed. */
   | { type: 'all' };
+
+/** `grant`: what a person allowed an AI client. `visibility`: a workspace's member visibility. */
+export type ForgetCache = 'grant' | 'visibility';
 
 export interface BusTransport {
   publish(channel: string, message: string): Promise<unknown>;
@@ -97,3 +106,22 @@ export class ProcessBus {
 }
 
 export const processBus = new ProcessBus();
+
+/**
+ * Wire a token service to the bus: `drop` removes what it holds in memory for
+ * one key, `dropAll` everything it may read again from the database.
+ */
+export function onCredentialsReplaced(drop: (key: string) => void, dropAll: () => void): () => void {
+  return processBus.onMessage((m) => {
+    if (m.type === 'credentials') drop(m.key);
+    else if (m.type === 'all') dropAll();
+  });
+}
+
+/** The same for a cache whose entries are dropped one by one (see `forget`). */
+export function onForget(cache: ForgetCache, drop: (key: string) => void, dropAll: () => void): () => void {
+  return processBus.onMessage((m) => {
+    if (m.type === 'forget' && m.cache === cache) drop(m.key);
+    else if (m.type === 'all') dropAll();
+  });
+}
