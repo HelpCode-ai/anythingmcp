@@ -206,7 +206,7 @@
           },
           "filter": {
             "type": "object",
-            "description": "Optional filter, e.g. {\"AND\": {\"TERMS\": [{\"elementId\": 230, \"modus\": \"contains\", \"text\": \"invoice\"}]}}. elementId is the numeric field id; modus is isEmpty, contains, equals, startsWith, endsWith, inRange, greaterOrEqual, lessOrEqual or containsCurrentUser; negated: true inverts a term."
+            "description": "Optional filter, e.g. {\"AND\": {\"TERMS\": [{\"elementId\": 230, \"modus\": \"contains\", \"text\": \"invoice\"}]}}. elementId is the numeric field id; modus is isEmpty, contains, equals, startsWith, endsWith, inRange, greaterOrEqual, lessOrEqual or containsCurrentUser; negated: true inverts a term. The value key depends on the field type: text `text`; label fields `filterCategories` (array of category ids from zenkit_list_fields), e.g. {\"elementId\": 231, \"modus\": \"equals\", \"filterCategories\": [5, 6]}; numbers `numberFrom` / `numberTo`; dates `dateType` 10 with `dateFrom` / `dateTo`; persons `filterPersons` (user ids); references `filterReferences` (entry uuids). Zenkit refuses any other key (400 \"Property 'X' is not allowed\"): do not try other names, read without the filter and filter the page yourself."
           },
           "limit": {
             "type": "integer",

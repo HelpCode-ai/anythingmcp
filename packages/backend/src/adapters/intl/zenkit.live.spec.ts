@@ -210,6 +210,19 @@ describe('zenkit adapter: static spec conformance', () => {
     expect(sent().data).toEqual({ filter, limit: 10, skip: 20, allowDeprecated: false });
   });
 
+  it('names the value key of each term type, the ones the live validator accepts', () => {
+    // Checked 2026-12-26 against zenkit.com's request validation (it runs
+    // before authentication): these keys pass, any other key is "Property 'X'
+    // is not allowed". A customer's model guessed 20+ names for label fields.
+    const filter = a.tools.find((t) => t.name === 'zenkit_filter_entries')!.parameters!.properties!.filter as {
+      description: string;
+    };
+    for (const key of ['`text`', '`filterCategories`', '`numberFrom`', '`dateFrom`', '`filterPersons`', '`filterReferences`']) {
+      expect(filter.description).toContain(key);
+    }
+    expect(filter.description).toContain('do not try other names');
+  });
+
   it('sends entry values as top-level <uuid>_<key> fields, with updateAction on updates', async () => {
     mockedAxios.mockResolvedValue({ data: {} });
     const values = { [`${UUID}_text`]: 'Call supplier', [`${UUID}_checked`]: true, [`${UUID}_categories`]: [2] };
