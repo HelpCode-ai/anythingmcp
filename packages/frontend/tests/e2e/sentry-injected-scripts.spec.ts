@@ -4,6 +4,7 @@ import {
   BROWSER_IGNORE_ERRORS,
   BROWSER_TRACE_PROPAGATION_TARGETS,
   beforeSendBrowser,
+  isForeignStackError,
   isInjectedScriptError,
 } from '../../src/lib/sentry-scrub';
 
@@ -33,6 +34,31 @@ test.describe('injected-script errors', () => {
   test('keeps an error without a stack', () => {
     expect(isInjectedScriptError({ exception: { values: [{ type: 'Error', value: 'La' }] } })).toBe(false);
     expect(isInjectedScriptError({})).toBe(false);
+  });
+});
+
+test.describe('foreign-stack errors', () => {
+  // Raw stacks, outermost frame first, as beforeSend sees them.
+  test('drops an inline script injected through GTM (ANYTHINGMCP-CLOUD-FRONTEND-19, -1A, -1B)', () => {
+    const injected = withFrames('app:///gtm.js', 'app:///connectors/store', '<anonymous>');
+    expect(isForeignStackError(injected)).toBe(true);
+    expect(beforeSendBrowser(injected)).toBeNull();
+  });
+
+  test("does not count the Sentry SDK's own wrapper as our code", () => {
+    const wrapped = withFrames('app:///_next/static/chunks/sentry.js', 'app:///gtm.js', '<anonymous>');
+    expect(isForeignStackError(wrapped)).toBe(true);
+  });
+
+  test('keeps an error with a frame in one of our chunks', () => {
+    const ours = withFrames('app:///gtm.js', 'app:///_next/static/chunks/0abc.js', 'app:///connectors/store');
+    expect(isForeignStackError(ours)).toBe(false);
+    expect(beforeSendBrowser(ours)).not.toBeNull();
+    expect(isForeignStackError(withFrames('app:///_next/static/chunks/0abc.js'))).toBe(false);
+  });
+
+  test('keeps an error without a stack', () => {
+    expect(isForeignStackError({ exception: { values: [{ type: 'Error', value: 'x' }] } })).toBe(false);
   });
 });
 
