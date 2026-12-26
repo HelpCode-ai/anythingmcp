@@ -16,7 +16,11 @@ describe('which calls are recorded without content', () => {
   it('covers every catalog connector and tool on ebay.com', () => {
     const onEbay = listAdapters()
       .map((meta) => getAdapter(meta.slug)!)
-      .filter((a) => /https?:\/\/[a-z.]*ebay\.com/.test(JSON.stringify([a.connector.baseUrl, a.tools.map((t) => t.endpointMapping.path)])));
+      .filter((a) =>
+        [a.connector.baseUrl, ...a.tools.map((t) => t.endpointMapping.path)].some((address) =>
+          /^https?:\/\/([a-z0-9-]+\.)*ebay\.com(\/|$)/i.test(String(address)),
+        ),
+      );
     expect(onEbay.map((a) => a.slug)).toEqual(expect.arrayContaining(['ebay-sell', 'ebay-browse']));
     for (const a of onEbay) {
       const connector = { baseUrl: a.connector.baseUrl };
