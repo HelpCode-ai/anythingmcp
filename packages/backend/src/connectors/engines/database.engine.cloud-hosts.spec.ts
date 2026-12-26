@@ -73,6 +73,10 @@ describe('DatabaseEngine — connection hosts on Cloud', () => {
       'postgres://u:p@db.example.com:5432/app?sslmode=require&host=%2Fvar%2Frun%2Fpostgresql',
       'postgres://u:p@db.example.com:5432/app?hostaddr=10.0.0.5',
       'postgres://u:p@db.example.com:5432/app?ho%73t=10.0.0.5',
+      // The URL parser in pg drops tabs and line breaks: this is `host` to it.
+      'postgres://u:p@db.example.com:5432/app?h\tost=10.0.0.5',
+      'postgres://u:p@db.example.com:5432/app?sslmode=require&ho\r\nst=10.0.0.5',
+      'postgres://u:p@db.example.com:5432/my app?h\tost=10.0.0.5',
     ])('refuses pg host overrides: %s', async (url) => {
       await expect(engine.execute(cfg(url), sql, { q: 'SELECT 1' })).rejects.toBeInstanceOf(SsrfBlockedError);
       await expect(engine.testConnection(cfg(url))).rejects.toThrow('not supported on AnythingMCP Cloud');
@@ -101,13 +105,47 @@ describe('DatabaseEngine — connection hosts on Cloud', () => {
       expect(mysql.createConnection).not.toHaveBeenCalled();
     });
 
-    it.each(['MONGODB-AWS', 'MONGODB-OIDC', 'mongodb-oidc'])('refuses MongoDB authMechanism %s', async (mech) => {
-      const url = `mongodb://db.example.com:27017/app?authMechanism=${mech}&authSource=%24external`;
+    it('refuses mysql2 socketPath with a tab in its name', async () => {
+      const url = 'mysql://u:p@db.example.com:3306/app?socket\tPath=/tmp/s';
+      await expect(engine.testConnection(cfg(url))).rejects.toThrow('socketPath');
+      expect(mysql.createConnection).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'MONGODB-AWS',
+      'MONGODB-OIDC',
+      'mongodb-oidc',
+      // The driver drops these characters before it reads the value...
+      'MONGODB-\tAWS',
+      'MONGODB-AWS\x01',
+      // ...and matches the value as a regular expression.
+      'AWS',
+      'OIDC',
+      'MONGODB',
+      'MONGODB.AWS',
+      'GSSAPI',
+    ])('refuses MongoDB authMechanism %s', async (mech) => {
+      const url = `mongodb://db.example.com:27017/app?authSource=%24external&authMechanism=${mech}`;
       await expect(engine.execute(cfg(url), sql, mongoQuery)).rejects.toThrow('reads credentials from the server');
       await expect(engine.testConnection(cfg(url.replace('authMechanism', 'AUTHMECHANISM')))).rejects.toBeInstanceOf(
         SsrfBlockedError,
       );
       expect(MongoClient).not.toHaveBeenCalled();
+    });
+
+    it.each(['DEFAULT', 'SCRAM-SHA-1', 'scram-sha-256', 'PLAIN', 'MONGODB-X509'])(
+      'accepts MongoDB authMechanism %s',
+      async (mech) => {
+        await engine.testConnection(cfg(`mongodb://u:p@db.example.com:27017/app?authMechanism=${mech}`));
+        expect(MongoClient).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('gives the driver the string it checked, without tabs and line breaks', async () => {
+      await engine.testConnection(cfg('mongodb://u:p@db.example.com:27017\n/app?retryWrites=\ttrue\n'));
+      expect((MongoClient as unknown as jest.Mock).mock.calls[0][0]).toBe(
+        'mongodb://u:p@db.example.com:27017/app?retryWrites=true',
+      );
     });
 
     it('accepts ordinary connection strings', async () => {
@@ -157,16 +195,43 @@ describe('DatabaseEngine — connection hosts on Cloud', () => {
         expect(MongoClient).not.toHaveBeenCalled();
       });
 
-      it('checks a MongoDB proxyHost like a host', async () => {
+      it.each(['proxyHost', 'proxy\tHost'])('checks a MongoDB proxyHost like a host: %j', async (name) => {
         await expect(
-          engine.testConnection(cfg('mongodb://93.184.216.34:27017/app?proxyHost=10.0.0.9&proxyPort=1080')),
+          engine.testConnection(cfg(`mongodb://93.184.216.34:27017/app?${name}=10.0.0.9&proxyPort=1080`)),
         ).rejects.toBeInstanceOf(SsrfBlockedError);
         expect(MongoClient).not.toHaveBeenCalled();
       });
     });
   });
 
+  // The driver reads the host list up to the first `/` or `?`, past a `#`.
+  describe.each(['cloud', 'self-hosted'])('a # in the address of a MongoDB string (%s)', (mode) => {
+    it.each([
+      'mongodb://db.example.com#,10.0.0.5:6379/app',
+      'mongodb://db.example.com#/app?authMechanism=MONGODB-AWS',
+      'mongodb://u:p#x@db.example.com/app',
+    ])('is refused: %s', async (url) => {
+      process.env.DEPLOYMENT_MODE = mode;
+      await expect(engine.testConnection(cfg(url))).rejects.toThrow('Write it as %23');
+      await expect(engine.execute(cfg(url), sql, mongoQuery)).rejects.toBeInstanceOf(SsrfBlockedError);
+      expect(MongoClient).not.toHaveBeenCalled();
+    });
+
+    it('is accepted when escaped, or after the address', async () => {
+      process.env.DEPLOYMENT_MODE = mode;
+      await engine.testConnection(cfg('mongodb://u:p%23x@db.example.com/app'));
+      await engine.testConnection(cfg('mongodb://u:p@db.example.com/app#note'));
+      expect(MongoClient).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('self-hosted', () => {
+    it('passes the connection string on as it was typed', async () => {
+      const url = 'postgres://u:p@db.example.com/app?h\tost=/tmp\n';
+      await engine.execute(cfg(url), sql, { q: 'SELECT 1' });
+      expect((Pool as unknown as jest.Mock).mock.calls[0][0].connectionString).toBe(url);
+    });
+
     it('keeps pg host, mysql2 socketPath and MongoDB environment authentication', async () => {
       await engine.execute(cfg('postgres://u:p@db.example.com/app?host=%2Fvar%2Frun%2Fpostgresql'), sql, { q: 'SELECT 1' });
       expect(Pool).toHaveBeenCalledTimes(1);

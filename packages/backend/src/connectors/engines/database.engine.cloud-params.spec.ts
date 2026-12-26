@@ -73,6 +73,14 @@ describe('DatabaseEngine — connection parameters on Cloud', () => {
       expect(pgConnectionString()).toBe('postgres://u:p@db.example.com:5432/app?sslmode=require&application_name=x');
     });
 
+    it('removes them when a tab or a line break splits the name', async () => {
+      const split = 'postgres://u:p@db.example.com/app?ssl\trootcert=/etc/ca.pem&ssl\r\nkey=/k&opt\nions=-c&sslmode=require';
+      await engine.execute({ baseUrl: split, authType: 'NONE' }, query, { q: 'SELECT 1' });
+      expect(pgConnectionString()).toBe('postgres://u:p@db.example.com/app?sslmode=require');
+      await engine.testConnection({ baseUrl: 'mongodb://db.example.com/app?tls=true&tlsCA\tFile=/etc/ca.pem', authType: 'NONE' });
+      expect(mongoConnectionString()).toBe('mongodb://db.example.com/app?tls=true');
+    });
+
     it('does the same for a connection test', async () => {
       await engine.testConnection({ baseUrl: pgUrl, authType: 'NONE' });
       expect(pgConnectionString()).toBe('postgres://u:p@db.example.com:5432/app?sslmode=require&application_name=x');
