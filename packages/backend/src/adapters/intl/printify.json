@@ -121,7 +121,7 @@
     },
     {
       "name": "printify_list_products",
-      "description": "List the products of a shop, newest first, with title, variants and prices, images, print areas, visibility and the sales channel listing in `external`. Paged: up to 50 per page.",
+      "description": "List the products of a shop, newest first, with title, variants and prices, images, visibility and the sales channel listing in `external`. Paged: up to 50 per page. To keep pages small, the print areas and each image's list of variant ids are left out: printify_get_product returns them for one product.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -135,6 +135,9 @@
         "method": "GET",
         "path": "/shops/{shop_id}/products.json",
         "queryParams": { "limit": "$limit", "page": "$page" }
+      },
+      "responseMapping": {
+        "transform": { "exclude": ["data[*].print_areas", "data[*].images[*].variant_ids"] }
       }
     },
     {

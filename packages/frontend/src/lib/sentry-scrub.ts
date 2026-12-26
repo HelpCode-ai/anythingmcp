@@ -204,6 +204,40 @@ export function isInjectedScriptError(event: Event): boolean {
   return frames.every((f) => !SCRIPT_FILE.test(f.filename ?? f.abs_path ?? ''));
 }
 
+// Our own browser code: the Next.js chunks.
+const APP_CODE = /\/_next\//;
+
+// The messages browsers give a fetch that failed on the network.
+const FETCH_FAILURE = /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource)/;
+
+/**
+ * True for an error whose stack has frames but none in our own code
+ * (/_next/). Bots and in-app browsers inject inline scripts that GTM's loader
+ * then runs, so the stack reads gtm.js -> the page -> `<anonymous>`, and
+ * isInjectedScriptError keeps it because gtm.js is a script file
+ * (ANYTHINGMCP-CLOUD-FRONTEND-19, -1A, -1B using `Didomi`, `auth_isLoggedIn`
+ * or `$`, none of which the app has). The website drops the same events with
+ * the same check. The Sentry SDK is bundled into a /_next/ chunk too, and its
+ * wrappers sit at the ends of the raw stack beforeSend sees: sentryWrapped
+ * calls the injected listener (frames[0]), and the fetch instrumentation calls
+ * a third-party SDK's native fetch (the innermost frame of a failed fetch).
+ * Neither counts as ours. Errors without a stack are kept.
+ */
+export function isForeignStackError(event: Event): boolean {
+  let frames = (event.exception?.values ?? []).flatMap((v) => v.stacktrace?.frames ?? []);
+  if (frames.length === 0) return false;
+  const isAppCode = (f: { filename?: string; abs_path?: string }) => APP_CODE.test(f.filename ?? f.abs_path ?? '');
+  if (frames.length > 1 && isAppCode(frames[0])) frames = frames.slice(1);
+  if (frames.length > 1 && isAppCode(frames[frames.length - 1]) && isFetchFailure(event)) {
+    frames = frames.slice(0, -1);
+  }
+  return !frames.some(isAppCode);
+}
+
+function isFetchFailure(event: Event): boolean {
+  return (event.exception?.values ?? []).some((v) => v.type === 'TypeError' && FETCH_FAILURE.test(v.value ?? ''));
+}
+
 /**
  * True for a promise rejected with a plain object carrying `status: 401`
  * (ANYTHINGMCP-CLOUD-FRONTEND-H: `{status, error: true, body}` on / in Safari,
@@ -225,7 +259,9 @@ export function isForeignAuthRejection(hint?: EventHint): boolean {
 
 /** The browser's beforeSend: drop injected-script noise, scrub the rest. */
 export function beforeSendBrowser<T extends Event>(event: T, hint?: EventHint): T | null {
-  return isInjectedScriptError(event) || isForeignAuthRejection(hint) ? null : scrubEvent(event);
+  return isInjectedScriptError(event) || isForeignStackError(event) || isForeignAuthRejection(hint)
+    ? null
+    : scrubEvent(event);
 }
 
 /** Errors raised by scripts browser extensions inject into the page. */

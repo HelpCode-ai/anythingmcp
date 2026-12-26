@@ -430,8 +430,10 @@ interface Scored<T> {
 
 function byRank<T extends CatalogSearchEntry>(a: Scored<T>, b: Scored<T>): number {
   return (
-    b.score - a.score ||
+    // The query as typed is this entry's name or alias: it wins over a higher
+    // score from a shorter name ("Mirakl Connect API" is not "Mirakl").
     Number(!!b.exact) - Number(!!a.exact) ||
+    b.score - a.score ||
     (b.entry.priority ?? 0) - (a.entry.priority ?? 0) ||
     a.entry.name.localeCompare(b.entry.name)
   );

@@ -41,6 +41,22 @@ describe('OpenApiParser', () => {
       await expect(parser.parse('[]')).rejects.toThrow('This is not an OpenAPI document');
     });
 
+    it('names what is missing instead of "[object Object] is not a valid Openapi API definition"', async () => {
+      await expect(parser.parse('{"name": "my api", "endpoints": []}')).rejects.toThrow(
+        'This is not an OpenAPI document: it has no `openapi` or `swagger` field.',
+      );
+      await expect(parser.parse({ openapi: '3.0.0', info: { title: 't', version: '1' } })).rejects.toThrow(
+        'This OpenAPI document has no `paths` section',
+      );
+      await expect(parser.parse({ swagger: '2.0' })).rejects.toThrow(
+        'This OpenAPI document has no `info` or `paths` section',
+      );
+      await expect(parser.parse({ openapi: '3.1.0', info: { title: 't', version: '1' } })).rejects.toThrow(
+        'This OpenAPI document has no `paths` section',
+      );
+      await expect(parser.parse({ ...minimalSpec, openapi: '3.1.0' })).resolves.toEqual([]);
+    });
+
     it('does not follow external $refs', async () => {
       const spec = {
         ...minimalSpec,

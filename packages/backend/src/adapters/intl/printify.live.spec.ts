@@ -1,3 +1,4 @@
+import { applyResponseTransform } from '../../connectors/response-transform.util';
 import * as adapter from './printify.json';
 const a = adapter as unknown as {
   connector: { baseUrl: string; authType: string; authConfig: Record<string, string>; headers: Record<string, string> };
@@ -57,5 +58,38 @@ describe('printify adapter: static spec conformance', () => {
     for (const n of ['printify_send_order_to_production', 'printify_cancel_order', 'printify_publish_product', 'printify_delete_product']) {
       expect(tool(n).annotations?.destructiveHint).toBe(true);
     }
+  });
+
+  it('keeps product pages small: no print areas, no variant ids per image', () => {
+    // Pages of 50 products reached 1.2-3.7 MB on Cloud (Dec 2026) and came
+    // right before two stalls; most of that is these two repeated lists.
+    const mapping = (a.tools.find((x) => x.name === 'printify_list_products') as unknown as {
+      responseMapping: Record<string, unknown>;
+    }).responseMapping;
+    const variantIds = Array.from({ length: 200 }, (_, i) => 10000 + i);
+    const page = {
+      current_page: 1,
+      last_page: 3,
+      data: [
+        {
+          id: '5d39b411749d0a000f30e0f4',
+          title: 'Mug',
+          visible: true,
+          variants: [{ id: 10000, price: 1299, sku: 'MUG-1', is_enabled: true }],
+          images: [{ src: 'https://images.printify.com/a.png', variant_ids: variantIds, position: 'front', is_default: true }],
+          print_areas: [{ variant_ids: variantIds, placeholders: [{ position: 'front', images: [] }] }],
+          external: { id: '1', handle: 'https://example.com/mug' },
+        },
+      ],
+    };
+    const out = applyResponseTransform(page, mapping);
+    expect(out.applied).toBe(true);
+    const product = (out.value as typeof page).data[0] as Record<string, unknown>;
+    expect(product.print_areas).toBeUndefined();
+    expect(product.images).toEqual([{ src: 'https://images.printify.com/a.png', position: 'front', is_default: true }]);
+    expect(product.variants).toEqual(page.data[0].variants);
+    expect(product.external).toEqual(page.data[0].external);
+    expect((out.value as typeof page).last_page).toBe(3);
+    expect(JSON.stringify(out.value).length).toBeLessThan(JSON.stringify(page).length / 3);
   });
 });

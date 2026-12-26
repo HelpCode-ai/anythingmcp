@@ -292,6 +292,11 @@ describe('catalog search — ranking', () => {
     ['SISTRIX', 'sistrix'],
     ['Sichtbarkeitsindex MCP', 'sistrix-mcp'],
     ['Sichtbarkeitsindex', 'sistrix'],
+    // A full alias beats the shorter brand's higher score (#2193).
+    ['Mirakl Connect API', 'mirakl-connect'],
+    ['Mirakl', 'mirakl'],
+    ['Spartoo MCP', 'spartoo-shop'],
+    ['Spartoo', 'spartoo'],
   ])('"%s" finds %s first', (query, slug) => {
     expect(first(query).entry.slug).toBe(slug);
   });
