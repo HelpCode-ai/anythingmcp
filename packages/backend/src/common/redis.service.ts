@@ -69,20 +69,28 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     this.subscriber = subscriber;
     subscriber.on('error', () => undefined); // the main client logs the same failure
     subscriber.on('message', (_channel, message) => processBus.receive(message));
-    let subscribedBefore = false;
-    subscriber.on('ready', () => {
+    // Messages may have passed by since what is held in memory was read.
+    let missed = false;
+    let refused = false;
+    subscriber.on('close', () => (missed = true));
+    const subscribe = () => {
       subscriber.subscribe(PROCESS_BUS_CHANNEL).then(
         () => {
-          // Only after a break: at the first connect nothing was missed yet.
-          if (subscribedBefore) processBus.gap();
-          subscribedBefore = true;
+          if (missed) processBus.gap();
+          missed = refused = false;
         },
         (err: Error) => {
-          this.logger.warn(`Changes made in other processes are not received: ${err.message}`);
-          subscriber.disconnect(true);
+          missed = true;
+          // The connection broke (`ready` subscribes again), or this Redis
+          // does not allow pub/sub: say so once and keep asking, slowly.
+          if (subscriber.status !== 'ready') return;
+          if (!refused) this.logger.warn(`Changes made in other processes are not received: ${err.message}`);
+          refused = true;
+          setTimeout(() => subscriber.status === 'ready' && subscribe(), 30_000).unref();
         },
       );
-    });
+    };
+    subscriber.on('ready', subscribe);
     subscriber.connect().catch(() => undefined);
   }
 
