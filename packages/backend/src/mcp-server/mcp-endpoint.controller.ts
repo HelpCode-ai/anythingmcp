@@ -921,8 +921,10 @@ export class McpEndpointController {
 
     let reachable: RegisteredTool[];
     if (!grant) {
+      await this.toolRegistry.ensureOrganization?.(user.organizationId);
       reachable = this.toolRegistry.getToolsForOrganization(user.organizationId);
     } else if (grant.mode === 'organization') {
+      await this.toolRegistry.ensureOrganization?.(grant.organizationId);
       reachable = this.toolRegistry.getToolsForOrganization(grant.organizationId);
     } else if (grant.mode === 'servers') {
       const connectorIds = new Set(
@@ -934,6 +936,7 @@ export class McpEndpointController {
           )
         ).flat(),
       );
+      await this.toolRegistry.ensureConnectors?.(connectorIds);
       reachable = this.toolRegistry.getToolsForConnectors(connectorIds);
     } else {
       reachable = [];
@@ -1292,6 +1295,7 @@ export class McpEndpointController {
         return [];
       }
       const connectorIds = await this.mcpServersService.getConnectorIds(demoServerId);
+      await this.toolRegistry.ensureConnectors?.(connectorIds);
       const readOnlyTools = this.toolRegistry
         .getToolsForConnectors(connectorIds)
         .filter((t) => deriveToolAnnotations(t).readOnlyHint === true);
@@ -1619,6 +1623,7 @@ export class McpEndpointController {
         ? this.rolesService.getAllowedToolIds(user.sub, mcpServerConfig.organizationId)
         : Promise.resolve(null as string[] | null),
     ]);
+    await this.toolRegistry.ensureConnectors?.(connectorIds);
 
     // 3. Filter tools to only those from assigned connectors (planToolSet
     // then applies the role filter).
@@ -2159,6 +2164,7 @@ export class McpEndpointController {
 
       // Re-fetch connector ids so newly (un)assigned connectors are reflected.
       const connectorIds = await this.mcpServersService.getConnectorIds(serverId);
+      await this.toolRegistry.ensureConnectors?.(connectorIds);
       const serverTools = this.toolRegistry.getToolsForConnectors(connectorIds);
       let allowedToolIds: string[] | null = null;
       if (user?.sub) {

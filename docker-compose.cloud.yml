@@ -224,6 +224,9 @@ x-backend: &backend
     # per-minute or per-hour limit are refused, calls over the limit of calls
     # running at once wait up to 30 s for a free slot.
     - MCP_WORKSPACE_LIMITS=${MCP_WORKSPACE_LIMITS:-}
+    # Tools in memory (tool-registry.ts): unset = on-demand, a workspace's tools
+    # are read when it is used; eager = every tool of every workspace at start.
+    - MCP_TOOL_REGISTRY=${MCP_TOOL_REGISTRY:-}
     # The connection grant on a server's own URL (docs/deployment.md):
     # unset = enforce, report = log only, off = no check.
     - MCP_GRANT_SERVER_SCOPE=${MCP_GRANT_SERVER_SCOPE:-}

@@ -1,6 +1,6 @@
 import type { SetupStatus } from '../connectors/connector-setup-status.util';
 import { processGauges } from '../common/process-vitals';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 
 /**
  * ToolRegistry — runtime registry of dynamic MCP tools.
@@ -67,8 +67,53 @@ export function isListable(tool: RegisteredTool): boolean {
   return tool.setupStatus === undefined || tool.setupStatus === 'ready';
 }
 
+/** Reads the tools of whole organizations from the database (McpServerService). */
+export interface ToolRegistryLoader {
+  /** Every connector of the organization and its enabled tools, as they are now. */
+  readOrganization(organizationId: string): Promise<{ connectorIds: string[]; tools: RegisteredTool[] }>;
+  /** The organization of each connector that exists; unknown ids are left out. */
+  organizationsOf(connectorIds: string[]): Promise<Map<string, string>>;
+}
+
+export interface OnDemandOptions {
+  /** Drop an organization nobody used for this long. */
+  idleMs?: number;
+  /** Read an organization again in the background once it is this old. */
+  maxAgeMs?: number;
+  /** Above this many tools the least recently used organizations go first. */
+  maxTools?: number;
+  /** Never dropped for size while used this recently: a call may be running. */
+  keepMs?: number;
+}
+
+interface ResidentOrganization {
+  id: string;
+  /** False until a read has been applied, and again after {@link ToolRegistry.expireAll}. */
+  loaded: boolean;
+  loadedAt: number;
+  usedAt: number;
+  /** The read in progress, and the one waiting for it to end. Never more. */
+  running: Promise<void> | null;
+  queued: Promise<void> | null;
+  connectorIds: string[];
+}
+
+/**
+ * Holds the tools of every organization (the default), or, after
+ * {@link serveOnDemand}, only of the organizations in use.
+ *
+ * On demand exists for AnythingMCP Cloud: in December 2026 the registry held
+ * 742k tools of 49,600 workspaces, of which about 1,250 were used in a day.
+ * Those objects were most of a 2.7 GB heap, every old-space collection had to
+ * walk them (1-3 s with the event loop stopped, on one core that also served
+ * every request), and a start took four minutes.
+ *
+ * The reads below stay synchronous. In on-demand mode a caller first awaits
+ * {@link ensureOrganization} or {@link ensureConnectors}; in the default mode
+ * both return at once, because everything is already here.
+ */
 @Injectable()
-export class ToolRegistry {
+export class ToolRegistry implements OnModuleDestroy {
   private readonly logger = new Logger(ToolRegistry.name);
   // Keyed by tool.id (globally unique) to prevent cross-org name collisions
   private readonly toolsById = new Map<string, RegisteredTool>();
@@ -85,11 +130,182 @@ export class ToolRegistry {
   private readonly order = new Map<string, number>();
   private nextOrder = 0;
 
+  private loader: ToolRegistryLoader | null = null;
+  private limits: Required<OnDemandOptions> = {
+    idleMs: 30 * 60_000,
+    maxAgeMs: 15 * 60_000,
+    maxTools: 150_000,
+    keepMs: 5 * 60_000,
+  };
+  private readonly resident = new Map<string, ResidentOrganization>();
+  /** Connector → organization, for the resident organizations. */
+  private readonly orgOfConnector = new Map<string, string>();
+  private sweepTimer?: ReturnType<typeof setInterval>;
+
   constructor() {
     // The registry is the largest long-lived structure in the process (it
     // outgrew a 2 GB heap on 10 Sep). Its size belongs in every vitals line.
     processGauges.register('registeredTools', () => this.toolsById.size);
+    processGauges.register('residentOrganizations', () => (this.loader ? this.resident.size : this.toolsByOrg.size));
   }
+
+  // ── On demand ─────────────────────────────────────────────────────────────
+
+  serveOnDemand(loader: ToolRegistryLoader, options: OnDemandOptions = {}): void {
+    this.loader = loader;
+    this.limits = { ...this.limits, ...options };
+    this.sweepTimer = setInterval(() => this.evict(), 60_000);
+    this.sweepTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+  }
+
+  get onDemand(): boolean {
+    return this.loader !== null;
+  }
+
+  /** The organization a resident connector belongs to. */
+  organizationOf(connectorId: string): string | undefined {
+    return this.orgOfConnector.get(connectorId);
+  }
+
+  /** Wait until this organization's tools can be read. */
+  async ensureOrganization(organizationId: string | null | undefined): Promise<void> {
+    if (!this.loader || !organizationId) return;
+    const now = Date.now();
+    let entry = this.resident.get(organizationId);
+    if (!entry) {
+      entry = {
+        id: organizationId,
+        loaded: false,
+        loadedAt: 0,
+        usedAt: now,
+        running: null,
+        queued: null,
+        connectorIds: [],
+      };
+      this.resident.set(organizationId, entry);
+    }
+    entry.usedAt = now;
+    if (!entry.loaded) return entry.running ?? this.read(entry);
+    // A safety net under the change messages: what is old is read again in
+    // the background, while this caller goes on with what is here.
+    if (now - entry.loadedAt > this.limits.maxAgeMs && !entry.running) {
+      const refreshed = entry;
+      void this.read(entry).catch((err) => {
+        refreshed.loadedAt = now - this.limits.maxAgeMs + 60_000; // ask again in a minute
+        this.logger.warn(`Tools of organization ${organizationId} could not be read again: ${err?.message ?? err}`);
+      });
+    }
+  }
+
+  /** Wait until the tools of these connectors can be read. */
+  async ensureConnectors(connectorIds: Iterable<string>): Promise<void> {
+    if (!this.loader) return;
+    const organizations = new Set<string>();
+    const unknown: string[] = [];
+    for (const id of new Set(connectorIds)) {
+      const organizationId = this.orgOfConnector.get(id);
+      if (organizationId) organizations.add(organizationId);
+      else unknown.push(id);
+    }
+    if (unknown.length > 0) {
+      const missing = new Set((await this.loader.organizationsOf(unknown)).values());
+      // An organization that is here but does not know its own connector
+      // missed a change: read it again before answering.
+      await Promise.all([...missing].map((id) => this.organizationChanged(id)));
+      for (const organizationId of missing) organizations.add(organizationId);
+    }
+    await Promise.all([...organizations].map((id) => this.ensureOrganization(id)));
+  }
+
+  /**
+   * Something in this organization changed: resolves when a read that began
+   * after this call has been applied. Nothing to do when it is not held here.
+   * Changes arriving during a read share the one read that follows it.
+   */
+  async organizationChanged(organizationId: string): Promise<void> {
+    const entry = this.resident.get(organizationId);
+    if (!this.loader || !entry) return;
+    if (!entry.running) return this.read(entry);
+    entry.queued ??= entry.running
+      .catch(() => undefined)
+      .then(() => {
+        entry.queued = null;
+        return this.read(entry);
+      });
+    return entry.queued;
+  }
+
+  /**
+   * Anything may have changed: every organization is read again on its next
+   * use. Until that read is applied its tools stay readable, so a call that
+   * is already running keeps them. One that is being read right now is read
+   * once more after that.
+   */
+  expireAll(): number {
+    for (const entry of this.resident.values()) {
+      if (entry.running) void this.organizationChanged(entry.id).catch(() => undefined);
+      else entry.loaded = false;
+    }
+    return this.resident.size;
+  }
+
+  private read(entry: ResidentOrganization): Promise<void> {
+    const startedAt = Date.now();
+    const run = this.loader!.readOrganization(entry.id).then(
+      ({ connectorIds, tools }) => {
+        // In one synchronous step, so no caller sees a half-replaced set.
+        this.removeOrganizationTools(entry);
+        entry.connectorIds = connectorIds;
+        for (const id of connectorIds) this.orgOfConnector.set(id, entry.id);
+        for (const tool of tools) this.registerTool(tool);
+        entry.loaded = true;
+        entry.loadedAt = startedAt;
+        entry.running = null;
+      },
+      (err) => {
+        entry.running = null;
+        // Nothing current to serve: forget it, so the next request tries again.
+        if (!entry.loaded && !entry.queued) this.dropOrganization(entry);
+        throw err;
+      },
+    );
+    entry.running = run;
+    return run;
+  }
+
+  /** Drop what is idle, then the least recently used above the limit. */
+  evict(now = Date.now()): void {
+    const settled = [...this.resident.values()].filter((e) => !e.running);
+    const kept: ResidentOrganization[] = [];
+    for (const entry of settled) {
+      if (now - entry.usedAt > this.limits.idleMs) this.dropOrganization(entry);
+      else kept.push(entry);
+    }
+    kept.sort((a, b) => a.usedAt - b.usedAt);
+    for (const entry of kept) {
+      if (this.toolsById.size <= this.limits.maxTools || now - entry.usedAt < this.limits.keepMs) return;
+      this.dropOrganization(entry);
+    }
+  }
+
+  private dropOrganization(entry: ResidentOrganization): void {
+    this.resident.delete(entry.id);
+    this.removeOrganizationTools(entry);
+  }
+
+  private removeOrganizationTools(entry: ResidentOrganization): void {
+    for (const id of entry.connectorIds) {
+      this.unregisterConnectorTools(id);
+      this.orgOfConnector.delete(id);
+    }
+    entry.connectorIds = [];
+  }
+
+  // ── Registration ──────────────────────────────────────────────────────────
 
   /**
    * Register a tool in the runtime registry.

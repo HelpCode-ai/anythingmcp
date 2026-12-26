@@ -19,6 +19,7 @@ class FakeRedis extends EventEmitter {
 }
 jest.mock('ioredis', () => ({ __esModule: true, default: FakeRedis }));
 
+import { processBus, ProcessMessage } from './process-bus';
 import { RedisService } from './redis.service';
 
 const config = (env: Record<string, string | undefined>) =>
@@ -58,7 +59,8 @@ describe('RedisService', () => {
     const svc = new RedisService(config({ REDIS_URL: 'redis://redis:6379' }));
     await svc.onModuleInit();
 
-    expect(instances).toHaveLength(1);
+    // The second connection only listens for changes made in other processes.
+    expect(instances).toHaveLength(2);
     expect(instances[0].url).toBe('redis://redis:6379');
     expect(svc.isConfigured).toBe(true);
     warn.mockClear(); // the failed first connect() is reported on its own
@@ -70,5 +72,64 @@ describe('RedisService', () => {
     instances[0].emit('ready');
     instances[0].emit('error', refused);
     expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  describe('changes made in other processes', () => {
+    let heard: ProcessMessage[];
+    let stop: () => void;
+    let svc: RedisService;
+    let subscriber: FakeRedis & { subscribe: jest.Mock };
+    const settle = () => new Promise((r) => setImmediate(r));
+
+    beforeEach(async () => {
+      heard = [];
+      stop = processBus.onMessage((m) => heard.push(m));
+      svc = new RedisService(config({ REDIS_URL: 'redis://redis:6379' }));
+      await svc.onModuleInit();
+      subscriber = Object.assign(instances[1], {
+        subscribe: jest.fn(async () => 1),
+        disconnect: jest.fn(),
+        status: 'ready',
+      });
+      warn.mockClear();
+    });
+    afterEach(async () => {
+      stop();
+      await svc.onModuleDestroy();
+      jest.useRealTimers();
+    });
+
+    it('a first subscription missed nothing; one after a break may have', async () => {
+      subscriber.emit('ready');
+      await settle();
+      expect(heard).toEqual([]);
+      subscriber.emit('close');
+      subscriber.emit('ready');
+      await settle();
+      expect(heard).toEqual([{ type: 'all' }]);
+    });
+
+    it('a first subscription that comes late may have missed something', async () => {
+      subscriber.emit('close'); // Redis was away when the backend started
+      subscriber.emit('ready');
+      await settle();
+      expect(heard).toEqual([{ type: 'all' }]);
+    });
+
+    it('a Redis that refuses pub/sub is asked again slowly and reported once', async () => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+      subscriber.subscribe.mockRejectedValue(new Error('NOPERM'));
+      subscriber.emit('ready');
+      await settle();
+      expect(subscriber.subscribe).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(30_000);
+      await settle();
+      expect(subscriber.subscribe).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+      subscriber.subscribe.mockResolvedValue(1);
+      jest.advanceTimersByTime(30_000);
+      await settle();
+      expect(heard).toEqual([{ type: 'all' }]);
+    });
   });
 });
