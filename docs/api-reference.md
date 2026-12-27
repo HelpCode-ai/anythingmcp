@@ -386,6 +386,25 @@ curl -s "http://localhost:4000/api/audit/invocations?search=get_user&limit=50&of
   -H "Authorization: Bearer $TOKEN"
 ```
 
+#### Calls recorded without content
+
+Calls to eBay (the `ebay-sell` and `ebay-browse` catalog connectors, and any
+connector or tool whose address is on `ebay.com`) are recorded without their
+content, on Cloud and self-hosted alike. There is no setting for it, and it
+applies to connectors installed earlier too. Such a row has
+`input: {"_amcp_not_stored": true}`, `output: null` and no `intent`; tool, time,
+status, duration, connector, user and client are recorded as usual, so counts,
+limits, error rates and alerts do not change. A failed call keeps the HTTP
+status, eBay's error number and known error codes, for example
+`400 Bad Request: eBay error 25002. Details are not stored for this connector.`
+The failure alert carries the same text.
+
+The response cache (`cacheTtl`) is not used for these calls and the
+[knowledge graph](knowledge-graph.md) learns nothing from them. A code run that
+uses such a connector is recorded the same way, including its later calls to
+other connectors. Rows written before this rule existed are not changed: they go
+when the log is pruned or the connector is deleted.
+
 ### Get Stats
 
 ```bash
@@ -479,7 +498,7 @@ curl -sS -X POST 'http://localhost:4000/mcp/<serverId>' \
 JSON
 ```
 
-Export your key as `AMCP_MCP_API_KEY` (or `AMCP_ACCESS_TOKEN` when the server operates in OAuth2 mode) to run the command directly from your terminal. Arguments whose names look like credentials (passwords, tokens, keys) are replaced with `[REDACTED]`, and the command then starts with a comment saying so: fill them in before running it.
+Export your key as `AMCP_MCP_API_KEY` (or `AMCP_ACCESS_TOKEN` when the server operates in OAuth2 mode) to run the command directly from your terminal. Arguments whose names look like credentials (passwords, tokens, keys) are replaced with `[REDACTED]`, and the command then starts with a comment saying so: fill them in before running it. A [call recorded without content](#calls-recorded-without-content) has no arguments to copy, so the button is disabled.
 
 ---
 

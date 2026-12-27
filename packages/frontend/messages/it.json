@@ -472,7 +472,9 @@
       "auth": "Autenticazione: {method}",
       "key": "Chiave: {name}",
       "server": "Server: {name}",
-      "connector": "Connettore: {name} ({type})"
+      "connector": "Connettore: {name} ({type})",
+      "notStoredTitle": "Per questo connettore il contenuto non viene salvato",
+      "notStoredBody": "AnythingMCP registra che la chiamata è avvenuta, com'è finita e quanto è durata, ma non gli argomenti né la risposta. Vale sempre per eBay e per le esecuzioni di codice che lo usano."
     },
     "replay": {
       "sharedEndpoint": "Riesecuzione non disponibile: la chiamata è passata dall'endpoint condiviso /mcp",
@@ -481,7 +483,8 @@
       "hint": "Copia come cURL per rieseguire questa chiamata allo strumento MCP",
       "copy": "Copia come cURL",
       "copied": "Copiato!",
-      "copyFailed": "Copia non riuscita"
+      "copyFailed": "Copia non riuscita",
+      "notStored": "Gli argomenti di questa chiamata non sono salvati, quindi non c'è nulla da copiare"
     },
     "pagination": {
       "previous": "Precedente",
