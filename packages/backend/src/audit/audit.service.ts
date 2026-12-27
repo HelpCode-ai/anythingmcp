@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { boundPayload, boundText } from './bound-payload';
+import { contentNotStoredInput } from './call-content-policy';
 
 /** Bytes of a call's input / output kept in tool_invocations, and error chars. */
 const envInt = (name: string, fallback: number) => {
@@ -94,6 +95,13 @@ export class AuditService implements OnModuleDestroy {
     error?: string;
     clientInfo?: string;
     /**
+     * Record that the call was made, not what was in it (call-content-policy.ts):
+     * `input`, `output` and `intent` are dropped here, whatever the caller
+     * passed. `error` is stored and sent to the alerts as given, so it must
+     * already be free of content (errorWithoutContent).
+     */
+    contentNotStored?: boolean;
+    /**
      * The call used an operator's support key (roles/support-keys.ts). It is
      * not the workspace's activity: no row in its logs, no failure alert, no
      * first-success or activation event. One internal log line instead,
@@ -101,6 +109,9 @@ export class AuditService implements OnModuleDestroy {
      */
     supportKeyId?: string;
   }): Promise<void> {
+    if (data.contentNotStored) {
+      data = { ...data, input: contentNotStoredInput(), output: undefined, intent: undefined, learnable: false };
+    }
     if (data.supportKeyId) {
       this.logger.log(
         `Support call: key ${data.supportKeyId}, org ${data.organizationId ?? 'none'}, ` +
@@ -140,7 +151,7 @@ export class AuditService implements OnModuleDestroy {
     const output = boundPayload(data.output, {
       maxBytes: overBudget ? INVOCATION_LOG_VOLUME_EXCERPT_BYTES : INVOCATION_LOG_OUTPUT_BYTES,
     });
-    const error = boundText(data.error, INVOCATION_LOG_ERROR_CHARS);
+    const storedError = boundText(data.error, INVOCATION_LOG_ERROR_CHARS);
 
     try {
       const row = await this.prisma.toolInvocation.create({
@@ -158,7 +169,7 @@ export class AuditService implements OnModuleDestroy {
           output: output as any,
           status: data.status as InvocationStatus,
           durationMs: data.durationMs,
-          error,
+          error: storedError,
           clientInfo: data.clientInfo,
         },
       });
@@ -187,7 +198,7 @@ export class AuditService implements OnModuleDestroy {
               output: output as any,
               status: data.status as InvocationStatus,
               durationMs: data.durationMs,
-              error,
+              error: storedError,
               clientInfo: data.clientInfo,
             },
           });
@@ -826,7 +837,12 @@ export function repeatSignature(data: {
   toolId: string;
   status: string;
   error?: string;
+  contentNotStored?: boolean;
 }): string {
-  const text = (data.error ?? '').slice(0, 300).replace(/\d+/g, '#');
+  const excerpt = (data.error ?? '').slice(0, 300);
+  // An error stored without content has no ids or timestamps in it: its
+  // numbers are the HTTP status and the vendor's error number, which tell two
+  // failures apart.
+  const text = data.contentNotStored ? excerpt : excerpt.replace(/\d+/g, '#');
   return `${data.connectorId ?? ''}|${data.toolId}|${data.status}|${text}`;
 }

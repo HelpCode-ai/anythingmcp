@@ -32,7 +32,7 @@ sources layer on top of each other:
 | Layer | Where it comes from | Cost |
 |---|---|---|
 | **Static** | Tool names (`slug_VERB_noun`), input parameters, tool descriptions and `outputSchema`. Foreign-key-style fields (`x_id`, `xId`, `…Reference`) become edges. Works from a cold start, before any tool has run. | Free |
-| **Observed** | The input/output of real `tool_invocations`. Produces *data-flow* edges (a field one tool **returns** matches a field another tool **takes**) and *value-correlation* edges (the same identifier seen across connectors). Raises or corrects static-layer confidence. | Free |
+| **Observed** | The input/output of real `tool_invocations`. Produces *data-flow* edges (a field one tool **returns** matches a field another tool **takes**) and *value-correlation* edges (the same identifier seen across connectors). Raises or corrects static-layer confidence. Calls [recorded without content](api-reference.md#calls-recorded-without-content) (eBay) are left out. | Free |
 | **Manual** | Nodes, edges and descriptions a human adds or edits in the UI. Never overwritten by the automated layers. | Free |
 | **LLM** *(optional)* | An AI pass over the entity/field **names** infers cross-connector links a naive name-match misses (e.g. a CRM "person", a billing "customer" and a support "user" are the same identity). Stored as *suggested* edges with a short rationale for a human to confirm. | Paid, opt-in |
 

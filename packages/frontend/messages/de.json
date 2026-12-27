@@ -472,7 +472,9 @@
       "auth": "Authentifizierung: {method}",
       "key": "Schlüssel: {name}",
       "server": "Server: {name}",
-      "connector": "Connector: {name} ({type})"
+      "connector": "Connector: {name} ({type})",
+      "notStoredTitle": "Für diesen Connector werden keine Inhalte gespeichert",
+      "notStoredBody": "AnythingMCP hält fest, dass der Aufruf stattfand, wie er endete und wie lange er dauerte, aber weder die Argumente noch die Antwort. Das gilt immer für eBay und für Code-Läufe, die eBay nutzen."
     },
     "replay": {
       "sharedEndpoint": "Wiederholung nicht möglich: Der Aufruf lief über den gemeinsamen /mcp-Endpunkt",
@@ -481,7 +483,8 @@
       "hint": "Als cURL kopieren, um diesen MCP-Tool-Aufruf zu wiederholen",
       "copy": "Als cURL kopieren",
       "copied": "Kopiert!",
-      "copyFailed": "Kopieren fehlgeschlagen"
+      "copyFailed": "Kopieren fehlgeschlagen",
+      "notStored": "Die Argumente dieses Aufrufs sind nicht gespeichert, es gibt also nichts zu kopieren"
     },
     "pagination": {
       "previous": "Zurück",
