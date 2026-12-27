@@ -126,6 +126,22 @@ describe('deriveErrorHint', () => {
     ).toMatch(/`raw`/);
   });
 
+  it('names raw when Odoo saas-19.3+ refuses datas on an attachment read', () => {
+    // 26 Dec 2026: 12 reads in 4 workspaces (Odoo 20.0, saas-19.4) asked for datas first.
+    for (const message of [
+      "Invalid field 'datas' on 'ir.attachment'",
+      "Invalid field 'datas' in 'ir.attachment'",
+    ]) {
+      const hint = deriveErrorHint({ host: 'acme.odoo.com', status: 500, body: { name: 'builtins.ValueError', message } });
+      expect(hint).toMatch(/Ask for `raw`/);
+      expect(hint).toMatch(/file_size/);
+    }
+    // Another model's datas field keeps the generic advice.
+    expect(
+      deriveErrorHint({ status: 500, body: { name: 'builtins.ValueError', message: "Invalid field 'datas' on 'res.partner'" } }),
+    ).not.toMatch(/Ask for `raw`/);
+  });
+
   it('names is_company when Odoo saas-19.3+ refuses the dropped company_type field on contacts', () => {
     // Nov 2026: 5 workspaces on saas-19.3, saas-19.4 and 20.0 (read, create, write).
     const read = deriveErrorHint({

@@ -110,6 +110,16 @@ const ODOO_ATTACHMENT_RAW_HINT =
   'This Odoo database (saas-19.3 or later) has no `datas` field on ir.attachment. Send the same ' +
   'base64 content as `raw` instead of `datas` and call again. Retrying with `datas` will not help.';
 
+// The same field on a read: "Invalid field 'datas' on 'ir.attachment'" (Odoo
+// 20.0, saas-19.4). The tool text names `raw` since v0.55.46, yet on 26 Dec
+// 2026 reads still asked for `datas` first 12 times in 4 workspaces. File
+// contents arrive as base64 in the tool result, so the hint also says to read
+// the size first and fetch one file at a time.
+const ODOO_ATTACHMENT_RAW_READ_HINT =
+  'This Odoo database (saas-19.3 or later) has no `datas` field on ir.attachment. Ask for `raw` ' +
+  'instead of `datas` in fields and call again. The content comes back as base64: read name, ' +
+  'mimetype and file_size first, and fetch `raw` only for the files you need, one at a time.';
+
 // A computed field that is not stored has no column: Odoo refuses it in a
 // domain or an order ("Cannot convert mail.message.record_name to SQL because
 // it is not stored", "Field has no SQL representation because it is not
@@ -903,6 +913,9 @@ function ruleHint(input: ErrorHintInput, text: string): string | undefined {
   // JSON-RPC "Odoo Server Error", and the host is the customer's own domain.
   if (/_check_contents should handle that/.test(text)) {
     return ODOO_ATTACHMENT_RAW_HINT;
+  }
+  if (/Invalid field '?(?:ir\.attachment\.)?datas'? (?:on|in) '?ir\.attachment'?/i.test(text)) {
+    return ODOO_ATTACHMENT_RAW_READ_HINT;
   }
   if (/no SQL representation because it is not stored|to SQL because it is not stored/i.test(text)) {
     return ODOO_NOT_STORED_HINT;
