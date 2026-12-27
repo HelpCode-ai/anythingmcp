@@ -16,6 +16,7 @@
  * - console breadcrumbs dropped: a log line can quote anything.
  */
 import type { Breadcrumb, Event, NodeOptions } from '@sentry/nestjs';
+import { isContentFreeAddress, isContentFreeHost } from './content-free-hosts.util';
 import { redactSecretLiterals } from './secret-literals.util';
 
 const KEPT_HEADERS = new Set(['user-agent']);
@@ -23,11 +24,13 @@ const KEPT_HEADERS = new Set(['user-agent']);
 /**
  * URL without query string or fragment. Unparseable input is cut at ? or #.
  * A key in the path itself (Telegram's `/bot<token>/sendMessage`) is
- * redacted too.
+ * redacted too. A host whose calls are recorded without content (eBay) keeps
+ * no path either: it names orders, items and SKUs.
  */
 export function stripQuery(url: string): string {
   try {
     const u = new URL(url);
+    if (isContentFreeHost(u.hostname)) return u.origin;
     return `${u.origin}${redactSecretLiterals(u.pathname)}`;
   } catch {
     return redactSecretLiterals(url.split(/[?#]/)[0]);
@@ -36,7 +39,8 @@ export function stripQuery(url: string): string {
 
 /** Removes every `?query` and `#fragment` (and keys in paths) from a free-text span name. */
 export function cutQueries(text: string): string {
-  return redactSecretLiterals(text.replace(/[?#][^\s]*/g, ''));
+  const withoutPaths = text.replace(/https?:\/\/\S+/gi, (url) => (isContentFreeAddress(url) ? stripQuery(url) : url));
+  return redactSecretLiterals(withoutPaths.replace(/[?#][^\s]*/g, ''));
 }
 
 // Span attributes that hold a URL or its query, across the OpenTelemetry
@@ -44,8 +48,15 @@ export function cutQueries(text: string): string {
 const URL_KEYS = ['http.url', 'url.full', 'http.target', 'url'];
 const QUERY_KEYS = ['http.query', 'url.query', 'http.fragment', 'url.fragment'];
 
+// A path on its own, whose host is in one of HOST_KEYS or in a full URL.
+const PATH_KEYS = ['http.target', 'url.path', 'http.route'];
+const HOST_KEYS = ['server.address', 'net.peer.name', 'http.host', 'http.url', 'url.full', 'url'];
+
 function scrubUrlData(data: Record<string, unknown> | undefined): void {
   if (!data) return;
+  if (HOST_KEYS.some((k) => isContentFreeAddress(data[k]))) {
+    for (const k of PATH_KEYS) delete data[k];
+  }
   for (const k of URL_KEYS) {
     if (typeof data[k] === 'string') data[k] = stripQuery(data[k] as string);
   }

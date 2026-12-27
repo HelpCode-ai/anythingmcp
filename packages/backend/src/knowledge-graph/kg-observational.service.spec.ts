@@ -340,4 +340,25 @@ describe('KgObservationalService.ingestOrganization', () => {
 
     expect(prisma.kgEdge.updateMany).toHaveBeenCalledTimes(1);
   });
+
+  it('learns nothing from calls recorded without content, and still moves past them', async () => {
+    const { svc, prisma } = make({
+      pages: [[row('old', 'c1', 1, 'crm_get_customer'), row('new', 'c2', 2, 'erp_get_order')]],
+      payloads: {
+        // Stored before the rule applied to this connector.
+        old: { input: { id: 'cus_8H2k9Lm3xQ' }, output: { email: 'jane.doe@acme-corp.com' } },
+        // A call to another connector inside a code run that used one.
+        new: { input: { _amcp_not_stored: true, order_id: 'ord_8H2k9Lm3xQ' }, output: null },
+      },
+    });
+    prisma.connector.findMany.mockResolvedValue([
+      { id: 'c1', baseUrl: '{{HOST}}', envVars: { HOST: 'https://api.ebay.com' }, tools: [{ name: 'crm_list_customers' }, { name: 'crm_get_customer' }] },
+      { id: 'c2', baseUrl: 'https://erp.example.com', tools: [{ name: 'erp_list_orders' }, { name: 'erp_get_order' }] },
+    ]);
+    await expect(svc.ingestOrganization(ORG)).resolves.toEqual({ invocations: 2, edges: 0 });
+
+    expect(prisma.$executeRaw).not.toHaveBeenCalled(); // no value hash
+    expect(prisma.kgEdge.create).not.toHaveBeenCalled();
+    expect(prisma.kgConnectorState.upsert).toHaveBeenCalledTimes(2);
+  });
 });

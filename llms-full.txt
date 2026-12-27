@@ -10558,6 +10558,25 @@ curl -s "http://localhost:4000/api/audit/invocations?search=get_user&limit=50&of
   -H "Authorization: Bearer $TOKEN"
 ```
 
+#### Calls recorded without content
+
+Calls to eBay (the `ebay-sell` and `ebay-browse` catalog connectors, and any
+connector or tool whose address is on `ebay.com`) are recorded without their
+content, on Cloud and self-hosted alike. There is no setting for it, and it
+applies to connectors installed earlier too. Such a row has
+`input: {"_amcp_not_stored": true}`, `output: null` and no `intent`; tool, time,
+status, duration, connector, user and client are recorded as usual, so counts,
+limits, error rates and alerts do not change. A failed call keeps the HTTP
+status, eBay's error number and known error codes, for example
+`400 Bad Request: eBay error 25002. Details are not stored for this connector.`
+The failure alert carries the same text.
+
+The response cache (`cacheTtl`) is not used for these calls and the
+[knowledge graph](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/knowledge-graph.md>) learns nothing from them. A code run that
+uses such a connector is recorded the same way, including its later calls to
+other connectors. Rows written before this rule existed are not changed: they go
+when the log is pruned or the connector is deleted.
+
 ### Get Stats
 
 ```bash
@@ -10651,7 +10670,7 @@ curl -sS -X POST 'http://localhost:4000/mcp/<serverId>' \
 JSON
 ```
 
-Export your key as `AMCP_MCP_API_KEY` (or `AMCP_ACCESS_TOKEN` when the server operates in OAuth2 mode) to run the command directly from your terminal. Arguments whose names look like credentials (passwords, tokens, keys) are replaced with `[REDACTED]`, and the command then starts with a comment saying so: fill them in before running it.
+Export your key as `AMCP_MCP_API_KEY` (or `AMCP_ACCESS_TOKEN` when the server operates in OAuth2 mode) to run the command directly from your terminal. Arguments whose names look like credentials (passwords, tokens, keys) are replaced with `[REDACTED]`, and the command then starts with a comment saying so: fill them in before running it. A [call recorded without content](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/api-reference.md#calls-recorded-without-content>) has no arguments to copy, so the button is disabled.
 
 ---
 
@@ -11019,7 +11038,7 @@ sources layer on top of each other:
 | Layer | Where it comes from | Cost |
 |---|---|---|
 | **Static** | Tool names (`slug_VERB_noun`), input parameters, tool descriptions and `outputSchema`. Foreign-key-style fields (`x_id`, `xId`, `…Reference`) become edges. Works from a cold start, before any tool has run. | Free |
-| **Observed** | The input/output of real `tool_invocations`. Produces *data-flow* edges (a field one tool **returns** matches a field another tool **takes**) and *value-correlation* edges (the same identifier seen across connectors). Raises or corrects static-layer confidence. | Free |
+| **Observed** | The input/output of real `tool_invocations`. Produces *data-flow* edges (a field one tool **returns** matches a field another tool **takes**) and *value-correlation* edges (the same identifier seen across connectors). Raises or corrects static-layer confidence. Calls [recorded without content](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/api-reference.md#calls-recorded-without-content>) (eBay) are left out. | Free |
 | **Manual** | Nodes, edges and descriptions a human adds or edits in the UI. Never overwritten by the automated layers. | Free |
 | **LLM** *(optional)* | An AI pass over the entity/field **names** infers cross-connector links a naive name-match misses (e.g. a CRM "person", a billing "customer" and a support "user" are the same identity). Stored as *suggested* edges with a short rationale for a human to confirm. | Paid, opt-in |
 

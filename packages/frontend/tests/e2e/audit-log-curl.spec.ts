@@ -103,6 +103,33 @@ async function fakeSession(page: Page, authMode = 'both') {
           output: { ok: true },
           clientInfo: null,
         },
+        {
+          id: 'log-5',
+          createdAt: new Date().toISOString(),
+          status: 'ERROR',
+          durationMs: 88,
+          mcpServerId: 'srv-1',
+          mcpServer: { id: 'srv-1', name: 'Test Server', slug: 'test-server' },
+          toolId: 't-5',
+          tool: { name: 'ebay_sell_get_order', connector: { name: 'eBay', type: 'REST' } },
+          input: { _amcp_not_stored: true },
+          output: null,
+          error: '404 Not Found: eBay error 32100. Details are not stored for this connector.',
+          clientInfo: null,
+        },
+        {
+          id: 'log-6',
+          createdAt: new Date().toISOString(),
+          status: 'SUCCESS',
+          durationMs: 61,
+          mcpServerId: 'srv-1',
+          mcpServer: { id: 'srv-1', name: 'Test Server', slug: 'test-server' },
+          toolId: 't-6',
+          tool: { name: 'ebay_sell_list_orders', connector: { name: 'eBay', type: 'REST' } },
+          input: { _amcp_not_stored: true },
+          output: null,
+          clientInfo: null,
+        },
       ]);
     }
     return json({});
@@ -515,4 +542,32 @@ test.describe('Audit log "Copy as cURL" UI interaction', () => {
     const missingNameBtn = missingNameRowDisabled.getByRole('button', { name: 'Copy as cURL' });
     await expect(missingNameBtn).toBeDisabled();
   });
+});
+
+test.describe('Calls recorded without content', () => {
+  const NOTE = {
+    en: { title: 'Content is not stored for this connector', reason: 'The arguments of this call are not stored, so there is nothing to copy' },
+    de: { title: 'Für diesen Connector werden keine Inhalte gespeichert', reason: 'Die Argumente dieses Aufrufs sind nicht gespeichert, es gibt also nichts zu kopieren' },
+    it: { title: 'Per questo connettore il contenuto non viene salvato', reason: "Gli argomenti di questa chiamata non sono salvati, quindi non c'è nulla da copiare" },
+  };
+
+  for (const [locale, note] of Object.entries(NOTE)) {
+    test(`says so instead of showing an empty payload (${locale})`, async ({ page }) => {
+      await fakeSession(page);
+      await page.context().addCookies([{ name: 'amcp_locale', value: locale, url: 'http://localhost:3100' }]);
+      await page.goto('/logs');
+
+      // A success: the note stands alone.
+      await page.getByTitle('ebay_sell_list_orders').click();
+      await expect(page.getByTestId('content-not-stored')).toContainText(note.title);
+      await expect(page.locator('pre')).toHaveCount(0);
+      await expect(page.locator(`span[title="${note.reason}"]`).getByRole('button')).toBeDisabled();
+
+      // A failure: status and error number stay visible next to it.
+      await page.getByTitle('ebay_sell_get_order').click();
+      await expect(page.getByTestId('content-not-stored')).toContainText(note.title);
+      await expect(page.locator('pre')).toHaveText(/^\s*404 Not Found: eBay error 32100\./);
+      await expect(page.getByText('_amcp_not_stored')).toHaveCount(0);
+    });
+  }
 });
