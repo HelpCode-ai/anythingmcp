@@ -167,4 +167,23 @@ describe('sentry-scrub', () => {
     expect(ignored('Request failed with status code 413')).toBe(false);
     expect(ignored('request entity too large for connector X')).toBe(false);
   });
+
+  it('keeps no path of a request to eBay, wherever it stands', () => {
+    const order = 'https://api.ebay.com/sell/fulfillment/v1/order/12-34567-89012?fieldGroups=TAX';
+    const event = scrubEvent({
+      breadcrumbs: [{ category: 'http', data: { url: order } }],
+      spans: [
+        {
+          op: 'http.client',
+          description: `GET ${order}`,
+          data: { 'url.full': order, 'server.address': 'api.ebay.com', 'url.path': '/sell/fulfillment/v1/order/12-34567-89012' },
+        },
+      ],
+    } as any);
+    expect(JSON.stringify(event)).not.toContain('12-34567-89012');
+    expect(event.breadcrumbs?.[0].data?.url).toBe('https://api.ebay.com');
+    expect(event.spans?.[0].description).toBe('GET https://api.ebay.com');
+    // Any other host keeps its path.
+    expect(cutQueries('GET https://api.example.com/v1/order/12?x=1')).toBe('GET https://api.example.com/v1/order/12');
+  });
 });

@@ -1,3 +1,4 @@
+import { isContentFreeAddress, isContentFreeHost } from './common/content-free-hosts.util';
 import { maskUrlUserinfo } from './common/log-safe-url.util';
 import { redactSecretLiterals } from './common/secret-literals.util';
 
@@ -8,6 +9,10 @@ const URL_ATTRIBUTES = new Set([
 // Free text that can quote a request URL: an upstream or validation error
 // often repeats the address it failed on.
 const TEXT_ATTRIBUTES = new Set(['exception.message', 'exception.stacktrace']);
+// Attributes that name the host of the request, and those that hold its path
+// or query without it.
+const HOST_ATTRIBUTES = ['server.address', 'net.peer.name', 'http.host', 'url.full', 'http.url'];
+const PATH_ATTRIBUTES = new Set(['url.path', 'url.query', 'url.original', 'http.target', 'http.route', 'http.request.uri']);
 // A value that is one absolute URL, under whatever attribute name.
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]{0,30}:\/\/\S+$/i;
 /** Free text is cut here: the secret-literal scan reads no further. */
@@ -85,6 +90,8 @@ export function redactTraceUrl(value: unknown): string | undefined {
     const relativeScheme = 'trace-redaction:';
     const url = new URL(relativeAuthority ? `${relativeScheme}${withoutFragment}` : withoutFragment);
     if (!url.host) return undefined;
+    // Recorded without content (eBay): the path names orders, items and SKUs.
+    if (isContentFreeHost(url.hostname)) return relativeAuthority ? `//${url.host}` : `${url.protocol}//${url.host}`;
     url.username = '';
     url.password = '';
     url.pathname = redactPath(url.pathname);
@@ -127,9 +134,12 @@ export function redactTraceText(value: unknown): string | undefined {
 /** Pure attribute transformation; independent of instrumentation and the SDK. */
 export function redactTraceAttributes<T>(attributes: Record<string, T>): Record<string, T | string> {
   const redacted: Record<string, T | string> = { ...attributes };
+  const contentFree = HOST_ATTRIBUTES.some((key) => isContentFreeAddress(attributes[key]));
   for (const [key, value] of Object.entries(attributes)) {
     let safe: string | undefined;
-    if (key === 'url.query') {
+    if (contentFree && PATH_ATTRIBUTES.has(key) && !isContentFreeAddress(value)) {
+      safe = undefined;
+    } else if (key === 'url.query') {
       safe = redactTraceQuery(value);
     } else if (key === 'url.fragment') {
       safe = undefined;

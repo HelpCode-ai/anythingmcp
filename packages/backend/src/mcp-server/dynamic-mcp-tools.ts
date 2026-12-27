@@ -19,6 +19,7 @@ import { SoapEngine } from '../connectors/engines/soap.engine';
 import { McpClientEngine } from '../connectors/engines/mcp-client.engine';
 import { DatabaseEngine, assertSafeSqlIdentifierVars } from '../connectors/engines/database.engine';
 import { AuditService } from '../audit/audit.service';
+import { errorWithoutContent, toolKeepsNoContent, type ConnectorTarget } from '../audit/call-content-policy';
 import { RedisService } from '../common/redis.service';
 import { LicenseGuardService, TrialEndedException } from '../license/license-guard.service';
 import {
@@ -124,6 +125,17 @@ interface CodeExecContext {
   learnable?: boolean;
   allowedToolIds?: string[] | null;
   inCodeRun?: boolean;
+  codeRunContent?: CodeRunContent;
+}
+
+/**
+ * Shared by every call of one code run. Set once the run touches a tool whose
+ * calls are recorded without content: what the program read there may be in
+ * the arguments of its next call, to any connector, in its result and in its
+ * error, so from then on none of them is stored.
+ */
+interface CodeRunContent {
+  notStored: boolean;
 }
 
 import { ResponseBodyError } from '../connectors/engines/response-error.util';
@@ -209,6 +221,8 @@ export interface ExecuteToolContext {
   /** Set on calls made from inside a code run, so a code tool cannot be
    *  reached from within another (no recursion). */
   inCodeRun?: boolean;
+  /** The code run this call belongs to (CodeRunContent). */
+  codeRunContent?: CodeRunContent;
   /** The OAuth client the caller's access token was issued to, if any. */
   oauthClientId?: string;
 }
@@ -590,6 +604,9 @@ export class DynamicMcpTools {
       };
     }
 
+    // Whether this call is recorded without its content (call-content-policy.ts).
+    const contentNotStored = this.contentNotStored(tool, params, context);
+
     // Apply to every invocation, including cache hits, code tools themselves
     // and nested bridge calls. The limiter re-reads the caller's role policy;
     // a definer-mode bridge's broader allowedToolIds must not bypass it.
@@ -633,7 +650,8 @@ export class DynamicMcpTools {
     // and a call without a user is not answered from the cache at all.
     const perUser = tool.connectorConfig.credentialScope === 'USER';
     const cacheScope = perUser && context?.userId ? `user:${context.userId}` : undefined;
-    const cacheTtl = perUser && !cacheScope ? undefined : responseMapping?.cacheTtl;
+    // A response that is not stored is not cached either.
+    const cacheTtl = contentNotStored || (perUser && !cacheScope) ? undefined : responseMapping?.cacheTtl;
     if (cacheTtl && cacheTtl > 0) {
       const cacheKey = this.buildCacheKey(tool, params, cacheScope);
       const cached = await this.redisService.get(cacheKey);
@@ -1045,10 +1063,11 @@ export class DynamicMcpTools {
           output: errorResult,
           status: 'ERROR',
           durationMs,
-          error: this.formatStoredError({
+          error: this.storedError(contentNotStored, {
             error: 'MCP tool returned isError: true',
             responseBody: safeText,
           }),
+          contentNotStored,
           clientInfo: context ? JSON.stringify({
             authMethod: context.authMethod,
             apiKeyName: context.apiKeyName,
@@ -1116,7 +1135,8 @@ export class DynamicMcpTools {
           : (withoutBinaryData(visible) as Record<string, unknown>),
         status: tooLarge ? 'ERROR' : 'SUCCESS',
         durationMs,
-        error: tooLarge ? this.formatStoredError({ error: tooLarge.message }) : undefined,
+        error: tooLarge ? this.storedError(contentNotStored, { error: tooLarge.message }, tooLarge) : undefined,
+        contentNotStored,
         clientInfo: context ? JSON.stringify({
           authMethod: context.authMethod,
           apiKeyName: context.apiKeyName,
@@ -1244,7 +1264,8 @@ export class DynamicMcpTools {
         input: params,
         status: 'ERROR',
         durationMs,
-        error: this.formatStoredError(errorDetail),
+        error: this.storedError(contentNotStored, errorDetail, error),
+        contentNotStored,
         clientInfo: context ? JSON.stringify({
           authMethod: context.authMethod,
           apiKeyName: context.apiKeyName,
@@ -1676,7 +1697,7 @@ export class DynamicMcpTools {
   private async logRateLimited(
     tool: RegisteredTool,
     params: Record<string, unknown>,
-    context: { userId?: string; userEmail?: string; organizationId?: string; mcpServerId?: string; mcpServerName?: string; authMethod?: string; apiKeyName?: string; supportKeyId?: string; intent?: string; learnable?: boolean } | undefined,
+    context: ExecuteToolContext | undefined,
     message: string,
     output: { content: ToolResultContent; isError: true },
   ): Promise<void> {
@@ -1696,6 +1717,7 @@ export class DynamicMcpTools {
         status: 'ERROR',
         durationMs: 0,
         error: `Rate limit reached: ${message}`,
+        contentNotStored: this.contentNotStored(tool, params, context),
         clientInfo: context ? JSON.stringify({
           authMethod: context.authMethod,
           apiKeyName: context.apiKeyName,
@@ -1706,6 +1728,37 @@ export class DynamicMcpTools {
     } catch (err: any) {
       this.logger.warn(`Could not log a rate-limited call of ${tool.name}: ${err?.message ?? err}`);
     }
+  }
+
+  /**
+   * Whether a call is recorded without its content: its tool reaches a host of
+   * call-content-policy.ts, it is a code tool that may use one, or it belongs
+   * to a code run that already did.
+   */
+  private contentNotStored(
+    tool: RegisteredTool,
+    params: Record<string, unknown>,
+    context?: { codeRunContent?: CodeRunContent },
+  ): boolean {
+    const own =
+      toolKeepsNoContent(tool, params) ||
+      (isCodeMethod(tool.endpointMapping) &&
+        this.connectorsKeepNoContent([
+          tool.connectorId,
+          ...(parseCodeToolMapping(tool.endpointMapping)?.uses ?? []).map((use) => use.connectorId),
+        ]));
+    if (own && context?.codeRunContent) context.codeRunContent.notStored = true;
+    return own || context?.codeRunContent?.notStored === true;
+  }
+
+  /** Whether any tool of these connectors is recorded without content. */
+  private connectorsKeepNoContent(connectorIds: string[]): boolean {
+    return this.toolRegistry.getToolsForConnectors(connectorIds).some((tool) => toolKeepsNoContent(tool));
+  }
+
+  /** The error text for the call log, reduced when the content is not stored. */
+  private storedError(contentNotStored: boolean, detail: Record<string, unknown>, cause?: unknown): string {
+    return contentNotStored ? errorWithoutContent(detail, cause) : this.formatStoredError(detail);
   }
 
   private formatStoredError(detail: Record<string, unknown>): string {
@@ -1875,10 +1928,11 @@ export class DynamicMcpTools {
     // A saved code tool always belongs to an organization; without one there is
     // nothing to scope its `uses` to, so it does not run.
     if (!tool.organizationId) return fail('This code tool has no workspace.');
+    const runContent: CodeRunContent = { notStored: this.contentNotStored(tool, params, context) };
     const deps = this.codeBridgeDeps(
       usesConnectorIds,
       allowedToolIds,
-      context,
+      { ...context, codeRunContent: runContent },
       spec.runAs === 'invoker',
       tool.organizationId,
     );
@@ -1912,7 +1966,7 @@ export class DynamicMcpTools {
           status: result.ok ? 'SUCCESS' : 'ERROR',
           durationMs,
           toolCallCount: result.calls.length,
-          error: result.ok ? undefined : (result.error?.message ?? 'code run failed').slice(0, 2000),
+          error: result.ok ? undefined : this.codeRunError(runContent, result.error),
         },
       })
       .catch((e) => this.logger.warn(`code_runs audit write failed: ${e?.message ?? e}`));
@@ -1933,7 +1987,10 @@ export class DynamicMcpTools {
       output: result.ok ? ({ value: result.value } as Record<string, unknown>) : undefined,
       status: result.ok ? 'SUCCESS' : 'ERROR',
       durationMs,
-      error: result.ok ? undefined : this.formatStoredError({ error: result.error?.message ?? 'code run failed' }),
+      error: result.ok
+        ? undefined
+        : this.storedError(runContent.notStored, { error: result.error?.message ?? 'code run failed' }),
+      contentNotStored: runContent.notStored,
       clientInfo: context
         ? JSON.stringify({
             authMethod: context.authMethod,
@@ -1947,6 +2004,11 @@ export class DynamicMcpTools {
     });
     this.logToolCall(tool, context, durationMs, result.ok ? 'SUCCESS' : 'ERROR');
     return this.codeResultToContent(result);
+  }
+
+  /** The error a code_runs row keeps. */
+  private codeRunError(content: CodeRunContent, error?: { message: string }): string {
+    return this.storedError(content.notStored, { error: error?.message ?? 'code run failed' }).slice(0, 2000);
   }
 
   /**
@@ -1976,6 +2038,7 @@ export class DynamicMcpTools {
       connectorType?: string;
       organizationId: string;
       endpointMapping: unknown;
+      connectorConfig?: ConnectorTarget;
     },
     params: Record<string, unknown>,
     context?: CodeExecContext,
@@ -2099,10 +2162,17 @@ export class DynamicMcpTools {
       runAs: 'invoker' as const,
       allowWrites: false,
     };
+    // The program is free to use any connector in reach. One that names a tool
+    // recorded without content can quote its values before the first call.
+    const runContent: CodeRunContent = {
+      notStored: this.toolRegistry
+        .getToolsForConnectors(opts.connectorIds)
+        .some((tool) => toolKeepsNoContent(tool) && code.includes(tool.name)),
+    };
     const deps = this.codeBridgeDeps(
       opts.connectorIds,
       opts.allowedToolIds,
-      context,
+      { ...context, codeRunContent: runContent },
       true,
       context.organizationId,
     );
@@ -2131,7 +2201,7 @@ export class DynamicMcpTools {
             status: result.ok ? 'SUCCESS' : 'ERROR',
             durationMs,
             toolCallCount: result.calls.length,
-            error: result.ok ? undefined : (result.error?.message ?? 'code run failed').slice(0, 2000),
+            error: result.ok ? undefined : this.codeRunError(runContent, result.error),
           },
         })
         .catch((e) => this.logger.warn(`code_runs audit write failed: ${e?.message ?? e}`));
