@@ -87,6 +87,15 @@ describe('capOdooBinaries', () => {
     expect(out.jsonrpc).toBe('2.0');
   });
 
+  it('never puts a user name or password from the Odoo address into the link', () => {
+    const out = capOdooBinaries([{ id: 42, datas: big }], 'odoo', {
+      odooUrl: 'https://admin:s3cret@acme.odoo.example/',
+      model: 'ir.attachment',
+    });
+    expect(out[0].datas).toContain(`${ODOO_URL}/web/content/42]`);
+    expect(out[0].datas).not.toMatch(/admin|s3cret/);
+  });
+
   it('gives no link without a model or a usable Odoo address', () => {
     expect(capOdooBinaries([{ id: 4, datas: big }], 'odoo', { odooUrl: ODOO_URL })[0].datas).not.toContain(
       '/web/content/',

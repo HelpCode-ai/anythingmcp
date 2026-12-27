@@ -164,7 +164,17 @@ function megabytes(bytes: number): string {
 function odooBaseUrl(raw: string | undefined): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const base = trimTrailingSlashes(raw.trim()).replace(/\/json\/2$/, '');
-  return /^https?:\/\/[^\s/]+/i.test(base) ? base : undefined;
+  if (!/^https?:\/\/[^\s/]+/i.test(base)) return undefined;
+  // A user name or password in the address never goes into a link.
+  try {
+    const url = new URL(base);
+    if (!url.username && !url.password) return base;
+    url.username = '';
+    url.password = '';
+    return trimTrailingSlashes(url.toString());
+  } catch {
+    return undefined;
+  }
 }
 
 function contentUrl(base: string, model: string, id: number, field: string): string {
