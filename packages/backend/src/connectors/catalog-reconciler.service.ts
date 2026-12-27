@@ -3,7 +3,7 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../common/prisma.service';
 import { getAdapter } from '../adapters/catalog';
-import { CatalogResyncService } from './catalog-resync.service';
+import { CATALOG_SYNC_RULES, CatalogResyncService } from './catalog-resync.service';
 import { McpServerService } from '../mcp-server/mcp-server.service';
 
 /**
@@ -67,9 +67,9 @@ export class CatalogReconciler implements OnApplicationBootstrap {
       scanned++;
 
       // Cheap pre-filter: skip connectors already on the current catalog
-      // version (the common case) without loading their tools.
+      // version and sync rules (the common case) without loading their tools.
       const cfg = (connector.config ?? {}) as Record<string, unknown>;
-      if (cfg.adapterVersion === adapter.version) continue;
+      if (cfg.adapterVersion === adapter.version && cfg.catalogSyncRules === CATALOG_SYNC_RULES) continue;
 
       try {
         const diff = await this.resync.computeDiff(connector.id);
@@ -117,7 +117,7 @@ export class CatalogReconciler implements OnApplicationBootstrap {
   ) {
     await this.prisma.connector.update({
       where: { id: connectorId },
-      data: { config: { ...cfg, adapterVersion: version } as any },
+      data: { config: { ...cfg, adapterVersion: version, catalogSyncRules: CATALOG_SYNC_RULES } as any },
     });
   }
 }

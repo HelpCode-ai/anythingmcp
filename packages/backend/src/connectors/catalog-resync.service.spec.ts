@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import {
+  CATALOG_SYNC_RULES,
   CatalogResyncService,
   diffBaseUrl,
   RESYNC_TRANSACTION,
@@ -676,5 +677,98 @@ describe('CatalogResyncService.resync for an MCP adapter', () => {
     expect(tx.mcpTool.update).not.toHaveBeenCalled();
     expect(tx.mcpTool.create).not.toHaveBeenCalled();
     expect(tx.connector.update.mock.calls[0][0].data.instructions).toBe(adapter.instructions);
+  });
+});
+
+describe('CatalogResyncService — a catalog response mapping reaches installed tools', () => {
+  // v0.55.46 gave printify_list_products a mapping that trims each page; the
+  // safe sync left it out, so it reached 2 of 515 installed tools.
+  const PRINTIFY = 'printify';
+  const MAPPED = 'printify_list_products';
+
+  function setup(mutate?: (tools: any[]) => void) {
+    const adapter = getAdapter(PRINTIFY)!;
+    const tools = adapter.tools.map((t: any, i: number) => ({
+      id: `t${i}`,
+      name: t.name,
+      description: t.description,
+      parameters: t.parameters,
+      endpointMapping: t.endpointMapping,
+      responseMapping: t.responseMapping ?? null,
+      useProxy: t.useProxy === true,
+      isEnabled: true,
+      deprecatedAt: null,
+    }));
+    if (mutate) mutate(tools);
+    const connector = {
+      id: 'c-printify',
+      name: adapter.connector.name,
+      baseUrl: adapter.connector.baseUrl,
+      instructions: adapter.instructions ?? null,
+      config: {
+        adapterSlug: PRINTIFY,
+        adapterVersion: adapter.version,
+        instructionsBaseline: hashInstructions(adapter.instructions),
+      },
+      tools,
+    };
+    const tx = {
+      connector: {
+        findUnique: jest.fn().mockResolvedValue(connector),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      mcpTool: {
+        update: jest.fn().mockResolvedValue({}),
+        create: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const prisma = {
+      connector: { findUnique: jest.fn().mockResolvedValue(connector) },
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    } as any;
+    return { service: new CatalogResyncService(prisma), tx, adapter };
+  }
+
+  const updateOf = (tx: any, name: string, adapter: any) => {
+    const index = adapter.tools.findIndex((t: any) => t.name === name);
+    return tx.mcpTool.update.mock.calls.find((c: any) => c[0].where.id === `t${index}`)?.[0].data;
+  };
+
+  it('the catalog tool ships a mapping (precondition)', () => {
+    const tool = getAdapter(PRINTIFY)!.tools.find((t: any) => t.name === MAPPED) as any;
+    expect(tool?.responseMapping).toBeTruthy();
+  });
+
+  it('a tool without a mapping is a safe change, applied by the safe sync and stamped', async () => {
+    const { service, tx, adapter } = setup((tools) => {
+      tools.find((t) => t.name === MAPPED).responseMapping = null;
+    });
+    const { applied, diff } = await service.resync('c-printify', 'safe');
+    expect(diff.isSafeClass).toBe(true);
+    expect(diff.updated).toEqual([{ name: MAPPED, kind: 'safe' }]);
+    expect(applied).toBe(true);
+    const catalogMapping = (adapter.tools.find((t: any) => t.name === MAPPED) as any).responseMapping;
+    expect(updateOf(tx, MAPPED, adapter).responseMapping).toEqual(catalogMapping);
+    const cfg = tx.connector.update.mock.calls[0][0].data.config;
+    expect(cfg.adapterVersion).toBe(adapter.version);
+    expect(cfg.catalogSyncRules).toBe(CATALOG_SYNC_RULES);
+  });
+
+  it('an operator mapping stays, and is not reported as a change', async () => {
+    const own = { path: 'data' };
+    const { service, tx, adapter } = setup((tools) => {
+      const t = tools.find((x) => x.name === MAPPED);
+      t.responseMapping = own;
+      t.description = 'stale description';
+    });
+    const diff = await service.computeDiff('c-printify');
+    expect(diff!.updated).toEqual([{ name: MAPPED, kind: 'safe' }]);
+    await service.resync('c-printify', 'safe');
+    expect(updateOf(tx, MAPPED, adapter).responseMapping).toBeUndefined();
+
+    const unchanged = setup((tools) => {
+      tools.find((x) => x.name === MAPPED).responseMapping = own;
+    });
+    expect((await unchanged.service.computeDiff('c-printify'))!.isUpToDate).toBe(true);
   });
 });

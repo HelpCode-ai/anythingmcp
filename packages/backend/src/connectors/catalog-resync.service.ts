@@ -31,6 +31,14 @@ import { maskUrlPassword } from './database-url-credentials.util';
 export type ToolChangeKind = 'safe' | 'structural';
 
 /**
+ * Version of the rules below. The boot-time reconciler skips a connector whose
+ * stamped adapterVersion matches the catalog; when a rule changes what a safe
+ * sync applies, bumping this makes it look at every connector once more.
+ * 2: a catalog responseMapping is applied where the tool has none (Dec 2026).
+ */
+export const CATALOG_SYNC_RULES = 2;
+
+/**
  * Where the connector's current baseUrl came from, which decides whether the
  * catalog's value is an improvement or an unwanted overwrite.
  *
@@ -277,7 +285,7 @@ export class CatalogResyncService {
               ? { name: ct.name, kind: 'safe' }
               : { name: ct.name, kind: 'structural' },
         );
-      } else if (descParamsChanged) {
+      } else if (descParamsChanged || CatalogResyncService.catalogMappingMissing(ct, et)) {
         updated.push({ name: ct.name, kind: 'safe' });
       }
     }
@@ -356,8 +364,9 @@ export class CatalogResyncService {
    * the diff has any structural change. `mode: 'full'` applies everything,
    * including endpoint changes, new tools, and soft-deprecating removed tools.
    *
-   * Always preserves responseMapping, role access, manual enable/disable and
-   * useProxy. Never touches auth/envVars/headers.
+   * Always preserves an existing responseMapping, role access, manual
+   * enable/disable and useProxy; a catalog mapping is only added where the
+   * tool has none. Never touches auth/envVars/headers.
    *
    * `opts.applyBaseUrl` is the one way a base URL can change, and it is
    * deliberately not implied by `mode: 'full'`. Fixing a wrong hostname in the
@@ -367,6 +376,14 @@ export class CatalogResyncService {
    * sandbox it was deliberately set to. So the diff proposes and the caller
    * decides, per connector.
    */
+  /** The catalog ships a response mapping and the installed tool has none. */
+  static catalogMappingMissing(
+    ct: { responseMapping?: unknown },
+    et: { responseMapping?: unknown },
+  ): boolean {
+    return et.responseMapping == null && ct.responseMapping != null;
+  }
+
   /** Something a safe-mode resync would actually change. */
   static hasSafeWork(diff: CatalogDiff): boolean {
     return diff.updated.some((u) => u.kind === 'safe') || diff.instructionsRefreshable;
@@ -457,10 +474,10 @@ export class CatalogResyncService {
           // adapter that gains a mapping (Deutsche Bahn's move to MOTIS cut its
           // boards from 12 KB to 2 KB this way) reaches installed connectors,
           // while a tool the operator has already shaped is left alone.
-          const takeCatalogMapping =
-            mode === 'full' &&
-            et.responseMapping == null &&
-            ct.responseMapping != null;
+          // Safe mode too: a mapping only trims or reshapes the answer, it
+          // never changes the request (the Printify page trim of v0.55.46
+          // reached 2 of 515 installed tools while this waited for 'full').
+          const takeCatalogMapping = CatalogResyncService.catalogMappingMissing(ct, et);
           await tx.mcpTool.update({
             where: { id: et.id },
             data: {
@@ -539,7 +556,7 @@ export class CatalogResyncService {
       const cfg = ((connector.config ?? {}) as Record<string, unknown>) || {};
       const newConfig = {
         ...cfg,
-        ...(fullySynced ? { adapterVersion: adapter.version } : {}),
+        ...(fullySynced ? { adapterVersion: adapter.version, catalogSyncRules: CATALOG_SYNC_RULES } : {}),
         instructionsBaseline: hashInstructions(newInstructions),
         // Re-baseline so the next diff reads this value as ours rather than
         // as an operator edit.
