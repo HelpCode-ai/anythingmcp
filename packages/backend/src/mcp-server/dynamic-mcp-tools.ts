@@ -78,6 +78,7 @@ import { getAdapter } from '../adapters/catalog';
 import { ArgumentPatternError, catalogPatternViolations } from './catalog-patterns';
 import { missingRequiredDefault } from './required-env-defaults';
 import { odooNoDatabaseAdvice } from '../adapters/odoo-database-hint';
+import { capOdooBinaries, odooModelOfCall } from '../adapters/odoo-binary-cap';
 import { UserCredentialsService } from '../connectors/user-credentials.service';
 import { effectiveVariables, sharedFallbackValues, userVariableNames } from '../connectors/user-credential.util';
 import {
@@ -1084,8 +1085,18 @@ export class DynamicMcpTools {
       // only when it mentions one. An all-digit value (a PIN, a numeric key)
       // is left alone here: it would also match inside the response's own
       // ids and amounts and corrupt them. Errors still redact it.
+      //
+      // An Odoo tool's file content over 2 MB (an attachment's base64, a
+      // large picture) becomes a note with a link that opens it in Odoo. It
+      // is replaced in place in the parsed body, measured by string length,
+      // before the redaction searches it and before the client, the cache or
+      // the call log serialise it. Other adapters' results are passed on as
+      // they are (odoo-binary-cap.ts).
       const result = redactSecretsDeep(
-        upstreamResult,
+        capOdooBinaries(upstreamResult, adapterSlug, {
+          odooUrl: typeof envVars.ODOO_URL === 'string' ? envVars.ODOO_URL : engineConfig.baseUrl,
+          model: odooModelOfCall(mergedParams, tool.endpointMapping?.path),
+        }),
         secretValues.filter((value) => !/^\d+$/.test(value)),
         { patterns: false },
       );
