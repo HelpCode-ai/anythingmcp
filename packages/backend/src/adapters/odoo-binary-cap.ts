@@ -63,8 +63,12 @@ export function odooModelOfCall(params: Record<string, unknown> | undefined, pat
 /**
  * `value` with large base64 strings replaced by a note, for a tool of the
  * Odoo catalog adapters; any other adapter's result is returned as it is.
- * Nothing is copied unless something is replaced, and then only the objects
- * and arrays on the way to it.
+ *
+ * The parsed body is changed in place and returned: each string's length is
+ * read where it lies, nothing is copied or serialised to measure it, and a
+ * replaced value is dropped before anything downstream (redaction, cache,
+ * call log, rendering) walks or serialises it. The engine's body belongs to
+ * this one call, so nothing else sees the change.
  */
 export function capOdooBinaries<T>(value: T, adapterSlug: string | undefined, context: OdooBinaryCapContext = {}): T {
   if (!adapterSlug || !isOdooAdapter(adapterSlug)) return value;
@@ -78,16 +82,15 @@ function walk(value: unknown, model: string | undefined, base: string | undefine
   if (value === null || typeof value !== 'object' || depth > MAX_DEPTH) return value;
 
   if (Array.isArray(value)) {
-    let out: unknown[] | undefined;
     for (let i = 0; i < value.length; i++) {
       const item = value[i];
-      const next = typeof item === 'string' ? capString(item, undefined) : walk(item, model, base, depth + 1);
-      if (next !== item) {
-        out ??= value.slice();
-        out[i] = next;
+      if (typeof item === 'string') {
+        if (item.length > ODOO_BINARY_INLINE_LIMIT) value[i] = capString(item, undefined);
+      } else if (item !== null && typeof item === 'object') {
+        walk(item, model, base, depth + 1);
       }
     }
-    return out ?? value;
+    return value;
   }
 
   const obj = value as Record<string, unknown>;
@@ -99,19 +102,20 @@ function walk(value: unknown, model: string | undefined, base: string | undefine
     typeof obj.jsonrpc !== 'string' && typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : undefined;
   // A record's related records (nested objects) are of other models.
   const childModel = recordId === undefined ? model : undefined;
-  let out: Record<string, unknown> | undefined;
   for (const key of Object.keys(obj)) {
     const item = obj[key];
-    const next =
-      typeof item === 'string'
-        ? capString(item, recordId !== undefined && model && base ? contentUrl(base, model, recordId, key) : undefined)
-        : walk(item, childModel, base, depth + 1);
-    if (next !== item) {
-      out ??= { ...obj };
-      out[key] = next;
+    if (typeof item === 'string') {
+      if (item.length > ODOO_BINARY_INLINE_LIMIT) {
+        obj[key] = capString(
+          item,
+          recordId !== undefined && model && base ? contentUrl(base, model, recordId, key) : undefined,
+        );
+      }
+    } else if (item !== null && typeof item === 'object') {
+      walk(item, childModel, base, depth + 1);
     }
   }
-  return out ?? obj;
+  return obj;
 }
 
 function capString(value: string, url: string | undefined): string {

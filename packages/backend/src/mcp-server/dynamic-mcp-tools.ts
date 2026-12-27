@@ -1087,9 +1087,10 @@ export class DynamicMcpTools {
       // ids and amounts and corrupt them. Errors still redact it.
       //
       // An Odoo tool's file content over 2 MB (an attachment's base64, a
-      // large picture) becomes a note with a link that opens it in Odoo,
-      // before the client, the cache or the call log get it, and before the
-      // redaction has to search it. Other adapters' results are passed on as
+      // large picture) becomes a note with a link that opens it in Odoo. It
+      // is replaced in place in the parsed body, measured by string length,
+      // before the redaction searches it and before the client, the cache or
+      // the call log serialise it. Other adapters' results are passed on as
       // they are (odoo-binary-cap.ts).
       const result = redactSecretsDeep(
         capOdooBinaries(upstreamResult, adapterSlug, {

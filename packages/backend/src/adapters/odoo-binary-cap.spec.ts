@@ -17,14 +17,13 @@ describe('capOdooBinaries', () => {
     const records = [{ id: 42, name: 'scan.pdf', mimetype: 'application/pdf', datas: big }];
     const out = capOdooBinaries(records, 'odoo', { odooUrl: ODOO_URL, model: 'ir.attachment' });
 
-    expect(out).not.toBe(records);
+    // Replaced in place: no copy of the body is made.
+    expect(out).toBe(records);
     expect(out[0]).toMatchObject({ id: 42, name: 'scan.pdf', mimetype: 'application/pdf' });
     expect(out[0].datas).toBe(
       '[File content not returned: 2.3 MB (3.0 MB as base64), over the 2.0 MB limit for file content in a ' +
         `tool result. Open or download it in Odoo: ${ODOO_URL}/web/content/42]`,
     );
-    // The input is not changed.
-    expect(records[0].datas).toBe(big);
   });
 
   it('links a large field of another model by model, id and field', () => {
@@ -84,8 +83,7 @@ describe('capOdooBinaries', () => {
     expect(second.partner_id.id).toBe(5);
     expect(second.partner_id.image_128).toMatch(/^\[File content not returned: .*Open the record in Odoo/);
     expect(second.partner_id.image_128).not.toContain('/web/content/');
-    // Untouched branches are not copied.
-    expect(out.result.records[2]).toBe(body.result.records[2]);
+    expect(out).toBe(body);
     expect(out.jsonrpc).toBe('2.0');
   });
 
