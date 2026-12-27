@@ -126,7 +126,7 @@
         "type": "object",
         "properties": {
           "shop_id": { "type": "integer", "description": "Shop id from printify_list_shops." },
-          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Products per page, 1-50. Default 10." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Products per page, 1-50. Default 10. Ask for fewer when titles and prices are enough: a full page of products with many variants is large." },
           "page": { "type": "integer", "description": "Page number, starting at 1." }
         },
         "required": ["shop_id"]
