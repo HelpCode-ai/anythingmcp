@@ -931,7 +931,7 @@
           },
           "start_after_date": {
             "type": "integer",
-            "description": "Paging: the sort value (timestamp in ms) of the last conversation of the previous page."
+            "description": "Paging: the sort value (timestamp in ms) of the last conversation of the previous page. Works only with sort_by last_message_date: with last_manual_message_date the API needs two sort values, which this tool cannot send, so leave this out and raise limit instead."
           }
         }
       },
