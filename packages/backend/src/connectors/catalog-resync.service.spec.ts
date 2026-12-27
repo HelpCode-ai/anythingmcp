@@ -1,6 +1,5 @@
 import { Logger } from '@nestjs/common';
 import {
-  CATALOG_SYNC_RULES,
   CatalogResyncService,
   diffBaseUrl,
   RESYNC_TRANSACTION,
@@ -751,7 +750,6 @@ describe('CatalogResyncService — a catalog response mapping reaches installed 
     expect(updateOf(tx, MAPPED, adapter).responseMapping).toEqual(catalogMapping);
     const cfg = tx.connector.update.mock.calls[0][0].data.config;
     expect(cfg.adapterVersion).toBe(adapter.version);
-    expect(cfg.catalogSyncRules).toBe(CATALOG_SYNC_RULES);
   });
 
   it('an operator mapping stays, and is not reported as a change', async () => {

@@ -88,25 +88,15 @@ describe('CatalogReconciler', () => {
     expect(mcpServer.reloadConnectorTools).not.toHaveBeenCalled();
   });
 
-  it('looks again at a connector on the current version stamped under older sync rules', async () => {
-    const { CATALOG_SYNC_RULES } = jest.requireActual('./catalog-resync.service');
-    const { reconciler, resync } = setup({ old: { isUpToDate: true }, current: { isUpToDate: true } });
-    const findMany = (reconciler as any).prisma.connector.findMany as jest.Mock;
-    findMany.mockResolvedValue([
-      { id: 'old', name: 'old', config: { adapterSlug: 'odoo', adapterVersion: adapter.version } },
-      {
-        id: 'current',
-        name: 'current',
-        config: { adapterSlug: 'odoo', adapterVersion: adapter.version, catalogSyncRules: CATALOG_SYNC_RULES },
-      },
-    ]);
+  it('stamps an up-to-date connector by merging only the version key in the database', async () => {
+    const { reconciler } = setup({ c1: { isUpToDate: true } });
+    const prisma = (reconciler as any).prisma;
+    prisma.$executeRaw = jest.fn().mockResolvedValue(1);
     await reconciler.reconcile();
-    expect(resync.computeDiff).toHaveBeenCalledWith('old');
-    expect(resync.computeDiff).not.toHaveBeenCalledWith('current');
-    const update = (reconciler as any).prisma.connector.update as jest.Mock;
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'old' },
-      data: { config: expect.objectContaining({ adapterVersion: adapter.version, catalogSyncRules: CATALOG_SYNC_RULES }) },
-    });
+    expect(prisma.connector.update).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = prisma.$executeRaw.mock.calls[0];
+    expect(strings.join('?')).toMatch(/SET config = .*\|\| \?::jsonb\s+WHERE id = \?/s);
+    expect(values).toEqual([JSON.stringify({ adapterVersion: adapter.version }), 'c1']);
   });
 });

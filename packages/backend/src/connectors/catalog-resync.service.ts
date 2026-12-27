@@ -31,14 +31,6 @@ import { maskUrlPassword } from './database-url-credentials.util';
 export type ToolChangeKind = 'safe' | 'structural';
 
 /**
- * Version of the rules below. The boot-time reconciler skips a connector whose
- * stamped adapterVersion matches the catalog; when a rule changes what a safe
- * sync applies, bumping this makes it look at every connector once more.
- * 2: a catalog responseMapping is applied where the tool has none (Dec 2026).
- */
-export const CATALOG_SYNC_RULES = 2;
-
-/**
  * Where the connector's current baseUrl came from, which decides whether the
  * catalog's value is an improvement or an unwanted overwrite.
  *
@@ -556,7 +548,7 @@ export class CatalogResyncService {
       const cfg = ((connector.config ?? {}) as Record<string, unknown>) || {};
       const newConfig = {
         ...cfg,
-        ...(fullySynced ? { adapterVersion: adapter.version, catalogSyncRules: CATALOG_SYNC_RULES } : {}),
+        ...(fullySynced ? { adapterVersion: adapter.version } : {}),
         instructionsBaseline: hashInstructions(newInstructions),
         // Re-baseline so the next diff reads this value as ours rather than
         // as an operator edit.

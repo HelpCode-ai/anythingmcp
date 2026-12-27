@@ -1887,9 +1887,9 @@ tool list rather than failing silently.
 > byte. The no-op path is the one that must never regress.
 
 A mapping that an adapter in the catalog ships reaches connectors installed
-before it, with the automatic catalog sync at the next start: it is added to
-every installed tool of that name that has no mapping. A mapping the operator
-wrote is never replaced.
+before it, with the automatic catalog sync at the first start after the
+adapter changed: it is added to every installed tool of that name that has no
+mapping. A mapping the operator wrote is never replaced.
 
 ---
 
