@@ -76,7 +76,7 @@ export class CatalogReconciler implements OnApplicationBootstrap {
         if (!diff || diff.isUpToDate) {
           // Up to date by content but version unstamped (e.g. backfill or a
           // connector synced by hand) — stamp it so we skip it next boot.
-          await this.stampVersion(connector.id, adapter.version, cfg);
+          await this.stampVersion(connector.id, adapter.version);
           continue;
         }
         // Apply the safe part (descriptions, parameters, instructions)
@@ -109,15 +109,18 @@ export class CatalogReconciler implements OnApplicationBootstrap {
     return { scanned, autoSynced, structuralPending };
   }
 
-  /** Stamp the current catalog version on a connector already in sync by content. */
-  private async stampVersion(
-    connectorId: string,
-    version: string,
-    cfg: Record<string, unknown>,
-  ) {
-    await this.prisma.connector.update({
-      where: { id: connectorId },
-      data: { config: { ...cfg, adapterVersion: version } as any },
-    });
+  /**
+   * Stamp the current catalog version on a connector already in sync by content.
+   * Only the key is merged in the database: the config read at the start of
+   * the scan may be minutes old, and writing it back whole would undo an edit
+   * made in the meantime.
+   */
+  private async stampVersion(connectorId: string, version: string) {
+    await this.prisma.$executeRaw`
+      UPDATE connectors
+      SET config = (CASE WHEN jsonb_typeof(config) = 'object' THEN config ELSE '{}'::jsonb END)
+        || ${JSON.stringify({ adapterVersion: version })}::jsonb
+      WHERE id = ${connectorId}`;
   }
+
 }

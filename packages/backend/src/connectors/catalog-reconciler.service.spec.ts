@@ -87,4 +87,16 @@ describe('CatalogReconciler', () => {
     expect(resync.resync).not.toHaveBeenCalled();
     expect(mcpServer.reloadConnectorTools).not.toHaveBeenCalled();
   });
+
+  it('stamps an up-to-date connector by merging only the version key in the database', async () => {
+    const { reconciler } = setup({ c1: { isUpToDate: true } });
+    const prisma = (reconciler as any).prisma;
+    prisma.$executeRaw = jest.fn().mockResolvedValue(1);
+    await reconciler.reconcile();
+    expect(prisma.connector.update).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = prisma.$executeRaw.mock.calls[0];
+    expect(strings.join('?')).toMatch(/SET config = .*\|\| \?::jsonb\s+WHERE id = \?/s);
+    expect(values).toEqual([JSON.stringify({ adapterVersion: adapter.version }), 'c1']);
+  });
 });
