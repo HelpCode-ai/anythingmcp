@@ -11,6 +11,8 @@ import { Logger } from '@nestjs/common';
  * backends, the others have to hear about it.
  *
  * Messages carry ids, never values: the receiver reads the database again.
+ * The exception is `usage`, call counts that exist only in memory. It is sent
+ * every second, so a lost one needs no repair.
  * Transport is one Redis channel. Without Redis there is no transport and the
  * bus does nothing, which is right for a single process.
  *
@@ -25,8 +27,20 @@ export type ProcessMessage =
   | { type: 'credentials'; key: string }
   /** One entry of a small in-memory cache is out of date. */
   | { type: 'forget'; cache: ForgetCache; key: string }
+  /** What the sender's workspaces used of their call limits (workspace-call-limits.ts). */
+  | { type: 'usage'; sender: string; workspaces: WorkspaceUsage[] }
   /** Anything may have changed. */
   | { type: 'all' };
+
+/** `minute` and `hour` count the calls of the windows that began at the two starts. */
+export interface WorkspaceUsage {
+  organizationId: string;
+  minuteStart: number;
+  minute: number;
+  hourStart: number;
+  hour: number;
+  inflight: number;
+}
 
 /** `grant`: what a person allowed an AI client. `visibility`: a workspace's member visibility. */
 export type ForgetCache = 'grant' | 'visibility';
@@ -65,6 +79,7 @@ export class ProcessBus {
     void this.transport
       .publish(PROCESS_BUS_CHANNEL, JSON.stringify({ from: this.origin, message }))
       .catch((err) => {
+        if (message.type === 'usage') return;
         this.unsent = true;
         this.logger.warn(`Could not tell the other processes about a change: ${err?.message ?? err}`);
       });

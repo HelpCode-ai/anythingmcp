@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto';
-import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { createHash, randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { DeploymentService } from '../common/deployment.service';
+import { processBus, type ProcessBus, type WorkspaceUsage } from '../common/process-bus';
 import { processGauges } from '../common/process-vitals';
 import { LicenseGuardService } from '../license/license-guard.service';
 
@@ -46,10 +47,17 @@ import { LicenseGuardService } from '../license/license-guard.service';
  * thread. The client cannot cancel the wait: a call whose client went away
  * still runs when its turn comes, as it would have without the limit.
  *
- * Counters live in this process, not in Redis: no network round trip is added
- * to every tool call, and Cloud runs one backend process (blue/green overlaps
- * for a few minutes per release, which can let a workspace briefly use the
- * budget twice). If the backend is ever scaled out, move them to Redis.
+ * Several processes (backend-supervisor.ts, and the two backends of a release)
+ * share one budget. Each counts its own calls in memory, so no network round
+ * trip is added to a tool call, and tells the others its counts every
+ * SHARE_INTERVAL_MS over the process bus. What follows from that:
+ *   - counts of the others are up to a second old, so a burst that reaches
+ *     several processes at once can go over a limit for that long;
+ *   - a process always lets one call per workspace run, whatever the others
+ *     run: they hand a freed slot to their own waiting calls first, and a call
+ *     here could otherwise wait until it is refused;
+ *   - a process that stops reporting holds no slots after SHARE_EXPIRY_MS;
+ *   - without Redis each process has the whole budget.
  * Anything unexpected (no plan, an error) lets the call through.
  */
 
@@ -113,6 +121,8 @@ interface Waiter {
 type LimitKind = 'minute' | 'hour' | 'concurrent';
 
 interface WorkspaceState {
+  /** Calls the plan lets run at once, in all processes together. */
+  concurrent: number;
   minuteStart: number;
   minute: number;
   hourStart: number;
@@ -146,6 +156,19 @@ export const QUEUE_FACTOR = 3;
 /** Retry hint for a call that found the line full or waited in vain. */
 const QUEUE_RETRY_AFTER_S = 10;
 const NOOP = () => {};
+/** How often a process tells the others what its workspaces used. */
+export const SHARE_INTERVAL_MS = 1_000;
+/** Running calls of a process that has not reported for this long are over. */
+export const SHARE_EXPIRY_MS = 5_000;
+
+/** What another process reported last. */
+interface PeerUsage {
+  at: number;
+  workspaces: Map<string, WorkspaceUsage>;
+}
+
+/** Test hook: a bus of its own for each limiter. The app never provides it. */
+export const USAGE_BUS = Symbol('USAGE_BUS');
 
 @Injectable()
 export class WorkspaceCallLimiter implements OnModuleDestroy {
@@ -153,6 +176,11 @@ export class WorkspaceCallLimiter implements OnModuleDestroy {
   readonly mode: WorkspaceLimitsMode;
   private readonly plans = new Map<string, { plan: Promise<string | null>; expiresAt: number }>();
   private readonly states = new Map<string, WorkspaceState>();
+  /** This process, as the others know it. */
+  private readonly sender = randomUUID();
+  private readonly peers = new Map<string, PeerUsage>();
+  /** Workspaces whose counts the others do not have yet, or that run calls. */
+  private readonly unshared = new Set<string>();
 
   // Identical calls (same workspace, tool and arguments) within 10 s: logged
   // once an hour, to size a default response cache for repeated reads.
@@ -165,6 +193,7 @@ export class WorkspaceCallLimiter implements OnModuleDestroy {
   constructor(
     private readonly licenseGuard: LicenseGuardService,
     @Optional() deployment?: DeploymentService,
+    @Optional() @Inject(USAGE_BUS) private readonly bus: ProcessBus = processBus,
   ) {
     this.mode = workspaceLimitsMode(process.env, deployment?.isCloud() ?? false);
     if (this.mode !== 'off') {
@@ -173,14 +202,97 @@ export class WorkspaceCallLimiter implements OnModuleDestroy {
       // so its "refused N calls" line is still written.
       this.flushTimer = setInterval(() => this.flushWindows(), MINUTE);
       this.flushTimer.unref?.();
+      this.shareTimer = setInterval(() => this.shareUsage(), SHARE_INTERVAL_MS);
+      this.shareTimer.unref?.();
+      this.stopListening = this.bus.onMessage((m) => {
+        if (m.type === 'usage') this.receiveUsage(m.sender, m.workspaces);
+      });
     }
   }
 
   private flushTimer?: ReturnType<typeof setInterval>;
+  private shareTimer?: ReturnType<typeof setInterval>;
+  private stopListening?: () => void;
 
   onModuleDestroy(): void {
     if (this.flushTimer) clearInterval(this.flushTimer);
     this.flushTimer = undefined;
+    if (this.shareTimer) clearInterval(this.shareTimer);
+    this.shareTimer = undefined;
+    this.stopListening?.();
+  }
+
+  /**
+   * Tell the other processes the counts that changed since the last time, and
+   * every workspace that runs calls: a report replaces all running calls of
+   * the one before it.
+   */
+  shareUsage(): void {
+    this.expirePeers(Date.now());
+    if (this.unshared.size === 0) return;
+    const workspaces: WorkspaceUsage[] = [];
+    for (const organizationId of this.unshared) {
+      const st = this.states.get(organizationId);
+      if (st) {
+        const { minuteStart, minute, hourStart, hour, inflight } = st;
+        workspaces.push({ organizationId, minuteStart, minute, hourStart, hour, inflight });
+      }
+      if (!st || st.inflight === 0) this.unshared.delete(organizationId);
+    }
+    this.bus.publish({ type: 'usage', sender: this.sender, workspaces });
+  }
+
+  private receiveUsage(sender: string, workspaces: WorkspaceUsage[]): void {
+    let peer = this.peers.get(sender);
+    if (!peer) this.peers.set(sender, (peer = { at: 0, workspaces: new Map() }));
+    peer.at = Date.now();
+    for (const usage of peer.workspaces.values()) usage.inflight = 0;
+    for (const usage of workspaces) peer.workspaces.set(usage.organizationId, { ...usage });
+    this.grantFreeSlots();
+  }
+
+  /** Forget the running calls of silent processes, and counts of past hours. */
+  private expirePeers(now: number): void {
+    const hourStart = now - (now % HOUR);
+    let freed = false;
+    for (const [sender, peer] of this.peers) {
+      const silent = now - peer.at > SHARE_EXPIRY_MS;
+      for (const [organizationId, usage] of peer.workspaces) {
+        if (silent && usage.inflight > 0) {
+          usage.inflight = 0;
+          freed = true;
+        }
+        if (usage.inflight === 0 && usage.hourStart < hourStart) peer.workspaces.delete(organizationId);
+      }
+      if (silent && peer.workspaces.size === 0) this.peers.delete(sender);
+    }
+    if (freed) this.grantFreeSlots();
+  }
+
+  /** The others may have freed slots that calls here wait for. */
+  private grantFreeSlots(): void {
+    for (const [organizationId, st] of this.states) {
+      if (st.queue.length > 0) this.grantWaiting(organizationId, st);
+    }
+  }
+
+  /** What the other processes counted for a workspace in its current windows. */
+  private usedElsewhere(organizationId: string, st: WorkspaceState) {
+    const used = { minute: 0, hour: 0, inflight: 0 };
+    for (const peer of this.peers.values()) {
+      const usage = peer.workspaces.get(organizationId);
+      if (!usage) continue;
+      if (usage.minuteStart === st.minuteStart) used.minute += usage.minute;
+      if (usage.hourStart === st.hourStart) used.hour += usage.hour;
+      used.inflight += usage.inflight;
+    }
+    return used;
+  }
+
+  /** Whether one more call of the workspace may run in this process now. */
+  private hasFreeSlot(organizationId: string, st: WorkspaceState): boolean {
+    if (st.inflight === 0) return true;
+    return st.inflight + this.usedElsewhere(organizationId, st).inflight < st.concurrent;
   }
 
   /** Report and reset the minute and hour windows that ended before `now`. */
@@ -210,7 +322,7 @@ export class WorkspaceCallLimiter implements OnModuleDestroy {
     if (!plan || !limits) return { allowed: true, release: NOOP };
     const planName = plan;
 
-    const st = this.stateFor(organizationId, planName, now);
+    const st = this.stateFor(organizationId, planName, limits, now);
     const noteOver = (kind: LimitKind) => {
       if (this.countOver(st, kind) === 1) this.warnOver(organizationId, planName, kind, limits);
     };
@@ -219,8 +331,8 @@ export class WorkspaceCallLimiter implements OnModuleDestroy {
       return { allowed: false, refusal: this.refusal(kind, limits, st, at, retryAfter), release: NOOP };
     };
 
-    const overWindow = this.windowOver(st, limits);
-    const busy = st.inflight >= limits.concurrent;
+    const overWindow = this.windowOver(organizationId, st, limits);
+    const busy = !this.hasFreeSlot(organizationId, st);
     if (this.mode === 'dry-run') {
       // Counted as before this limit could make a call wait (concurrency
       // first), so the dry-run numbers stay comparable from day to day.
@@ -246,22 +358,24 @@ export class WorkspaceCallLimiter implements OnModuleDestroy {
       st.waited += 1;
       st.waitedMaxMs = Math.max(st.waitedMaxMs, waitedMs);
       if (!granted) return refuse('concurrent', at, QUEUE_RETRY_AFTER_S);
-      // The slot is this call's now (release() handed it over without freeing
-      // it). The budgets may have run out while it waited.
-      const overNow = this.windowOver(st, limits);
+      // The slot is this call's now (grantWaiting() counted it). The budgets
+      // may have run out while it waited.
+      const overNow = this.windowOver(organizationId, st, limits);
       if (overNow) {
-        this.freeSlot(st);
+        this.freeSlot(organizationId, st);
         return refuse(overNow, at);
       }
       st.minute += 1;
       st.hour += 1;
-      return { allowed: true, release: this.releaseOnce(st) };
+      this.unshared.add(organizationId);
+      return { allowed: true, release: this.releaseOnce(organizationId, st) };
     }
 
     st.minute += 1;
     st.hour += 1;
     st.inflight += 1;
-    return { allowed: true, release: this.releaseOnce(st) };
+    this.unshared.add(organizationId);
+    return { allowed: true, release: this.releaseOnce(organizationId, st) };
   }
 
   /** Count an identical call within 10 s (statistics only). Never throws. */
@@ -305,15 +419,20 @@ export class WorkspaceCallLimiter implements OnModuleDestroy {
     return plan;
   }
 
-  private windowOver(st: WorkspaceState, limits: WorkspaceCallLimits): 'minute' | 'hour' | null {
-    if (st.minute >= limits.perMinute) return 'minute';
-    if (st.hour >= limits.perHour) return 'hour';
+  private windowOver(
+    organizationId: string,
+    st: WorkspaceState,
+    limits: WorkspaceCallLimits,
+  ): 'minute' | 'hour' | null {
+    const elsewhere = this.usedElsewhere(organizationId, st);
+    if (st.minute + elsewhere.minute >= limits.perMinute) return 'minute';
+    if (st.hour + elsewhere.hour >= limits.perHour) return 'hour';
     return null;
   }
 
   /**
-   * Wait in line for a slot of this workspace. Resolves true when release()
-   * hands one over, false after QUEUE_WAIT_MS (the call has left the line).
+   * Wait in line for a slot of this workspace. Resolves true when
+   * grantWaiting() gives it one, false after QUEUE_WAIT_MS (the call has left the line).
    */
   private waitForSlot(st: WorkspaceState): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
@@ -340,22 +459,36 @@ export class WorkspaceCallLimiter implements OnModuleDestroy {
   }
 
   /** A call ended: its slot goes to the longest-waiting call, if any. */
-  private freeSlot(st: WorkspaceState): void {
-    const next = st.queue.shift();
-    if (next) next.grant();
-    else st.inflight = Math.max(0, st.inflight - 1);
+  private freeSlot(organizationId: string, st: WorkspaceState): void {
+    st.inflight = Math.max(0, st.inflight - 1);
+    this.unshared.add(organizationId);
+    this.grantWaiting(organizationId, st);
   }
 
-  private releaseOnce(st: WorkspaceState): () => void {
+  /** Give free slots to waiting calls, the longest-waiting first. */
+  private grantWaiting(organizationId: string, st: WorkspaceState): void {
+    while (st.queue.length > 0 && this.hasFreeSlot(organizationId, st)) {
+      st.inflight += 1;
+      this.unshared.add(organizationId);
+      st.queue.shift()?.grant();
+    }
+  }
+
+  private releaseOnce(organizationId: string, st: WorkspaceState): () => void {
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      this.freeSlot(st);
+      this.freeSlot(organizationId, st);
     };
   }
 
-  private stateFor(organizationId: string, plan: string, now: number): WorkspaceState {
+  private stateFor(
+    organizationId: string,
+    plan: string,
+    limits: WorkspaceCallLimits,
+    now: number,
+  ): WorkspaceState {
     let st = this.states.get(organizationId);
     if (!st) {
       const minuteStart = now - (now % MINUTE);
@@ -364,12 +497,13 @@ export class WorkspaceCallLimiter implements OnModuleDestroy {
       st = {
         minuteStart, minute: 0, hourStart, hour: 0, inflight: 0,
         overMinute: 0, overHour: 0, overConcurrent: 0,
-        queue: [], queued: 0, waited: 0, waitedMaxMs: 0, plan,
+        queue: [], queued: 0, waited: 0, waitedMaxMs: 0, plan, concurrent: limits.concurrent,
       };
       this.states.set(organizationId, st);
       return st;
     }
     st.plan = plan;
+    st.concurrent = limits.concurrent;
     this.roll(organizationId, st, now);
     return st;
   }

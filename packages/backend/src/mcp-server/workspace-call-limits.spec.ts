@@ -1,7 +1,11 @@
+import { Logger } from '@nestjs/common';
+import { ProcessBus } from '../common/process-bus';
 import { processGauges } from '../common/process-vitals';
 import {
   QUEUE_FACTOR,
   QUEUE_WAIT_MS,
+  SHARE_EXPIRY_MS,
+  SHARE_INTERVAL_MS,
   WorkspaceAdmission,
   WorkspaceCallLimiter,
   workspaceCallLimitsForPlan,
@@ -384,5 +388,146 @@ describe('WorkspaceCallLimiter', () => {
     expect(log).toHaveBeenCalledWith(
       '[workspace limits] repeats in the last hour: 1 of 7 tool calls repeated the same tool and arguments within 10 s (top: deribit_ticker=1)',
     );
+  });
+});
+
+describe('several processes share one budget', () => {
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  /** Limiters of separate processes, joined by one Redis channel. */
+  function processes(n: number, mode = 'on', plan = 'trial') {
+    process.env.MCP_WORKSPACE_LIMITS = mode;
+    const buses = Array.from({ length: n }, () => new ProcessBus());
+    const publish = jest.fn(async (_channel: string, raw: string) => {
+      for (const bus of buses) bus.receive(raw);
+    });
+    const limiters = buses.map((bus) => {
+      bus.connect({ publish });
+      return new WorkspaceCallLimiter(
+        { codeRunPlanForOrg: jest.fn(async () => plan) } as any,
+        { isCloud: () => true } as any,
+        bus,
+      );
+    });
+    return { limiters, publish };
+  }
+
+  let limiters: WorkspaceCallLimiter[] = [];
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(T0);
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    for (const limiter of limiters) limiter.onModuleDestroy();
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    delete process.env.MCP_WORKSPACE_LIMITS;
+  });
+
+  it('counts the minute and hour budgets over all processes', async () => {
+    ({ limiters } = processes(2));
+    const [a, b] = limiters;
+    for (let i = 0; i < 70; i++) (await a.admit('org1', Date.now())).release();
+    for (let i = 0; i < 49; i++) (await b.admit('org1', Date.now())).release();
+    await jest.advanceTimersByTimeAsync(SHARE_INTERVAL_MS);
+
+    (await b.admit('org1', Date.now())).release();
+    const refused = await b.admit('org1', Date.now());
+    expect(refused.allowed).toBe(false);
+    expect(refused.refusal?.error).toContain('120 tool calls in a minute');
+    expect((await b.admit('org2', Date.now())).allowed).toBe(true);
+    // The next minute starts empty in both.
+    jest.setSystemTime(T0 + 60_000);
+    expect((await b.admit('org1', Date.now())).allowed).toBe(true);
+  });
+
+  it('counts calls running in the other processes, and runs a waiting call when one ends there', async () => {
+    ({ limiters } = processes(2));
+    const [a, b] = limiters;
+    const running: WorkspaceAdmission[] = [];
+    for (let i = 0; i < 9; i++) running.push(await a.admit('org1', Date.now()));
+    await b.admit('org1', Date.now());
+    await jest.advanceTimersByTimeAsync(SHARE_INTERVAL_MS);
+
+    let result: WorkspaceAdmission | undefined;
+    void b.admit('org1', Date.now()).then((r) => (result = r));
+    await settle();
+    expect(result).toBeUndefined();
+
+    running[0].release();
+    await jest.advanceTimersByTimeAsync(SHARE_INTERVAL_MS);
+    expect(result?.allowed).toBe(true);
+    expect(b.stateOf('org1')?.inflight).toBe(2);
+  });
+
+  it('keeps a long call counted, and gives its slot back when its process stops reporting', async () => {
+    ({ limiters } = processes(2));
+    const [a, b] = limiters;
+    for (let i = 0; i < 10; i++) await a.admit('org1', Date.now());
+    await b.admit('org1', Date.now());
+    // Long after the calls began: still reported, still counted.
+    await jest.advanceTimersByTimeAsync(20_000);
+    expect((await b.admit('org1', Date.now(), { wait: false })).allowed).toBe(false);
+
+    a.onModuleDestroy();
+    await jest.advanceTimersByTimeAsync(SHARE_EXPIRY_MS + 2 * SHARE_INTERVAL_MS);
+    expect((await b.admit('org1', Date.now(), { wait: false })).allowed).toBe(true);
+  });
+
+  it('always lets one call run in a process, so its calls do not starve', async () => {
+    ({ limiters } = processes(2));
+    const [a, b] = limiters;
+    for (let i = 0; i < 10; i++) await a.admit('org1', Date.now());
+    await jest.advanceTimersByTimeAsync(SHARE_INTERVAL_MS);
+
+    const first = await b.admit('org1', Date.now(), { wait: false });
+    expect(first.allowed).toBe(true);
+    expect((await b.admit('org1', Date.now(), { wait: false })).allowed).toBe(false);
+    first.release();
+    expect((await b.admit('org1', Date.now(), { wait: false })).allowed).toBe(true);
+  });
+
+  it('does not hand a freed slot on while the workspace is over its limit', async () => {
+    ({ limiters } = processes(2));
+    const [a, b] = limiters;
+    // Both fill up within the same second, before either hears of the other.
+    const running: WorkspaceAdmission[] = [];
+    for (let i = 0; i < 10; i++) running.push(await a.admit('org1', Date.now()));
+    for (let i = 0; i < 10; i++) await b.admit('org1', Date.now());
+    await jest.advanceTimersByTimeAsync(SHARE_INTERVAL_MS);
+    let result: WorkspaceAdmission | undefined;
+    void a.admit('org1', Date.now()).then((r) => (result = r));
+    await settle();
+
+    running[0].release();
+    await settle();
+    expect(result).toBeUndefined();
+    expect(a.stateOf('org1')?.inflight).toBe(9);
+  });
+
+  it('sends nothing while nothing happens', async () => {
+    let publish!: jest.Mock;
+    ({ limiters, publish } = processes(2));
+    (await limiters[0].admit('org1', Date.now())).release();
+    await jest.advanceTimersByTimeAsync(5 * SHARE_INTERVAL_MS);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('works alone, with the whole budget, when Redis is away', async () => {
+    let publish!: jest.Mock;
+    ({ limiters, publish } = processes(2));
+    publish.mockRejectedValue(new Error('redis down'));
+    for (let i = 0; i < 10; i++) await limiters[0].admit('org1', Date.now());
+    await jest.advanceTimersByTimeAsync(3 * SHARE_INTERVAL_MS);
+    for (let i = 0; i < 10; i++) {
+      expect((await limiters[1].admit('org1', Date.now(), { wait: false })).allowed).toBe(true);
+    }
+    expect(Logger.prototype.warn).not.toHaveBeenCalledWith(expect.stringContaining('Could not tell'));
   });
 });
