@@ -11,7 +11,7 @@ import { configPath, writeConfig } from './config.js';
 import { serverUrl } from './mcp.js';
 import { apiRequest } from './rest.js';
 import { COMMANDS, FLAGS, SHELLS, completionScript, type Shell } from './completion.js';
-import { OPTIONS } from './index.js';
+import { OPTIONS, onStdoutError } from './index.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -948,4 +948,31 @@ test('invoices email shows and changes the workspace setting with the management
   } finally {
     server.close();
   }
+});
+
+test('a reader that closes stdout early ends the CLI quietly with exit code 0', async () => {
+  const env = { ...process.env, XDG_CONFIG_HOME: await mkdtemp(join(tmpdir(), 'amcp-epipe-')) };
+  for (let i = 0; i < 3; i++) {
+    const child = spawn(process.execPath, [join(__dirname, 'index.js'), 'api', '--list'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.destroy();
+    const stderr = text(child.stderr);
+    const code = await new Promise<number | null>((resolve) => child.once('close', resolve));
+    assert.equal(code, 0);
+    assert.equal(await stderr, '');
+  }
+});
+
+test('other stdout errors stay visible with exit code 4', () => {
+  const codes: number[] = [];
+  const original = process.stderr.write;
+  let written = '';
+  process.stderr.write = ((chunk: string) => { written += chunk; return true; }) as typeof process.stderr.write;
+  try {
+    onStdoutError(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }), (code) => codes.push(code));
+    onStdoutError(Object.assign(new Error('no space'), { code: 'ENOSPC' }), (code) => codes.push(code));
+  } finally {
+    process.stderr.write = original;
+  }
+  assert.deepEqual(codes, [0, 4]);
+  assert.equal(written, 'Cannot write output: ENOSPC\n');
 });

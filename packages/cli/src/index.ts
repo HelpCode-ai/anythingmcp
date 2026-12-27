@@ -651,6 +651,19 @@ export async function run(args = process.argv.slice(2)): Promise<number> {
   }
 }
 
+/**
+ * What to do when stdout fails. A reader that stops early (`amcp api --list | head`)
+ * closes the pipe: the output it wanted has arrived, so the CLI stops quietly with
+ * exit code 0, like `sed -n` would. Any other write error is reported on stderr
+ * with exit code 4.
+ */
+export function onStdoutError(error: NodeJS.ErrnoException, exit: (code: number) => void): void {
+  if (error.code === 'EPIPE') return exit(0);
+  process.stderr.write(`Cannot write output: ${error.code ?? error.message}\n`);
+  exit(4);
+}
+
 if (require.main === module) {
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => onStdoutError(error, (code) => process.exit(code)));
   void run().then((code) => { process.exitCode = code; });
 }

@@ -409,6 +409,8 @@ CLI usage and connection errors go to stderr, also as JSON when `--json` is set,
 | `3` | authentication failed (401/403) |
 | `4` | connection failure, server error (5xx) or timeout |
 
+When the reader of stdout stops early, as `head` does in `amcp api --list | head`, the CLI stops quietly with exit code `0`. Any other error writing to stdout is reported on stderr with exit code `4`.
+
 ## Management API (`amcp api`)
 
 `amcp api` calls the instance's management API (`/api/*`) with a **management-scoped** key. That covers connectors, MCP servers, roles, users, SSO, settings, memory, skills, learning projects, the knowledge graph and more. It works like `gh api`, but for AnythingMCP.
