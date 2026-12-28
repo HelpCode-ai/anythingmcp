@@ -51,7 +51,9 @@
  * owner has edited. --keep-edited-from takes the adapter file as it was BEFORE
  * the release (`git show <old tag>:packages/backend/src/adapters/<region>/<slug>.json`):
  * a tool whose stored mapping is neither that one nor the new one was edited,
- * and keeps its description, parameters and mapping. Listed as "kept".
+ * and keeps its description, parameters and mapping. Listed as "kept". A tool
+ * the update would retire although the old file did not have it either was
+ * renamed by its owner, and stays as it is. Listed as "kept renamed".
  *
  * --used-days=30 limits the run to connectors with a tool call in the last 30
  * days. For an adapter with thousands of installs, most of them idle: every new
@@ -148,6 +150,16 @@ async function editedTools(connectorId) {
   );
 }
 
+/** Tools an update would retire that were not in the old catalog: renamed by the owner. */
+async function renamedTools(connectorId, removed) {
+  const names = oldTools ? removed.filter((n) => !oldTools.has(n)) : [];
+  if (!names.length) return [];
+  return prisma.mcpTool.findMany({
+    where: { connectorId, deprecatedAt: null, name: { in: names } },
+    select: { id: true, name: true, isEnabled: true },
+  });
+}
+
 const usedDays = Number(args.find((a) => a.startsWith('--used-days='))?.split('=')[1] ?? 0);
 if (!Number.isInteger(usedDays) || usedDays < 0) {
   console.error('--used-days takes a whole number of days.');
@@ -204,11 +216,14 @@ for (const { id } of rows) {
     diff.removed.length === 0 &&
     !diff.instructionsRefreshable;
   const kept = await editedTools(id);
+  const renamed = await renamedTools(id, diff.removed);
+  const retired = diff.removed.filter((n) => !renamed.some((t) => t.name === n));
   const parts = [
     kept.length && `kept ${kept.map((t) => t.name).join(', ')}`,
     diff.updated.length && `${diff.updated.length} updated`,
     diff.added.length && `added ${diff.added.join(', ')}`,
-    diff.removed.length && `deprecated ${diff.removed.join(', ')}`,
+    renamed.length && `kept renamed ${renamed.map((t) => t.name).join(', ')}`,
+    retired.length && `deprecated ${retired.join(', ')}`,
     diff.instructionsRefreshable && 'instructions',
     diff.baseUrl &&
       (moveBaseUrl
@@ -230,6 +245,12 @@ for (const { id } of rows) {
       await prisma.mcpTool.updateMany({
         where: { connectorId: id, name: { in: writes } },
         data: { isEnabled: false },
+      });
+    }
+    for (const t of renamed) {
+      await prisma.mcpTool.update({
+        where: { id: t.id },
+        data: { deprecatedAt: null, isEnabled: t.isEnabled },
       });
     }
     for (const t of kept) {
