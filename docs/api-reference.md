@@ -395,7 +395,7 @@ applies to connectors installed earlier too. Such a row has
 `input: {"_amcp_not_stored": true}`, `output: null` and no `intent`; tool, time,
 status, duration, connector, user and client are recorded as usual, so counts,
 limits, error rates and alerts do not change. A failed call keeps the HTTP
-status, eBay's error number and known error codes, for example
+status, eBay's error number or code and known OAuth errors, for example
 `400 Bad Request: eBay error 25002. Details are not stored for this connector.`
 The failure alert carries the same text.
 

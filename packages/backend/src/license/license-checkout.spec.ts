@@ -495,6 +495,19 @@ describe('LicenseController.checkoutLink', () => {
     expect(licenseService.createCheckoutIntent).not.toHaveBeenCalled();
   });
 
+  it('refuses a second subscription while the bank processes the payment, without asking for a new method', async () => {
+    const { controller, licenseService } = makeController({
+      license: null,
+      paymentFailed: {
+        plan: 'starter',
+        status: 'expired',
+        billing: { status: 'past_due', cancelling: false, paymentProcessing: true },
+      },
+    });
+    await expect(controller.checkoutLink(adminReq, { plan: 'starter' } as any)).rejects.toThrow(/still processing the last payment/);
+    expect(licenseService.createCheckoutIntent).not.toHaveBeenCalled();
+  });
+
   it('maps any licence-site failure to a generic 502', async () => {
     const { controller } = makeController({ fail: true });
     const err = await controller

@@ -2772,6 +2772,7 @@
     "verify": "Verifica ora",
     "billing": {
       "opening": "Apertura…",
+      "paymentProcessing": "La tua banca sta elaborando il pagamento. Possono volerci alcuni giorni e non devi fare nulla.",
       "updatePayment": "Aggiorna il metodo di pagamento",
       "keepPlan": "Mantieni il mio piano",
       "manage": "Gestisci abbonamento e fatturazione",
@@ -3991,6 +3992,10 @@
         "title": "Il pagamento non è andato a buon fine",
         "bodyAdmin": "L’ultimo pagamento non è andato a buon fine, quindi il tuo abbonamento è sospeso. Aggiorna il metodo di pagamento e riparte subito: il pagamento in sospeso viene addebitato appena salvi quello nuovo. I tuoi connettori e le tue impostazioni restano.",
         "bodyMember": "L’ultimo pagamento dell’abbonamento di questo workspace non è andato a buon fine, quindi l’abbonamento è sospeso. Chiedi a un admin del workspace di aggiornare il metodo di pagamento. I tuoi connettori e le tue impostazioni restano."
+      },
+      "paymentProcessing": {
+        "title": "Il pagamento è in elaborazione",
+        "body": "La tua banca sta elaborando il pagamento. Possono volerci alcuni giorni e non devi fare nulla. Il tuo workspace torna disponibile appena il pagamento è confermato. I tuoi connettori e le tue impostazioni restano."
       },
       "noLicense": {
         "title": "Licenza necessaria",

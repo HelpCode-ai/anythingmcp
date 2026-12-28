@@ -2772,6 +2772,7 @@
     "verify": "Jetzt prüfen",
     "billing": {
       "opening": "Wird geöffnet…",
+      "paymentProcessing": "Ihre Bank verarbeitet Ihre Zahlung. Das kann einige Tage dauern, Sie müssen nichts tun.",
       "updatePayment": "Zahlungsmethode aktualisieren",
       "keepPlan": "Meinen Tarif behalten",
       "manage": "Abonnement & Abrechnung verwalten",
@@ -3991,6 +3992,10 @@
         "title": "Ihre Zahlung ist fehlgeschlagen",
         "bodyAdmin": "Ihre letzte Zahlung ist fehlgeschlagen, daher ruht Ihr Abo. Aktualisieren Sie Ihre Zahlungsmethode, und es läuft sofort weiter: Die offene Zahlung wird eingezogen, sobald die neue gespeichert ist. Ihre Connectors und Einstellungen bleiben erhalten.",
         "bodyMember": "Die letzte Zahlung für das Abo dieses Workspace ist fehlgeschlagen, daher ruht das Abo. Bitten Sie einen Workspace-Admin, die Zahlungsmethode zu aktualisieren. Ihre Connectors und Einstellungen bleiben erhalten."
+      },
+      "paymentProcessing": {
+        "title": "Ihre Zahlung wird verarbeitet",
+        "body": "Ihre Bank verarbeitet Ihre Zahlung. Das kann einige Tage dauern, Sie müssen nichts tun. Ihr Workspace ist wieder verfügbar, sobald die Zahlung bestätigt ist. Ihre Connectors und Einstellungen bleiben erhalten."
       },
       "noLicense": {
         "title": "Lizenz erforderlich",

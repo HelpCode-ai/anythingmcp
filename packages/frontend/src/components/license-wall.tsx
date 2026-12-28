@@ -36,7 +36,9 @@ import { cn } from '@/lib/utils';
 // (a card trial whose first charge was declined, or a first SEPA debit the
 // bank returned, is revoked straight away): a new payment method resumes it,
 // a new purchase would bill a second subscription.
-type BlockReason = 'no-license' | 'trial-ended' | 'expired' | 'lapsed' | 'payment-failed';
+// 'payment-processing' is a payment the bank has not confirmed yet: nothing
+// failed, so the wall only says to wait.
+type BlockReason = 'no-license' | 'trial-ended' | 'expired' | 'lapsed' | 'payment-failed' | 'payment-processing';
 
 /** The licence wall, in the visitor's language among the website's seven. */
 export function LicenseWall() {
@@ -222,6 +224,7 @@ function LicenseWallContent() {
     // A failed payment the subscription can still be saved from. Before the
     // trial rule: a card trial is charged the moment the free trial ends.
     if (status.paymentFailed) return 'payment-failed';
+    if (status.paymentProcessing) return 'payment-processing';
     // No license at all means the org is not allowed to use the product.
     if (!status.plan) return 'no-license';
     // Block when trial is expired
@@ -278,7 +281,7 @@ function LicenseWallContent() {
         let next = reasonFor(status);
         // Back from Stripe's payment-method page (or a retry went through since the last
         // daily check): ask for a fresh verification before walling an admin.
-        if (next === 'payment-failed' && isAdmin) {
+        if ((next === 'payment-failed' || next === 'payment-processing') && isAdmin) {
           const { refreshed } = await license.refresh(token).catch(() => ({ refreshed: false }));
           if (refreshed) next = reasonFor(await license.getStatus(token));
         }
@@ -339,6 +342,8 @@ function LicenseWallContent() {
     ? tw('title')
     : reason === 'payment-failed'
       ? tw('reasons.paymentFailed.title')
+      : reason === 'payment-processing'
+        ? tw('reasons.paymentProcessing.title')
       : reason === 'no-license'
         ? tw('reasons.noLicense.title')
         : reason === 'trial-ended'
@@ -351,6 +356,8 @@ function LicenseWallContent() {
     ? tw('body', { client: wallClient ?? tw('yourAi') })
     : reason === 'payment-failed'
       ? tw(isAdmin ? 'reasons.paymentFailed.bodyAdmin' : 'reasons.paymentFailed.bodyMember')
+      : reason === 'payment-processing'
+        ? tw('reasons.paymentProcessing.body')
       : reason === 'no-license'
         ? tw('reasons.noLicense.body')
         : reason === 'trial-ended'
@@ -496,7 +503,7 @@ function LicenseWallContent() {
                 {checkNote && <p className="text-xs text-[var(--text-2)]">{checkNote}</p>}
               </>
             ) : null
-          ) : reason === 'lapsed' ? (
+          ) : reason === 'payment-processing' ? null : reason === 'lapsed' ? (
             <a
               href={managePlan.href}
               onClick={managePlan.onClick}
@@ -545,7 +552,7 @@ function LicenseWallContent() {
             </div>
           )}
 
-          {reason !== 'payment-failed' && (
+          {reason !== 'payment-failed' && reason !== 'payment-processing' && (
             <p className="text-xs text-[var(--text-3)]">
               {tw('alreadyPurchased')}{' '}
               <Link

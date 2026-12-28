@@ -50,6 +50,10 @@ describe('errorWithoutContent', () => {
     ['several', { status: 400, responseBody: '{"errors":[{"errorId":1},{"errorId":"2"},{"errorId":1}]}' }, '400 Bad Request: eBay error 1, 2'],
     ['Finding API', { status: 500, responseBody: { errorMessage: [{ error: [{ errorId: ['11002'] }] }] } }, '500 Internal Server Error: eBay error 11002'],
     ['Trading XML', { error: 'secret', responseBody: '<Errors><ErrorCode>21916711</ErrorCode><LongMessage>secret</LongMessage></Errors>' }, 'eBay error 21916711'],
+    ['GraphQL refusal', { status: 400, error: 'secret', responseBody: { data: { updateListing: { errorCode: 'LSTNG_A', errorMessage: 'secret', violations: [{ violationCode: 'LSTNG_SKU_IN_USE', inputPath: 'secret' }] } } } }, '400 Bad Request: eBay error LSTNG_A, LSTNG_SKU_IN_USE'],
+    ['GraphQL error', { status: 400, responseBody: { errors: [{ message: 'secret', extensions: { code: 1003, domain: 'secret' } }] } }, '400 Bad Request: eBay error 1003'],
+    // Only eBay's own identifiers: neither another text nor a code from the listing itself.
+    ['GraphQL free text', { status: 400, responseBody: { violationCode: 'LSTNG_secret', errorCode: 'SECRET', code: 12345 } }, '400 Bad Request'],
     ['OAuth', { status: 400, responseBody: { error: 'invalid_scope', error_description: 'secret' } }, '400 Bad Request: invalid_scope'],
     ['not authorized', { error: 'OAuth2: this connector has not been authorized yet. secret' }, 'The connector has not been authorized yet, no request was sent'],
     ['nothing known', { status: 'secret', code: 'secret', error: 'secret', statusText: 'secret' }, 'The call failed'],

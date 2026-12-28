@@ -8,7 +8,7 @@ import { createReactivationToken } from './reactivation-token';
 const KEY = 'reactivation-controller-spec-key-0123456789';
 const DAY = 86_400_000;
 
-function license(plan: string, opts: { status?: string; expiresAt?: Date | null } = {}) {
+function license(plan: string, opts: { status?: string; expiresAt?: Date | null; billing?: any } = {}) {
   return {
     licenseKey: 'AMCP-AAAA-BBBB-CCCC-DDDD',
     plan,
@@ -17,6 +17,7 @@ function license(plan: string, opts: { status?: string; expiresAt?: Date | null 
     expiresAt: opts.expiresAt === undefined ? null : opts.expiresAt,
     lastVerifiedAt: null,
     instanceId: null,
+    ...(opts.billing ? { billing: opts.billing } : {}),
   };
 }
 
@@ -321,6 +322,17 @@ describe('ReactivationController', () => {
       const err = await controller.checkout(token(), dto).catch((e) => e);
       expect(err).toBeInstanceOf(ConflictException);
       expect(err.message).toBe('This workspace already has a subscription. Change your plan in the billing portal.');
+      expect(licenseService.createCheckoutIntent).not.toHaveBeenCalled();
+    });
+
+    it('refuses with 409 while the bank processes the payment', async () => {
+      const { controller, licenseService } = make({
+        current: license('trial', { expiresAt: ended }),
+        failed: license('starter', { status: 'expired', billing: { status: 'past_due', paymentProcessing: true } }),
+      });
+      const err = await controller.checkout(token(), dto).catch((e) => e);
+      expect(err).toBeInstanceOf(ConflictException);
+      expect(err.message).toMatch(/still processing the last payment/);
       expect(licenseService.createCheckoutIntent).not.toHaveBeenCalled();
     });
 

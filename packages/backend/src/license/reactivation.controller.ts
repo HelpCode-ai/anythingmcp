@@ -218,9 +218,13 @@ export class ReactivationController {
         'This workspace already has a subscription. Change your plan in the billing portal.',
       );
     }
-    if (!(current && current.plan !== 'trial') && (await this.licenseService.getPaymentFailedLicense(organizationId))) {
+    const open =
+      current && current.plan !== 'trial' ? null : await this.licenseService.getPaymentFailedLicense(organizationId);
+    if (open) {
       throw new ConflictException(
-        'The last payment for this workspace did not go through. Update your payment method to resume your subscription.',
+        open.billing?.paymentProcessing
+          ? 'Your bank is still processing the last payment for this workspace. This can take a few days, and there is nothing you need to do.'
+          : 'The last payment for this workspace did not go through. Update your payment method to resume your subscription.',
       );
     }
 
