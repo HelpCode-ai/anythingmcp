@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { describeBilling } from '../../src/lib/billing-summary';
-import { parsePromoCode } from '../../src/lib/card-trial';
+import { INTENT_TTL_MS, PROMO_TTL_MS, parsePromoCode } from '../../src/lib/card-trial';
 import { shouldShowSubscriptionBanner } from '../../src/components/subscription-banner';
 
 /**
@@ -330,5 +330,27 @@ test.describe('promotion code through sign-up (cloud)', () => {
     await page.getByRole('button', { name: 'Start free trial' }).click();
     await expect(page).toHaveURL('https://billing.example.test/session');
     expect(posted[0].body).toMatchObject({ trial: true, promo: 'START30' });
+  });
+
+  test('a code outlives the plan intent, for a purchase after the free trial, but not for ever', async ({ page }) => {
+    await page.goto('/logo.svg');
+    const read = async (age: number) => {
+      await page.evaluate(
+        (savedAt) => localStorage.setItem('amcp_promo_code', JSON.stringify({ code: 'START30', savedAt })),
+        Date.now() - age,
+      );
+      const { posted } = await cloudSession(page, {
+        license: { plan: 'trial', status: 'active', expiresAt: iso(Date.now() + 5 * DAY), trialDaysLeft: 5, features: {} },
+        seed: { 'amcp_card_trial_prompt:u1': 'shown' },
+      });
+      await page.goto('/start-trial');
+      await page.getByRole('button', { name: 'Start free trial' }).click();
+      await expect(page).toHaveURL('https://billing.example.test/session');
+      return posted[0].body as { promo?: string };
+    };
+    expect(PROMO_TTL_MS).toBeGreaterThan(INTENT_TTL_MS);
+    expect((await read(INTENT_TTL_MS + DAY)).promo).toBe('START30');
+    await page.goto('/logo.svg');
+    expect((await read(PROMO_TTL_MS + DAY)).promo).toBeUndefined();
   });
 });

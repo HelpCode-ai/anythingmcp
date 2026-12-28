@@ -276,6 +276,11 @@ export function readPlanIntent(): PlanSelection | null {
 // ── Promotion code from the pricing page ────────────────────────────────────
 
 const PROMO_KEY = 'amcp_promo_code';
+/**
+ * Longer than the plan intent: a visitor who comes with a code and first takes
+ * the free trial without a card buys when that ends, after the intent is gone.
+ */
+export const PROMO_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** A Stripe promotion code as the site passes it (`&promo=START30`), or null. */
 export function parsePromoCode(raw: string | null | undefined): string | null {
@@ -284,9 +289,9 @@ export function parsePromoCode(raw: string | null | undefined): string | null {
 }
 
 /**
- * Kept beside the plan intent, with the same lifetime, so a visitor who came
+ * Kept beside the plan intent, but longer (PROMO_TTL_MS), so a visitor who came
  * through the promo bar still gets the discount on the card trial they start
- * after verifying their email.
+ * after verifying their email, or on the plan they buy after the free trial.
  */
 export function savePromoCode(code: string): void {
   storage.set(PROMO_KEY, JSON.stringify({ code, savedAt: Date.now() }));
@@ -299,7 +304,7 @@ export function readPromoCode(now: number = Date.now()): string | null {
     const data = JSON.parse(raw);
     const savedAt = Number(data?.savedAt);
     const code = parsePromoCode(data?.code);
-    if (code && Number.isFinite(savedAt) && savedAt <= now && now - savedAt <= INTENT_TTL_MS) return code;
+    if (code && Number.isFinite(savedAt) && savedAt <= now && now - savedAt <= PROMO_TTL_MS) return code;
   } catch {
     /* fall through */
   }
