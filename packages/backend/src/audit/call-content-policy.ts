@@ -1,13 +1,15 @@
 import { STATUS_CODES } from 'node:http';
 import { isContentFreeAddress } from '../common/content-free-hosts.util';
 import { interpolateString } from '../common/env-interpolation.util';
+import { ebayErrorMeaning } from './ebay-error-meanings';
 
 /**
  * Which calls are recorded without their content, and what is recorded then.
  *
  * A call to eBay leaves a row with the tool, the time, the status, the
- * duration, the HTTP status and eBay's error number or code, so usage counts,
- * limits, error rates and alerts work as for any other call. Its arguments,
+ * duration, the HTTP status and eBay's error number or code with our own
+ * explanation of it (ebay-error-meanings.ts), so usage counts, limits, error
+ * rates and alerts work as for any other call. Its arguments,
  * the response, the error text and the user's request are not written
  * anywhere: not to the call log, the code run log, the response cache or the
  * knowledge graph.
@@ -94,14 +96,28 @@ const EBAY_ERROR_NUMBER = /(?:"errorId"\s*:\s*(?:\[\s*)?"?|<(?:ErrorCode|errorId
  * Only eBay's own LSTNG_ identifiers, because a free text could be anything.
  */
 const EBAY_GRAPHQL_CODE = /"extensions"\s*:\s*\{[^{}]{0,500}?"code"\s*:\s*"?(\d{1,9})(?!\d)|"(?:error|violation)Code"\s*:\s*"(LSTNG_[A-Z_]{1,80})"/g;
+/**
+ * Which eBay API refused (`"domain"`) and whose mistake eBay says it is
+ * (`"category"`). Both are taken from these lists only.
+ */
+const EBAY_DOMAIN =
+  /"domain"\s*:\s*"(ACCESS|OAuth|API_(?:ACCOUNT|ANALYTICS|BROWSE|CATALOG|COMPLIANCE|FINANCES|FULFILLMENT|IDENTITY|INVENTORY|LOGISTICS|MARKETING|METADATA|NEGOTIATION|RECOMMENDATION|TAXONOMY))"/g;
+const EBAY_CATEGORY = /"category"\s*:\s*"(REQUEST|APPLICATION|BUSINESS)"/g;
+/**
+ * The standard codes and classifications GraphQL servers give instead of a
+ * number, for a query, a variable or a scope they refuse. Without them such an
+ * answer of the Listing API was stored as a bare "400 Bad Request".
+ */
+const GRAPHQL_STANDARD_CODE =
+  /"(?:code|classification|errorType)"\s*:\s*"(GRAPHQL_PARSE_FAILED|GRAPHQL_VALIDATION_FAILED|GRAPHQL_UNKNOWN_OPERATION_NAME|OPERATION_RESOLUTION_FAILURE|PERSISTED_QUERY_NOT_FOUND|PERSISTED_QUERY_NOT_SUPPORTED|VALIDATION_INVALID_TYPE_VARIABLE|PARSING_ERROR|BAD_USER_INPUT|BAD_REQUEST|UNAUTHENTICATED|UNAUTHORIZED|UNAUTHORIZED_FIELD_OR_TYPE|AUTH_ERROR|PERMISSION_DENIED|FORBIDDEN|NOT_FOUND|FAILED_PRECONDITION|UNAVAILABLE|INTERNAL|INTERNAL_ERROR|INTERNAL_SERVER_ERROR|DOWNSTREAM_SERVICE_ERROR|SUBREQUEST_HTTP_ERROR|InvalidSyntax|ValidationError|NullValueInNonNullableField|DataFetchingException|OperationNotSupported|ExecutionAborted)"/g;
 const MAX_ERROR_NUMBERS = 5;
 const MAX_SCANNED_CHARS = 256 * 1024;
 
 /**
  * The error stored for a call recorded without content: the HTTP status,
- * eBay's error numbers and codes, and known OAuth errors. Nothing else is
- * taken from the error, because messages and bodies quote the request and the
- * response.
+ * eBay's error numbers and codes with our explanation, the API and category
+ * eBay names, and known OAuth and GraphQL codes. Nothing else is taken from the
+ * error, because messages and bodies quote the request and the response.
  *
  * `detail` is what DynamicMcpTools.extractErrorDetail returned, or for a code
  * run the message of the program's error.
@@ -117,7 +133,18 @@ export function errorWithoutContent(detail: Record<string, unknown>, cause?: unk
   const text = `${message}\n${asText(detail.responseBody)}`.slice(0, MAX_SCANNED_CHARS);
   const found = [...text.matchAll(EBAY_ERROR_NUMBER), ...text.matchAll(EBAY_GRAPHQL_CODE)];
   const numbers = [...new Set(found.map((m) => m[1] ?? m[2]))].slice(0, MAX_ERROR_NUMBERS);
-  if (numbers.length > 0) facts.push(`eBay error ${numbers.join(', ')}`);
+  const domains = firstGroups(text, EBAY_DOMAIN);
+  if (numbers.length > 0) {
+    const explained = numbers.map((number) => {
+      const meaning = ebayErrorMeaning(number, domains);
+      return meaning ? `${number} (${meaning})` : number;
+    });
+    facts.push(`eBay error ${explained.join(', ')}`);
+  }
+  const source = [...domains, ...firstGroups(text, EBAY_CATEGORY)];
+  if (source.length > 0) facts.push(`eBay names ${source.join(', ')}`);
+  const graphql = firstGroups(text, GRAPHQL_STANDARD_CODE);
+  if (graphql.length > 0) facts.push(`GraphQL ${graphql.join(', ')}`);
 
   const oauth = OAUTH_ERROR.exec(text)?.[1];
   if (oauth) facts.push(oauth);
@@ -128,6 +155,11 @@ export function errorWithoutContent(detail: Record<string, unknown>, cause?: unk
   else if (NOT_AUTHORIZED.test(message)) facts.push('The connector has not been authorized yet, no request was sent');
 
   return `${facts.length > 0 ? facts.join(': ') : 'The call failed'}. Details are not stored for this connector.`;
+}
+
+/** The distinct first groups of a closed-list pattern, a few at most. */
+function firstGroups(text: string, pattern: RegExp): string[] {
+  return [...new Set([...text.matchAll(pattern)].map((m) => m[1]))].slice(0, MAX_ERROR_NUMBERS);
 }
 
 function asText(body: unknown): string {
