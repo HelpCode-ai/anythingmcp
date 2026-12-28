@@ -752,6 +752,30 @@ describe('CatalogResyncService — a catalog response mapping reaches installed 
     expect(cfg.adapterVersion).toBe(adapter.version);
   });
 
+  // What v0.55.46 to v0.55.51 gave every installed tool.
+  const PREVIOUS = { transform: { exclude: ['data[*].print_areas', 'data[*].images[*].variant_ids'] } };
+
+  it('the mapping of an earlier catalog is replaced by the current one, by the safe sync', async () => {
+    const { service, tx, adapter } = setup((tools) => {
+      tools.find((t) => t.name === MAPPED).responseMapping = PREVIOUS;
+    });
+    const { applied, diff } = await service.resync('c-printify', 'safe');
+    expect(diff.updated).toEqual([{ name: MAPPED, kind: 'safe' }]);
+    expect(applied).toBe(true);
+    const catalogMapping = (adapter.tools.find((t: any) => t.name === MAPPED) as any).responseMapping;
+    expect(catalogMapping).not.toEqual(PREVIOUS);
+    expect(updateOf(tx, MAPPED, adapter).responseMapping).toEqual(catalogMapping);
+  });
+
+  it('an earlier catalog mapping the operator changed is theirs and stays', async () => {
+    const { service } = setup((tools) => {
+      tools.find((t) => t.name === MAPPED).responseMapping = {
+        transform: { exclude: [...PREVIOUS.transform.exclude, 'data[*].tags'] },
+      };
+    });
+    expect((await service.computeDiff('c-printify'))!.isUpToDate).toBe(true);
+  });
+
   it('an operator mapping stays, and is not reported as a change', async () => {
     const own = { path: 'data' };
     const { service, tx, adapter } = setup((tools) => {

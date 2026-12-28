@@ -60,36 +60,79 @@ describe('printify adapter: static spec conformance', () => {
     }
   });
 
-  it('keeps product pages small: no print areas, no variant ids per image', () => {
-    // Pages of 50 products reached 1.2-3.7 MB on Cloud (Dec 2026) and came
-    // right before two stalls; most of that is these two repeated lists.
+  describe('product list', () => {
     const mapping = (a.tools.find((x) => x.name === 'printify_list_products') as unknown as {
       responseMapping: Record<string, unknown>;
     }).responseMapping;
-    const variantIds = Array.from({ length: 200 }, (_, i) => 10000 + i);
-    const page = {
-      current_page: 1,
-      last_page: 3,
-      data: [
-        {
-          id: '5d39b411749d0a000f30e0f4',
-          title: 'Mug',
-          visible: true,
-          variants: [{ id: 10000, price: 1299, sku: 'MUG-1', is_enabled: true }],
-          images: [{ src: 'https://images.printify.com/a.png', variant_ids: variantIds, position: 'front', is_default: true }],
-          print_areas: [{ variant_ids: variantIds, placeholders: [{ position: 'front', images: [] }] }],
-          external: { id: '1', handle: 'https://example.com/mug' },
-        },
-      ],
+    const list = (data: unknown[]) => {
+      const out = applyResponseTransform({ current_page: 1, last_page: 3, per_page: 50, total: 120, data }, mapping);
+      expect(out.error).toBeUndefined();
+      expect(out.applied).toBe(true);
+      return out.value as { current_page: number; last_page: number; total: number; data: Array<Record<string, unknown>> };
     };
-    const out = applyResponseTransform(page, mapping);
-    expect(out.applied).toBe(true);
-    const product = (out.value as typeof page).data[0] as Record<string, unknown>;
-    expect(product.print_areas).toBeUndefined();
-    expect(product.images).toEqual([{ src: 'https://images.printify.com/a.png', position: 'front', is_default: true }]);
-    expect(product.variants).toEqual(page.data[0].variants);
-    expect(product.external).toEqual(page.data[0].external);
-    expect((out.value as typeof page).last_page).toBe(3);
-    expect(JSON.stringify(out.value).length).toBeLessThan(JSON.stringify(page).length / 3);
+    const variantIds = Array.from({ length: 200 }, (_, i) => 10000 + i);
+    const product = {
+      id: '5d39b411749d0a000f30e0f4',
+      title: 'Mug',
+      description: 'A mug. '.repeat(100),
+      tags: ['Home'],
+      options: [{ name: 'Size', type: 'size', values: [{ id: 1, title: '11oz' }] }],
+      visible: true,
+      is_locked: false,
+      blueprint_id: 68,
+      print_provider_id: 9,
+      created_at: '2026-01-01 00:00:00+00:00',
+      updated_at: '2026-01-02 00:00:00+00:00',
+      variants: variantIds.map((id, i) => ({ id, price: 1000 + i, cost: 500, sku: `MUG-${i}`, title: `Colour ${i}`, is_enabled: i === 3 || i === 7 })),
+      images: [
+        { src: 'https://images.printify.com/b.png', variant_ids: variantIds, position: 'back', is_default: false },
+        { src: 'https://images.printify.com/a.png', variant_ids: variantIds, position: 'front', is_default: true },
+      ],
+      print_areas: [{ variant_ids: variantIds, placeholders: [{ position: 'front', images: [] }] }],
+      external: { id: '1', handle: 'https://example.com/mug' },
+    };
+
+    it('returns a summary of each product, with the paging fields', () => {
+      // Pages of 50 products were up to 7.9 MB on Cloud (Dec 2026), nearly
+      // all of it variants: every size and colour, also the disabled ones.
+      const page = list([product]);
+      expect(page).toMatchObject({ current_page: 1, last_page: 3, per_page: 50, total: 120 });
+      expect(page.data).toEqual([
+        {
+          id: product.id,
+          title: 'Mug',
+          tags: ['Home'],
+          visible: true,
+          is_locked: false,
+          blueprint_id: 68,
+          print_provider_id: 9,
+          created_at: product.created_at,
+          updated_at: product.updated_at,
+          external: product.external,
+          image: 'https://images.printify.com/a.png',
+          variants_total: 200,
+          variants_enabled: 2,
+          price_min: 1003,
+          price_max: 1007,
+        },
+      ]);
+    });
+
+    it('keeps a full page small enough for a model', () => {
+      expect(JSON.stringify(list(Array.from({ length: 50 }, () => product))).length).toBeLessThan(50_000);
+    });
+
+    it('lists a product without variants or images too', () => {
+      const page = list([{ id: 'x', title: 'Draft' }, { id: 'y', title: 'Empty', variants: [], images: [] }]);
+      expect(page.data.map((p) => [p.id, p.variants_total, p.variants_enabled, p.price_min, p.image])).toEqual([
+        ['x', 0, 0, null, null],
+        ['y', 0, 0, null, null],
+      ]);
+    });
+
+    it('says where the variants are', () => {
+      const description = (tool('printify_list_products') as unknown as { description: string }).description;
+      expect(description).toContain('printify_get_product');
+    });
   });
 });
