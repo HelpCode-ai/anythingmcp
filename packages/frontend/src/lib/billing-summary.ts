@@ -3,7 +3,7 @@ import type { LicenseBilling } from './api';
 /**
  * One plain sentence about a paid Cloud subscription, for the licence page and
  * the app banner: when a card trial turns into a charge, when a cancelled plan
- * stops, when it renews, or that a payment failed. Null when there is nothing
+ * stops, when it renews, or that a payment failed or is still processing. Null when there is nothing
  * worth saying (no subscription data).
  */
 export interface BillingSummary {
@@ -14,7 +14,12 @@ export interface BillingSummary {
   cancelling: boolean;
   /** Payment is failing (show "update payment method"). */
   paymentIssue: boolean;
+  /** The bank is still processing the payment: nothing to do (`settingsLicense.billing.paymentProcessing`). */
+  paymentProcessing?: boolean;
 }
+
+const PAYMENT_PROCESSING_TEXT =
+  'Your bank is processing your payment. This can take a few days, and there is nothing you need to do.';
 
 function formatDate(iso: string | null, locale?: string): string | null {
   if (!iso) return null;
@@ -51,6 +56,16 @@ export function describeBilling(
   const priceText = price ? `${price}${per(billing.interval)}` : null;
 
   if (billing.status === 'past_due' || billing.status === 'unpaid') {
+    // Stripe says past_due while a bank debit is under way, too.
+    if (billing.paymentProcessing) {
+      return {
+        tone: 'info',
+        text: PAYMENT_PROCESSING_TEXT,
+        cancelling: billing.cancelling,
+        paymentIssue: false,
+        paymentProcessing: true,
+      };
+    }
     return {
       tone: 'danger',
       text: 'Your last payment failed. Update your payment method to keep your plan.',

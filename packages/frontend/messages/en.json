@@ -2772,6 +2772,7 @@
     "verify": "Verify Now",
     "billing": {
       "opening": "Opening…",
+      "paymentProcessing": "Your bank is processing your payment. This can take a few days, and there is nothing you need to do.",
       "updatePayment": "Update payment method",
       "keepPlan": "Keep my plan",
       "manage": "Manage subscription & billing",
@@ -3991,6 +3992,10 @@
         "title": "Your payment didn’t go through",
         "bodyAdmin": "Your last payment didn’t go through, so your subscription is on hold. Update your payment method and it resumes right away: the open payment is taken as soon as the new one is saved. Your connectors and configurations are preserved.",
         "bodyMember": "The last payment for this workspace’s subscription didn’t go through, so the subscription is on hold. Ask a workspace admin to update the payment method. Your connectors and configurations are preserved."
+      },
+      "paymentProcessing": {
+        "title": "Your payment is being processed",
+        "body": "Your bank is processing your payment. This can take a few days, and there is nothing you need to do. Your workspace opens again as soon as the payment is confirmed. Your connectors and configurations are preserved."
       },
       "noLicense": {
         "title": "License Required",

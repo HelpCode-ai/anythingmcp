@@ -99,6 +99,12 @@ export interface LicenseBilling {
   amount: number | null;
   currency: string | null;
   interval: 'day' | 'week' | 'month' | 'year' | null;
+  /**
+   * The open payment has not failed: the bank is still processing it (a SEPA
+   * debit takes days), although Stripe says past_due. Only set when true; a
+   * licence site that does not know the field never sends it.
+   */
+  paymentProcessing?: true;
 }
 
 export interface LicenseInfo {
@@ -135,17 +141,28 @@ export function parseLicenseBilling(raw: unknown): LicenseBilling | null {
     amount: typeof b.amount === 'number' && Number.isFinite(b.amount) ? b.amount : null,
     currency: str(b.currency),
     interval,
+    ...(b.paymentProcessing === true && { paymentProcessing: true as const }),
   };
+}
+
+/**
+ * Stripe still holds the subscription with a payment open (past_due, unpaid):
+ * declined, or still processing at the bank. Either way a new checkout would
+ * bill a second subscription beside it.
+ */
+export function isPaymentOpenBilling(billing: LicenseBilling | null | undefined): boolean {
+  return !!billing && !billing.cancelling && (billing.status === 'past_due' || billing.status === 'unpaid');
 }
 
 /**
  * A paid licence that stopped because a payment was declined while Stripe
  * still holds the subscription (past_due, unpaid). Fixed by updating the card,
  * not by buying again: a new checkout would bill a second subscription beside
- * the one Stripe keeps retrying.
+ * the one Stripe keeps retrying. Not while the bank is still processing the
+ * payment: nothing was declined and there is nothing to update.
  */
 export function isPaymentFailedBilling(billing: LicenseBilling | null | undefined): boolean {
-  return !!billing && !billing.cancelling && (billing.status === 'past_due' || billing.status === 'unpaid');
+  return isPaymentOpenBilling(billing) && !billing?.paymentProcessing;
 }
 
 /** Stripe subscription states in which Stripe may still collect a payment. */
@@ -193,8 +210,8 @@ export function periodEndCheckDue(
  * A workspace licence that means the workspace pays, or is about to: a paid
  * licence (not a trial or community licence) that is active (a card trial included: it is a 'starter' or 'team'
  * licence while Stripe says trialing), or one stopped on a declined card
- * while Stripe still retries its subscription (isPaymentFailedBilling, the
- * same rule as the app's "Update card" wall).
+ * while Stripe still retries its subscription, or on a payment the bank is
+ * still processing (isPaymentOpenBilling).
  *
  * The billing of any other stopped licence is a snapshot taken before it
  * stopped (until 15 Oct 2026 the site sent none for invalid licences), so a
@@ -207,7 +224,7 @@ export function isLivePaidLicence(
   // Neither is paid; a community licence is not a Cloud plan at all.
   if (licence.plan === 'trial' || licence.plan === 'community') return false;
   if (licence.status === 'active') return !licence.expiresAt || licence.expiresAt.getTime() > now.getTime();
-  return isPaymentFailedBilling(parseLicenseBilling(licence.billing));
+  return isPaymentOpenBilling(parseLicenseBilling(licence.billing));
 }
 
 /** Answer of LicenseService.workspacesWithPaidPlan. */
@@ -1567,8 +1584,9 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * The workspace's paid licence that stopped on a declined payment while its
-   * subscription is still being retried (see isPaymentFailedBilling), unless a
-   * paid licence is active. Null otherwise. Cloud only.
+   * subscription is still being retried, or on one the bank is still
+   * processing (`billing.paymentProcessing`; see isPaymentOpenBilling), unless
+   * a paid licence is active. Null otherwise. Cloud only.
    */
   async getPaymentFailedLicense(organizationId: string): Promise<LicenseInfo | null> {
     if (!this.deployment.isCloud()) return null;
@@ -1578,7 +1596,7 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
     });
     if (!latest || latest.status === 'active') return null;
     const info = this.toLicenseInfo(latest);
-    return isPaymentFailedBilling(info.billing) ? info : null;
+    return isPaymentOpenBilling(info.billing) ? info : null;
   }
 
   // ── Plan changes (Cloud) ──────────────────────────────────────────────────
