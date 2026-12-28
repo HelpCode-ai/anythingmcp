@@ -152,7 +152,11 @@ then says so, and for `ip_not_allowed` the server's outbound IP address
 (`EGRESS_IPS`) is named after the hint. **Test connection** and the check after
 a sign-in at the provider use the same hints, and for a REST adapter without a
 `healthcheckPath` they run its declared `probe` instead of a `GET` on the base
-URL.
+URL. The health check of all connectors, which runs on every dashboard load,
+runs that `probe` too: a `GET`, or a call with another verb while the
+connector's copy of the tool is still the catalog's. One that passed is not
+repeated for 12 hours, unless the connector's settings change. So a `probe`
+must never write, and should be the cheapest call that needs the credentials.
 
 A probe can still fail when the call answers: an MCP tool result with
 `isError: true` fails the check, and `probe.failWhen` lists answers that mean
@@ -1903,7 +1907,10 @@ tool list rather than failing silently.
 A mapping that an adapter in the catalog ships reaches connectors installed
 before it, with the automatic catalog sync at the first start after the
 adapter changed: it is added to every installed tool of that name that has no
-mapping. A mapping the operator wrote is never replaced.
+mapping. A mapping the operator wrote is never replaced. To replace an earlier
+mapping of the catalog as well, add that earlier mapping to
+`SUPERSEDED_CATALOG_MAPPINGS` in `catalog-resync.service.ts`: installed tools
+that still carry it unchanged get the new one.
 
 ---
 

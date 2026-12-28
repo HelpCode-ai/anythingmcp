@@ -1,5 +1,6 @@
 import { createServer, Server } from 'node:http';
 import { AddressInfo } from 'node:net';
+import { buildSchema, getVariableValues, Kind, OperationDefinitionNode, parse, validate } from 'graphql';
 import ebaySell from '../../adapters/intl/ebay-sell.json';
 import { errorWithoutContent } from '../../audit/call-content-policy';
 import { interpolateDeep } from '../../common/env-interpolation.util';
@@ -13,6 +14,90 @@ import { ResponseBodyError } from './response-error.util';
  * never called.
  */
 const LISTING_API = 'https://graphqlapi.ebay.com/graphql';
+
+/**
+ * The part of eBay's schema that the three listing tools use, as it was BEFORE
+ * Listing API 1.0.3 (schema of 2026-12-18 in eBay/listing-management-java-sdk;
+ * the enum of currencies is shortened). eBay publishes a new version in its
+ * documentation before the live API knows it: 1.0.3 of 2026-12-23 documents
+ * `inventoryTrackingBySku`, and the live API still answered 400 "Cannot query
+ * field" on 2026-12-28. One unknown field fails the whole call, so add a field
+ * here only after a real call has returned it.
+ */
+const LISTING_SCHEMA = buildSchema(`
+type Query { sellerListings(input: SellerListingsInput!): SellerListingsOutput }
+union SellerListingsOutput = ListingIdsMaxLimitError | ListingsSuccess
+type ListingsSuccess { listings: [SellerListingOutput!]! }
+union SellerListingOutput = ListingPartialSuccess | ListingSuccess
+type ListingSuccess { listingId: ID!, listing: ListingV2 }
+interface ListingV2 { listingId: ID!, marketplace: ListingMarketplace, listingOnHoldPolicies: ListingOnHoldPolicies, listingTerms: ListingTerms, sellerProduct: SellerProduct, items: [Item!]! }
+type ListingPartialSuccess { listingId: ID!, errors: [BusinessError!]!, listing: ListingV2 }
+interface BusinessError { errorCode: String!, errorMessage: String! }
+type ListingIdsMaxLimitError implements BusinessError { errorCode: String!, errorMessage: String! }
+enum ListingMarketplace { EBAY_AT EBAY_AU EBAY_BE EBAY_BEFR EBAY_BENL EBAY_CA EBAY_CAFR EBAY_CH EBAY_DE EBAY_ES EBAY_FR EBAY_GB EBAY_HK EBAY_IE EBAY_IT EBAY_MOTORS_US EBAY_MY EBAY_NL EBAY_PH EBAY_PL EBAY_SG EBAY_US }
+type ListingOnHoldPolicies { listingId: ID! }
+type ListingTerms { listingFormat: ListingFormatType, lifecycleTerms: ListingLifecycle }
+enum ListingFormatType { AUCTION CLASSIFIED_AD FIXED_PRICE }
+type ListingLifecycle { listingStatus: ListingStatusEnum, startAt: DateTime, scheduledEndAt: DateTime }
+enum ListingStatusEnum { ACTIVE ENDED SCHEDULED }
+scalar DateTime
+type SellerProduct { title: String, description: String, aspects: [NameValuesPair!], images: [ListingImage!] }
+type NameValuesPair { name: String, values: [String!] }
+type ListingImage { order: Int, ebayImageUrl: HttpsUrl, externalImageUrl: HttpsUrl }
+scalar HttpsUrl
+type Item { itemId: ID!, sku: String, itemSellerProduct: ItemSellerProduct, itemTerms: ItemTerms }
+type ItemSellerProduct { traits: [NameValuePair!] }
+type NameValuePair { name: String!, value: String! }
+type ItemTerms { availability: ListingItemAvailability, pricingTerms: ListingItemPricingTerms }
+type ListingItemAvailability { quantityAvailable: Int, quantitySold: Int }
+type ListingItemPricingTerms { fixedPrice: ConvertedAmount }
+type ConvertedAmount { original: Amount }
+type Amount { value: Decimal!, currency: CurrencyAlpha3Code }
+scalar Decimal
+enum CurrencyAlpha3Code { EUR GBP USD }
+type VariationListing implements ListingV2 { sku: String, listingVariations: ListingVariations, listingId: ID!, marketplace: ListingMarketplace, listingOnHoldPolicies: ListingOnHoldPolicies, listingTerms: ListingTerms, sellerProduct: SellerProduct, items: [Item!]! }
+type ListingVariations { variationTraits: [NameValuesPair!], imagesVaryByTrait: ListingVariationImagesVaryByTrait }
+type ListingVariationImagesVaryByTrait { traitName: String, traitValueImages: [ListingVariationTraitImage!] }
+type ListingVariationTraitImage { traitValue: String, traitImages: [ListingImage!] }
+type Mutation { updateListing(input: UpdateListingInput!): UpdateListingOutput, bulkUpdateInventory(input: BulkUpdateInventoryInput!): BulkUpdateInventoryOutput }
+union UpdateListingOutput = UpdateListingSuccess | UpdateListingValidationError | UpdateListingValidationSuccess
+type UpdateListingSuccess { listing: SellerListing!, warnings: [ListingWarning!] }
+type SellerListing { listingId: ID! }
+interface ListingWarning { warningCode: String!, warningMessage: String!, additionalInformation: [NameValuePair!] }
+type UpdateListingValidationSuccess { listing: SellerListing!, warnings: [ListingWarning!] }
+type UpdateListingValidationError implements BusinessError { errorCode: String!, errorMessage: String!, violations: [ListingValidationRuleViolation!]!, warnings: [ListingWarning!] }
+interface ListingValidationRuleViolation { violationCode: String!, violationDescription: String!, inputPath: [String!]!, additionalInformation: [NameValuePair!] }
+union BulkUpdateInventoryOutput = BulkUpdateInventoryFailure | BulkUpdateInventoryPartialFailure | BulkUpdateInventorySuccess
+type BulkUpdateInventorySuccess { successes: [UpdateInventorySuccess!]! }
+type UpdateInventorySuccess { listingItemIdentifier: ListingItemIdentifier!, warnings: [ListingWarning!] }
+type ListingItemIdentifier { listingId: ID, sku: ID }
+type BulkUpdateInventoryPartialFailure implements BusinessError { errorCode: String!, errorMessage: String!, successes: [UpdateInventorySuccess!]!, failures: [UpdateInventoryFailure!]! }
+type UpdateInventoryFailure { listingItemIdentifier: ListingItemIdentifier!, violations: [ListingValidationRuleViolation!]!, warnings: [ListingWarning!] }
+type BulkUpdateInventoryFailure implements BusinessError { errorCode: String!, errorMessage: String!, failures: [UpdateInventoryFailure!]! }
+input BulkUpdateInventoryInput { inventory: [UpdateInventoryInput!]! }
+input UpdateInventoryInput { availableQuantity: Int, fixedPrice: Decimal, listingItemIdentifier: ListingItemIdentifierInput! }
+input ListingItemIdentifierInput { listingId: ID, sku: ID }
+input SellerListingsInput { listings: [SellerListingInput!]! }
+input SellerListingInput { itemsFilter: [SellerListingItemsSelectionInput!], listingId: ID! }
+input SellerListingItemsSelectionInput { sku: String }
+input UpdateListingInput { listingIdentifier: ListingIdentifierInput!, listingVariations: UpdateListingVariationsInput, marketplace: ListingMarketplace!, options: ListingOptionsInput, product: UpdateListingProductInput }
+input UpdateListingProductInput { title: String, description: String, aspects: [NameValuesPairInput], imageUrls: [HttpsUrl!] }
+input NameValuesPairInput { name: String!, values: [String!]! }
+input ListingOptionsInput { operationMode: OperationMode }
+enum OperationMode { EXECUTE VALIDATE }
+input UpdateListingVariationsInput { variationTraits: [NameValuesPairInput!], imagesVaryByTrait: UpdateListingVariationImagesVaryByTraitInput }
+input UpdateListingVariationImagesVaryByTraitInput { traitName: String!, traitValueImages: [UpdateListingVariationTraitValueImageInput!]! }
+input UpdateListingVariationTraitValueImageInput { traitImageUrls: [HttpsUrl!]!, traitValue: String! }
+input ListingIdentifierInput { listingId: ID, sku: String }
+`);
+
+/** What eBay would refuse in a request before it even looks at the listing. */
+const schemaErrors = ({ query, variables }: { query: string; variables: Record<string, unknown> }): string[] => {
+  const document = parse(query);
+  const operation = document.definitions.find((d): d is OperationDefinitionNode => d.kind === Kind.OPERATION_DEFINITION)!;
+  const input = getVariableValues(LISTING_SCHEMA, operation.variableDefinitions ?? [], variables);
+  return [...validate(LISTING_SCHEMA, document), ...(input.errors ?? [])].map((e) => e.message);
+};
 
 describe('eBay Sell: editing live listings and campaigns', () => {
   let server: Server;
@@ -41,6 +126,10 @@ describe('eBay Sell: editing live listings and campaigns', () => {
   });
   beforeEach(() => {
     requests = [];
+  });
+  // Every Listing API request of every test below has to fit eBay's schema.
+  afterEach(() => {
+    for (const { url, body } of requests) if (url === '/graphql') expect(schemaErrors(body)).toEqual([]);
   });
 
   const engine = new RestEngine({} as any, {} as any);
@@ -93,7 +182,10 @@ describe('eBay Sell: editing live listings and campaigns', () => {
     it('sends item specifics, pictures and variations as the lists they are, and the check-only mode', async () => {
       ok(success);
       const aspects = [{ name: 'Brand', values: ['Acme'] }];
-      const variations = { variationTraits: [{ name: 'Color', values: ['Red', 'Blue'] }] };
+      const variations = {
+        variationTraits: [{ name: 'Color', values: ['Red', 'Blue'] }],
+        imagesVaryByTrait: { traitName: 'Color', traitValueImages: [{ traitValue: 'Red', traitImageUrls: ['https://i.ebayimg.com/2.jpg'] }] },
+      };
       await run('ebay_sell_update_listing', {
         listing_id: '123456789012',
         aspects,
@@ -195,6 +287,17 @@ describe('eBay Sell: editing live listings and campaigns', () => {
         input: { listings: [{ listingId: '123456789012' }] },
         includeDescription: false,
       });
+    });
+
+    it('asks for no field that only eBay\'s documentation knows', async () => {
+      ok(answer({ listingId: '123456789012' }));
+      await run('ebay_sell_get_listing', { listing_id: '123456789012', include_description: true });
+      const { query, variables } = requests[0].body;
+      expect(schemaErrors({ query, variables })).toEqual([]);
+      // The request that eBay refused, to show that the check above sees it.
+      expect(schemaErrors({ query: query.replace(' marketplace ', ' marketplace inventoryTrackingBySku '), variables })).toEqual([
+        'Cannot query field "inventoryTrackingBySku" on type "ListingV2".',
+      ]);
     });
 
     it('keeps a partly readable listing and reports a missing one as an error', async () => {

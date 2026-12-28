@@ -17,9 +17,11 @@
 # with it. A backend crash should restart the backend. The cloud compose file
 # therefore runs two containers from this same image, one per mode.
 #
-# In `backend` and `frontend` mode the process is exec'd as PID 1: a SIGTERM
-# from `docker stop`, or the one the backend sends itself when its heap guard
-# trips, reaches Node directly, and when Node exits the container exits and
+# In `backend` and `frontend` mode the process replaces this script (exec): it
+# is PID 1, or the only child of Docker's init where the container runs with
+# `init: true`, as the cloud backend does. A SIGTERM from `docker stop`, or the
+# one the backend sends itself when its heap guard trips, reaches Node either
+# way, and when Node exits the container exits and
 # `restart: unless-stopped` brings it back. No loop, no trap, nothing to get
 # wrong. The `all` mode keeps the original behaviour unchanged.
 # =============================================================================
@@ -81,7 +83,7 @@ BACKEND_CMD="node --max-old-space-size=${NODE_MAX_OLD_SPACE_MB:-2048} ${SEMI_SPA
 # ports 4001 to 4000+N, so one busy or collecting process cannot stop everybody
 # (packages/backend/src/backend-supervisor.ts). Something in front has to send
 # /mcp to those ports, as deploy/cloud/Caddyfile does. The supervisor is
-# exec'd as PID 1 and passes SIGTERM on. Heap sizes are then per process:
+# exec'd in place of this script and passes SIGTERM on. Heap sizes are then per process:
 # WEB_MAX_OLD_SPACE_MB and MCP_WORKER_MAX_OLD_SPACE_MB.
 case "${BACKEND_MCP_WORKERS:-0}" in
   0|*[!0-9]*) ;;
@@ -94,7 +96,7 @@ esac
 case "$MODE" in
   backend)
     run_migrations
-    echo "==> Starting backend (port 4000) as PID 1..."
+    echo "==> Starting backend (port 4000)..."
     cd /app/backend
     exec $BACKEND_CMD
     ;;

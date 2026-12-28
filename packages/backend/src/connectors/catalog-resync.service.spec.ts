@@ -488,9 +488,9 @@ describe('CatalogResyncService — the user\'s own tools are never touched', () 
     expect(diff!.removed).toEqual(['weclapp_dropped_upstream']);
   });
 
-  function applySetup(mutate: (tools: any[]) => void) {
+  function applySetup(mutate: (tools: any[]) => void, slug = SLUG) {
     const connector: any = connectorFromCatalog(mutate);
-    connector.config = { ...connector.config, adapterVersion: 'old-version' };
+    connector.config = { ...connector.config, adapterSlug: slug, adapterVersion: 'old-version' };
     const tx = {
       connector: { findUnique: jest.fn().mockResolvedValue(connector), update: jest.fn().mockResolvedValue({}) },
       mcpTool: { update: jest.fn().mockResolvedValue({}), create: jest.fn().mockResolvedValue({}) },
@@ -549,6 +549,25 @@ describe('CatalogResyncService — the user\'s own tools are never touched', () 
     expect(created.filter((d: any) => d.isEnabled === false).map((d: any) => d.name).sort()).toEqual(
       getAdapter(SLUG)!.tools.filter((t) => t.enabled === false).map((t) => t.name).sort(),
     );
+  });
+
+  it('repairs one query without switching the tools the owner turned on or off', async () => {
+    // ebay-sell: an update fixed the query of ebay_sell_get_listing, for
+    // owners who had switched the listing write tools on by hand.
+    const adapter = getAdapter('ebay-sell')!;
+    const on = ['ebay_sell_get_listing', 'ebay_sell_update_listing', 'ebay_sell_update_listing_price_quantity'];
+    const { service, tx } = applySetup((tools) => {
+      tools.length = 0;
+      adapter.tools.forEach((t: any) => tools.push({ ...t, id: t.name, isEnabled: on.includes(t.name), deprecatedAt: null }));
+      const broken = tools.find((t) => t.name === 'ebay_sell_get_listing');
+      broken.endpointMapping = { ...broken.endpointMapping, bodyMapping: { query: 'old' } };
+    }, 'ebay-sell');
+    const { diff } = await service.resync('c1', 'full');
+    expect(diff).toMatchObject({ updated: [{ name: 'ebay_sell_get_listing', kind: 'structural' }], added: [], removed: [] });
+    expect(tx.mcpTool.create).not.toHaveBeenCalled();
+    const after = tx.mcpTool.update.mock.calls.map((c: any) => [c[0].where.id, c[0].data.isEnabled]);
+    expect(after).toHaveLength(adapter.tools.length);
+    expect(after.filter(([, enabled]: any) => enabled).map(([id]: any) => id).sort()).toEqual([...on].sort());
   });
 
   it('safe mode applies description fixes even when a new tool is also pending', async () => {
@@ -750,6 +769,30 @@ describe('CatalogResyncService — a catalog response mapping reaches installed 
     expect(updateOf(tx, MAPPED, adapter).responseMapping).toEqual(catalogMapping);
     const cfg = tx.connector.update.mock.calls[0][0].data.config;
     expect(cfg.adapterVersion).toBe(adapter.version);
+  });
+
+  // What v0.55.46 to v0.55.51 gave every installed tool.
+  const PREVIOUS = { transform: { exclude: ['data[*].print_areas', 'data[*].images[*].variant_ids'] } };
+
+  it('the mapping of an earlier catalog is replaced by the current one, by the safe sync', async () => {
+    const { service, tx, adapter } = setup((tools) => {
+      tools.find((t) => t.name === MAPPED).responseMapping = PREVIOUS;
+    });
+    const { applied, diff } = await service.resync('c-printify', 'safe');
+    expect(diff.updated).toEqual([{ name: MAPPED, kind: 'safe' }]);
+    expect(applied).toBe(true);
+    const catalogMapping = (adapter.tools.find((t: any) => t.name === MAPPED) as any).responseMapping;
+    expect(catalogMapping).not.toEqual(PREVIOUS);
+    expect(updateOf(tx, MAPPED, adapter).responseMapping).toEqual(catalogMapping);
+  });
+
+  it('an earlier catalog mapping the operator changed is theirs and stays', async () => {
+    const { service } = setup((tools) => {
+      tools.find((t) => t.name === MAPPED).responseMapping = {
+        transform: { exclude: [...PREVIOUS.transform.exclude, 'data[*].tags'] },
+      };
+    });
+    expect((await service.computeDiff('c-printify'))!.isUpToDate).toBe(true);
   });
 
   it('an operator mapping stays, and is not reported as a change', async () => {

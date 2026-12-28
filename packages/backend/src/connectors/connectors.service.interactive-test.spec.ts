@@ -83,7 +83,7 @@ describe('ConnectorsService.testConnection, asked for by a user', () => {
     });
   });
 
-  it('leaves the health check sweep as it was', async () => {
+  it('leaves a test nobody reads the answer of as it was', async () => {
     restEngine.execute.mockRejectedValue(httpError(401, { code: 'openapi00007' }));
     const out = await service.testConnection('c1');
     expect(restEngine.execute.mock.calls[0][1]).toMatchObject({ method: 'GET', path: '/' });

@@ -15,9 +15,10 @@ name: amcp-cloud
 # died. That afternoon the backend exhausted its heap four times, and each
 # time the restart took the frontend and every tenant's MCP endpoint with
 # it. Now a backend crash restarts the backend. The image is the same;
-# `./start.sh backend` and `./start.sh frontend` exec one process each as
-# PID 1, so `docker stop` and the backend's own heap guard reach Node
-# directly and an exit becomes a restart through `restart: unless-stopped`.
+# `./start.sh backend` and `./start.sh frontend` exec one process each, with
+# no shell in between, so `docker stop` and the backend's own heap guard reach
+# Node and an exit becomes a restart through `restart: unless-stopped`. The
+# frontend is PID 1; the backend runs under Docker's init (`init: true`).
 #
 # Each app service exists twice below, as <app>-blue and <app>-green, from
 # these two definitions. One colour serves; a release starts the other next
@@ -34,6 +35,10 @@ name: amcp-cloud
 x-backend: &backend
   image: helpcodeai/anythingmcp:latest
   command: ["./start.sh", "backend"]
+  # Docker's init is PID 1, passes SIGTERM on to the backend and collects
+  # orphaned child processes. Node as PID 1 never does that: one stayed in the
+  # container as a zombie until the next release (seen 2026-12-28).
+  init: true
   expose:
     - "4000"
     - "4001-4004"
