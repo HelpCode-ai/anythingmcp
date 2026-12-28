@@ -42,7 +42,9 @@ export const ProductEvents = {
    * opened, credentials refused (metadata.kind = auth_failed, invalid_input…),
    * sent to the provider's sign-in, finished, or kept as a draft / unverified.
    * A refused check also carries metadata.code when the provider's answer
-   * names an error code (Shopify: app_not_installed, shop_not_permitted).
+   * names an error code (Shopify: app_not_installed, shop_not_permitted;
+   * SHEIN: openapi00002). kind = 'after_authorization' is the check made when
+   * the user comes back from the provider's sign-in, reported by the page.
    * setup_started also carries metadata.device ('mobile' or 'desktop'), so
    * the steps of a workspace can be read per device.
    */
@@ -713,8 +715,11 @@ const METADATA_KEYS = [
   'tool', 'profile', 'setupTool', 'variant', 'calls', 'state', 'action', 'plan', 'period', 'offer', 'attempt', 'code',
   'button', 'method', 'account', 'lang', 'connectedArm', 'signinArm', 'trialOfferArm',
 ] as const;
-/** A provider's error code: a short identifier, never a sentence or a pasted value. */
-const PROVIDER_CODE = /^[A-Za-z][A-Za-z_]{2,39}$/;
+/**
+ * A provider's error code: a short identifier (`app_not_installed`), numbered
+ * or not (SHEIN's `openapi00002`), never a sentence or a pasted value.
+ */
+const PROVIDER_CODE = /^(?:[A-Za-z][A-Za-z_]{2,39}|[A-Za-z][A-Za-z_]{2,31}\d{1,8})$/;
 const DEVICE_KINDS = new Set(['mobile', 'desktop']);
 const ATTEMPT_PATTERN = /^[0-9a-z]{6,12}$/;
 const KNOWN_PROTOCOLS = new Set<string>(FILE_SEARCH_PROTOCOLS);

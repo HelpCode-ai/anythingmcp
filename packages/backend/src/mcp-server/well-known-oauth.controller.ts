@@ -123,6 +123,24 @@ export class WellKnownOAuthController {
     res.status(200).type('text/plain').send(token);
   }
 
+  /**
+   * Host-ownership challenge for the Muse Connector Platform (Meta).
+   *
+   * The portal puts the token in the path and expects `muse-challenge=<token>`
+   * back as plain text. Same rules as the OpenAI route: the token comes from
+   * the environment (`MUSE_CHALLENGE_TOKEN`), and any other token, or none
+   * configured, is a plain 404.
+   */
+  @Get('muse-challenge/:token')
+  museChallenge(@Param('token') requested: string, @Res() res: Response) {
+    const token = this.config.get<string>('MUSE_CHALLENGE_TOKEN');
+    if (!token || requested !== token) {
+      res.status(404).type('text/plain').send('Not Found');
+      return;
+    }
+    res.status(200).type('text/plain').send(`muse-challenge=${token}`);
+  }
+
   @Get('openid-configuration')
   openidConfiguration(@Req() req: Request) {
     return this.authServerMetadata(this.baseUrl(req));

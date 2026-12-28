@@ -961,9 +961,11 @@ export function mcpFixedArgumentsProblems(connector) {
   return problems;
 }
 
+/** Why a provider refused a call although the credentials may be right (RefusalReason in catalog.ts). */
+const REFUSAL_REASONS = new Set(['ip_not_allowed', 'permission']);
 const SETUP_EFFORTS = new Set(['none', 'one_click', 'api_key', 'own_app', 'admin_needed']);
 const GUIDE_FIELDS = new Set(['effort', 'minutes', 'examples', 'needs', 'why', 'steps']);
-const STEP_FIELDS = new Set(['id', 'title', 'body', 'action', 'values', 'image', 'fields', 'problems', 'confirm', 'saveAndCheck', 'waitForProvider']);
+const STEP_FIELDS = new Set(['id', 'title', 'body', 'action', 'values', 'image', 'fields', 'problems', 'confirm', 'saveAndCheck', 'waitForProvider', 'showEgressIps']);
 const FRONTEND_PUBLIC = join(REPO_ROOT, 'packages/frontend/public');
 const nonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -1064,6 +1066,16 @@ export function validateSetupGuide(adapter, publicDir = FRONTEND_PUBLIC) {
       else if (i === g.steps.length - 1) bad('setup-guide-wait', `${at}.waitForProvider`, 'A waitForProvider step cannot be the last step', 'Add the step that follows the approval.');
     }
   });
+  // The address the provider must be told is shown in the step that asks for
+  // it; without a marked step the guide would mention one nobody can see.
+  g.steps.forEach((step, i) => {
+    if (step?.showEgressIps === undefined) return;
+    if (step.showEgressIps !== true) bad('setup-guide-egress-ips', `setupGuide.steps[${i}].showEgressIps`, 'showEgressIps must be true', 'Remove the field, or set it to true.');
+    else if (adapter.requiresIpAllowlist !== true) bad('setup-guide-egress-ips', `setupGuide.steps[${i}].showEgressIps`, 'showEgressIps needs requiresIpAllowlist on the adapter', 'Set requiresIpAllowlist: true, or remove showEgressIps.');
+  });
+  if (adapter.requiresIpAllowlist === true && !g.steps.some((step) => step?.showEgressIps === true)) {
+    bad('setup-guide-egress-ips', 'setupGuide.steps', 'No step shows the IP address the user must register', 'Set showEgressIps: true on the step where the user adds it to the allow-list.');
+  }
   // A required variable the guide never asks for blocks the last step.
   // Advanced ones (a token the sign-in fills in) stay out of the steps.
   const meta = adapter.envVarMeta && typeof adapter.envVarMeta === 'object' ? adapter.envVarMeta : {};
@@ -1192,7 +1204,8 @@ export function validateAdapter(adapter, file, region) {
       for (const [key, h] of Object.entries(hints)) {
         const ok = typeof h === 'string' ? h.trim() : h && typeof h === 'object' && typeof h.hint === 'string' && h.hint.trim() && (h.suggest === undefined || typeof h.suggest === 'string');
         if (!ok) errors.push(error('verify-hints-shape', `verifyHints.${key}`, 'each hint is a string or { hint, suggest? }', 'Write the hint as text; suggest is another adapter slug.', 'adapter-fields'));
-        if (!/^(\d{3}|[a-z_]+)$/.test(key)) errors.push(error('verify-hints-key', `verifyHints.${key}`, `"${key}" is neither an HTTP status nor a failure kind`, 'Key by "401", "404", … or by a kind such as "auth_failed".', 'adapter-fields'));
+        if (!/^(\d{3}|[a-z_]+|[a-z][a-z_]{2,31}\d{1,8})$/.test(key)) errors.push(error('verify-hints-key', `verifyHints.${key}`, `"${key}" is neither an HTTP status, a failure kind nor a provider error code`, 'Key by "401", "404", …, by a kind such as "auth_failed", or by the provider\'s error code in lower case ("app_not_installed", "openapi00002").', 'adapter-fields'));
+        if (h && typeof h === 'object' && h.reason !== undefined && !REFUSAL_REASONS.has(h.reason)) errors.push(error('verify-hints-reason', `verifyHints.${key}.reason`, `reason must be one of ${[...REFUSAL_REASONS].join(', ')}`, 'Set it only when the credentials are not what the provider refused.', 'adapter-fields'));
         if (h && typeof h === 'object' && h.field !== undefined && !declaredVars(adapter).includes(h.field)) errors.push(error('verify-hints-field', `verifyHints.${key}.field`, `field "${h.field}" is not a declared variable`, 'Name the variable the hint belongs under.', 'adapter-fields'));
       }
     }

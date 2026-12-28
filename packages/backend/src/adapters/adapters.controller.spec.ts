@@ -226,6 +226,19 @@ describe('POST /api/adapters/:slug/verify — failures are recorded with the pro
     expect(metadata.error).not.toContain('app_not_installed');
   });
 
+  it("takes the code the check itself read (SHEIN's numbered ones)", async () => {
+    const { controller, adaptersService, productEvents } = buildController();
+    (adaptersService as any).verifyCredentials = jest.fn().mockResolvedValue({
+      ok: false,
+      kind: 'auth_failed',
+      status: 403,
+      code: 'openapi00002',
+      message: 'Not on the IP whitelist',
+    });
+    await controller.verify(req('ADMIN'), 'shein', { credentials: { SHEIN_APP_ID: '11B8B9DE9C3B' } });
+    expect((productEvents.log as jest.Mock).mock.calls[0][0].metadata.code).toBe('openapi00002');
+  });
+
   it('never keeps as a code something the user just entered', async () => {
     const { controller, adaptersService, productEvents } = buildController();
     (adaptersService as any).verifyCredentials = jest.fn().mockResolvedValue({

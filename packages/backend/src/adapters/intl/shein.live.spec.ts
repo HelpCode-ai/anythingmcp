@@ -93,7 +93,7 @@ const a = adapter as unknown as {
     string,
     { kind?: string; secret?: boolean; pattern?: string; options?: Array<{ value: string; label: string }> }
   >;
-  verifyHints: Record<string, string>;
+  verifyHints: Record<string, string | { hint: string; reason?: string }>;
   probe: { tool: string };
   setupGuide: { effort: string; minutes: number; examples: string[]; needs: string[]; why: string; steps: GuideStep[] };
   connector: {
@@ -278,7 +278,12 @@ describe('shein adapter: static spec conformance', () => {
     expect(a.probe.tool).toBe('shein_get_store_info');
     expect(tool(a.probe.tool).parameters.required ?? []).toEqual([]);
     expect(annotationsOf(tool(a.probe.tool)).readOnlyHint).toBe(true);
-    for (const key of ['401', '403', '404', 'rate_limited']) expect(a.verifyHints[key]).toBeTruthy();
+    for (const key of ['401', '403', '404', 'rate_limited', 'openapi00001', 'openapi00004', 'openapi00007']) {
+      expect(a.verifyHints[key]).toBeTruthy();
+    }
+    // Not the keys' fault, so the page must not blame them.
+    expect(a.verifyHints.openapi00002).toMatchObject({ reason: 'ip_not_allowed' });
+    expect(a.verifyHints.openapi00003).toMatchObject({ reason: 'permission' });
   });
 
   it('asks for the API address (two choices), the App ID and the App Secret, the secret as a secret', () => {
@@ -580,6 +585,7 @@ describe('shein adapter: static spec conformance', () => {
     const err = (code: string | number, msg = 'x') => status({ code, msg, info: null, traceId: 't' });
     expect(err('openapi00001', 'Signature Error: The generated signature is incorrect, please check')).toBe(401);
     expect(err('openapi00004', 'The user [123] has expired')).toBe(401);
+    expect(err('openapi00007', 'Signature error: Request header parameter exception.')).toBe(401);
     expect(err('openapi00002', 'IP is not in the whitelist')).toBe(403);
     expect(err('openapi00003', 'The application does not have access permission to this interface')).toBe(403);
     expect(err('openapi00006', 'Rate limit triggered, please try again later')).toBe(429);

@@ -718,6 +718,10 @@ export const connectors = {
         | 'unsupported'
         | 'error';
       httpStatus?: number;
+      /** The provider's own error code, when its answer names one. */
+      code?: string;
+      /** Set when the credentials are not what the provider refused. */
+      reason?: RefusalReason;
       suggestedFix?: { action: string; hostname?: string; url?: string };
     }>(`/api/connectors/${id}/test`, { method: 'POST', token }),
   importSpec: (id: string, token: string) =>
@@ -1080,6 +1084,8 @@ export interface SetupGuideStep {
   saveAndCheck?: boolean;
   /** Shown while the provider refuses the saved keys (an Etsy app awaiting approval); skipped once it accepts them. */
   waitForProvider?: boolean;
+  /** The user registers AnythingMCP's outbound IP address in this step: the page shows it here. */
+  showEgressIps?: boolean;
 }
 
 export interface SetupGuide extends SetupEffort {
@@ -1088,6 +1094,9 @@ export interface SetupGuide extends SetupEffort {
   why?: string;
   steps: SetupGuideStep[];
 }
+
+/** The provider does not accept calls from this server's address, or the app or user lacks a permission. */
+export type RefusalReason = 'ip_not_allowed' | 'permission';
 
 export type VerifyResult =
   | {
@@ -1129,6 +1138,10 @@ export type VerifyResult =
        * is emailed once they are accepted.
        */
       appPending?: boolean;
+      /** The provider's own error code, when its answer names one. */
+      code?: string;
+      /** Set when the credentials are not what the provider refused. */
+      reason?: RefusalReason;
     }
   | { ok: null; skipped: 'authorization' | 'no_probe' };
 

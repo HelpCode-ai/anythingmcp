@@ -430,6 +430,7 @@ export const MEMBER_VISIBILITY_ROUTES: Readonly<Record<string, RouteVisibility>>
   'McpEndpointController.handleDelete': mcpRoles(),
   'RegistryCatchUpController.catchUp': noSession('internal secret'),
   'WellKnownOAuthController.openaiAppsChallenge': noSession('public discovery'),
+  'WellKnownOAuthController.museChallenge': noSession('public discovery'),
   'WellKnownOAuthController.openidConfiguration': noSession('public discovery'),
   'WellKnownOAuthController.openidConfigurationScoped': noSession('public discovery'),
   'WellKnownOAuthController.authorizationServerScoped': noSession('public discovery'),

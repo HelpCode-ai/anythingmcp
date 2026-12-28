@@ -62,7 +62,18 @@
     "401": "SHEIN refused the signature or the shop's key (openapi00001 or openapi00004). Check that the server clock is right (a timestamp is valid for 5 minutes), that SHEIN_APP_ID and SHEIN_APP_SECRET belong to the app the shop authorized, then click Authorize with Provider again: the seller may have unbound the app or reset the key.",
     "403": "SHEIN does not let this app make the call. openapi00002: add this server's outbound IP address to the app's IP whitelist on the SHEIN Open Platform. openapi00003: subscribe the app's API Permission Package for this API, and check that the API is meant for the shop's cooperation mode and that SHEIN_API_HOST matches the app's type.",
     "404": "SHEIN has no API at this address. Check that SHEIN_API_HOST is https://openapi.sheincorp.com or https://openapi.sheincorp.cn, without a path.",
-    "rate_limited": "SHEIN limits every API per app and second (openapi00006 or 832213): 20 calls per second for product search, 30 to 300 for the others. Wait a second and try again, and spread bulk reads out."
+    "rate_limited": "SHEIN limits every API per app and second (openapi00006 or 832213): 20 calls per second for product search, 30 to 300 for the others. Wait a second and try again, and spread bulk reads out.",
+    "openapi00001": "SHEIN refused the signature (openapi00001). Check that the server clock is right (a timestamp is valid for 5 minutes) and that SHEIN_APP_ID and SHEIN_APP_SECRET belong to the app the shop authorized, then authorize the shop again: the seller may have reset the key.",
+    "openapi00002": {
+      "hint": "SHEIN refused the IP address the call came from: it is not on your app's IP whitelist (openapi00002). Open your app's details page on the SHEIN Open Platform, add the address to the IP whitelist and check again. The keys and the authorization can stay as they are.",
+      "reason": "ip_not_allowed"
+    },
+    "openapi00003": {
+      "hint": "SHEIN does not let this app make the call (openapi00003). Subscribe the app's API Permission Package on the SHEIN Open Platform, and check that the app is of the shop's cooperation mode and that SHEIN_API_HOST matches the app's type.",
+      "reason": "permission"
+    },
+    "openapi00004": "The shop's authorization has ended (openapi00004): the seller unbound the app or reset the key, or it expired. Authorize the shop again with its main account.",
+    "openapi00007": "SHEIN could not verify the signed request (openapi00007). Check that SHEIN_API_HOST matches the app's type and that SHEIN_APP_ID and SHEIN_APP_SECRET belong to the app the shop authorized, then authorize the shop again."
   },
   "probe": {
     "tool": "shein_get_store_info"
@@ -129,7 +140,7 @@
       {
         "id": "permissions",
         "title": "Check API permissions and add this server's address",
-        "body": "On the app's details page open **API Permission Package** and check that the order, product, inventory, after-sales and return packages are subscribed. They are usually granted with the approval; otherwise click **Apply for Permission Package** and wait for SHEIN.\n\nThen add this server's **outbound IP address** to the app's **IP whitelist**: SHEIN refuses every production call from another address. AnythingMCP shows the address in this setup.",
+        "body": "On the app's details page open **API Permission Package** and check that the order, product, inventory, after-sales and return packages are subscribed. They are usually granted with the approval; otherwise click **Apply for Permission Package** and wait for SHEIN.\n\nThen add AnythingMCP's **outbound IP address**, named in the box below, to the app's **IP whitelist**: SHEIN refuses every production call from another address.",
         "action": {
           "label": "Open the SHEIN Open Platform",
           "url": "https://open.sheincorp.com"
@@ -142,9 +153,10 @@
           },
           {
             "q": "Calls fail with openapi00002",
-            "a": "The calling address is not on the app's IP whitelist. Add the address shown in this setup; a self-hosted server adds its own outbound address."
+            "a": "The calling address is not on the app's IP whitelist. Add the address named in this step, then check again."
           }
-        ]
+        ],
+        "showEgressIps": true
       },
       {
         "id": "keys",
@@ -229,7 +241,8 @@
           "path": "code",
           "in": [
             "openapi00001",
-            "openapi00004"
+            "openapi00004",
+            "openapi00007"
           ],
           "messagePath": [
             "code",

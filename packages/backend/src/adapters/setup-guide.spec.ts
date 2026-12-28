@@ -23,6 +23,18 @@ describe('setupEffort', () => {
 });
 
 describe('setupGuide in the catalog', () => {
+  it('shows the address in a step wherever the provider only accepts registered ones', () => {
+    const guided = listAdapters()
+      .map((a) => getAdapter(a.slug)!)
+      .filter((a) => a.setupGuide && a.requiresIpAllowlist);
+    expect(guided.map((a) => a.slug).sort()).toEqual(['opencart', 'shein', 'temu']);
+    for (const a of guided) {
+      const step = a.setupGuide!.steps.filter((s) => s.showEgressIps);
+      expect(step).toHaveLength(1);
+      expect(step[0].body).toContain('named in the box below');
+    }
+  });
+
   it('stays out of the listing, which only carries the badge', () => {
     const etsy = listAdapters().find((a) => a.slug === 'etsy')!;
     expect(etsy.setupGuide).toBeUndefined();
