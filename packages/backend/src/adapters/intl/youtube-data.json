@@ -125,14 +125,13 @@
     },
     {
       "name": "youtube_get_channels",
-      "description": "Fetch channel details by ID, handle (@username), forUsername (legacy), or 'mine' (requires OAuth).",
+      "description": "Fetch channel details by ID, handle (@username) or forUsername (legacy).",
       "parameters": {
         "type": "object",
         "properties": {
           "id": { "type": "string", "description": "Comma-separated channel IDs." },
           "forHandle": { "type": "string", "description": "Channel handle (with or without leading @)." },
           "forUsername": { "type": "string", "description": "Legacy username (mostly defunct)." },
-          "mine": { "type": "boolean", "description": "true = the OAuth-authenticated user's channel (requires OAuth scope)." },
           "part": { "type": "string", "description": "snippet, contentDetails, statistics, status, brandingSettings, topicDetails, localizations." }
         },
         "required": ["part"]
@@ -144,20 +143,18 @@
           "id": "$id",
           "forHandle": "$forHandle",
           "forUsername": "$forUsername",
-          "mine": "$mine",
           "part": "$part"
         }
       }
     },
     {
       "name": "youtube_list_playlists",
-      "description": "List playlists, filtered by channelId or 'mine' (OAuth).",
+      "description": "List the public playlists of a channel by channelId, or playlists by id.",
       "parameters": {
         "type": "object",
         "properties": {
           "channelId": { "type": "string", "description": "Channel ID." },
           "id": { "type": "string", "description": "Comma-separated playlist IDs." },
-          "mine": { "type": "boolean", "description": "OAuth user's playlists." },
           "maxResults": { "type": "integer", "description": "1-50." },
           "pageToken": { "type": "string", "description": "Cursor." },
           "part": { "type": "string", "description": "snippet, contentDetails, player, status." }
@@ -170,7 +167,6 @@
         "queryParams": {
           "channelId": "$channelId",
           "id": "$id",
-          "mine": "$mine",
           "maxResults": "$maxResults",
           "pageToken": "$pageToken",
           "part": "$part"

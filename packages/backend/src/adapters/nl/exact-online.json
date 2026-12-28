@@ -1,7 +1,7 @@
 {
   "slug": "exact-online",
   "name": "Exact Online",
-  "description": "Exact Online — the Dutch accounting and ERP standard: accounts, sales and purchase invoices, purchase orders, goods receipts and drop shipments, items, stock, GL accounts and outstanding receivables. OData REST API, OAuth 2.0, scoped to one administration.",
+  "description": "Exact Online, the Dutch accounting and ERP standard: accounts, sales and purchase invoices, purchase orders, goods receipts and drop shipments, items, stock, GL accounts and outstanding receivables. OData REST API, OAuth 2.0, scoped to one administration.",
   "region": "nl",
   "category": "accounting",
   "icon": "exact-online",
