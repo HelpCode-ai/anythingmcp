@@ -124,7 +124,7 @@
       {
         "id": "allow-ip",
         "title": "Add the address of this server",
-        "body": "The application continues with the **compliance and security questionnaires**. Question 5 of the compliance part asks for the **IP addresses** that will call the API: only these addresses are accepted. Enter the outbound IP address of this AnythingMCP server (AnythingMCP shows it in the setup of connectors that need an allow-list), and answer the questions about server country and cloud provider for that address. Submit and wait for Temu's approval.\n\nTemu does not accept cloud providers in China, and the server must be in the region of the shop: a United States address for a United States shop, a European one for a European shop. To change the address later, open the app, **Edit app information**, **Only IP address list and Support site**; Temu reviews the change.",
+        "body": "The application continues with the **compliance and security questionnaires**. Question 5 of the compliance part asks for the **IP addresses** that will call the API: only these addresses are accepted. Enter AnythingMCP's outbound IP address, named in the box below, and answer the questions about server country and cloud provider for that address. Submit and wait for Temu's approval.\n\nTemu does not accept cloud providers in China, and the server must be in the region of the shop: a United States address for a United States shop, a European one for a European shop. To change the address later, open the app, **Edit app information**, **Only IP address list and Support site**; Temu reviews the change.",
         "action": {
           "label": "Open the Temu Partner Platform",
           "url": "https://partner.temu.com"
@@ -135,7 +135,8 @@
             "q": "Temu refuses the address for my region",
             "a": "The server and the shop must be in the same region. A self-hosted AnythingMCP in the right region, with its own address on the list, solves it."
           }
-        ]
+        ],
+        "showEgressIps": true
       },
       {
         "id": "keys",

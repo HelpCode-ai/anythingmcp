@@ -122,7 +122,8 @@ function SetupContent() {
   const [error, setError] = useState('');
   // The install refused at the plan's limit (Cloud): "Pause one or upgrade".
   const [planLimit, setPlanLimit] = useState<PlanLimitError | null>(null);
-  const [verifyFailed, setVerifyFailed] = useState<VerifyResult | null>(null);
+  // `signedIn`: refused after the sign-in at the provider, so it can be checked again without a new one.
+  const [verifyFailed, setVerifyFailed] = useState<(VerifyResult & { signedIn?: boolean }) | null>(null);
   const [result, setResult] = useState<{ connectorId: string; sample?: string; verified: boolean; note?: string } | null>(null);
   const [redirectUri, setRedirectUri] = useState<string | null>(null);
   /** Secrets the existing connector already holds: shown as set, may stay empty. */
@@ -377,6 +378,38 @@ function SetupContent() {
     connectors.oauthRedirectUri(token).then((r) => setRedirectUri(r.redirectUri)).catch(() => {});
   }, [token, info?.setupKind, isIop, isShein]);
 
+  /**
+   * The check after the sign-in at the provider. The sign-in can succeed with
+   * wrong app keys (Etsy's token exchange does not check the shared secret) or
+   * before the provider accepts calls from this server's address (SHEIN's IP
+   * whitelist), so only a call to the API tells. A refusal shows the last
+   * step with what the provider answered, not "is ready".
+   */
+  const checkSignedIn = useCallback(
+    async (id: string) => {
+      if (!token) return;
+      const test = await connectors.test(id, token).catch(() => null);
+      if (test && test.ok === false && (test.kind === 'auth_failed' || test.reason)) {
+        // The code only: a `status` of 403 on this event means an Etsy app
+        // waiting for its approval (app-approval-watch.ts).
+        productEvents.track('setup_verify_failed', token, {
+          adapterSlug: slug,
+          kind: 'after_authorization',
+          ...(test.code ? { code: test.code } : {}),
+          ...fromSource,
+        });
+        setVerifyFailed({ ok: false, kind: 'auth_failed', message: test.message, reason: test.reason, signedIn: true });
+        setError('');
+        setPhase('form');
+        return;
+      }
+      setResult({ connectorId: id, verified: test?.ok === true });
+      setPhase('done');
+      productEvents.track('setup_completed', token, { adapterSlug: slug, kind: 'oauth_browser', verified: test?.ok === true, ...fromSource });
+    },
+    [token, slug, fromSource],
+  );
+
   // Back from the provider: the authorization is stored; show the outcome.
   useEffect(() => {
     if (!backFromProvider || !existingId || !token) return;
@@ -384,20 +417,7 @@ function SetupContent() {
       .get(existingId, token)
       .then(async (c) => {
         if (c?.setupStatus === 'ready') {
-          const test = await connectors.test(existingId, token).catch(() => null);
-          // The sign-in can succeed with wrong app keys (Etsy's token exchange
-          // does not check the shared secret), so only a call to the API tells.
-          // A refusal sends the user back to the keys, not to "is ready".
-          if (test && test.ok === false && test.kind === 'auth_failed') {
-            productEvents.track('setup_verify_failed', token, { adapterSlug: slug, kind: 'after_authorization', ...fromSource });
-            setVerifyFailed({ ok: false, kind: 'auth_failed', message: test.message } as VerifyResult);
-            setError('');
-            setPhase('form');
-            return;
-          }
-          setResult({ connectorId: existingId, verified: test?.ok === true });
-          setPhase('done');
-          productEvents.track('setup_completed', token, { adapterSlug: slug, kind: 'oauth_browser', verified: test?.ok === true, ...fromSource });
+          await checkSignedIn(existingId);
         } else {
           setError(t('authIncomplete'));
           setPhase('form');
@@ -407,7 +427,7 @@ function SetupContent() {
         setError(e.message);
         setPhase('form');
       });
-  }, [backFromProvider, existingId, token, slug, t, fromSource]);
+  }, [backFromProvider, existingId, token, t, checkSignedIn]);
 
   // TikTok Shop's app variables are optional in the catalog (empty means the
   // server's app). Without a server app, or with the user's own app chosen,
@@ -1009,7 +1029,11 @@ function SetupContent() {
       {verifyFailed && verifyFailed.ok === false && !(verifyFailed.appPending && connectorId) && (
         <div role="alert" className="rounded-[9px] bg-[var(--t-danger-bg)] px-3 py-2 text-sm text-[var(--t-danger-fg)]">
           <p className="font-medium">
-            {verifyFailed.kind === 'auth_failed'
+            {verifyFailed.reason === 'ip_not_allowed'
+              ? t('verify.ipNotAllowed', { name: info.name })
+              : verifyFailed.reason === 'permission'
+              ? t('verify.permission', { name: info.name })
+              : verifyFailed.kind === 'auth_failed'
               ? t('verify.authFailed', { name: info.name })
               : verifyFailed.kind === 'invalid_input'
                 ? t('verify.invalidInput')
@@ -1031,6 +1055,21 @@ function SetupContent() {
             </Link>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            {verifyFailed.signedIn && existingId && (
+              // The sign-in is stored: once the cause is fixed at the
+              // provider, the same connection is tried again.
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setVerifyFailed(null);
+                  setPhase('working');
+                  void checkSignedIn(existingId);
+                }}
+              >
+                {t('verify.checkAgain')}
+              </Button>
+            )}
             {verifyFailed.suggest && !verifyFailed.switchTo && (
               <Link
                 href={`/connectors/setup/${encodeURIComponent(verifyFailed.suggest)}`}
@@ -1285,6 +1324,11 @@ function SetupContent() {
           confirmed={!!confirmed[step.id]}
           onConfirm={(v) => setConfirmed((c) => ({ ...c, [step.id]: v }))}
         >
+          {/* On the last step too: a setup that is being finished skips the
+              earlier ones, and the check there fails without the address. */}
+          {info.requiresIpAllowlist && (step.showEgressIps || isLast) && (
+            <NetworkNote ips={info.egressIps ?? []} name={short} required inGuide />
+          )}
           {oneClickPanel(stepFields.some((f) => f.name === WOOCOMMERCE_KEY_VAR))}
           {(stepFields.length > 0 || extraFields.length > 0) && (
             <div className="space-y-3">{[...stepFields, ...extraFields].map(renderField)}</div>

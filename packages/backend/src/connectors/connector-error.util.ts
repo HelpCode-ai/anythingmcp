@@ -31,6 +31,8 @@ const AUTH_HINTS: Record<string, string> = {
   // here came from the tool call, after a login that worked.
   LOGIN_TOKEN:
     'The login worked, but the API refused the session token it returned. Check how the token is sent (headerName / headerTemplate, default "Authorization: Bearer <token>"), and that the token header does not replace a connector header with the same name that the API needs.',
+  HMAC:
+    'The API refused the signed request. Check the key and secret the connector signs with, and authorize again if the account was connected through a sign-in at the provider.',
   QUERY_AUTH: 'The API key sent as a query parameter was rejected.',
   // Auth type NONE also covers keys carried in the address or the body (a
   // Telegram bot token is part of the URL), so "no credentials" can be wrong.

@@ -4998,7 +4998,8 @@ token request answers 400 with `{"error":"app_not_installed"}` or
 `{"error":"shop_not_permitted"}`, so the Shopify adapter has a hint under each
 of those names next to its `"400"`. The code is read from `"error"`, `"code"`,
 `"error_code"` or `"errorCode"` in the answer (letters and underscores, 3 to 40
-characters); the names of the failure kinds are never read as codes. A hint
+characters, or a numbered code such as SHEIN's `openapi00002` when a hint is
+filed under one with the same letters); the names of the failure kinds are never read as codes. A hint
 under a code is also given at a failed tool call that carries the code. A
 failed check records the code as `code` on the `setup_verify_failed` product
 event. A tool call that
@@ -5012,7 +5013,13 @@ skipped and a wrong key is only found at the first call. An adapter for a
 vendor's MCP server (`connector.type` `MCP`) without a `probe` is checked by
 listing the server's tools, which catches a refused token. A hint written as
 `{ "hint": "…", "field": "VAR" }` is also shown under that variable on the
-setup form.
+setup form. `"reason": "ip_not_allowed"` or `"reason": "permission"` on a hint
+says that the credentials are not what the provider refused: the page's title
+then says so, and for `ip_not_allowed` the server's outbound IP address
+(`EGRESS_IPS`) is named after the hint. **Test connection** and the check after
+a sign-in at the provider use the same hints, and for a REST adapter without a
+`healthcheckPath` they run its declared `probe` instead of a `GET` on the base
+URL.
 
 A probe can still fail when the call answers: an MCP tool result with
 `isError: true` fails the check, and `probe.failWhen` lists answers that mean
@@ -5927,7 +5934,8 @@ the vendor first; the setup page shows it above the form.
 `requiresIpAllowlist: true` marks an API that refuses every call from an
 address not registered with the provider (eMAG, Shopee, the Korean law API):
 the setup page then shows the server's outbound IP addresses (`EGRESS_IPS`)
-as a step to complete, not as a side note.
+as a step to complete, not as a side note. In a setup guide the step marked
+`showEgressIps` shows them.
 `previousOAuthScopes` lists the `authConfig.scopes` strings earlier versions of
 an OAuth2 adapter asked for. A connector installed with one of them keeps it in
 its stored `authConfig`; on its next "Authorize with Provider" it asks for the
@@ -6051,6 +6059,12 @@ menus deep. Adapters without one keep the form.
   them. It tells the user what they are waiting for; the page checks again
   whenever they come back to it and offers "Check again", and Continue opens
   once the keys are accepted. No `fields` or `confirm`.
+- `showEgressIps: true`: the step where the user registers AnythingMCP's
+  outbound IP address with the provider. The page shows the address there and
+  again on the last step, which a setup being finished opens directly. An
+  instance without `EGRESS_IPS` says that it is the public address of the
+  server it runs on. Required on one step when the adapter has
+  `requiresIpAllowlist`, and refused without it.
 
 The guide is not part of the catalog fingerprint: rewording it does not mark
 installed connectors as out of date. Progress is kept in the browser, with

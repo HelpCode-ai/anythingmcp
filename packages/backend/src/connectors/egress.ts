@@ -55,8 +55,25 @@ const BOT_WALL = /cloudflare|cf-ray|just a moment|attention required|edgesuite|a
  * unless the page is a known bot wall.
  */
 export function looksLikeIpRefusal(input: { status?: number; text: string }): boolean {
-  if (IP_REFUSAL_PATTERNS.some((re) => re.test(input.text))) return true;
+  if (namesIpRefusal(input.text)) return true;
   return input.status === 403 && /<(?:!doctype|html)[\s>]/i.test(input.text) && !BOT_WALL.test(input.text);
+}
+
+/** True when the answer itself says that the calling address is not allowed. */
+export function namesIpRefusal(text: string): boolean {
+  return IP_REFUSAL_PATTERNS.some((re) => re.test(text));
+}
+
+/**
+ * The address to register, in one sentence, after an adapter's own advice
+ * that says where to register it but cannot know the address.
+ */
+export function egressAddressNote(opts: { ips: string[]; cloud?: boolean }): string {
+  if (opts.ips.length === 0) {
+    return 'The address to add is the public IP address of the server AnythingMCP runs on.';
+  }
+  const who = opts.cloud ? 'AnythingMCP Cloud' : 'This AnythingMCP server';
+  return `${who} calls from ${listIps(opts.ips)}.`;
 }
 
 /**

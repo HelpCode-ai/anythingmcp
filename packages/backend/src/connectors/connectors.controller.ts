@@ -2643,10 +2643,13 @@ export class ConnectorsController {
   @ApiOperation({
     summary: 'Test connector connection',
     description:
-      'Makes one request to the provider with the stored settings (the connector\'s `healthcheckPath` for REST) and ' +
+      'Makes one request to the provider with the stored settings (for REST the connector\'s `healthcheckPath`, else ' +
+      'the read call its catalog adapter declares as its check, else a GET on the base URL) and ' +
       'reports the outcome; nothing is changed. `kind` classifies it: `ok`, `auth_failed` (401/403, check the ' +
       'credentials), `not_found` (reachable, but the path does not exist), `unreachable` (DNS, network, timeout or a ' +
-      'blocked address), `unsupported` or `error`. A connector with per-user credentials is tested with your own sign-in. ' +
+      'blocked address), `unsupported` or `error`. `code` is the provider\'s own error code when its answer names one; ' +
+      '`reason` is set when the credentials are not the problem: `ip_not_allowed` (the provider does not accept calls ' +
+      'from this server\'s address) or `permission`. A connector with per-user credentials is tested with your own sign-in. ' +
       'Only the connector owner or an admin may test it. In a workspace with restricted member visibility, a member ' +
       'who is not an admin gets 404 for a connector they cannot see.',
   })
@@ -2663,7 +2666,7 @@ export class ConnectorsController {
     // see, before the owner-or-admin 403 could tell them it exists.
     await this.hideUnlessVisible(req, connector, id);
     this.assertCanWrite(connector, req);
-    return this.connectorsService.testConnection(id, { userId: req.user.sub });
+    return this.connectorsService.testConnection(id, { userId: req.user.sub, interactive: true });
   }
 
   @Get('oauth/redirect-uri')

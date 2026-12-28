@@ -283,8 +283,13 @@ describe('ProductEventService.log — a refused setup check', () => {
     });
   });
 
+  it("keeps a numbered code (SHEIN's), as the page reports it after the sign-in", async () => {
+    const metadata = { adapterSlug: 'shein', kind: 'after_authorization', code: 'openapi00002' };
+    expect(await log(metadata)).toEqual(metadata);
+  });
+
   it('drops a code that is not a short identifier: a sentence, a key, a number', async () => {
-    for (const code of ['Not Found', 'sk_live_51Hx2kQ8rT9vZpYwA3bC', 'x'.repeat(41), 'ab', 400, { a: 1 }]) {
+    for (const code of ['Not Found', 'sk_live_51Hx2kQ8rT9vZpYwA3bC', 'x'.repeat(41), 'ab', 'abc123456789', 400, { a: 1 }]) {
       expect(await log({ adapterSlug: 'shopify', kind: 'bad_request', code })).toEqual({
         adapterSlug: 'shopify',
         kind: 'bad_request',

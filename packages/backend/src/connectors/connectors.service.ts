@@ -20,7 +20,10 @@ import { isLoginRequestError } from './engines/login-token.service';
 import { attachResponseMeta } from './engines/response-headers.util';
 import { SoapEngine, WsdlReadError } from './engines/soap.engine';
 import { wsdlUrlForLog } from './parsers/wsdl.parser';
-import { connectorSecretValues } from './connector-secrets.util';
+import { connectorSecretValues, isSecretName } from './connector-secrets.util';
+import { classifyToolExecutionError } from './connector-error.util';
+import { egressIps } from './egress';
+import { withoutTypedValues } from './user-variable-save.util';
 import { moveUrlCredentials, urlUserinfo } from './database-url-credentials.util';
 import { BASE_URL_SECRET_RULES, baseUrlSecrets } from './base-url-secrets.util';
 import { SECRET_GUARDED_TYPES, SecretExtractor } from './secret-extraction.util';
@@ -47,6 +50,15 @@ import {
   userVariablePlacementProblem,
 } from './user-variable-switch.util';
 import { getAdapter } from '../adapters/catalog';
+import type { AdapterDefinition, RefusalReason } from '../adapters/catalog';
+import { pickProbe, probePassesOnStatus, probeResultFailure } from '../adapters/probe.util';
+import {
+  errorStatus,
+  failureAdvice,
+  rawResponseText,
+  trimTrailingDotsAndSpace,
+  withResponseExcerpt,
+} from '../adapters/provider-answer';
 import { describeFieldProblems, sameValueProblems } from '../adapters/env-var-checks';
 import { encrypt, decrypt } from '../common/crypto/encryption.util';
 import { FilesWorkerClient } from '../file-search/files-worker.client';
@@ -927,10 +939,23 @@ export class ConnectorsService implements OnApplicationBootstrap {
        * written yet (previewUserVariableSwitch), instead of as it is.
        */
       as?: UserVariableSwitchPreview;
+      /**
+       * A user asked for this test and reads its answer (Test connection, the
+       * check after a sign-in at the provider). A connector without a test
+       * path then runs its adapter's setup check call instead of a GET on the
+       * base URL, which many APIs refuse whatever the credentials are, and a
+       * refusal is worded with the adapter's own advice. The health check
+       * sweep does not set it.
+       */
+      interactive?: boolean;
     } = {},
   ): Promise<{
     ok: boolean;
     message: string;
+    /** The provider's own error code, when its answer names one (interactive tests). */
+    code?: string;
+    /** Set when the credentials are not what the provider refused (interactive tests). */
+    reason?: RefusalReason;
     /**
      * Coarse classification of the result so the UI can show useful state
      * (icon, hint, suggested fix) instead of treating every non-2xx as a
@@ -994,6 +1019,20 @@ export class ConnectorsService implements OnApplicationBootstrap {
 
     // The connector's own path, else its catalog adapter's, else "/".
     const healthcheck = resolveHealthcheckPath(connector);
+
+    // An interactive test of a connector without a test path: the call the
+    // adapter declares as its check, when the connector still has that tool.
+    const check =
+      options.interactive && adapter?.probe?.tool && connector.type === 'REST' && healthcheck.source === 'default'
+        ? pickProbe(adapter)
+        : null;
+    const checkTool = check
+      ? (
+          (connector as {
+            tools?: Array<{ name: string; endpointMapping: unknown; parameters: unknown; useProxy?: boolean }>;
+          }).tools ?? []
+        ).find((t) => t.name === check.toolName)
+      : undefined;
 
     // The key of a test with values not stored yet; what engines cached under it is dropped afterwards.
     let oneOffKey: string | undefined;
@@ -1100,6 +1139,19 @@ export class ConnectorsService implements OnApplicationBootstrap {
 
       switch (connector.type) {
         case 'REST': {
+          if (check && checkTool && adapter) {
+            const answer = await this.executeConnectorCall(
+              connector,
+              checkTool.endpointMapping as Parameters<ConnectorsService['executeConnectorCall']>[1],
+              check.params,
+              check.toolName,
+              checkTool.parameters,
+              { useProxy: checkTool.useProxy === true, userId: options.userId },
+            );
+            const refused = probeResultFailure(adapter, answer);
+            if (refused) return { ok: false, kind: testKind(refused.kind), message: refused.message };
+            break;
+          }
           // The configured healthcheckPath (auto-detected on OpenAPI import,
           // set by the user, or copied from the catalog), else the catalog
           // adapter's current one, else "/". Many APIs have no handler at
@@ -1249,7 +1301,13 @@ export class ConnectorsService implements OnApplicationBootstrap {
           };
         }
       }
-      return this.classifyTestError(error, healthcheck.path, baseUrlOnly);
+      if (checkTool && adapter && probePassesOnStatus(adapter, errorStatus(error))) {
+        return { ok: true, kind: 'ok', message: 'Connection successful' };
+      }
+      const result = this.classifyTestError(error, healthcheck.path, baseUrlOnly);
+      return options.interactive && adapter
+        ? this.withAdapterAdvice(result, error, { adapter, connector, checkTool })
+        : result;
     } finally {
       if (oneOffKey) {
         this.odataEngine?.forget(oneOffKey);
@@ -1409,6 +1467,77 @@ export class ConnectorsService implements OnApplicationBootstrap {
     // other connector's.
     const result = this.classifyTestError(first, '/');
     return { ...result, message: `The service at ${where} could not be reached: ${result.message}` };
+  }
+
+  /**
+   * A failed test in the words of the setup check: the adapter's own hint for
+   * what the provider answered, then the start of that answer. A refusal by
+   * the provider's IP allow-list or a missing permission is told apart from a
+   * wrong key, which `classifyTestError` cannot do (it sees a 401 or 403).
+   */
+  private withAdapterAdvice(
+    result: ReturnType<ConnectorsService['classifyTestError']>,
+    error: any,
+    ctx: {
+      adapter: AdapterDefinition;
+      connector: Connector;
+      /** The adapter's check call, when the test ran it instead of a test path. */
+      checkTool?: { useProxy?: boolean };
+    },
+  ): ReturnType<ConnectorsService['classifyTestError']> & { code?: string; reason?: RefusalReason } {
+    // Nothing was refused by the API itself: no answer, a blocked address, or
+    // a login that failed before the call and says so.
+    if (result.suggestedFix || result.kind === 'unreachable' || isLoginRequestError(error)) return result;
+    const { adapter, connector, checkTool } = ctx;
+    const status = errorStatus(error);
+    // An error answer can quote the request: no stored secret goes to the page.
+    const secrets = Object.fromEntries(this.storedSecrets(connector).map((value, i) => [String(i), value]));
+    const mask = (text: string) => withoutTypedValues(text, secrets);
+    const upstream = mask(withResponseExcerpt(String(error?.message ?? error ?? 'unknown error'), error)).slice(0, 400);
+    const classified = classifyToolExecutionError({ status, authType: connector.authType, message: upstream });
+    const advice = failureAdvice({
+      verifyHints: adapter.verifyHints,
+      status,
+      kind: classified.kind,
+      text: `${upstream}\n${mask(rawResponseText(error))}`,
+      ips: egressIps(),
+      cloud: process.env.DEPLOYMENT_MODE === 'cloud',
+      usedProxy: checkTool?.useProxy === true,
+    });
+    const said = {
+      ...(advice.code ? { code: advice.code } : {}),
+      ...(advice.reason ? { reason: advice.reason } : {}),
+    };
+    // The hints are written for the adapter's check call. On a test path only
+    // a refusal means the same thing there; a 404 is about the path.
+    const applies = !!checkTool || advice.byCode || !!advice.reason || status === 401 || status === 403;
+    if (!applies || (!checkTool && !advice.hint)) return { ...result, ...said };
+    const hint =
+      advice.hint ??
+      (typeof error?.hint === 'string' && error.hint ? error.hint : undefined) ??
+      // Meta's 400 for a refused token.
+      (result.kind === 'auth_failed' && classified.kind !== 'auth_failed' ? result.message : classified.hint);
+    return {
+      ...result,
+      kind: result.kind === 'auth_failed' ? result.kind : checkTool ? testKind(classified.kind) : result.kind,
+      message: `${hint} (${trimTrailingDotsAndSpace(upstream)})`,
+      ...said,
+    };
+  }
+
+  /** The secret values stored on a connector: its secret variables and what its auth settings hold. */
+  private storedSecrets(connector: Connector): string[] {
+    const values = connectorSecretValues(connector);
+    if (!connector.authConfig) return values;
+    try {
+      const auth = JSON.parse(decrypt(connector.authConfig, this.encryptionKey)) as Record<string, unknown>;
+      for (const [name, value] of Object.entries(auth)) {
+        if (typeof value === 'string' && value.length >= 8 && !value.includes('{{') && isSecretName(name)) values.push(value);
+      }
+    } catch {
+      // Unreadable settings: the test failed on them already.
+    }
+    return values;
   }
 
   private classifyTestError(
@@ -2340,6 +2469,11 @@ export interface DiscoveredMcpTool {
   endpointMapping: { method: string; path: string };
   outputSchema: Record<string, unknown> | null;
   annotations: Record<string, unknown> | null;
+}
+
+/** A setup check's failure kind as a connection test reports it. */
+function testKind(kind: string): 'auth_failed' | 'not_found' | 'unreachable' | 'error' {
+  return kind === 'auth_failed' || kind === 'not_found' || kind === 'unreachable' ? kind : 'error';
 }
 
 function assertValidHeaderNames(

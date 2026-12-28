@@ -62,6 +62,14 @@ export interface SetupGuideStep {
    * keys are accepted. Cannot have `fields` or `confirm`.
    */
   waitForProvider?: boolean;
+  /**
+   * The step where the user registers AnythingMCP's outbound IP address: the
+   * page shows the address there (EGRESS_IPS), or says which one it is when
+   * the instance does not know it. Every guide of an adapter with
+   * `requiresIpAllowlist` marks one step; the page repeats the address on the
+   * last step, where the check runs.
+   */
+  showEgressIps?: boolean;
 }
 
 export type SetupEffortKind = 'none' | 'one_click' | 'api_key' | 'own_app' | 'admin_needed';

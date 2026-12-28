@@ -1055,7 +1055,10 @@
       "appPendingTitle": "{name} non accetta ancora queste chiavi.",
       "appPendingBody": "Se la tua app è nuova, {name} la verifica, di solito entro pochi giorni: ti scriveremo un'e-mail quando sarà approvata, non devi fare altro. Se la tua app è già attiva, copia di nuovo lo shared secret dalla pagina della tua app. Le tue chiavi sono salvate.",
       "appPendingOpen": "Apri il connettore",
-      "switchTo": "Passa a {name}"
+      "switchTo": "Passa a {name}",
+      "ipNotAllowed": "{name} non accetta ancora chiamate dall'indirizzo IP di AnythingMCP.",
+      "permission": "{name} non permette a questa app di fare la chiamata.",
+      "checkAgain": "Controlla di nuovo"
     },
     "field": {
       "required": "Obbligatorio",
@@ -3969,7 +3972,10 @@
     "requiredNoIps": "{name} accetta solo chiamate da indirizzi IP registrati. Prima di iniziare registra l'indirizzo IP pubblico del server su cui gira AnythingMCP (lo conosce chi gestisce la tua rete), altrimenti ogni chiamata viene rifiutata.",
     "proxy": "Lascia disattivata l'opzione \"Proxy\" sui tool di un server con whitelist: le chiamate tramite proxy partono da indirizzi che cambiano.",
     "copy": "Copia",
-    "copied": "Copiato"
+    "copied": "Copiato",
+    "guideTitle": "Indirizzo IP in uscita di AnythingMCP",
+    "guideBody": "AnythingMCP chiama {name} da {count, plural, one {questo indirizzo} other {questi indirizzi}}. Le chiamate vengono rifiutate finché non {count, plural, one {è autorizzato} other {sono autorizzati}} lì.",
+    "guideNoIps": "AnythingMCP chiama {name} dall'indirizzo IP pubblico del server su cui gira (lo conosce chi gestisce la tua rete). Le chiamate vengono rifiutate finché non è autorizzato lì."
   },
   "licenseWall": {
     "title": "Tieni la tua AI collegata alle tue app",

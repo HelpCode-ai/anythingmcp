@@ -16,7 +16,7 @@
  * is appended, never substituted for the vendor's own message.
  */
 
-import { ipRefusalHint, looksLikeIpRefusal } from '../connectors/egress';
+import { egressAddressNote, ipRefusalHint, looksLikeIpRefusal } from '../connectors/egress';
 import {
   WOOCOMMERCE_CANNOT_VIEW_HINT,
   WOOCOMMERCE_UNKNOWN_KEY_HINT,
@@ -48,7 +48,7 @@ export interface ErrorHintInput {
    * so a connector saved without a passing check hears the same advice at
    * its first call.
    */
-  verifyHints?: Record<string, string | { hint: string; suggest?: string; field?: string }>;
+  verifyHints?: Record<string, VerifyHint>;
   /** The connector's page in AnythingMCP, linked from a credential hint. */
   connectorPage?: string;
   /** AnythingMCP Cloud (DEPLOYMENT_MODE=cloud) rather than self-hosted. */
@@ -766,18 +766,35 @@ export function bodyText(body: unknown): string {
  * The error code a provider put in its refusal, when the answer names one:
  * `app_not_installed` in `{"error":"app_not_installed",…}` or in Shopify's
  * `Oauth error app_not_installed` page. Letters and underscores only, at
- * most 40: a code, never a sentence, a number or a value someone typed.
+ * most 40: a code, never a sentence, a number or a value someone typed. The
+ * one exception is a numbered code of a family the adapter names (`hints`).
  */
-export function providerErrorCode(text: string | null | undefined): string | undefined {
+export function providerErrorCode(
+  text: string | null | undefined,
+  /**
+   * The adapter's `verifyHints`. Numbered codes (SHEIN's `openapi00002`) are
+   * read only when the adapter files a hint under one of the same family
+   * (`openapi` + digits): without that a value with digits could be a key.
+   */
+  hints?: Record<string, unknown>,
+): string | undefined {
   if (!text) return undefined;
   const head = text.slice(0, 4000);
+  const families = new Set(
+    Object.keys(hints ?? {}).flatMap((key) => /^([a-z][a-z_]{2,31})\d+$/.exec(key)?.[1] ?? []),
+  );
+  if (families.size > 0) {
+    for (const m of head.matchAll(/"(?:error|error_code|errorCode|code)"\s*:\s*"([A-Za-z][A-Za-z_]{2,31})(\d{1,8})"/g)) {
+      if (families.has(m[1].toLowerCase())) return m[1] + m[2];
+    }
+  }
   const match =
     /"(?:error|error_code|errorCode|code)"\s*:\s*"([A-Za-z][A-Za-z_]{2,39})"/.exec(head) ??
     /\bOauth error ([a-z][a-z_]{2,39})\b/.exec(head);
   return match?.[1];
 }
 
-type VerifyHint = string | { hint: string; suggest?: string; field?: string };
+type VerifyHint = string | { hint: string; suggest?: string; field?: string; reason?: 'ip_not_allowed' | 'permission' };
 
 /** The classifier's failure kinds (connector-error.util.ts), which `verifyHints` is also keyed by. */
 const FAILURE_KINDS = new Set(['auth_failed', 'bad_request', 'not_found', 'rate_limited', 'upstream_error', 'unreachable', 'error']);
@@ -820,9 +837,14 @@ export function deriveErrorHint(input: ErrorHintInput): string | undefined {
   // provider's error code (Shopify's `shop_not_permitted`): the same advice
   // at a call, for a connector saved without a passing check.
   if (!hint) {
-    const ownText = hintText(codeHint(input.verifyHints, providerErrorCode(text)));
+    const own = codeHint(input.verifyHints, providerErrorCode(text, input.verifyHints));
+    const ownText = hintText(own);
     if (ownText) {
-      hint = `${ownText.trim()} Retrying will not help.`;
+      const address =
+        typeof own === 'object' && own.reason === 'ip_not_allowed'
+          ? ` ${egressAddressNote({ ips: input.egressIps ?? [], cloud: input.cloud })}`
+          : '';
+      hint = `${ownText.trim()}${address} Retrying will not help.`;
       credential = true;
     }
   }
