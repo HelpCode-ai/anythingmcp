@@ -285,6 +285,9 @@ x-backend: &backend
     # Domain-verification token for the OpenAI plugin directory; served at
     # /.well-known/openai-apps-challenge. Unset = route answers 404.
     - OPENAI_APPS_CHALLENGE_TOKEN=${OPENAI_APPS_CHALLENGE_TOKEN:-}
+    # Host-ownership token for the Muse Connector Platform (Meta), served at
+    # /.well-known/muse-challenge/<token>. Unset = route answers 404.
+    - MUSE_CHALLENGE_TOKEN=${MUSE_CHALLENGE_TOKEN:-}
     - KG_LLM_REDACT_INTENTS=${KG_LLM_REDACT_INTENTS:-true}
     # Scheduled AI extension: the kg-discovery cron extends the graph and the
     # skills of workspaces that turned the switch on, only when this is true.
