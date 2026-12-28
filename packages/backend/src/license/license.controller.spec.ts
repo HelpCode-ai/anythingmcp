@@ -145,6 +145,14 @@ describe('LicenseController — status reports an ended licence', () => {
     });
   });
 
+  it('reports a payment the bank is still processing as processing, not as failed', async () => {
+    const processing = { ...declined, billing: { ...declined.billing, paymentProcessing: true } };
+    const { controller } = makeController({ paymentFailed: processing, inactive: processing });
+    const status: any = await controller.getStatus(req);
+    expect(status).toMatchObject({ plan: 'starter', paymentProcessing: true, billing: { paymentProcessing: true } });
+    expect(status).not.toHaveProperty('paymentFailed');
+  });
+
   it('puts a declined card ahead of the free trial that ran out with it', async () => {
     const endedTrial = { plan: 'trial', status: 'active', expiresAt: new Date(Date.now() - 3600_000) };
     const { controller } = makeController({ active: endedTrial, paymentFailed: declined });

@@ -1212,6 +1212,8 @@ export interface LicenseBilling {
   amount: number | null;
   currency: string | null;
   interval: 'day' | 'week' | 'month' | 'year' | null;
+  /** past_due, but the bank is still processing the payment: nothing failed. */
+  paymentProcessing?: boolean;
 }
 
 /** An app new workspaces connect and get working (see /welcome). */
@@ -2756,6 +2758,8 @@ export const license = {
        * Stripe is still retrying the subscription. Fixed with a new card.
        */
       paymentFailed?: boolean;
+      /** The same, but the bank is still processing the payment: nothing to do. */
+      paymentProcessing?: boolean;
     }>('/api/license/status', { token }),
   /** Re-verify now (cloud, admin); at most once a minute per workspace. */
   refresh: (token: string) =>

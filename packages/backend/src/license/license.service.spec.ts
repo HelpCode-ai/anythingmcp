@@ -392,6 +392,17 @@ describe('LicenseService — billing portal', () => {
       billing: { status: 'past_due' },
     });
   });
+
+  it('still finds the licence, marked as processing, while the bank processes the payment', async () => {
+    const { svc } = makeService({
+      isCloud: true,
+      licenses: [declined({ billing: { status: 'past_due', cancelling: false, paymentProcessing: true } })],
+    });
+    await expect(svc.getPaymentFailedLicense('org-1')).resolves.toMatchObject({
+      licenseKey: 'AMCP-DECL-INED-0000-0001',
+      billing: { status: 'past_due', paymentProcessing: true },
+    });
+  });
 });
 
 describe('LicenseService — cancellation carries the workspace\'s use', () => {
@@ -951,6 +962,29 @@ describe('parseLicenseBilling', () => {
     expect(parseLicenseBilling({ cancelling: true })).toBeNull();
     expect(parseLicenseBilling(null)).toBeNull();
   });
+  it('keeps paymentProcessing only when it is true', () => {
+    expect(parseLicenseBilling({ status: 'past_due', paymentProcessing: true })).toMatchObject({ paymentProcessing: true });
+    for (const paymentProcessing of [undefined, false, 'true', 1]) {
+      expect(parseLicenseBilling({ status: 'past_due', paymentProcessing })).not.toHaveProperty('paymentProcessing');
+    }
+  });
+});
+
+describe('isPaymentFailedBilling', () => {
+  const { isPaymentFailedBilling, isPaymentOpenBilling, parseLicenseBilling } = require('./license.service');
+  it('is a failed payment for past_due and unpaid, as before, when the site sends no paymentProcessing', () => {
+    for (const status of ['past_due', 'unpaid']) {
+      expect(isPaymentFailedBilling(parseLicenseBilling({ status }))).toBe(true);
+    }
+    expect(isPaymentFailedBilling(parseLicenseBilling({ status: 'active' }))).toBe(false);
+    expect(isPaymentFailedBilling(parseLicenseBilling({ status: 'past_due', cancelling: true }))).toBe(false);
+    expect(isPaymentFailedBilling(null)).toBe(false);
+  });
+  it('is not a failed payment while the bank processes it, but the payment is still open', () => {
+    const billing = parseLicenseBilling({ status: 'past_due', paymentProcessing: true });
+    expect(isPaymentFailedBilling(billing)).toBe(false);
+    expect(isPaymentOpenBilling(billing)).toBe(true);
+  });
 });
 
 describe('LicenseService — subscription history (Cloud win-back)', () => {
@@ -1038,6 +1072,7 @@ describe('isLivePaidLicence', () => {
   it('counts a declined card Stripe still retries, as the app does (#1098)', () => {
     expect(isLivePaidLicence(lic({ status: 'revoked', billing: { status: 'past_due' } }), NOW)).toBe(true);
     expect(isLivePaidLicence(lic({ status: 'expired', billing: { status: 'unpaid' } }), NOW)).toBe(true);
+    expect(isLivePaidLicence(lic({ status: 'expired', billing: { status: 'past_due', paymentProcessing: true } }), NOW)).toBe(true);
   });
 
   it('does not count a free trial, an ended plan, or a stopped licence with an old snapshot', () => {

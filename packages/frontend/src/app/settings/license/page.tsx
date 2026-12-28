@@ -356,7 +356,7 @@ export default function LicenseSettingsPage() {
                       : 'var(--text-2)',
             }}
           >
-            {billingSummary.text}
+            {billingSummary.paymentProcessing ? t('billing.paymentProcessing') : billingSummary.text}
           </div>
         )}
 

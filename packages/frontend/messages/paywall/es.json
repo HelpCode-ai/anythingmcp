@@ -21,6 +21,10 @@
         "bodyAdmin": "Tu último pago no se ha completado, así que tu suscripción está en pausa. Actualiza tu método de pago y se reanuda enseguida: el pago pendiente se cobra en cuanto guardes el nuevo. Tus conectores y ajustes se conservan.",
         "bodyMember": "El último pago de la suscripción de este workspace no se ha completado, así que la suscripción está en pausa. Pide a un administrador del workspace que actualice el método de pago. Tus conectores y ajustes se conservan."
       },
+      "paymentProcessing": {
+        "title": "Tu pago se está procesando",
+        "body": "Tu banco está procesando el pago. Puede tardar unos días y no tienes que hacer nada. Tu workspace volverá a estar disponible en cuanto se confirme el pago. Tus conectores y ajustes se conservan."
+      },
       "noLicense": {
         "title": "Licencia necesaria",
         "body": "Este workspace no tiene una licencia activa. Inicia una prueba o compra un plan para continuar."

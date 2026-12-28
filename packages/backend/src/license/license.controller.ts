@@ -205,7 +205,8 @@ export class LicenseController {
     // Cloud: a paid licence stopped on a declined card while Stripe still
     // retries the subscription. Reported ahead of a free trial that has run
     // out (a card trial is charged when the free trial ends), so the app asks
-    // for a new card instead of selling a second subscription.
+    // for a new card instead of selling a second subscription. While the bank
+    // is still processing the payment, the app says so and asks for nothing.
     if (
       this.deployment.isCloud() &&
       organizationId &&
@@ -219,7 +220,7 @@ export class LicenseController {
           features: null,
           expiresAt: failed.expiresAt,
           instanceId: null,
-          paymentFailed: true,
+          ...(failed.billing?.paymentProcessing ? { paymentProcessing: true } : { paymentFailed: true }),
           billing: failed.billing,
         };
       }
@@ -508,9 +509,13 @@ export class LicenseController {
     }
     // Nor while Stripe is still retrying a failed payment: the new payment
     // method goes on that subscription, which resumes once it is paid.
-    if (!(current && current.plan !== 'trial') && (await this.licenseService.getPaymentFailedLicense(organizationId))) {
+    const open =
+      current && current.plan !== 'trial' ? null : await this.licenseService.getPaymentFailedLicense(organizationId);
+    if (open) {
       throw new ConflictException(
-        'The last payment for this workspace did not go through. Update your payment method to resume your subscription.',
+        open.billing?.paymentProcessing
+          ? 'Your bank is still processing the last payment for this workspace. This can take a few days, and there is nothing you need to do.'
+          : 'The last payment for this workspace did not go through. Update your payment method to resume your subscription.',
       );
     }
 
