@@ -6,11 +6,11 @@ import { interpolateString } from '../common/env-interpolation.util';
  * Which calls are recorded without their content, and what is recorded then.
  *
  * A call to eBay leaves a row with the tool, the time, the status, the
- * duration, the HTTP status and eBay's error number, so usage counts, limits,
- * error rates and alerts work as for any other call. Its arguments, the
- * response, the error text and the user's request are not written anywhere:
- * not to the call log, the code run log, the response cache or the knowledge
- * graph.
+ * duration, the HTTP status and eBay's error number or code, so usage counts,
+ * limits, error rates and alerts work as for any other call. Its arguments,
+ * the response, the error text and the user's request are not written
+ * anywhere: not to the call log, the code run log, the response cache or the
+ * knowledge graph.
  *
  * The rule is code, not a connector setting, and it is applied when a call is
  * made: it holds for connectors installed before it existed, and nobody can
@@ -88,13 +88,20 @@ const OAUTH_ERROR =
 const NETWORK_CODE = /^(E[A-Z]{3,20}|(ERR|UND_ERR|CERT)_[A-Z_]{3,40})$/;
 /** `"errorId": 25002`, `"errorId": ["11002"]`, `<ErrorCode>21916711</ErrorCode>`. */
 const EBAY_ERROR_NUMBER = /(?:"errorId"\s*:\s*(?:\[\s*)?"?|<(?:ErrorCode|errorId)>\s*)(\d{1,9})(?!\d)/g;
+/**
+ * What the Listing API (GraphQL) answers instead, with HTTP 200:
+ * `"extensions": { "code": 1003 }` and `"violationCode": "LSTNG_SKU_IN_USE"`.
+ * Only eBay's own LSTNG_ identifiers, because a free text could be anything.
+ */
+const EBAY_GRAPHQL_CODE = /"extensions"\s*:\s*\{[^{}]{0,500}?"code"\s*:\s*"?(\d{1,9})(?!\d)|"(?:error|violation)Code"\s*:\s*"(LSTNG_[A-Z_]{1,80})"/g;
 const MAX_ERROR_NUMBERS = 5;
 const MAX_SCANNED_CHARS = 256 * 1024;
 
 /**
  * The error stored for a call recorded without content: the HTTP status,
- * eBay's error numbers and known error codes. Nothing else is taken from the
- * error, because messages and bodies quote the request and the response.
+ * eBay's error numbers and codes, and known OAuth errors. Nothing else is
+ * taken from the error, because messages and bodies quote the request and the
+ * response.
  *
  * `detail` is what DynamicMcpTools.extractErrorDetail returned, or for a code
  * run the message of the program's error.
@@ -108,7 +115,8 @@ export function errorWithoutContent(detail: Record<string, unknown>, cause?: unk
 
   const message = typeof detail.error === 'string' ? detail.error : '';
   const text = `${message}\n${asText(detail.responseBody)}`.slice(0, MAX_SCANNED_CHARS);
-  const numbers = [...new Set([...text.matchAll(EBAY_ERROR_NUMBER)].map((m) => m[1]))].slice(0, MAX_ERROR_NUMBERS);
+  const found = [...text.matchAll(EBAY_ERROR_NUMBER), ...text.matchAll(EBAY_GRAPHQL_CODE)];
+  const numbers = [...new Set(found.map((m) => m[1] ?? m[2]))].slice(0, MAX_ERROR_NUMBERS);
   if (numbers.length > 0) facts.push(`eBay error ${numbers.join(', ')}`);
 
   const oauth = OAUTH_ERROR.exec(text)?.[1];
