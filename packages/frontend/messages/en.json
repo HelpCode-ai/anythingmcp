@@ -1055,7 +1055,10 @@
       "appPendingTitle": "{name} does not accept these keys yet.",
       "appPendingBody": "If your app is new, {name} reviews it, usually within a few days: we'll e-mail you when it's approved, nothing else to do. If your app is already active, copy the shared secret again from your app page. Your keys are saved.",
       "appPendingOpen": "Open the connector",
-      "switchTo": "Switch to {name}"
+      "switchTo": "Switch to {name}",
+      "ipNotAllowed": "{name} does not accept calls from AnythingMCP's IP address yet.",
+      "permission": "{name} does not allow this app to make the call.",
+      "checkAgain": "Check again"
     },
     "field": {
       "required": "Required",
@@ -3968,7 +3971,10 @@
     "requiredNoIps": "{name} only accepts calls from IP addresses registered with it. Register the public IP address of the server AnythingMCP runs on (your network admin knows it) before you start, or every call is refused.",
     "proxy": "Leave the \"Proxy\" option off on the tools of a server with an allowlist: proxied calls leave from changing addresses.",
     "copy": "Copy",
-    "copied": "Copied"
+    "copied": "Copied",
+    "guideTitle": "AnythingMCP's outbound IP address",
+    "guideBody": "AnythingMCP calls {name} from {count, plural, one {this address} other {these addresses}}. Calls to {name} are refused until {count, plural, one {it is} other {they are}} allowed there.",
+    "guideNoIps": "AnythingMCP calls {name} from the public IP address of the server it runs on (your network admin knows it). Calls to {name} are refused until it is allowed there."
   },
   "licenseWall": {
     "title": "Keep your AI connected to your apps",

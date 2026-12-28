@@ -16,17 +16,22 @@ import { cn } from '@/lib/utils';
  * AnythingMCP runs on". Otherwise a short note, shown only when the addresses
  * are known: most APIs do not care, but a self-hosted ERP behind a firewall
  * answers 403 to everything until it is told.
+ *
+ * `inGuide`: inside a step of a setup guide, whose text says where to register
+ * the address; the box only names it.
  */
 export function NetworkNote({
   ips,
   name,
   required = false,
+  inGuide = false,
   mentionProxy = false,
   className,
 }: {
   ips: string[];
   name: string;
   required?: boolean;
+  inGuide?: boolean;
   /** The per-tool "Use proxy" option exists here: say it bypasses these addresses. */
   mentionProxy?: boolean;
   className?: string;
@@ -49,10 +54,12 @@ export function NetworkNote({
         className,
       )}
     >
-      <p className="mb-1 font-medium text-[var(--text)]">{required ? t('requiredTitle') : t('title')}</p>
+      <p className="mb-1 font-medium text-[var(--text)]">{inGuide ? t('guideTitle') : required ? t('requiredTitle') : t('title')}</p>
       <p className="text-[13px] leading-relaxed">
         {ips.length === 0
-          ? t('requiredNoIps', { name })
+          ? t(inGuide ? 'guideNoIps' : 'requiredNoIps', { name })
+          : inGuide
+            ? t('guideBody', { name, count: ips.length })
           : required
             ? t('requiredBody', { name, count: ips.length })
             : t('body', { count: ips.length })}

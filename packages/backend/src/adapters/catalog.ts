@@ -1051,8 +1051,16 @@ import type { SetupEffort, SetupGuide } from './setup-guide';
 import type { DerivedEnvVar } from './derived-settings';
 
 /** What the setup check says for a failure. `field` puts the hint under that
- *  variable on the setup form (a token Atlassian refuses). */
-export type VerifyHint = string | { hint: string; suggest?: string; field?: string };
+ *  variable on the setup form (a token Atlassian refuses). `reason` says that
+ *  the credentials are not the problem, so the page does not blame them. */
+export type VerifyHint =
+  | string
+  | { hint: string; suggest?: string; field?: string; reason?: RefusalReason };
+
+/** Why a provider refused a call although the credentials may be right: the
+ *  calling address is not registered with it, or the app or user lacks a
+ *  permission. */
+export type RefusalReason = 'ip_not_allowed' | 'permission';
 
 /**
  * A result the probe call returned without failing that still means the

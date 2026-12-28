@@ -740,6 +740,22 @@ test('setupGuide asks for every required variable once, with https links and rea
   assert.deepEqual(rules({ requiredEnvVars: ['GOOD_KEY', 'GOOD_TOKEN'], envVarMeta: { GOOD_TOKEN: { advanced: true } }, setupGuide: ok }), []);
 });
 
+test('a guide shows the address the provider must be told, and only then', () => {
+  const rules = (overrides) => validateAdapter(adapter(overrides), 'good.json', 'de').errors.map((e) => e.rule);
+  const guide = (step) => ({ effort: 'api_key', minutes: 2, steps: [{ id: 'key', title: 'Key', fields: ['GOOD_KEY'], ...step }] });
+  assert.deepEqual(rules({ requiresIpAllowlist: true, setupGuide: guide({ showEgressIps: true }) }), []);
+  assert.deepEqual(rules({ requiresIpAllowlist: true, setupGuide: guide({}) }), ['setup-guide-egress-ips']);
+  assert.deepEqual(rules({ setupGuide: guide({ showEgressIps: true }) }), ['setup-guide-egress-ips']);
+  assert.ok(rules({ requiresIpAllowlist: true, setupGuide: guide({ showEgressIps: 'yes' }) }).includes('setup-guide-egress-ips'));
+});
+
+test('verifyHints may be filed under a numbered provider code, with a known reason', () => {
+  const rules = (verifyHints) => validateAdapter(adapter({ verifyHints }), 'good.json', 'de').errors.map((e) => e.rule);
+  assert.deepEqual(rules({ openapi00002: { hint: 'Add the address.', reason: 'ip_not_allowed' }, app_not_installed: 'Install it.' }), []);
+  assert.deepEqual(rules({ openapi00002: { hint: 'Add the address.', reason: 'ip' } }), ['verify-hints-reason']);
+  assert.deepEqual(rules({ 'Open Api': 'x' }), ['verify-hints-key']);
+});
+
 test('setupGuide links into the user instance only through an https address asked for earlier', () => {
   const base = {
     requiredEnvVars: ['SHOP_URL', 'GOOD_KEY'],

@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
-import { AdaptersService, trimTrailingDotsAndSpace } from './adapters.service';
+import { AdaptersService } from './adapters.service';
+import { trimTrailingDotsAndSpace } from './provider-answer';
 import { outboundRequest } from '../common/outbound-http';
 
 // The pre-sign-in check of the app keys (Etsy) goes out through this; no

@@ -1055,7 +1055,10 @@
       "appPendingTitle": "{name} akzeptiert diese Schlüssel noch nicht.",
       "appPendingBody": "Ist Ihre App neu, prüft {name} sie, meist innerhalb weniger Tage: Wir schreiben Ihnen eine E-Mail, sobald sie freigegeben ist, sonst ist nichts zu tun. Ist Ihre App bereits aktiv, kopieren Sie das Shared Secret erneut von der Seite Ihrer App. Ihre Schlüssel sind gespeichert.",
       "appPendingOpen": "Connector öffnen",
-      "switchTo": "Zu {name} wechseln"
+      "switchTo": "Zu {name} wechseln",
+      "ipNotAllowed": "{name} akzeptiert noch keine Aufrufe von der IP-Adresse von AnythingMCP.",
+      "permission": "{name} erlaubt dieser App den Aufruf nicht.",
+      "checkAgain": "Erneut prüfen"
     },
     "field": {
       "required": "Pflichtfeld",
@@ -3968,7 +3971,10 @@
     "requiredNoIps": "{name} akzeptiert nur Aufrufe von dort registrierten IP-Adressen. Registrieren Sie vor dem Start die öffentliche IP-Adresse des Servers, auf dem AnythingMCP läuft (Ihre Netzwerk-Administration kennt sie), sonst wird jeder Aufruf abgelehnt.",
     "proxy": "Lassen Sie die Option „Proxy“ bei den Tools eines Servers mit Allowlist aus: Aufrufe über den Proxy kommen von wechselnden Adressen.",
     "copy": "Kopieren",
-    "copied": "Kopiert"
+    "copied": "Kopiert",
+    "guideTitle": "Ausgehende IP-Adresse von AnythingMCP",
+    "guideBody": "AnythingMCP ruft {name} von {count, plural, one {dieser Adresse} other {diesen Adressen}} aus auf. Aufrufe werden abgelehnt, bis {count, plural, one {sie} other {alle}} dort freigegeben {count, plural, one {ist} other {sind}}.",
+    "guideNoIps": "AnythingMCP ruft {name} von der öffentlichen IP-Adresse des Servers aus auf, auf dem es läuft (Ihre Netzwerk-Administration kennt sie). Aufrufe werden abgelehnt, bis sie dort freigegeben ist."
   },
   "licenseWall": {
     "title": "Halten Sie Ihre KI mit Ihren Apps verbunden",

@@ -128,7 +128,7 @@
       {
         "id": "remote-access",
         "title": "Allow the AnythingMCP address",
-        "body": "Hosts block MySQL from outside until an address is allowed. In cPanel open **Remote MySQL** (some hosts call it **Remote Database Access**) and add the outbound IP address shown on this page. On Plesk it is the database user's **Access control**. On your own server, open port 3306 in the firewall for that address only.\n\nIf AnythingMCP runs on the same server or network as the shop, skip this step and use the internal host in the next one.",
+        "body": "Hosts block MySQL from outside until an address is allowed. In cPanel open **Remote MySQL** (some hosts call it **Remote Database Access**) and add AnythingMCP's outbound IP address, named in the box below. On Plesk it is the database user's **Access control**. On your own server, open port 3306 in the firewall for that address only.\n\nIf AnythingMCP runs on the same server or network as the shop, skip this step and use the internal host in the next one.",
         "confirm": "I allowed the address, or AnythingMCP runs next to the shop",
         "problems": [
           {
@@ -139,7 +139,8 @@
             "q": "My own server still refuses the connection",
             "a": "Check that MySQL listens on the public interface (`bind-address` is not `127.0.0.1`) and that the user was created for the remote host (`'amcp_reader'@'%'` or the AnythingMCP address), not only for `localhost`."
           }
-        ]
+        ],
+        "showEgressIps": true
       },
       {
         "id": "connection",

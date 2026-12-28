@@ -9,7 +9,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { McpServerService } from '../mcp-server/mcp-server.service';
 import { encrypt } from '../common/crypto/encryption.util';
 import { ConfigService } from '@nestjs/config';
-import { listAdapters, getAdapter, AdapterMeta, AdapterDefinition } from './catalog';
+import { listAdapters, getAdapter, AdapterMeta, AdapterDefinition, RefusalReason } from './catalog';
 import { hashInstructions } from './catalog-fingerprint';
 import { SerializedBody, serializeWithEtag, toAdapterSummary } from './catalog-summary';
 import { getRequiredSecret } from '../common/secrets.util';
@@ -55,7 +55,7 @@ import {
 import { INSTALL_RANKING_CACHE_MS, INSTALL_RANKING_MIN_WORKSPACES } from './install-ranking';
 import { ConnectorsService } from '../connectors/connectors.service';
 import { classifyToolExecutionError } from '../connectors/connector-error.util';
-import { egressIps, ipRefusalHint, looksLikeIpRefusal } from '../connectors/egress';
+import { egressIps } from '../connectors/egress';
 import { applyResponseTransform } from '../connectors/response-transform.util';
 import {
   carriedSetupValues,
@@ -72,7 +72,7 @@ import { setupEffort } from './setup-guide';
 import { fileSearchSetupPath } from './file-search-setup';
 import { describeDiscoveredTools, mergeDiscoveredMcpTools } from './mcp-adapter.util';
 import { deriveToolAnnotations } from '../mcp-server/tool-annotations';
-import { codeHint, providerErrorCode } from '../mcp-server/error-hints';
+import { errorStatus, failureAdvice, rawResponseText, withResponseExcerpt } from './provider-answer';
 import { mcpFixedArgumentsOf, mcpToolPrefixOf } from '../connectors/mcp-connector-config.util';
 import { matchCatalogUrl, UrlMatch, UrlMatchCandidate } from './catalog-url-match';
 import { APP_APPROVAL_ADAPTERS } from './app-approval-watch';
@@ -821,26 +821,17 @@ export class AdaptersService {
         authType: adapter.connector.authType,
         message: upstream,
       });
-      // The adapter knows its own failures better than the shared classifier:
-      // an Odoo 404 means "older than 19", not "check the tool path".
-      // A provider that answers every refusal with the same status says which
-      // one in its body (Shopify's token request: 400 with `app_not_installed`,
-      // `shop_not_permitted`…): a hint filed under that code comes first.
-      const own =
-        codeHint(adapter.verifyHints, providerErrorCode(`${upstream}\n${rawResponseText(err)}`)) ??
-        adapter.verifyHints?.[String(status)] ??
-        adapter.verifyHints?.[classified.kind];
-      // A server that only accepts approved addresses answers with a page or
-      // a refusal that says nothing about the keys: name the address to allow.
-      const ipRefusal =
-        !own && looksLikeIpRefusal({ status: status ?? undefined, text: `${upstream}\n${rawResponseText(err)}` })
-          ? ipRefusalHint({
-              ips: egressIps(),
-              cloud: this.configService.get<string>('DEPLOYMENT_MODE') === 'cloud',
-              usedProxy: tool!.useProxy === true,
-            })
-          : undefined;
-      const hint = typeof own === 'string' ? own : own?.hint ?? ipRefusal ?? classified.hint;
+      const advice = failureAdvice({
+        verifyHints: adapter.verifyHints,
+        status,
+        kind: classified.kind,
+        text: `${upstream}\n${rawResponseText(err)}`,
+        ips: egressIps(),
+        cloud: this.configService.get<string>('DEPLOYMENT_MODE') === 'cloud',
+        usedProxy: tool?.useProxy === true,
+      });
+      const own = advice.own;
+      const hint = advice.hint ?? classified.hint;
       const message = hint ? `${hint} (${upstream.replace(/[.\s]+$/, '')})` : upstream;
       // Odoo: a JSON-2 404 is told apart by asking Odoo its version (older
       // than 19, a wrong database name, no database at this address), and a
@@ -871,11 +862,9 @@ export class AdaptersService {
       const correctedNote = wooCorrected && woo?.message ? `${woo.message} ` : '';
       const suggest = odoo
         ? odoo.suggest
-        : typeof own === 'object' && own?.suggest
-          ? own.suggest
-          : undefined;
+        : own?.suggest;
       // A hint about one value (Atlassian: the token) goes under that field.
-      const field = !odoo && typeof own === 'object' && own?.field ? own.field : undefined;
+      const field = !odoo ? own?.field : undefined;
       // The other adapter as something the page can act on: its setup,
       // started with what was already entered (an Odoo below 19: the JSON-RPC
       // connector, with the address and database the user typed).
@@ -887,6 +876,8 @@ export class AdaptersService {
         status: status ?? null,
         // The hint is what the user acts on; the provider's own words follow.
         message: correctedNote + (odoo ? odoo.message : (wooMessage ?? message)),
+        ...(advice.code ? { code: advice.code } : {}),
+        ...(advice.reason && !odoo && !wooMessage ? { reason: advice.reason } : {}),
         ...(odoo?.database ? { odooDatabase: odoo.database } : {}),
         ...(wooCorrected ? { corrected: wooCorrected } : {}),
         ...(field ? { fields: { [field]: message } } : {}),
@@ -1568,6 +1559,10 @@ export type VerifyResult =
       sameValue?: string[];
       toolName?: string;
       status?: number | null;
+      /** The provider's own error code, when its answer names one (`app_not_installed`, `openapi00002`). */
+      code?: string;
+      /** Set when the credentials are not what the provider refused (its IP allow-list, a missing permission). */
+      reason?: RefusalReason;
       /** Another adapter to offer instead, from the adapter's verifyHints. */
       suggest?: string;
       suggestName?: string;
@@ -1621,24 +1616,6 @@ export type ImportProbeResult =
       message: string;
     };
 
-/**
- * The HTTP status of a failed call: axios puts it on `response.status`, the
- * MCP SDK on `data.status` (an SdkHttpError whose message is only the body,
- * e.g. `{"error":"invalid_token"}`), and an error explained on top of either
- * keeps the original as its `cause`.
- */
-export function errorStatus(err: unknown, depth = 0): number | undefined {
-  const e = err as
-    | { status?: unknown; response?: { status?: unknown }; data?: { status?: unknown }; cause?: unknown }
-    | null
-    | undefined;
-  if (!e || typeof e !== 'object') return undefined;
-  for (const value of [e.status, e.response?.status, e.data?.status]) {
-    if (typeof value === 'number' && value >= 100 && value <= 599) return value;
-  }
-  return depth < 3 && e.cause !== undefined && e.cause !== err ? errorStatus(e.cause, depth + 1) : undefined;
-}
-
 /** Set, and not a `{{VAR}}` placeholder left over from the template. */
 function hasUsableValue(value: unknown): boolean {
   // [^{}] rather than [^}]: linear on a run of '{' (#788).
@@ -1661,54 +1638,6 @@ function describeShape(value: unknown): string {
 }
 
 /** A short, printable slice of the probe's response for the install form. */
-/**
- * The setup check's error with the start of the provider's answer appended,
- * when the message does not carry it already. A bare "Request failed with
- * status code 500" told one ShipStation user on 10 Oct 2026 nothing; the body
- * holds the provider's own reason and the request id its support asks for.
- */
-/** The raw response body of a failed call, as text (empty when there is none). */
-function rawResponseText(err: any): string {
-  const data = err?.response?.data;
-  if (data === undefined || data === null) return '';
-  try {
-    return (typeof data === 'string' ? data : JSON.stringify(data)).slice(0, 4000);
-  } catch {
-    return '';
-  }
-}
-
-/**
- * `text` without its trailing dots and whitespace: what `/[.\s]+$/` removes,
- * in one pass from the end. The regex retries every run of spaces in the
- * middle of a long message, which is quadratic in its length.
- */
-export function trimTrailingDotsAndSpace(text: string): string {
-  let end = text.length;
-  while (end > 0) {
-    const ch = text[end - 1];
-    if (ch !== '.' && !/\s/.test(ch)) break;
-    end--;
-  }
-  return text.slice(0, end);
-}
-
-function withResponseExcerpt(message: string, err: any, max = 200): string {
-  const data = err?.response?.data;
-  if (data === undefined || data === null || message.includes('body=')) return message;
-  let body: string;
-  try {
-    body = typeof data === 'string' ? data : JSON.stringify(data);
-  } catch {
-    return message;
-  }
-  // A web page instead of API data: its readable words, never its markup.
-  if (looksLikeHtml(body)) return `${trimTrailingDotsAndSpace(message)}: ${describeHtmlAnswer(body, max)}`;
-  body = body.replace(/\s+/g, ' ').trim();
-  if (!body || body === '{}' || body === '""' || message.includes(body)) return message;
-  return `${trimTrailingDotsAndSpace(message)}: ${body.length > max ? `${body.slice(0, max)}…` : body}`;
-}
-
 function truncateSample(value: unknown, max = 600): string {
   let text: string;
   try {

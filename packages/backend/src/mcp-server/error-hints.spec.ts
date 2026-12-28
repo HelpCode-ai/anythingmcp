@@ -791,6 +791,29 @@ describe('providerErrorCode', () => {
     expect(providerErrorCode('')).toBeUndefined();
     expect(providerErrorCode(undefined)).toBeUndefined();
   });
+
+  it('reads a numbered code only of a family the adapter has hints for', () => {
+    const body = '{"msg":"IP is not in the whitelist","code":"openapi00002"}';
+    const hints = { '401': 'x', openapi00001: 'x' };
+    expect(providerErrorCode(body, hints)).toBe('openapi00002');
+    expect(providerErrorCode(body)).toBeUndefined();
+    expect(providerErrorCode('{"code":"apikey12345678"}', hints)).toBeUndefined();
+    expect(providerErrorCode('{"code":"openapi000020000200002"}', hints)).toBeUndefined();
+  });
+});
+
+describe('a refusal by the IP whitelist at a tool call', () => {
+  it("gives SHEIN's own advice and the address to add", () => {
+    const hint = deriveErrorHint({
+      status: 403,
+      body: { code: 'openapi00002', msg: 'refused' },
+      verifyHints: getAdapter('shein')!.verifyHints,
+      adapterSlug: 'shein',
+      egressIps: ['203.0.113.7'],
+    });
+    expect(hint).toContain("IP whitelist (openapi00002)");
+    expect(hint).toContain('This AnythingMCP server calls from 203.0.113.7.');
+  });
 });
 
 describe('codeHint', () => {

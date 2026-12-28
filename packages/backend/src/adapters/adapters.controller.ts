@@ -434,9 +434,9 @@ export class AdaptersController {
       // kept (scrubbed of the values just entered): the kind alone could not
       // tell a wrong key from a wrong address.
       const entered = Object.values(body?.credentials ?? {});
-      // Read from the whole message (the stored `error` is cut), and dropped
+      // Read from the whole answer (the stored `error` is cut), and dropped
       // if it holds anything that was just entered.
-      const named = result.kind !== 'invalid_input' ? providerErrorCode(result.message) : undefined;
+      const named = result.kind !== 'invalid_input' ? (result.code ?? providerErrorCode(result.message)) : undefined;
       const code = named && scrubProviderMessage(named, entered) === named ? named : undefined;
       void this.productEvents.log({
         event: ProductEvents.SETUP_VERIFY_FAILED,
