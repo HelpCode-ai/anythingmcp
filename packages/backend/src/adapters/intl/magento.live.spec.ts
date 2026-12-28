@@ -86,7 +86,8 @@ describe('magento adapter: low stock and guest checkout', () => {
         expect(`${t.name}:${p}:${(t.parameters.required ?? []).includes(p)}`).toBe(`${t.name}:${p}:true`);
       }
       const walk = (v: unknown): void => {
-        if (typeof v === 'string' && v.startsWith('$')) used.add(v.slice(1));
+        if (typeof v === 'string' && v.includes('${')) for (const [, p] of v.matchAll(/\$\{(\w+)\}/g)) used.add(p);
+        else if (typeof v === 'string' && v.startsWith('$')) used.add(v.slice(1));
         else if (v && typeof v === 'object') Object.values(v).forEach(walk);
       };
       walk(t.endpointMapping.queryParams);
@@ -188,5 +189,151 @@ describe('magento adapter: carts, promotions, special prices, credit memos, attr
       expect(t.endpointMapping.path).not.toMatch(/refund/);
       expect(t.endpointMapping.path).not.toMatch(/creditmemo$/);
     }
+  });
+});
+
+describe('magento adapter: order lines, store views, categories, attributes and base prices', () => {
+  type AddedTool = {
+    name: string;
+    description: string;
+    enabled?: boolean;
+    parameters: { properties: Record<string, { default?: unknown }>; required?: string[] };
+    endpointMapping: { method: string; path: string; queryParams?: Record<string, unknown>; bodyMapping?: unknown };
+  };
+  const all = adapter as unknown as { instructions: string; tools: AddedTool[] };
+  const find = (name: string): AddedTool => {
+    const found = all.tools.find((t) => t.name === name);
+    if (!found) throw new Error(`missing tool ${name}`);
+    return found;
+  };
+
+  const ADDED: Array<[string, string]> = [
+    ['magento_find_orders', 'GET /orders'],
+    ['magento_find_products', 'GET {{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/products'],
+    [
+      'magento_read_product_in_store',
+      'GET {{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/products/{sku}',
+    ],
+    ['magento_list_order_items', 'GET /orders/items'],
+    ['magento_find_invoices', 'GET /invoices'],
+    ['magento_find_shipments', 'GET /shipments'],
+    ['magento_list_order_comments', 'GET /orders/{orderId}/comments'],
+    ['magento_comment_on_order', 'POST /orders/{orderId}/comments'],
+    ['magento_invoice_order', 'POST /order/{orderId}/invoice'],
+    [
+      'magento_read_category',
+      'GET {{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/categories/{categoryId}',
+    ],
+    ['magento_find_categories', 'GET /categories/list'],
+    ['magento_read_category_products', 'GET /categories/{categoryId}/products'],
+    ['magento_add_category', 'POST {{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/categories'],
+    [
+      'magento_change_category',
+      'PUT {{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/categories/{categoryId}',
+    ],
+    ['magento_put_product_in_category', 'POST /categories/{categoryId}/products'],
+    ['magento_take_product_out_of_category', 'DELETE /categories/{categoryId}/products/{sku}'],
+    ['magento_find_attributes', 'GET /products/attributes'],
+    ['magento_read_attribute', 'GET /products/attributes/{attributeCode}'],
+    ['magento_read_stock_item', 'GET /stockItems/{sku}'],
+    [
+      'magento_read_salable_quantity',
+      'GET /inventory/get-product-salable-quantity/{sku}/{stockId}',
+    ],
+    ['magento_read_base_prices', 'POST /products/base-prices-information'],
+    ['magento_set_base_prices', 'POST /products/base-prices'],
+  ];
+  const SWITCHED_OFF = [
+    'magento_invoice_order',
+    'magento_take_product_out_of_category',
+  ];
+
+  it('calls the documented method and path of every added tool', () => {
+    for (const [name, call] of ADDED) {
+      const { method, path } = find(name).endpointMapping;
+      expect(`${method} ${path}`).toBe(call);
+    }
+  });
+
+  it('names every added tool in the instructions', () => {
+    for (const [name] of ADDED) expect(all.instructions).toContain(name);
+  });
+
+  it('declares every parameter it uses, and uses every parameter it declares', () => {
+    for (const [name] of ADDED) {
+      const { parameters, endpointMapping } = find(name);
+      const text = JSON.stringify(endpointMapping);
+      const used = new Set(
+        [...text.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)|(?<!\{)\{([A-Za-z_][A-Za-z0-9_]*)\}(?!\})/g)].map((m) => m[1] ?? m[2]),
+      );
+      expect([...used].sort()).toEqual(Object.keys(parameters.properties).sort());
+    }
+  });
+
+  it('switches off exactly the tools that cancel, refund, delete or cost money', () => {
+    const off = ADDED.map(([name]) => name).filter((name) => find(name).enabled === false);
+    expect(off).toEqual(SWITCHED_OFF);
+  });
+
+  it('drops a filter that is not given, and reads the chosen store view', () => {
+    for (const name of ['magento_find_orders', 'magento_find_products', 'magento_list_order_items']) {
+      const q = find(name).endpointMapping.queryParams!;
+      // Nothing static: a fixed field without a value would match against an empty value.
+      for (const v of Object.values(q)) expect(String(v)).toMatch(/^\$/);
+    }
+    expect(find('magento_find_products').parameters.properties.storeCode.default).toBe('default');
+    expect(find('magento_change_category').parameters.properties.storeCode.default).toBe('all');
+  });
+
+  it('never captures a payment and keeps order comments internal by default', () => {
+    expect(find('magento_invoice_order').endpointMapping.bodyMapping).toMatchObject({ capture: false });
+    const c = find('magento_comment_on_order').parameters.properties;
+    expect(c.is_customer_notified.default).toBe(0);
+    expect(c.is_visible_on_front.default).toBe(0);
+  });
+});
+
+describe('magento adapter: a filter left out of a search', () => {
+  // Magento matches a filter without a value against an empty value, so the
+  // search came back empty unless every filter was given.
+  const query = async (name: string, args: Record<string, unknown>) => {
+    mockedAxios.mockReset();
+    mockedAxios.mockResolvedValue({ status: 200, data: {}, headers: {} });
+    const engine = new RestEngine({} as unknown as OAuth2TokenService, {} as unknown as LoginTokenService);
+    const tool = mt(name);
+    await engine.execute(
+      { baseUrl: 'https://example.com/rest/default/V1', authType: 'NONE' },
+      tool.endpointMapping,
+      applySchemaDefaults(tool.parameters, args),
+    );
+    return (mockedAxios.mock.calls[0][0] as { params: Record<string, unknown> }).params;
+  };
+  const filters = (q: Record<string, unknown>) =>
+    Object.keys(q).filter((k) => k.endsWith('[field]') && k.includes('filter_groups'));
+
+  it.each(['magento_search_orders', 'magento_search_products', 'magento_search_customers'])(
+    '%s sends a value for every filter it names',
+    async (name) => {
+      const q = await query(name, {});
+      expect(filters(q).length).toBeGreaterThan(0);
+      for (const f of filters(q)) expect(q[f.replace(/\[field\]$/, '[value]')]).toBeTruthy();
+      expect(q['searchCriteria[pageSize]']).toBe(20);
+    },
+  );
+
+  it('sends the SKU filter only when SKUs are given', async () => {
+    const without = await query('magento_search_products', { name_like: '%shirt%' });
+    expect(Object.values(without)).not.toContain('sku');
+    const g0 = 'searchCriteria[filter_groups][0][filters][0]';
+    const q = await query('magento_search_products', { sku_in: 'AB-1,AB 2' });
+    expect(q[`${g0}[field]`]).toBe('sku');
+    expect(q[`${g0}[value]`]).toBe('AB-1,AB 2');
+    expect(q[`${g0}[condition_type]`]).toBe('in');
+  });
+
+  it('keeps an exact status search', async () => {
+    const q = await query('magento_search_orders', { status: 'processing' });
+    expect(q['searchCriteria[filter_groups][0][filters][0][value]']).toBe('processing');
+    expect(q['searchCriteria[filter_groups][1][filters][0][value]']).toBe('%');
   });
 });

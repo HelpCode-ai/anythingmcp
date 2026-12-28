@@ -1,8 +1,8 @@
 {
   "slug": "mailchimp",
   "name": "Mailchimp",
-  "description": "Drive Mailchimp's Marketing API from any AI agent: audiences (lists), members, tags, campaigns, templates, segments and account info. 16 ready-to-use tools. Bearer-token auth with a datacenter-prefixed base URL.",
-  "instructions": "This connector uses the Mailchimp Marketing API v3.0.\n\n**Datacenter-prefixed base URL** (Mailchimp-specific quirk): each account lives on a numbered datacenter — `us1`, `us2`, … `us21`, etc. — and the API URL embeds it: `https://us{N}.api.mailchimp.com/3.0`. The datacenter suffix is the last segment of your API key after the dash (so an API key with `-us6` at the end lives on `us6`). The adapter takes the datacenter as an env var `MAILCHIMP_DC` and substitutes it into the base URL — if you set the wrong DC you'll get 404 NotResolved errors.\n\n**Setup**:\n1. Sign in to Mailchimp → bottom-left avatar → **Profile → Extras → API keys → Create a key**.\n2. The key Mailchimp issues you looks roughly like `<32-hex-chars>-usN`. Whatever the suffix says (`-usN`) IS your datacenter.\n3. Set `MAILCHIMP_API_KEY` = the full key (including `-usN`); set `MAILCHIMP_DC` = `usN` (e.g. `us6`).\n\n**Authentication**: Bearer token. The engine sends `Authorization: Bearer ${MAILCHIMP_API_KEY}`. Mailchimp also supports HTTP Basic with `anystring:API_KEY` but Bearer is cleaner and equally valid since 2019.\n\n**Audience IDs vs list IDs**: Mailchimp renamed 'lists' to 'audiences' in the UI but the API still calls them `lists`. The `list_id` in URLs is a 10-character alphanumeric (e.g. `a1b2c3d4e5`) — find it via `mailchimp_list_audiences` once and pin it.\n\n**Member subscriber_hash**: members are addressed by the **MD5 hash of the lowercase email**, NOT the raw email. Most tools that operate on a member accept either the raw email OR the hash and the adapter passes whatever you give it — but Mailchimp returns 404 if you pass the original-case email when the lowercase hash is expected. Always lowercase email before hashing if you compute it yourself.\n\n**PUT vs POST**: Mailchimp uses **PUT to upsert** a member (creates if missing, updates if exists) — `mailchimp_upsert_member` does this. POST `/members` would error on duplicate. Stick with the adapter's upsert tool unless you specifically need to fail on duplicate.\n\n**Status values**: when subscribing a member, `status` must be `subscribed`, `unsubscribed`, `cleaned`, `pending` (double opt-in) or `transactional`. Use `subscribed` for direct opt-in, `pending` if the list requires double opt-in.\n\n**Tags**: tags on members are managed via a dedicated endpoint (`/members/{hash}/tags`) — `mailchimp_update_member_tags` accepts an array like `[{name: 'vip', status: 'active'}, {name: 'cold', status: 'inactive'}]`. Setting `active` adds the tag; `inactive` removes it.\n\n**Campaign workflow**: campaigns have 3 phases — create (`POST /campaigns`), set content (`PUT /campaigns/{id}/content` — not exposed here, use the Mailchimp UI for templating), then send (`POST /campaigns/{id}/actions/send`). For pure trigger-on-existing-campaign, just call `mailchimp_send_campaign` with the campaign ID.\n\n**Rate limits**: ~10 concurrent connections per user; daily caps scale with plan. On 429, back off.\n\n**Out of scope here**: webhooks, marketing automation journeys, e-commerce store sync, transactional email (use the separate Mandrill / Mailchimp Transactional API for that), file manager, conversations.",
+  "description": "Drive Mailchimp's Marketing API from any AI agent: audiences (lists), members, tags, campaigns, campaign content and reports, templates, segments and account info. 24 ready-to-use tools. Bearer-token auth with a datacenter-prefixed base URL.",
+  "instructions": "This connector uses the Mailchimp Marketing API v3.0.\n\n**Datacenter-prefixed base URL** (Mailchimp-specific quirk): each account lives on a numbered datacenter — `us1`, `us2`, … `us21`, etc. — and the API URL embeds it: `https://us{N}.api.mailchimp.com/3.0`. The datacenter suffix is the last segment of your API key after the dash (so an API key with `-us6` at the end lives on `us6`). The adapter takes the datacenter as an env var `MAILCHIMP_DC` and substitutes it into the base URL — if you set the wrong DC you'll get 404 NotResolved errors.\n\n**Setup**:\n1. Sign in to Mailchimp → bottom-left avatar → **Profile → Extras → API keys → Create a key**.\n2. The key Mailchimp issues you looks roughly like `<32-hex-chars>-usN`. Whatever the suffix says (`-usN`) IS your datacenter.\n3. Set `MAILCHIMP_API_KEY` = the full key (including `-usN`); set `MAILCHIMP_DC` = `usN` (e.g. `us6`).\n\n**Authentication**: Bearer token. The engine sends `Authorization: Bearer ${MAILCHIMP_API_KEY}`. Mailchimp also supports HTTP Basic with `anystring:API_KEY` but Bearer is cleaner and equally valid since 2019.\n\n**Audience IDs vs list IDs**: Mailchimp renamed 'lists' to 'audiences' in the UI but the API still calls them `lists`. The `list_id` in URLs is a 10-character alphanumeric (e.g. `a1b2c3d4e5`) — find it via `mailchimp_list_audiences` once and pin it.\n\n**Member subscriber_hash**: members are addressed by the **MD5 hash of the lowercase email**, NOT the raw email. Most tools that operate on a member accept either the raw email OR the hash and the adapter passes whatever you give it — but Mailchimp returns 404 if you pass the original-case email when the lowercase hash is expected. Always lowercase email before hashing if you compute it yourself.\n\n**PUT vs POST**: Mailchimp uses **PUT to upsert** a member (creates if missing, updates if exists) — `mailchimp_upsert_member` does this. POST `/members` would error on duplicate. Stick with the adapter's upsert tool unless you specifically need to fail on duplicate.\n\n**Status values**: when subscribing a member, `status` must be `subscribed`, `unsubscribed`, `cleaned`, `pending` (double opt-in) or `transactional`. Use `subscribed` for direct opt-in, `pending` if the list requires double opt-in.\n\n**Tags**: tags on members are managed via a dedicated endpoint (`/members/{hash}/tags`) — `mailchimp_update_member_tags` accepts an array like `[{name: 'vip', status: 'active'}, {name: 'cold', status: 'inactive'}]`. Setting `active` adds the tag; `inactive` removes it.\n\n**Campaign workflow**: campaigns have 3 phases — create (`POST /campaigns`), set content (`mailchimp_set_campaign_content`, which replaces what is there; `mailchimp_read_campaign_content` shows the current version), then send (`POST /campaigns/{id}/actions/send`). Before sending, `mailchimp_check_campaign_ready` lists what is still missing and `mailchimp_send_test_email` sends a test to the addresses you name. For pure trigger-on-existing-campaign, just call `mailchimp_send_campaign` with the campaign ID.\n\n**Reports**: `mailchimp_list_campaign_reports` lists the sent campaigns with opens, clicks, bounces and unsubscribes, `mailchimp_read_campaign_report` reads one in full, `mailchimp_list_campaign_link_clicks` shows the clicks per link and `mailchimp_list_campaign_email_activity` what each recipient did (personal data). Page with `count` and `offset`.\n\n**Rate limits**: ~10 concurrent connections per user; daily caps scale with plan. On 429, back off.\n\n**Out of scope here**: webhooks, marketing automation journeys, e-commerce store sync, transactional email (use the separate Mandrill / Mailchimp Transactional API for that), file manager, conversations.",
   "region": "intl",
   "category": "email",
   "icon": "mailchimp",
@@ -403,7 +403,7 @@
     },
     {
       "name": "mailchimp_create_campaign",
-      "description": "Create a new campaign (does NOT send it). After creation you set its content (template / HTML) via Mailchimp's UI or the `/campaigns/{id}/content` endpoint, then call mailchimp_send_campaign. The recipients object MUST reference an existing list_id and optionally a segment.",
+      "description": "Create a new campaign (does NOT send it). After creation set its content (HTML or a template) with mailchimp_set_campaign_content, then call mailchimp_send_campaign. The recipients object MUST reference an existing list_id and optionally a segment.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -485,6 +485,320 @@
         "queryParams": {
           "type": "$type",
           "category": "$category",
+          "count": "$count",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "mailchimp_read_campaign_content",
+      "description": "Read the content of a campaign: html, plain_text, archive_html and, for multivariate campaigns, variate_contents. HTML newsletters can be long: ask for fields=plain_text when only the wording matters.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "description": "Campaign ID (the alphanumeric id from mailchimp_list_campaigns)."
+          },
+          "fields": {
+            "type": "string",
+            "description": "Comma-separated fields to return, e.g. plain_text or html."
+          },
+          "exclude_fields": {
+            "type": "string",
+            "description": "Comma-separated fields to leave out, e.g. html,archive_html."
+          }
+        },
+        "required": ["campaignId"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/campaigns/{campaignId}/content",
+        "queryParams": {
+          "fields": "$fields",
+          "exclude_fields": "$exclude_fields"
+        }
+      }
+    },
+    {
+      "name": "mailchimp_set_campaign_content",
+      "description": "Set the content of a campaign that has not been sent. This REPLACES the current content. Give one source: html, plain_text, url (Mailchimp imports the page) or template (id from mailchimp_list_templates, with the text for its editable sections). With html, Mailchimp generates the plain text version unless plain_text is given too. Read the current content first with mailchimp_read_campaign_content, show the user the new version and confirm before calling.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "description": "Campaign ID (the alphanumeric id from mailchimp_list_campaigns)."
+          },
+          "html": {
+            "type": "string",
+            "description": "The complete HTML of the campaign."
+          },
+          "plain_text": {
+            "type": "string",
+            "description": "The plain text version."
+          },
+          "url": {
+            "type": "string",
+            "description": "Address of a public page Mailchimp imports as the campaign.",
+            "format": "uri"
+          },
+          "template": {
+            "type": "object",
+            "description": "Use a saved template: its numeric id and the content of its editable sections.",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "description": "Template id from mailchimp_list_templates."
+              },
+              "sections": {
+                "type": "object",
+                "description": "Section name (the mc:edit name in the template) to HTML content, e.g. `{\"body_content\": \"New text\"}`."
+              }
+            },
+            "required": ["id"]
+          }
+        },
+        "required": ["campaignId"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/campaigns/{campaignId}/content",
+        "bodyMapping": {
+          "html": "$html",
+          "plain_text": "$plain_text",
+          "url": "$url",
+          "template": "$template"
+        }
+      }
+    },
+    {
+      "name": "mailchimp_check_campaign_ready",
+      "description": "Read the send checklist of a campaign: is_ready and the items Mailchimp checks before sending (subject, sender, audience, content), each with type and details. Call it before mailchimp_send_campaign and tell the user what is missing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "description": "Campaign ID (the alphanumeric id from mailchimp_list_campaigns)."
+          }
+        },
+        "required": ["campaignId"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/campaigns/{campaignId}/send-checklist"
+      }
+    },
+    {
+      "name": "mailchimp_send_test_email",
+      "description": "Send a test of a campaign to a few addresses, for review before the real send. It sends real email to those addresses only. Confirm the addresses with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "description": "Campaign ID (the alphanumeric id from mailchimp_list_campaigns)."
+          },
+          "test_emails": {
+            "type": "array",
+            "description": "Addresses that receive the test.",
+            "items": {
+              "type": "string",
+              "format": "email"
+            },
+            "minItems": 1
+          },
+          "send_type": {
+            "type": "string",
+            "description": "Which version to send.",
+            "enum": ["html", "plaintext"],
+            "default": "html"
+          }
+        },
+        "required": ["campaignId", "test_emails", "send_type"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/campaigns/{campaignId}/actions/test",
+        "bodyMapping": {
+          "test_emails": "$test_emails",
+          "send_type": "$send_type"
+        }
+      }
+    },
+    {
+      "name": "mailchimp_list_campaign_reports",
+      "description": "List the reports of sent campaigns: id, campaign_title, subject_line, send_time, emails_sent, unsubscribed, bounces, opens and clicks with their rates, and ecommerce revenue when a store is connected. Filter by campaign type or send date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Only campaigns of this type.",
+            "enum": ["regular", "plaintext", "absplit", "rss", "variate"]
+          },
+          "since_send_time": {
+            "type": "string",
+            "description": "Sent after this time (ISO 8601, e.g. 2026-10-01T00:00:00+00:00)."
+          },
+          "before_send_time": {
+            "type": "string",
+            "description": "Sent before this time (ISO 8601)."
+          },
+          "fields": {
+            "type": "string",
+            "description": "Comma-separated fields to return, e.g. reports.id,reports.campaign_title,reports.opens,reports.clicks,total_items."
+          },
+          "exclude_fields": {
+            "type": "string",
+            "description": "Comma-separated fields to leave out."
+          },
+          "count": {
+            "type": "integer",
+            "description": "Reports per page (default 10, at most 1000).",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of records to skip, for paging.",
+            "minimum": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/reports",
+        "queryParams": {
+          "type": "$type",
+          "since_send_time": "$since_send_time",
+          "before_send_time": "$before_send_time",
+          "fields": "$fields",
+          "exclude_fields": "$exclude_fields",
+          "count": "$count",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "mailchimp_read_campaign_report",
+      "description": "Read the report of one sent campaign: emails sent, opens and unique opens, clicks, bounces (hard, soft, syntax), unsubscribes, abuse reports, forwards, industry and list averages, and the first 24 hours as a time series. open_rate and click_rate are fractions (0.25 = 25%).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "description": "Campaign ID (the alphanumeric id from mailchimp_list_campaigns)."
+          },
+          "fields": {
+            "type": "string",
+            "description": "Comma-separated fields to return."
+          },
+          "exclude_fields": {
+            "type": "string",
+            "description": "Comma-separated fields to leave out, e.g. timeseries."
+          }
+        },
+        "required": ["campaignId"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/reports/{campaignId}",
+        "queryParams": {
+          "fields": "$fields",
+          "exclude_fields": "$exclude_fields"
+        }
+      }
+    },
+    {
+      "name": "mailchimp_list_campaign_link_clicks",
+      "description": "List the links of a sent campaign with their clicks: url, total_clicks, unique_clicks, click percentages and last_click (list key urls_clicked).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "description": "Campaign ID (the alphanumeric id from mailchimp_list_campaigns)."
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Sort by this figure.",
+            "enum": ["total_clicks", "unique_clicks"]
+          },
+          "sort_dir": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": ["ASC", "DESC"]
+          },
+          "filter_bots": {
+            "type": "boolean",
+            "description": "true leaves out clicks Mailchimp attributes to bots."
+          },
+          "count": {
+            "type": "integer",
+            "description": "Links per page (default 10, at most 1000).",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of records to skip, for paging.",
+            "minimum": 0
+          }
+        },
+        "required": ["campaignId"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/reports/{campaignId}/click-details",
+        "queryParams": {
+          "sort_field": "$sort_field",
+          "sort_dir": "$sort_dir",
+          "filter_bots": "$filter_bots",
+          "count": "$count",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "mailchimp_list_campaign_email_activity",
+      "description": "List what each recipient did with a sent campaign: email_address and the actions open, click (with url) and bounce with their time (list key emails). Returns personal data of subscribers.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "description": "Campaign ID (the alphanumeric id from mailchimp_list_campaigns)."
+          },
+          "since": {
+            "type": "string",
+            "description": "Only activity after this time (ISO 8601)."
+          },
+          "filter_bots": {
+            "type": "boolean",
+            "description": "true leaves out activity Mailchimp attributes to bots."
+          },
+          "count": {
+            "type": "integer",
+            "description": "Recipients per page (default 10, at most 1000).",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Number of records to skip, for paging.",
+            "minimum": 0
+          }
+        },
+        "required": ["campaignId"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/reports/{campaignId}/email-activity",
+        "queryParams": {
+          "since": "$since",
+          "filter_bots": "$filter_bots",
           "count": "$count",
           "offset": "$offset"
         }

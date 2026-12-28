@@ -1,0 +1,1802 @@
+{
+  "slug": "wialon",
+  "name": "Wialon",
+  "description": "Wialon fleet tracking by Gurtam: vehicles with last position, tracks, trips, sensors, counters, geofences, drivers, notifications, maintenance intervals, addresses and reports. For Wialon Hosting and Wialon Local, with an access token.",
+  "instructions": "## Wialon\nThis connector works with the **Wialon Remote API** of Gurtam's fleet tracking platform (Wialon Hosting and Wialon Local): units with their last position, messages and trips, sensors and counters, geofences, drivers, notifications, maintenance intervals and reports. Every tool only reads, except the two that send commands to a vehicle, which are installed switched off.\n\n**Setup (about 5 minutes)**\n1. In Wialon Hosting open the user menu, then **Session management**, and create a token. For Wialon Local, or without that menu, open `https://hst-api.wialon.com/login.html?client_id=AnythingMCP&access_type=768&activation_time=0&duration=0&flags=1` in the browser (with your own Wialon address for Wialon Local), sign in and copy `access_token` from the address bar. It has 72 characters.\n2. Access: `access_type` 768 is enough to read (256 tracking, reports, geofences and drivers, plus 512 maintenance and notifications). Add 8192 (8960 in total) only when commands shall be sent. `duration=0` means no expiry; without it a token ends after 30 days. A token that is not used for 100 days is deleted by Wialon.\n3. Enter it in `WIALON_TOKEN`. Prefer a user of its own with view rights on just the units the assistant may see: the token acts with the rights of its user.\n4. `WIALON_HOST` can stay empty for `hst-api.wialon.com`. Use `hst-api.wialon.us` or `hst-api.wialon.eu` when your account lives in that data centre, or the address of your Wialon Local site. Only the host name, without https://.\n\n**Sign-in**: the connector exchanges the token for a session and sends it with every call. Wialon ends a session after 5 minutes without calls; the connector then signs in again and repeats the call by itself.\n\n**Where to start**: `wialon_list_units` gives unit ids and positions, `wialon_get_unit` the details of one. Geofences, drivers, notifications and report templates belong to a **resource**: find resource ids with `wialon_search_items` (items_type avl_resource), which also searches unit groups, users and units by any property.\n\n**Data flags**: `flags` selects what comes back as a decimal sum, e.g. 1 + 1024 + 8192 = 9217 for name, position and counters. The same number means different things for different item types: 256 is the phone numbers and device password of a unit, but the drivers of a resource. Ask only for what you need, answers grow quickly.\n\n**Units and times**: all times are Unix seconds in UTC; convert them to the user's time zone. Positions have y = latitude and x = longitude. `mu` is the measurement system of the unit: 0 metric, 1 US, 2 imperial, 3 metric with gallons. Speed is km/h in metric, `cnm_km` is always km while `cnm` follows `mu`, `cneh` is hours, trip distance `m` is metres.\n\n**History**: `wialon_get_last_messages` for the newest messages, `wialon_get_messages` for the track of an interval, `wialon_get_trips` for trips and stops. `wialon_get_sensor_values` reads the current sensors (fuel, ignition, temperature), `wialon_get_maintenance_intervals` the service plan with counters. `wialon_get_address` turns coordinates into addresses.\n\n**Geofences**: `wialon_list_geofences` lists them, `wialon_find_units_in_geofences` tells which units are inside, `wialon_find_geofences_at_point` which geofences surround a point.\n\n**Drivers and alerts**: `wialon_list_drivers`, `wialon_get_unit_drivers` (assigned now), `wialon_get_driver_bindings` (assignments over time), `wialon_list_notifications` (the rules). Names, phone numbers and positions of drivers are personal data: show only what was asked for.\n\n**Reports, in this order**\n1. `wialon_list_report_templates` for the resource id, the template id and `ct`, the type of object it runs on. `wialon_get_report_template` shows its tables.\n2. `wialon_run_report` runs it and returns the summary and the rows of one table. Choose `object_id` to match `ct`.\n3. `wialon_get_report_rows` reads the other tables or more rows from the same result.\nFor long intervals or many units: `wialon_start_report`, then `wialon_get_report_status` every few seconds until 4, then `wialon_get_report_result` once. The result lives in the session, which holds one report and is shared by all users of this connector: read the rows right away and do not run two reports in parallel.\n\n**Commands**: `wialon_list_commands` shows them. `wialon_send_command` (no parameters) and `wialon_send_command_with_parameters` are switched off at installation because a command can immobilise a vehicle; turn them on only when needed.\n\n**Error codes** (Wialon reports them inside a normal answer; list-shaped answers can hold one per element): 1 session ended, 2 unknown service, 4 invalid input, 5 could not be performed (no report result, no such table, command not available), 6 unknown error, 7 access denied or item missing, 8 wrong or deleted token, 9 sign-in server unavailable, 1001 no messages in the interval, 1003 limit reached, 1004 too many messages, 1005 report took too long, 1011 IP address changed or session ended.\n\n**Limits**: per session 10 calls at once, of which 3 heavy ones (messages, trips, driver assignments, reports). On error 1003 wait and run them one after the other. Split long intervals.",
+  "aliases": [
+    "Gurtam",
+    "Wialon Hosting",
+    "Wialon Local",
+    "Wialon Remote API"
+  ],
+  "region": "intl",
+  "category": "logistics",
+  "icon": "wialon",
+  "docsUrl": "https://help.wialon.com/en/api/user-guide/api-reference",
+  "requiredEnvVars": [
+    "WIALON_TOKEN"
+  ],
+  "optionalEnvVars": [
+    "WIALON_HOST"
+  ],
+  "envVarMeta": {
+    "WIALON_TOKEN": {
+      "label": "Access token",
+      "kind": "credential",
+      "secret": true,
+      "help": "In Wialon Hosting: user menu, Session management, create a token. Or open https://hst-api.wialon.com/login.html?client_id=AnythingMCP&access_type=768&activation_time=0&duration=0&flags=1, sign in and copy access_token from the address bar.",
+      "link": "https://help.wialon.com/en/api/user-guide/getting-an-access-token",
+      "pattern": "^[0-9A-Fa-f]{72}$",
+      "patternMessage": "A Wialon token has exactly 72 characters (0-9 and A-F)."
+    },
+    "WIALON_HOST": {
+      "label": "API host",
+      "kind": "address",
+      "help": "Leave empty for Wialon Hosting (hst-api.wialon.com). Use hst-api.wialon.us or hst-api.wialon.eu for those data centres, or the address of your Wialon Local site, without https://.",
+      "example": "hst-api.wialon.eu",
+      "default": "hst-api.wialon.com",
+      "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?$",
+      "patternMessage": "Enter only the host name in lower case, e.g. hst-api.wialon.com, without https:// and without a path."
+    }
+  },
+  "verifyHints": {
+    "401": {
+      "hint": "Wialon refused the token (error 8) or the session (error 1). Check that the token has 72 characters, has not expired or been deleted, and belongs to the data centre in the API host.",
+      "field": "WIALON_TOKEN"
+    },
+    "403": "Wialon denied access (error 7): the token's access type or its user lacks the right, or the item does not exist.",
+    "404": {
+      "hint": "No Wialon API at this address. Check the API host; for Wialon Local it is the address of the monitoring site.",
+      "field": "WIALON_HOST"
+    },
+    "rate_limited": "Wialon reached a limit (error 1003): at most 10 calls and 3 heavy ones at once per session. Wait a moment and try again.",
+    "unreachable": {
+      "hint": "No Wialon server answers at this host over https. Check the API host.",
+      "field": "WIALON_HOST"
+    }
+  },
+  "probe": {
+    "tool": "wialon_list_units",
+    "params": {
+      "flags": 1,
+      "to_index": 1
+    }
+  },
+  "prerequisites": "A Wialon account (Hosting or Local) and an access token of a user who may see the units. About 5 minutes.",
+  "connector": {
+    "name": "Wialon Remote API",
+    "type": "REST",
+    "baseUrl": "https://{{WIALON_HOST}}/wialon",
+    "authType": "LOGIN_TOKEN",
+    "authConfig": {
+      "loginUrl": "https://{{WIALON_HOST}}/wialon/ajax.html",
+      "loginMethod": "POST",
+      "loginHeaders": {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json"
+      },
+      "loginBody": {
+        "svc": "token/login",
+        "params": "{\"token\":\"${password}\",\"fl\":1}"
+      },
+      "password": "{{WIALON_TOKEN}}",
+      "tokenJsonPath": "eid",
+      "audJsonPath": "gis_sid",
+      "audSecret": true,
+      "tokenTTLSeconds": 86400,
+      "proactiveRefreshSeconds": 60,
+      "refreshOn401": true,
+      "refreshOnBody401": true,
+      "tokenPlacement": "body"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    },
+    "config": {
+      "errorWhen": [
+        {
+          "path": "error",
+          "in": [
+            1,
+            1011
+          ],
+          "messagePath": "reason",
+          "status": 401
+        },
+        {
+          "path": "error",
+          "in": [
+            8
+          ],
+          "messagePath": "reason",
+          "status": 401
+        },
+        {
+          "path": "error",
+          "in": [
+            7
+          ],
+          "messagePath": "reason",
+          "status": 403
+        },
+        {
+          "path": "error",
+          "in": [
+            1001,
+            2
+          ],
+          "messagePath": "reason",
+          "status": 404
+        },
+        {
+          "path": "error",
+          "in": [
+            1003,
+            1004,
+            10
+          ],
+          "messagePath": "reason",
+          "status": 429
+        },
+        {
+          "path": "error",
+          "in": [
+            6,
+            9,
+            -100,
+            -101
+          ],
+          "messagePath": "reason",
+          "status": 502
+        },
+        {
+          "path": "error",
+          "messagePath": "reason",
+          "status": 400
+        },
+        {
+          "path": "[0].error",
+          "in": [
+            1,
+            1011
+          ],
+          "messagePath": "[0].reason",
+          "status": 401
+        },
+        {
+          "path": "[0].error",
+          "in": [
+            8
+          ],
+          "messagePath": "[0].reason",
+          "status": 401
+        },
+        {
+          "path": "[0].error",
+          "in": [
+            7
+          ],
+          "messagePath": "[0].reason",
+          "status": 403
+        },
+        {
+          "path": "[0].error",
+          "in": [
+            1001,
+            2
+          ],
+          "messagePath": "[0].reason",
+          "status": 404
+        },
+        {
+          "path": "[0].error",
+          "in": [
+            1003,
+            1004,
+            10
+          ],
+          "messagePath": "[0].reason",
+          "status": 429
+        },
+        {
+          "path": "[0].error",
+          "in": [
+            6,
+            9,
+            -100,
+            -101
+          ],
+          "messagePath": "[0].reason",
+          "status": 502
+        },
+        {
+          "path": "[0].error",
+          "messagePath": "[0].reason",
+          "status": 400
+        }
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "wialon_list_units",
+      "description": "List vehicles and other tracked units with their last message and position: id, nm (name), mu (measurement system), pos with t (time, Unix seconds UTC), y (latitude), x (longitude), z (altitude), s (speed), c (course in degrees), sc (satellites), and lmsg (last message with its parameters). pos is null when the unit never sent a location. totalItemsCount is the number of matches. Positions are personal data when a driver can be identified.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name_mask": {
+            "type": "string",
+            "description": "Name mask; * stands for any text, e.g. *truck*. Several masks: separate with |.",
+            "default": "*"
+          },
+          "flags": {
+            "type": "integer",
+            "description": "Which data to return, as a decimal sum: 1 name and id, 8 custom fields, 1024 last message and position, 4096 sensors, 8192 counters, 2097152 connection status, 4194304 position only, 8388608 profile fields. Default 1025. For many units use 4194305 (name and position only), which is much smaller.",
+            "default": 1025
+          },
+          "from_index": {
+            "type": "integer",
+            "description": "Index of the first result, from 0.",
+            "minimum": 0,
+            "default": 0
+          },
+          "to_index": {
+            "type": "integer",
+            "description": "Index of the last result, inclusive: 0 to 49 is the first page of 50. The value 0 means everything from from_index on.",
+            "minimum": 0,
+            "default": 49
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/search_items",
+          "params": {
+            "__json": {
+              "spec": {
+                "itemsType": "avl_unit",
+                "propName": "sys_name",
+                "propValueMask": "$name_mask",
+                "sortType": "sys_name"
+              },
+              "force": 1,
+              "flags": "$flags",
+              "from": "$from_index",
+              "to": "$to_index"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_unit",
+      "description": "Get one unit by id: by default name, custom fields, last message and position, counters (cnm_km mileage in km, cneh engine hours, cnkb traffic in KB), netconn (1 connected, 0 not) and profile fields such as plate, VIN or model. Error 7 means the unit does not exist or the token's user may not see it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          },
+          "flags": {
+            "type": "integer",
+            "description": "Decimal sum of: 1 base, 2 custom properties, 4 billing, 8 custom fields, 16 image, 64 GUID, 128 admin fields, 256 advanced (device id, phone numbers and the device access password: ask for it only when needed), 512 commands available now, 1024 last message and position, 4096 sensors, 8192 counters, 32768 maintenance, 131072 trip detector and fuel settings, 524288 all commands, 1048576 message parameters, 2097152 connection, 4194304 position, 8388608 profile fields. Default 10494985 = 1+8+1024+8192+2097152+8388608.",
+            "default": 10494985
+          }
+        },
+        "required": [
+          "unit_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/search_item",
+          "params": {
+            "__json": {
+              "id": "$unit_id",
+              "flags": "$flags"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_search_items",
+      "description": "Search any item type by a property: units, unit groups, resources, users, routes. Returns totalItemsCount and items with the data chosen in flags. Use it to find resource ids (needed for geofences, drivers, notifications and reports), the members of a unit group (field u) or a unit by IMEI, phone, custom field or last message time. An unknown property or type gives an empty list, not an error.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "items_type": {
+            "type": "string",
+            "description": "Item type.",
+            "enum": [
+              "avl_unit",
+              "avl_unit_group",
+              "avl_resource",
+              "user",
+              "avl_route",
+              "avl_retranslator"
+            ]
+          },
+          "prop_name": {
+            "type": "string",
+            "description": "Property to search by: sys_name, sys_id, sys_unique_id (IMEI), sys_phone_number, rel_hw_type_name, rel_last_msg_date (Unix seconds), rel_deactivation_time (0 = active unit), rel_group_unit_count, rel_billing_account_name, rel_user_creator_name, rel_is_account, rel_creation_time, rel_customfield_name_value and rel_profilefield_name_value (name:value). Several: separate with a comma and give as many masks. With prop_type propitemname use a sub-item: drivers, notifications, zones_library, reporttemplates, trailers (resource), unit_sensors, unit_commands, service_intervals (unit).",
+            "default": "sys_name"
+          },
+          "value_mask": {
+            "type": "string",
+            "description": "Value to match: * is any text, | separates alternatives, `>`, `<` and = compare numbers, e.g. >=1767225600 for units heard since that time.",
+            "default": "*"
+          },
+          "prop_type": {
+            "type": "string",
+            "description": "What prop_name is: property (default), propitemname (a sub-item name), customfield, profilefield, adminfield, creatortree, accounttree.",
+            "enum": [
+              "property",
+              "propitemname",
+              "customfield",
+              "profilefield",
+              "adminfield",
+              "creatortree",
+              "accounttree",
+              "list"
+            ]
+          },
+          "or_logic": {
+            "type": "integer",
+            "description": "With several properties: 1 any may match, 0 all must match.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "Property to sort by; put ! before it for descending.",
+            "default": "sys_name"
+          },
+          "flags": {
+            "type": "integer",
+            "description": "Which data to return, as a decimal sum. All types: 1 name and id, 8 custom fields. The rest depends on the type. Resources: 256 drivers (with phone numbers and the mobile app password), 1024 notifications, 4096 geofences, 8192 report templates, 32768 driver groups, 65536 trailers. Units: see wialon_get_unit. Unit groups list their units with 1.",
+            "default": 1
+          },
+          "from_index": {
+            "type": "integer",
+            "description": "Index of the first result, from 0.",
+            "minimum": 0,
+            "default": 0
+          },
+          "to_index": {
+            "type": "integer",
+            "description": "Index of the last result, inclusive: 0 to 49 is the first page of 50. The value 0 means everything from from_index on.",
+            "minimum": 0,
+            "default": 49
+          }
+        },
+        "required": [
+          "items_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/search_items",
+          "params": {
+            "__json": {
+              "spec": {
+                "itemsType": "$items_type",
+                "propName": "$prop_name",
+                "propValueMask": "$value_mask",
+                "sortType": "$sort_by",
+                "propType": "$prop_type",
+                "or_logic": "$or_logic"
+              },
+              "force": 1,
+              "flags": "$flags",
+              "from": "$from_index",
+              "to": "$to_index"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_sensor_values",
+      "description": "Get a unit's sensors and their current values, calculated from the last message. The answer is a list of two: first the unit with sens (per sensor id: n name, t type, m unit of measurement, p parameter), then an object of sensor id and value. The value -348201.3876 means not available (the last message lacks the parameter).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          },
+          "sensor_ids": {
+            "type": "array",
+            "description": "Only these sensor ids; leave out for all.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "use_last_valid": {
+            "type": "integer",
+            "description": "1: use the last valid value of the parameter when the last message lacks it. 0: last message only.",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 0
+          }
+        },
+        "required": [
+          "unit_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/batch",
+          "params": {
+            "__json": {
+              "params": [
+                {
+                  "svc": "core/search_item",
+                  "params": {
+                    "id": "$unit_id",
+                    "flags": 4097
+                  }
+                },
+                {
+                  "svc": "unit/calc_last_message",
+                  "params": {
+                    "unitId": "$unit_id",
+                    "sensors": "$sensor_ids",
+                    "flags": "$use_last_valid"
+                  }
+                }
+              ],
+              "flags": 0
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_maintenance_intervals",
+      "description": "Get the maintenance (service) intervals of a unit with its counters. si per interval: n name, t description, im interval in km, it in days, ie in engine hours, and the last service: pm (km), pt (Unix seconds UTC), pe (engine hours), c times done. Next service = last service + interval; compare pm + im with cnm_km, pe + ie with cneh, pt + it days with today.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          }
+        },
+        "required": [
+          "unit_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/search_item",
+          "params": {
+            "__json": {
+              "id": "$unit_id",
+              "flags": 40961
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_last_messages",
+      "description": "Get the latest messages of a unit up to a point in time: t (Unix seconds UTC), pos (y latitude, x longitude, s speed, c course), p (parameters from the device), i and o (inputs and outputs). Use it for what a unit sent most recently.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          },
+          "until": {
+            "type": "integer",
+            "description": "Messages up to this time, Unix seconds (UTC); use the current time for the newest.",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many messages.",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 20
+          },
+          "flags": {
+            "type": "integer",
+            "description": "Decimal message flags compared after flags_mask. Default 0 with mask 65280: data messages (positions and parameters). 256: SMS, 512: commands, 1536: events. For a resource 768: notifications.",
+            "default": 0
+          },
+          "flags_mask": {
+            "type": "integer",
+            "description": "Mask for flags; 65280 selects by message type.",
+            "default": 65280
+          }
+        },
+        "required": [
+          "unit_id",
+          "until"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "messages/load_last",
+          "params": {
+            "__json": {
+              "itemId": "$unit_id",
+              "lastTime": "$until",
+              "lastCount": "$count",
+              "flags": "$flags",
+              "flagsMask": "$flags_mask",
+              "loadCount": "$count"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_messages",
+      "description": "Get the track and telemetry of a unit for an interval, oldest first. count is the total in the interval, messages holds the first max_messages. For the next page repeat with time_from set to the last t plus 1. Keep intervals short: a unit can send thousands of messages a day; use wialon_get_trips or a report for summaries. Error 1001 (404) means no messages.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          },
+          "time_from": {
+            "type": "integer",
+            "description": "Start of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          },
+          "time_to": {
+            "type": "integer",
+            "description": "End of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          },
+          "max_messages": {
+            "type": "integer",
+            "description": "Messages to return.",
+            "minimum": 1,
+            "maximum": 5000,
+            "default": 200
+          },
+          "flags": {
+            "type": "integer",
+            "description": "Decimal message flags compared after flags_mask. Default 0 with mask 65280: data messages (positions and parameters). 256: SMS, 512: commands, 1536: events. For a resource 768: notifications.",
+            "default": 0
+          },
+          "flags_mask": {
+            "type": "integer",
+            "description": "Mask for flags; 65280 selects by message type.",
+            "default": 65280
+          },
+          "calc_sensors": {
+            "type": "integer",
+            "description": "1: add sensors with the calculated sensor values to each message.",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "sensor_id": {
+            "type": "integer",
+            "description": "With calc_sensors 1: only this sensor."
+          },
+          "filter": {
+            "type": "string",
+            "description": "Return only these position fields and parameters, comma-separated masks, e.g. pos.x,pos.y,pos.s,p.pwr*."
+          }
+        },
+        "required": [
+          "unit_id",
+          "time_from",
+          "time_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "messages/load_interval",
+          "params": {
+            "__json": {
+              "itemId": "$unit_id",
+              "timeFrom": "$time_from",
+              "timeTo": "$time_to",
+              "flags": "$flags",
+              "flagsMask": "$flags_mask",
+              "loadCount": "$max_messages",
+              "calcSensors": "$calc_sensors",
+              "sensorId": "$sensor_id",
+              "filter": "$filter"
+            }
+          },
+          "sid": "$loginToken"
+        },
+        "timeoutMs": 60000
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_trips",
+      "description": "Get the trips of a unit in an interval, found by the trip detector of the unit. The answer is a list of three: the message count, the trips and an empty object. Each trip: from and to with t (Unix seconds UTC) and p (y latitude, x longitude), and m (distance in metres). Everything between two trips is a stop. For speed, fuel or driver per trip run a report.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          },
+          "time_from": {
+            "type": "integer",
+            "description": "Start of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          },
+          "time_to": {
+            "type": "integer",
+            "description": "End of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "unit_id",
+          "time_from",
+          "time_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/batch",
+          "params": {
+            "__json": {
+              "params": [
+                {
+                  "svc": "messages/load_interval",
+                  "params": {
+                    "itemId": "$unit_id",
+                    "timeFrom": "$time_from",
+                    "timeTo": "$time_to",
+                    "flags": 0,
+                    "flagsMask": 65280,
+                    "loadCount": 0
+                  }
+                },
+                {
+                  "svc": "unit/get_trips",
+                  "params": {
+                    "itemId": "$unit_id",
+                    "msgsSource": "1",
+                    "timeFrom": "$time_from",
+                    "timeTo": "$time_to"
+                  }
+                },
+                {
+                  "svc": "messages/unload",
+                  "params": {}
+                }
+              ],
+              "flags": 0
+            }
+          },
+          "sid": "$loginToken"
+        },
+        "timeoutMs": 60000
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_list_geofences",
+      "description": "List the geofences of a resource: id, n name, d description, t type (1 line, 2 polygon, 3 circle), w line width or circle radius, b bounds with the centre (cen_y latitude, cen_x longitude), ct and mt times. Lengths are metres, or feet when the resource uses US or imperial units.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "integer",
+            "description": "Resource id from wialon_search_items with items_type avl_resource."
+          },
+          "geofence_ids": {
+            "type": "array",
+            "description": "Only these geofence ids; leave out for all.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "flags": {
+            "type": "integer",
+            "description": "Decimal sum of: 1 area, 2 perimeter, 4 centre and bounds, 8 all points, 16 name and other basic properties. Default 20; use 28 to get the points too.",
+            "default": 20
+          }
+        },
+        "required": [
+          "resource_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "resource/get_zone_data",
+          "params": {
+            "__json": {
+              "itemId": "$resource_id",
+              "col": "$geofence_ids",
+              "flags": "$flags"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_find_geofences_at_point",
+      "description": "Find the geofences that contain a point, or lie near it. Without radius res holds per resource id the ids of the geofences around the point; with a radius it holds geofence id and distance in metres. Names come from wialon_list_geofences.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "geofences": {
+            "type": "object",
+            "description": "Geofences to check, as an object of resource id and list of geofence ids; an empty list means every geofence of that resource. Example: `{\"717351\": []}`.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "latitude": {
+            "type": "number",
+            "description": "Latitude in decimal degrees."
+          },
+          "longitude": {
+            "type": "number",
+            "description": "Longitude in decimal degrees."
+          },
+          "radius": {
+            "type": "number",
+            "description": "Also find geofences within this distance in metres.",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "geofences",
+          "latitude",
+          "longitude"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "resource/get_zones_by_point",
+          "params": {
+            "__json": {
+              "spec": {
+                "zoneId": "$geofences",
+                "lat": "$latitude",
+                "lon": "$longitude",
+                "radius": "$radius"
+              }
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_find_units_in_geofences",
+      "description": "Find which units are inside which geofences now or at a past time. Returns per resource id and geofence id the list of unit ids; an empty object means none of the units is in any of them.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "geofences": {
+            "type": "object",
+            "description": "Geofences to check, as an object of resource id and list of geofence ids; an empty list means every geofence of that resource. Example: `{\"717351\": []}`.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "unit_ids": {
+            "type": "array",
+            "description": "Units to check, ids from wialon_list_units.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "time": {
+            "type": "integer",
+            "description": "Unix seconds (UTC); 0 is the last known position.",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "geofences",
+          "unit_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "resource/get_zones_by_unit",
+          "params": {
+            "__json": {
+              "spec": {
+                "zoneId": "$geofences",
+                "units": "$unit_ids",
+                "time": "$time"
+              }
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_list_drivers",
+      "description": "List drivers per resource: drvrs with id, n name, c code, p phone number, ds description and bu (the unit the driver is assigned to, 0 for none). Personal data: the answer has names and phone numbers and may include pwd, the driver's mobile app password; never repeat a password.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name_mask": {
+            "type": "string",
+            "description": "Driver name mask, e.g. *smith*. The answer lists the resources that have a matching driver, each with all its drivers.",
+            "default": "*"
+          },
+          "from_index": {
+            "type": "integer",
+            "description": "Index of the first result, from 0.",
+            "minimum": 0,
+            "default": 0
+          },
+          "to_index": {
+            "type": "integer",
+            "description": "Index of the last result, inclusive: 0 to 49 is the first page of 50. The value 0 means everything from from_index on.",
+            "minimum": 0,
+            "default": 9
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/search_items",
+          "params": {
+            "__json": {
+              "spec": {
+                "itemsType": "avl_resource",
+                "propName": "drivers",
+                "propValueMask": "$name_mask",
+                "sortType": "drivers",
+                "propType": "propitemname"
+              },
+              "force": 1,
+              "flags": 257,
+              "from": "$from_index",
+              "to": "$to_index"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_unit_drivers",
+      "description": "Get the drivers assigned to a unit now, per resource id: id, nm name, ph phone. Personal data.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          }
+        },
+        "required": [
+          "unit_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "resource/get_unit_drivers",
+          "params": {
+            "__json": {
+              "unitId": "$unit_id"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_driver_bindings",
+      "description": "Get when drivers were assigned to and separated from units in an interval: per driver id a list of t (Unix seconds UTC) and u (unit id on assignment, 0 on separation). Use it to answer who drove a vehicle at a given time.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "integer",
+            "description": "Resource id that holds the drivers, from wialon_list_drivers."
+          },
+          "unit_id": {
+            "type": "integer",
+            "description": "Only this unit; 0 for all.",
+            "default": 0
+          },
+          "driver_id": {
+            "type": "integer",
+            "description": "Only this driver; 0 for all.",
+            "default": 0
+          },
+          "time_from": {
+            "type": "integer",
+            "description": "Start of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          },
+          "time_to": {
+            "type": "integer",
+            "description": "End of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "resource_id",
+          "time_from",
+          "time_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "resource/get_driver_bindings",
+          "params": {
+            "__json": {
+              "resourceId": "$resource_id",
+              "unitId": "$unit_id",
+              "driverId": "$driver_id",
+              "timeFrom": "$time_from",
+              "timeTo": "$time_to"
+            }
+          },
+          "sid": "$loginToken"
+        },
+        "timeoutMs": 60000
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_list_notifications",
+      "description": "Get the notification rules of a resource: id, n name, txt text, un (units or groups watched), trg (trigger type and its parameters, such as speed, geofence or sensor value), act (actions), ac (how often it fired), ta and td (activation and deactivation time). These are the rules, not the alerts sent. Actions can hold e-mail addresses and phone numbers.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "integer",
+            "description": "Resource id from wialon_search_items with items_type avl_resource."
+          },
+          "notification_ids": {
+            "type": "array",
+            "description": "Only these notification ids; leave out for all.",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "resource_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "resource/get_notification_data",
+          "params": {
+            "__json": {
+              "itemId": "$resource_id",
+              "col": "$notification_ids"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_list_report_templates",
+      "description": "List the report templates per resource: item id (the resource id), rep with id, n name, ct (the object type the report runs on, such as avl_unit, avl_unit_group or avl_driver). Start here before running a report.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name_mask": {
+            "type": "string",
+            "description": "Template name mask, e.g. *trips*. The answer lists the resources that have a matching template, each with all its templates.",
+            "default": "*"
+          },
+          "from_index": {
+            "type": "integer",
+            "description": "Index of the first result, from 0.",
+            "minimum": 0,
+            "default": 0
+          },
+          "to_index": {
+            "type": "integer",
+            "description": "Index of the last result, inclusive: 0 to 49 is the first page of 50. The value 0 means everything from from_index on.",
+            "minimum": 0,
+            "default": 9
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/search_items",
+          "params": {
+            "__json": {
+              "spec": {
+                "itemsType": "avl_resource",
+                "propName": "reporttemplates",
+                "propValueMask": "$name_mask",
+                "sortType": "reporttemplates",
+                "propType": "propitemname"
+              },
+              "force": 1,
+              "flags": 8193,
+              "from": "$from_index",
+              "to": "$to_index"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_report_template",
+      "description": "Get the tables of report templates: tbl with n (table type), l (label), c and cl (columns and their labels). Use it to see what a report contains before running it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "integer",
+            "description": "Resource id that holds the templates, from wialon_list_report_templates."
+          },
+          "template_ids": {
+            "type": "array",
+            "description": "Template ids, e.g. [1].",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "flags": {
+            "type": "integer",
+            "description": "0 everything, 1 basic data, 2 basic data and short tables, 4 basic data and full tables.",
+            "enum": [
+              0,
+              1,
+              2,
+              4
+            ],
+            "default": 4
+          }
+        },
+        "required": [
+          "resource_id",
+          "template_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "report/get_report_data",
+          "params": {
+            "__json": {
+              "itemId": "$resource_id",
+              "col": "$template_ids",
+              "flags": "$flags"
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_run_report",
+      "description": "Run a report and read the rows of one table in one call. The answer is a list of two: first reportResult with stats (summary as label and value pairs) and tables (label, header, rows count), then the rows of table_index, each with c (cells; text or an object with t). An error 5 as second element means that table does not exist; the first element is still valid. Read further tables or rows with wialon_get_report_rows. Reports over 2 minutes: use wialon_start_report.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "integer",
+            "description": "Resource id that holds the template, from wialon_list_report_templates."
+          },
+          "template_id": {
+            "type": "integer",
+            "description": "Report template id."
+          },
+          "object_id": {
+            "type": "integer",
+            "description": "Id of the item to report on: a unit, or a unit group when the template's ct is avl_unit_group. For a driver template the resource id, with sub_object_id."
+          },
+          "sub_object_id": {
+            "type": "integer",
+            "description": "Sub-item id, such as the driver id for a driver template; 0 for units and groups.",
+            "default": 0
+          },
+          "object_ids": {
+            "type": "array",
+            "description": "Further unit or group ids for a report on unit groups.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "time_from": {
+            "type": "integer",
+            "description": "Start of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          },
+          "time_to": {
+            "type": "integer",
+            "description": "End of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          },
+          "table_index": {
+            "type": "integer",
+            "description": "Table to read, from 0 in the order of reportResult.tables; -1 for the statistics.",
+            "minimum": -1,
+            "default": 0
+          },
+          "row_from": {
+            "type": "integer",
+            "description": "First row, from 0.",
+            "minimum": 0,
+            "default": 0
+          },
+          "row_to": {
+            "type": "integer",
+            "description": "Last row, inclusive.",
+            "minimum": 0,
+            "default": 99
+          },
+          "level": {
+            "type": "integer",
+            "description": "Nesting depth to return: 0 the main rows only, 1 also their sub-rows (r), and so on.",
+            "minimum": 0,
+            "default": 0
+          },
+          "raw_values": {
+            "type": "integer",
+            "description": "1: add the unformatted value v and its type vt to each cell.",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 0
+          }
+        },
+        "required": [
+          "resource_id",
+          "template_id",
+          "object_id",
+          "time_from",
+          "time_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/batch",
+          "params": {
+            "__json": {
+              "params": [
+                {
+                  "svc": "report/exec_report",
+                  "params": {
+                    "reportResourceId": "$resource_id",
+                    "reportTemplateId": "$template_id",
+                    "reportObjectId": "$object_id",
+                    "reportObjectSecId": "$sub_object_id",
+                    "reportObjectIdList": "$object_ids",
+                    "interval": {
+                      "from": "$time_from",
+                      "to": "$time_to",
+                      "flags": 0
+                    }
+                  }
+                },
+                {
+                  "svc": "report/select_result_rows",
+                  "params": {
+                    "tableIndex": "$table_index",
+                    "config": {
+                      "type": "range",
+                      "data": {
+                        "from": "$row_from",
+                        "to": "$row_to",
+                        "level": "$level",
+                        "rawValues": "$raw_values"
+                      }
+                    }
+                  }
+                }
+              ],
+              "flags": 0
+            }
+          },
+          "sid": "$loginToken"
+        },
+        "timeoutMs": 150000
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_start_report",
+      "description": "Start a large report in the background (up to 5 minutes). The answer has remoteExec 1 when accepted. Then call wialon_get_report_status until status is 4 and read the result once with wialon_get_report_result. One background report at a time.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "resource_id": {
+            "type": "integer",
+            "description": "Resource id that holds the template, from wialon_list_report_templates."
+          },
+          "template_id": {
+            "type": "integer",
+            "description": "Report template id."
+          },
+          "object_id": {
+            "type": "integer",
+            "description": "Id of the item to report on: a unit, or a unit group when the template's ct is avl_unit_group. For a driver template the resource id, with sub_object_id."
+          },
+          "sub_object_id": {
+            "type": "integer",
+            "description": "Sub-item id, such as the driver id for a driver template; 0 for units and groups.",
+            "default": 0
+          },
+          "object_ids": {
+            "type": "array",
+            "description": "Further unit or group ids for a report on unit groups.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "time_from": {
+            "type": "integer",
+            "description": "Start of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          },
+          "time_to": {
+            "type": "integer",
+            "description": "End of the interval, Unix time in seconds (UTC).",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "resource_id",
+          "template_id",
+          "object_id",
+          "time_from",
+          "time_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "report/exec_report",
+          "params": {
+            "__json": {
+              "reportResourceId": "$resource_id",
+              "reportTemplateId": "$template_id",
+              "reportObjectId": "$object_id",
+              "reportObjectSecId": "$sub_object_id",
+              "reportObjectIdList": "$object_ids",
+              "interval": {
+                "from": "$time_from",
+                "to": "$time_to",
+                "flags": 0
+              },
+              "remoteExec": 1
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_report_status",
+      "description": "Get the state of the report started with wialon_start_report: 1 queued, 2 running, 4 done, 8 cancelled, 16 no such report (never started, already read, or the session was renewed: start it again). Wait some seconds between calls; the calls also keep the session alive.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "report/get_report_status",
+          "params": {
+            "__json": {}
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_report_result",
+      "description": "Take over the finished background report and read the rows of one table. Works only once per report, after status 4; afterwards use wialon_get_report_rows. The answer has the same two elements as wialon_run_report.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "table_index": {
+            "type": "integer",
+            "description": "Table to read, from 0 in the order of reportResult.tables; -1 for the statistics.",
+            "minimum": -1,
+            "default": 0
+          },
+          "row_from": {
+            "type": "integer",
+            "description": "First row, from 0.",
+            "minimum": 0,
+            "default": 0
+          },
+          "row_to": {
+            "type": "integer",
+            "description": "Last row, inclusive.",
+            "minimum": 0,
+            "default": 99
+          },
+          "level": {
+            "type": "integer",
+            "description": "Nesting depth to return: 0 the main rows only, 1 also their sub-rows (r), and so on.",
+            "minimum": 0,
+            "default": 0
+          },
+          "raw_values": {
+            "type": "integer",
+            "description": "1: add the unformatted value v and its type vt to each cell.",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/batch",
+          "params": {
+            "__json": {
+              "params": [
+                {
+                  "svc": "report/apply_report_result",
+                  "params": {}
+                },
+                {
+                  "svc": "report/select_result_rows",
+                  "params": {
+                    "tableIndex": "$table_index",
+                    "config": {
+                      "type": "range",
+                      "data": {
+                        "from": "$row_from",
+                        "to": "$row_to",
+                        "level": "$level",
+                        "rawValues": "$raw_values"
+                      }
+                    }
+                  }
+                }
+              ],
+              "flags": 0
+            }
+          },
+          "sid": "$loginToken"
+        },
+        "timeoutMs": 60000
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_report_rows",
+      "description": "Read more rows or another table of the last report that was run on this connector. The result stays in the session until the next report or about 5 minutes without calls; error 5 means there is no result or no such table: run the report again with that table_index. The session is shared by everyone who uses this connector, so check that the rows belong to your report.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "table_index": {
+            "type": "integer",
+            "description": "Table to read, from 0 in the order of reportResult.tables; -1 for the statistics.",
+            "minimum": -1,
+            "default": 0
+          },
+          "row_from": {
+            "type": "integer",
+            "description": "First row, from 0.",
+            "minimum": 0,
+            "default": 0
+          },
+          "row_to": {
+            "type": "integer",
+            "description": "Last row, inclusive.",
+            "minimum": 0,
+            "default": 99
+          },
+          "level": {
+            "type": "integer",
+            "description": "Nesting depth to return: 0 the main rows only, 1 also their sub-rows (r), and so on.",
+            "minimum": 0,
+            "default": 0
+          },
+          "raw_values": {
+            "type": "integer",
+            "description": "1: add the unformatted value v and its type vt to each cell.",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "report/select_result_rows",
+          "params": {
+            "__json": {
+              "tableIndex": "$table_index",
+              "config": {
+                "type": "range",
+                "data": {
+                  "from": "$row_from",
+                  "to": "$row_to",
+                  "level": "$level",
+                  "rawValues": "$raw_values"
+                }
+              }
+            }
+          },
+          "sid": "$loginToken"
+        },
+        "timeoutMs": 60000
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_get_address",
+      "description": "Turn coordinates into street addresses (street, house, city, region, country). Returns one address text per point, in the same order. For Wialon Hosting; not confirmed for Wialon Local.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "array",
+            "description": "Points to look up, e.g. `[{\"lat\": 54.69, \"lon\": 25.28}]`.",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "lat": {
+                  "type": "number",
+                  "description": "Latitude (y in Wialon positions)."
+                },
+                "lon": {
+                  "type": "number",
+                  "description": "Longitude (x in Wialon positions)."
+                }
+              },
+              "required": [
+                "lat",
+                "lon"
+              ]
+            }
+          }
+        },
+        "required": [
+          "points"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://geocode-maps.wialon.com/{{WIALON_HOST}}/gis_geocode",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "coords": {
+            "__json": "$points"
+          },
+          "flags": "1255211008",
+          "gis_sid": "$loginAud"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_list_commands",
+      "description": "List the commands of a unit. cml has every command defined for it (n name, c type such as block_engine or query_pos, l channel, p parameters); cmds has those the unit can execute right now, with t the channels available (tcp, udp, gsm, vrt). A command is sent by its name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          }
+        },
+        "required": [
+          "unit_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "core/search_item",
+          "params": {
+            "__json": {
+              "id": "$unit_id",
+              "flags": 524801
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "wialon_send_command",
+      "description": "Send a command that needs no parameter, or whose parameters are saved in the command, to a unit. Acts on a real vehicle or device: a command can block the engine and immobilise the vehicle, switch outputs or change the configuration, and an SMS (gsm) costs money. Confirm the unit, the command and that the vehicle stands safely with the user before every call. An empty answer means accepted, not delivered: check with wialon_get_last_messages. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          },
+          "command_name": {
+            "type": "string",
+            "description": "Name (n) of the command exactly as in wialon_list_commands.",
+            "minLength": 1
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel to send over; take one listed in t for this command. gsm sends an SMS. A channel fixed in the command itself wins.",
+            "enum": [
+              "tcp",
+              "udp",
+              "vrt",
+              "gsm"
+            ]
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "description": "How long the command may wait in the queue.",
+            "minimum": 1,
+            "default": 60
+          }
+        },
+        "required": [
+          "unit_id",
+          "command_name",
+          "channel"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "unit/exec_cmd",
+          "params": {
+            "__json": {
+              "itemId": "$unit_id",
+              "commandName": "$command_name",
+              "linkType": "$channel",
+              "param": "",
+              "timeout": "$timeout_seconds",
+              "flags": 0
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "wialon_send_command_with_parameters",
+      "description": "Send a command with parameters given in this call, for example the text of a custom message, to a unit. Parameters saved in the command itself win over the ones given here. Acts on a real vehicle or device: a command can block the engine and immobilise the vehicle, switch outputs or change the configuration, and an SMS (gsm) costs money. Confirm the unit, the command and that the vehicle stands safely with the user before every call. An empty answer means accepted, not delivered: check with wialon_get_last_messages. Installed switched off.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "integer",
+            "description": "Unit id from wialon_list_units (item.id)."
+          },
+          "command_name": {
+            "type": "string",
+            "description": "Name (n) of the command exactly as in wialon_list_commands.",
+            "minLength": 1
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel to send over; take one listed in t for this command. gsm sends an SMS. A channel fixed in the command itself wins.",
+            "enum": [
+              "tcp",
+              "udp",
+              "vrt",
+              "gsm"
+            ]
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "description": "How long the command may wait in the queue.",
+            "minimum": 1,
+            "default": 60
+          },
+          "parameters": {
+            "type": "string",
+            "description": "Command parameters as text, in the form the device type expects.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "unit_id",
+          "command_name",
+          "channel",
+          "parameters"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/ajax.html",
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "svc": "unit/exec_cmd",
+          "params": {
+            "__json": {
+              "itemId": "$unit_id",
+              "commandName": "$command_name",
+              "linkType": "$channel",
+              "param": "$parameters",
+              "timeout": "$timeout_seconds",
+              "flags": 0
+            }
+          },
+          "sid": "$loginToken"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "enabled": false
+    }
+  ]
+}

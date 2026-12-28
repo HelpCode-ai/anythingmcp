@@ -412,8 +412,8 @@ describe('ebay-sell adapter — Finances API and Promoted Listings reports', () 
     'ebay_sell_read_ad_report',
   ];
 
-  it('has 60 tools, the twelve new ones included', () => {
-    expect(a.tools).toHaveLength(60);
+  it('has 63 tools, the twelve new ones included', () => {
+    expect(a.tools).toHaveLength(63);
     for (const name of [...finances, ...reports]) expect(toolNames).toContain(name);
   });
 
@@ -513,6 +513,42 @@ describe('ebay-sell adapter — setup check', () => {
     // so they cannot tell a working connection from a broken one.
     expect(a.probe?.tool).toBe('ebay_sell_get_privileges');
     expect(a.connector.healthcheckPath).toBe('/sell/account/v1/privilege');
+  });
+});
+
+describe('ebay-sell adapter — listing videos (Media API)', () => {
+  const VIDEO = 'https://apim.ebay.com/commerce/media/v1_beta/video';
+  const tool = (name: string) => a.tools.find((t) => t.name === name)!;
+  const mapping = (name: string) => tool(name).endpointMapping as Record<string, any>;
+
+  it('creates the record, hands back the location header and marks the video for listings', () => {
+    const em = mapping('ebay_sell_create_video');
+    expect(`${em.method} ${em.path}`).toBe(`POST ${VIDEO}`);
+    expect(em.bodyMapping).toEqual({
+      title: '$title',
+      size: '$size',
+      classification: ['ITEM'],
+      description: '$description',
+    });
+    expect(em.exposeHeaders).toEqual(['location']);
+    expect(tool('ebay_sell_create_video').parameters.required).toEqual(['title', 'size']);
+  });
+
+  it('uploads the raw bytes as application/octet-stream', () => {
+    const em = mapping('ebay_sell_upload_video');
+    expect(`${em.method} ${em.path}`).toBe(`POST ${VIDEO}/{video_id}/upload`);
+    expect(em.bodyEncoding).toBe('binary');
+    expect(em.bodyMapping).toEqual({ file: { __file: '$video_file' } });
+    expect(em.headers).toEqual({ 'Content-Type': 'application/octet-stream' });
+  });
+
+  it('reads the status and explains how to attach the id', () => {
+    const em = mapping('ebay_sell_get_video');
+    expect(`${em.method} ${em.path}`).toBe(`GET ${VIDEO}/{video_id}`);
+    const instructions = (adapter as unknown as { instructions: string }).instructions;
+    for (const text of ['ebay_sell_create_video', 'ebay_sell_upload_video', 'ebay_sell_get_video', 'videoIds']) {
+      expect(instructions).toContain(text);
+    }
   });
 });
 

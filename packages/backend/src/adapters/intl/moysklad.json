@@ -1,8 +1,8 @@
 {
   "slug": "moysklad",
   "name": "MoySklad",
-  "description": "MoySklad (МойСклад) JSON API 1.2 for trade and warehouse management: assortment and products, stock reports, counterparties, customer orders, shipments, supplies, invoices, stores and profit and turnover reports. Access token.",
-  "instructions": "## MoySklad\nThis connector works with the **MoySklad JSON API 1.2** (`https://api.moysklad.ru/api/remap/1.2`), the Russian cloud service for trade and warehouse management (МойСклад): products and assortment, stock reports, counterparties, customer orders, shipments (demands), supplies, invoices, stores, organizations and the profit and turnover reports.\n\n**Setup (about 3 minutes)**\n1. In MoySklad open the settings (Настройки) and the section for access tokens (Токены), create a token for the user the AI should act as, and copy it. It is shown only once.\n2. Paste it into `MOYSKLAD_TOKEN`.\n\nWithout that section a token can also be issued with the login and password: a `POST` to `/security/token` with HTTP Basic answers `access_token` (this revokes the earlier tokens of the user). The token acts with the rights of its user, so a user with read-only rights makes a read-only connector.\n\nThe connector sends `Authorization: Bearer`, `Accept-Encoding: gzip` and `Accept: application/json;charset=utf-8` on every call. MoySklad refuses calls without gzip with 415 and no body.\n\n**Where to start**: `moysklad_get_employee_context` shows the user and its rights. `moysklad_list_assortment` searches everything that can be sold, `moysklad_get_current_stock` gives stock numbers fast, and `moysklad_list_customer_orders` lists orders.\n\n**Catalogue**: `moysklad_list_assortment`, `moysklad_list_products`, `moysklad_get_product`, `moysklad_create_product`, `moysklad_update_product`, `moysklad_list_product_folders`.\n\n**Stock**: `moysklad_get_stock_report` (all stores, with cost and sale price), `moysklad_get_stock_by_store` (per store) and `moysklad_get_current_stock` (ids and one number, no paging, good for frequent checks). The two extended reports count as 5 requests each.\n\n**Counterparties**: `moysklad_list_counterparties`, `moysklad_get_counterparty`, `moysklad_create_counterparty`, `moysklad_update_counterparty`.\n\n**Documents**: `moysklad_list_customer_orders`, `moysklad_get_customer_order`, `moysklad_get_customer_order_metadata` (statuses), `moysklad_create_customer_order`, `moysklad_update_customer_order`; `moysklad_list_demands` and `moysklad_get_demand` (shipments); `moysklad_list_supplies` and `moysklad_get_supply` (goods received); `moysklad_list_invoices_out` and `moysklad_get_invoice_out`. References: `moysklad_list_stores`, `moysklad_list_organizations`.\n\n**Reports**: `moysklad_get_profit_by_product`, `moysklad_get_profit_by_counterparty`, `moysklad_get_turnover`, `moysklad_get_dashboard`.\n\n**Paging**: lists return at most 1000 rows per call (`limit`, default here 100) from `offset`; `meta.size` is the total and `meta.nextHref` is present while more rows follow. With `expand` the limit is 100: a larger limit makes MoySklad ignore the expand. Document lines beyond the first 1000 are read through the positions of the document.\n\n**Money and dates**: all amounts and prices are in kopecks (minor units): 150000 means 1500.00. Dates are `YYYY-MM-DD HH:MM:SS` in Moscow time. Ids are UUIDs.\n\n**References (meta)**: another object is referenced as an object with `meta` holding `href`, `type` and `mediaType`, never by a bare id. Every row carries its own `meta`: copy it when a tool asks for a reference (store, state, the assortment of an order line). In list filters a reference is its href; in the short stock report it is the bare id.\n\n**Filters**: `filter` joins conditions with `;`. Operators: `=`, `!=`, `>`, `<`, `>=`, `<=`, `~` contains, `~=` starts with, `=~` ends with. `search` is a full-text search. `order` sorts, e.g. `moment,desc`.\n\n**Limits**: a user token gets 45 units per 3 seconds and each request costs several units (4 from 1 December 2026, so about 11 requests per 3 seconds; the two extended stock reports cost 5). At most 5 calls of one user in parallel. A 429 carries `X-Lognex-Retry-After` in milliseconds. MoySklad switches API access off for users that keep sending failing calls (more than 200 identical failing requests a minute), so do not retry errors in a loop. Deleting objects and payments is not part of this connector.",
+  "description": "MoySklad (МойСклад) JSON API 1.2 for trade and warehouse management: assortment and products, stock reports, counterparties, customer orders, shipments, supplies, invoices, retail sales and shifts, returns, payments and cash, stores and storage cells, commission reports, and profit, turnover and money reports. Access token.",
+  "instructions": "## MoySklad\nThis connector works with the **MoySklad JSON API 1.2** (`https://api.moysklad.ru/api/remap/1.2`), the Russian cloud service for trade and warehouse management (МойСклад): products and assortment, stock reports, counterparties, customer orders, shipments (demands), supplies, invoices, stores, organizations and the profit and turnover reports.\n\n**Setup (about 3 minutes)**\n1. In MoySklad open the settings (Настройки) and the section for access tokens (Токены), create a token for the user the AI should act as, and copy it. It is shown only once.\n2. Paste it into `MOYSKLAD_TOKEN`.\n\nWithout that section a token can also be issued with the login and password: a `POST` to `/security/token` with HTTP Basic answers `access_token` (this revokes the earlier tokens of the user). The token acts with the rights of its user, so a user with read-only rights makes a read-only connector.\n\nThe connector sends `Authorization: Bearer`, `Accept-Encoding: gzip` and `Accept: application/json;charset=utf-8` on every call. MoySklad refuses calls without gzip with 415 and no body.\n\n**Where to start**: `moysklad_get_employee_context` shows the user and its rights. `moysklad_list_assortment` searches everything that can be sold, `moysklad_get_current_stock` gives stock numbers fast, and `moysklad_list_customer_orders` lists orders.\n\n**Catalogue**: `moysklad_list_assortment`, `moysklad_list_products`, `moysklad_get_product`, `moysklad_create_product`, `moysklad_update_product`, `moysklad_list_product_folders`.\n\n**Stock**: `moysklad_get_stock_report` (all stores, with cost and sale price), `moysklad_get_stock_by_store` (per store) and `moysklad_get_current_stock` (ids and one number, no paging, good for frequent checks). The two extended reports count as 5 requests each.\n\n**Counterparties**: `moysklad_list_counterparties`, `moysklad_get_counterparty`, `moysklad_create_counterparty`, `moysklad_update_counterparty`.\n\n**Documents**: `moysklad_list_customer_orders`, `moysklad_get_customer_order`, `moysklad_get_customer_order_metadata` (statuses), `moysklad_create_customer_order`, `moysklad_update_customer_order`; `moysklad_list_demands` and `moysklad_get_demand` (shipments); `moysklad_list_supplies` and `moysklad_get_supply` (goods received); `moysklad_list_invoices_out` and `moysklad_get_invoice_out`. References: `moysklad_list_stores`, `moysklad_list_organizations`. The lines of any document: `moysklad_read_document_lines`.\n\n**Retail**: `moysklad_search_retail_sales` and `moysklad_read_retail_sale` (receipts), `moysklad_search_retail_returns`, `moysklad_search_retail_shifts` (revenue per shift) and `moysklad_search_points_of_sale`. Retail sales are separate from shipments: total sales are demands plus retail sales, minus `moysklad_search_sales_returns` and the retail returns. `moysklad_read_sales_return` opens one return.\n\n**Money, read only**: `moysklad_search_money_documents` and `moysklad_read_money_document` cover bank payments (`paymentin`, `paymentout`) and cash (`cashin`, `cashout`). `moysklad_report_cash_flow` shows money in and out per day, `moysklad_report_money_balances` the balance per account and till. This connector never creates or changes a payment.\n\n**Warehouse and variants**: `moysklad_search_stock_documents` lists transfers, write-offs, entries, stocktakes and returns to suppliers; `moysklad_read_store_cells` and `moysklad_read_cell_stock` cover storage cells; `moysklad_search_variants` lists sizes and colours with their own prices and barcodes.\n\n**Commission sales** (goods sold through a marketplace or agent): `moysklad_search_commission_reports`, their sold lines with `moysklad_read_document_lines` and the returned ones with `moysklad_read_commission_returns`.\n\n**Reports**: `moysklad_get_profit_by_product`, `moysklad_get_profit_by_counterparty`, `moysklad_get_turnover`, `moysklad_get_dashboard`. For one item: `moysklad_report_item_turnover_by_store` and `moysklad_report_item_movements`, which lists every document behind a change of stock.\n\n**Paging**: lists return at most 1000 rows per call (`limit`, default here 100) from `offset`; `meta.size` is the total and `meta.nextHref` is present while more rows follow. With `expand` the limit is 100: a larger limit makes MoySklad ignore the expand. Document lines beyond the first 1000 are read through the positions of the document.\n\n**Money and dates**: all amounts and prices are in kopecks (minor units): 150000 means 1500.00. Dates are `YYYY-MM-DD HH:MM:SS` in Moscow time. Ids are UUIDs.\n\n**References (meta)**: another object is referenced as an object with `meta` holding `href`, `type` and `mediaType`, never by a bare id. Every row carries its own `meta`: copy it when a tool asks for a reference (store, state, the assortment of an order line). In list filters a reference is its href; in the short stock report it is the bare id.\n\n**Filters**: `filter` joins conditions with `;`. Operators: `=`, `!=`, `>`, `<`, `>=`, `<=`, `~` contains, `~=` starts with, `=~` ends with. `search` is a full-text search. `order` sorts, e.g. `moment,desc`.\n\n**Limits**: a user token gets 45 units per 3 seconds and each request costs several units (4 from 1 December 2026, so about 11 requests per 3 seconds; the two extended stock reports cost 5). At most 5 calls of one user in parallel. A 429 carries `X-Lognex-Retry-After` in milliseconds. MoySklad switches API access off for users that keep sending failing calls (more than 200 identical failing requests a minute), so do not retry errors in a loop. Deleting objects and creating payments are not part of this connector.",
   "aliases": [
     "МойСклад",
     "Мой Склад",
@@ -1707,6 +1707,940 @@
       "endpointMapping": {
         "method": "GET",
         "path": "/report/dashboard/{period}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_search_variants",
+      "description": "List product variants (модификации, e.g. sizes and colours): id, name, code, article, the parent product, characteristics (name and value), salePrices and buyPrice in kopecks, barcodes and archived. Returns meta (size, limit, offset, nextHref when more rows follow) and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter. Conditions joined with ; as field, operator and value, e.g. `name~bolt;updated>=2026-11-01 00:00:00`. Operators: = != > < >= <= ~ (contains) ~= (starts with) =~ (ends with). The same field twice with = means OR. References are filtered by their href."
+          },
+          "search": {
+            "type": "string",
+            "description": "Full-text search over the main text fields (name, code, description and others)."
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort, e.g. `updated,desc` or `name,asc;moment,desc`."
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. product). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/variant",
+        "queryParams": {
+          "filter": "$filter",
+          "search": "$search",
+          "order": "$order",
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_search_retail_sales",
+      "description": "List retail sales (the receipts of the points of sale): number, moment, sum, cashSum, noCashSum (card) and qrSum in kopecks, the point of sale (retailStore), the shift (retailShift), counterparty and store. Returns meta (size, limit, offset, nextHref when more rows follow) and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter. Conditions joined with ; as field, operator and value, e.g. `name~bolt;updated>=2026-11-01 00:00:00`. Operators: = != > < >= <= ~ (contains) ~= (starts with) =~ (ends with). The same field twice with = means OR. References are filtered by their href."
+          },
+          "search": {
+            "type": "string",
+            "description": "Full-text search over the main text fields (name, code, description and others)."
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort, e.g. `updated,desc` or `name,asc;moment,desc`."
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. retailStore, agent, positions.assortment). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/retaildemand",
+        "queryParams": {
+          "filter": "$filter",
+          "search": "$search",
+          "order": "$order",
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_read_retail_sale",
+      "description": "Read one retail sale: sums by way of payment in kopecks, fiscal receipt data (cheque), shift, point of sale, customer and store. Add expand=positions.assortment for what was sold. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "retail_sale_id": {
+            "type": "string",
+            "description": "Retail sale id (a UUID).",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "expand": {
+            "type": "string",
+            "description": "References to replace by the objects themselves, comma-separated (e.g. positions.assortment, retailStore)."
+          }
+        },
+        "required": [
+          "retail_sale_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/retaildemand/{retail_sale_id}",
+        "queryParams": {
+          "expand": "$expand"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_search_retail_returns",
+      "description": "List retail returns, i.e. goods brought back to a point of sale: number, moment, sum, cashSum, noCashSum and qrSum in kopecks, the original sale (demand), point of sale and shift. Returns meta (size, limit, offset, nextHref when more rows follow) and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter. Conditions joined with ; as field, operator and value, e.g. `name~bolt;updated>=2026-11-01 00:00:00`. Operators: = != > < >= <= ~ (contains) ~= (starts with) =~ (ends with). The same field twice with = means OR. References are filtered by their href."
+          },
+          "search": {
+            "type": "string",
+            "description": "Full-text search over the main text fields (name, code, description and others)."
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort, e.g. `updated,desc` or `name,asc;moment,desc`."
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. retailStore, demand, positions.assortment). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/retailsalesreturn",
+        "queryParams": {
+          "filter": "$filter",
+          "search": "$search",
+          "order": "$order",
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_search_retail_shifts",
+      "description": "List retail shifts of the tills: opening time (moment), closeDate, proceedsCash and proceedsNoCash (revenue), receivedCash and receivedNoCash (money received), point of sale, store and the linked operations. Returns meta (size, limit, offset, nextHref when more rows follow) and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter. Conditions joined with ; as field, operator and value, e.g. `name~bolt;updated>=2026-11-01 00:00:00`. Operators: = != > < >= <= ~ (contains) ~= (starts with) =~ (ends with). The same field twice with = means OR. References are filtered by their href."
+          },
+          "search": {
+            "type": "string",
+            "description": "Full-text search over the main text fields (name, code, description and others)."
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort, e.g. `updated,desc` or `name,asc;moment,desc`."
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. retailStore). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/retailshift",
+        "queryParams": {
+          "filter": "$filter",
+          "search": "$search",
+          "order": "$order",
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_search_points_of_sale",
+      "description": "List the points of sale (retail stores, not warehouses) with name, address, organization, warehouse, price type and the state of their till. Use the href of a row as retailStore in filters. Returns meta (size, limit, offset, nextHref when more rows follow) and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter. Conditions joined with ; as field, operator and value, e.g. `name~bolt;updated>=2026-11-01 00:00:00`. Operators: = != > < >= <= ~ (contains) ~= (starts with) =~ (ends with). The same field twice with = means OR. References are filtered by their href."
+          },
+          "search": {
+            "type": "string",
+            "description": "Full-text search over the main text fields (name, code, description and others)."
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort, e.g. `updated,desc` or `name,asc;moment,desc`."
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. store, organization). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/retailstore",
+        "queryParams": {
+          "filter": "$filter",
+          "search": "$search",
+          "order": "$order",
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_search_sales_returns",
+      "description": "List returns from customers (возврат покупателя): number, moment, sum in kopecks, counterparty, store, state and the shipment (demand) they belong to. Returns meta (size, limit, offset, nextHref when more rows follow) and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter. Conditions joined with ; as field, operator and value, e.g. `name~bolt;updated>=2026-11-01 00:00:00`. Operators: = != > < >= <= ~ (contains) ~= (starts with) =~ (ends with). The same field twice with = means OR. References are filtered by their href."
+          },
+          "search": {
+            "type": "string",
+            "description": "Full-text search over the main text fields (name, code, description and others)."
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort, e.g. `updated,desc` or `name,asc;moment,desc`."
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. agent, demand, positions.assortment). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/salesreturn",
+        "queryParams": {
+          "filter": "$filter",
+          "search": "$search",
+          "order": "$order",
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_read_sales_return",
+      "description": "Read one return from a customer: sum in kopecks, counterparty, store, the shipment it belongs to, linked losses and payments. Add expand=positions.assortment for the lines. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sales_return_id": {
+            "type": "string",
+            "description": "Sales return id (a UUID).",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "expand": {
+            "type": "string",
+            "description": "References to replace by the objects themselves, comma-separated (e.g. positions.assortment, agent, demand)."
+          }
+        },
+        "required": [
+          "sales_return_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/salesreturn/{sales_return_id}",
+        "queryParams": {
+          "expand": "$expand"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_search_money_documents",
+      "description": "List money documents of one kind: incoming or outgoing bank payments, or cash receipts and cash expenses. Rows carry number, moment, sum in kopecks, counterparty, organization, paymentPurpose, state and operations (the orders, shipments or invoices they pay). Outgoing kinds also have expenseItem. Returns meta (size, limit, offset, nextHref when more rows follow) and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "paymentin = incoming bank payment, paymentout = outgoing bank payment, cashin = cash received, cashout = cash paid out.",
+            "enum": [
+              "paymentin",
+              "paymentout",
+              "cashin",
+              "cashout"
+            ]
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filter. Conditions joined with ; as field, operator and value, e.g. `name~bolt;updated>=2026-11-01 00:00:00`. Operators: = != > < >= <= ~ (contains) ~= (starts with) =~ (ends with). The same field twice with = means OR. References are filtered by their href."
+          },
+          "search": {
+            "type": "string",
+            "description": "Full-text search over the main text fields (name, code, description and others)."
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort, e.g. `updated,desc` or `name,asc;moment,desc`."
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. agent, operations, expenseItem). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "document_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/{document_type}",
+        "queryParams": {
+          "filter": "$filter",
+          "search": "$search",
+          "order": "$order",
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_read_money_document",
+      "description": "Read one bank payment or cash document by id: sum in kopecks, counterparty, purpose, state and operations, the documents it pays with the amount applied to each (linkedSum). Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document, as in moysklad_search_money_documents.",
+            "enum": [
+              "paymentin",
+              "paymentout",
+              "cashin",
+              "cashout"
+            ]
+          },
+          "document_id": {
+            "type": "string",
+            "description": "Id of the document (a UUID).",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "expand": {
+            "type": "string",
+            "description": "References to replace by the objects themselves, comma-separated (e.g. agent, operations)."
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/{document_type}/{document_id}",
+        "queryParams": {
+          "expand": "$expand"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_search_stock_documents",
+      "description": "List warehouse documents of one kind: transfers between stores, write-offs, receipts without a supplier, stocktakes or returns to suppliers. Rows carry number, moment, sum in kopecks, organization and store (a transfer has sourceStore and targetStore). Returns meta (size, limit, offset, nextHref when more rows follow) and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "move = transfer between stores, loss = write-off, enter = goods entered into stock, inventory = stocktake, purchasereturn = return to a supplier.",
+            "enum": [
+              "move",
+              "loss",
+              "enter",
+              "inventory",
+              "purchasereturn"
+            ]
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filter. Conditions joined with ; as field, operator and value, e.g. `name~bolt;updated>=2026-11-01 00:00:00`. Operators: = != > < >= <= ~ (contains) ~= (starts with) =~ (ends with). The same field twice with = means OR. References are filtered by their href."
+          },
+          "search": {
+            "type": "string",
+            "description": "Full-text search over the main text fields (name, code, description and others)."
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort, e.g. `updated,desc` or `name,asc;moment,desc`."
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. store, positions.assortment). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "document_type"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/{document_type}",
+        "queryParams": {
+          "filter": "$filter",
+          "search": "$search",
+          "order": "$order",
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_read_document_lines",
+      "description": "Read the lines of a document: item, quantity and price in kopecks, with discount and VAT where the document has them; stocktakes add calculatedQuantity and correctionAmount. Also the way to lines beyond the first 1000. Returns meta and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "description": "Kind of document.",
+            "enum": [
+              "customerorder",
+              "demand",
+              "supply",
+              "invoiceout",
+              "retaildemand",
+              "retailsalesreturn",
+              "salesreturn",
+              "purchasereturn",
+              "commissionreportin",
+              "move",
+              "loss",
+              "enter",
+              "inventory"
+            ]
+          },
+          "document_id": {
+            "type": "string",
+            "description": "Id of the document (a UUID).",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. assortment). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "document_type",
+          "document_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/{document_type}/{document_id}/positions",
+        "queryParams": {
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_search_commission_reports",
+      "description": "List received commission agent reports, e.g. of a marketplace that sells your goods: number, commission period, sum, commitentSum (your share), payedSum and commissionOverhead in kopecks, reward and counterparty. Returns meta (size, limit, offset, nextHref when more rows follow) and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Filter. Conditions joined with ; as field, operator and value, e.g. `name~bolt;updated>=2026-11-01 00:00:00`. Operators: = != > < >= <= ~ (contains) ~= (starts with) =~ (ends with). The same field twice with = means OR. References are filtered by their href."
+          },
+          "search": {
+            "type": "string",
+            "description": "Full-text search over the main text fields (name, code, description and others)."
+          },
+          "order": {
+            "type": "string",
+            "description": "Sort, e.g. `updated,desc` or `name,asc;moment,desc`."
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. agent, contract). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/commissionreportin",
+        "queryParams": {
+          "filter": "$filter",
+          "search": "$search",
+          "order": "$order",
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_read_commission_returns",
+      "description": "Read the goods customers returned to the commission agent in one received commission report: item, quantity, price and reward in kopecks. The sold goods are in moysklad_read_document_lines with commissionreportin. Returns meta and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "description": "Id of the received commission report (a UUID).",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "expand": {
+            "type": "string",
+            "description": "Replace references by the objects themselves, comma-separated (e.g. assortment). Works only with limit up to 100; with a larger limit it is ignored."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "report_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/commissionreportin/{report_id}/returntocommissionerpositions",
+        "queryParams": {
+          "expand": "$expand",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_read_store_cells",
+      "description": "List the storage cells (ячейки) of a warehouse with id, name, barcode and zone, to turn the slotId of moysklad_read_cell_stock into a name. Returns meta and rows. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "store_id": {
+            "type": "string",
+            "description": "Warehouse id (a UUID) from moysklad_list_stores.",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, 1 to 1000 (default 100).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Rows to skip (default 0). Add the page size to it for the next page.",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "required": [
+          "store_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/entity/store/{store_id}/slots",
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_read_cell_stock",
+      "description": "Current stock per storage cell: assortmentId, storeId, slotId and stock, in a single answer. Goods that lie outside cells are not included. The filter needs at least one item or one store. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Required filter by id, not href: `storeId=ID` for a whole warehouse, `assortmentId=ID1,ID2` for items, or both joined with `;`.",
+            "pattern": "^(assortmentId|storeId)="
+          }
+        },
+        "required": [
+          "filter"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/report/stock/byslot/current",
+        "queryParams": {
+          "filter": "$filter"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_report_item_turnover_by_store",
+      "description": "Turnover of one item per store: stock at the start and at the end of the period, income and outcome, each with quantity and cost sum in kopecks. Without dates it covers the last month. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Required filter with the full href of one product or variant, e.g. `product=https://api.moysklad.ru/api/remap/1.2/entity/product/ID` or `variant=https://api.moysklad.ru/api/remap/1.2/entity/variant/ID`. Add with `;`: store, agent, organization, project, retailStore, contract, agentTag or type (kind of document, e.g. type=demand).",
+            "pattern": "(product|variant)=https://"
+          },
+          "moment_from": {
+            "type": "string",
+            "description": "Start of the period. Format YYYY-MM-DD HH:MM:SS, Moscow time.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$"
+          },
+          "moment_to": {
+            "type": "string",
+            "description": "End of the period. Format YYYY-MM-DD HH:MM:SS, Moscow time.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$"
+          }
+        },
+        "required": [
+          "filter"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/report/turnover/bystore",
+        "queryParams": {
+          "filter": "$filter",
+          "momentFrom": "$moment_from",
+          "momentTo": "$moment_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_report_item_movements",
+      "description": "Every document that moved one item in a period: store, document (kind, number, moment, counterparty), quantity, and cost and sum in kopecks. Answers why the stock of an item changed. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "description": "Required filter with the full href of one product or variant, e.g. `product=https://api.moysklad.ru/api/remap/1.2/entity/product/ID`. Add with `;`: store, agent, organization, project, retailStore, contract, agentTag or type (kind of document, e.g. type=supply).",
+            "pattern": "(product|variant)=https://"
+          },
+          "moment_from": {
+            "type": "string",
+            "description": "Start of the period. Format YYYY-MM-DD HH:MM:SS, Moscow time.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$"
+          },
+          "moment_to": {
+            "type": "string",
+            "description": "End of the period. Format YYYY-MM-DD HH:MM:SS, Moscow time.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$"
+          }
+        },
+        "required": [
+          "filter",
+          "moment_from",
+          "moment_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/report/turnover/byoperations",
+        "queryParams": {
+          "filter": "$filter",
+          "momentFrom": "$moment_from",
+          "momentTo": "$moment_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_report_cash_flow",
+      "description": "Money in and out over a period: total credit (income) and debit (expenses) and a series per hour, day or month with credit, debit and balance. Needs the right to see the dashboard and money balances. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "moment_from": {
+            "type": "string",
+            "description": "Start of the period. Format YYYY-MM-DD HH:MM:SS, Moscow time.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$"
+          },
+          "moment_to": {
+            "type": "string",
+            "description": "End of the period. Format YYYY-MM-DD HH:MM:SS, Moscow time.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$"
+          },
+          "interval": {
+            "type": "string",
+            "description": "Step of the series.",
+            "enum": [
+              "hour",
+              "day",
+              "month"
+            ],
+            "default": "day"
+          },
+          "filter": {
+            "type": "string",
+            "description": "Limit to organizations or projects by href, e.g. `organization=https://api.moysklad.ru/api/remap/1.2/entity/organization/ID`."
+          }
+        },
+        "required": [
+          "moment_from",
+          "moment_to",
+          "interval"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/report/money/plotseries",
+        "queryParams": {
+          "momentFrom": "$moment_from",
+          "momentTo": "$moment_to",
+          "interval": "$interval",
+          "filter": "$filter"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "moysklad_report_money_balances",
+      "description": "Current money balance per bank account and per till of each organization, in the currency of the account. A row without account is the till of the organization. Needs the right to see money balances. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/report/money/byaccount"
       },
       "annotations": {
         "readOnlyHint": true

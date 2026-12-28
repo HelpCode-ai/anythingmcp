@@ -54,6 +54,33 @@ describe('mailchimp adapter — static spec conformance', () => {
   });
 });
 
+describe('mailchimp adapter: campaign content and reports', () => {
+  const tools = (adapter as unknown as {
+    tools: Array<Tool & { parameters: { required?: string[] }; endpointMapping: { bodyMapping?: Record<string, unknown> } }>;
+    instructions: string;
+  });
+  it.each([
+    ['mailchimp_read_campaign_content', 'GET', '/campaigns/{campaignId}/content'],
+    ['mailchimp_set_campaign_content', 'PUT', '/campaigns/{campaignId}/content'],
+    ['mailchimp_check_campaign_ready', 'GET', '/campaigns/{campaignId}/send-checklist'],
+    ['mailchimp_send_test_email', 'POST', '/campaigns/{campaignId}/actions/test'],
+    ['mailchimp_list_campaign_reports', 'GET', '/reports'],
+    ['mailchimp_read_campaign_report', 'GET', '/reports/{campaignId}'],
+    ['mailchimp_list_campaign_link_clicks', 'GET', '/reports/{campaignId}/click-details'],
+    ['mailchimp_list_campaign_email_activity', 'GET', '/reports/{campaignId}/email-activity'],
+  ])('%s is %s %s', (name, method, path) => {
+    const t = tools.tools.find((x) => x.name === name)!;
+    expect(t.endpointMapping).toMatchObject({ method, path });
+    if (path.includes('{campaignId}')) expect(t.parameters.required).toContain('campaignId');
+    expect(tools.instructions).toContain(name);
+  });
+
+  it('says that setting the content replaces it', () => {
+    const t = a.tools.find((x) => x.name === 'mailchimp_set_campaign_content') as unknown as { description: string };
+    expect(t.description).toMatch(/replace/i);
+  });
+});
+
 const maybe = process.env.RUN_MAILCHIMP_LIVE ? describe : describe.skip;
 
 maybe('mailchimp adapter — live edge reachability', () => {

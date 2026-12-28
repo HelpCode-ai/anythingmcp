@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { FileSearchRepository, type FileTx } from './file-search.repository';
 import { GLOB_SAFETY } from './file-search-selection';
@@ -32,6 +32,22 @@ export interface SearchParams {
 
 const STATEMENT_TIMEOUT_MS = 5_000;
 const MAX_CANDIDATES = 400;
+
+/** What the model reads when a query hits STATEMENT_TIMEOUT_MS, instead of the raw Prisma text. */
+export const SEARCH_TIMEOUT_MESSAGE =
+  'The search took too long and was stopped. Narrow it: add a path or folder, or use fewer or more specific words.';
+
+/**
+ * Postgres cancelled the statement because of `statement_timeout` (SQLSTATE
+ * 57014). Prisma wraps it as P2010 (raw queries) or P2039 with the SQLSTATE in
+ * `meta.driverAdapterError.cause.originalCode` and in the message.
+ */
+export function isStatementTimeout(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; message?: unknown; meta?: { code?: unknown; driverAdapterError?: { cause?: { originalCode?: unknown } } } };
+  if (e.code === '57014' || e.meta?.code === '57014' || e.meta?.driverAdapterError?.cause?.originalCode === '57014') return true;
+  return typeof e.message === 'string' && /Code: `57014`|canceling statement due to statement timeout/.test(e.message);
+}
 
 export function relPath(p: string | undefined): string {
   return (p ?? '')
@@ -93,10 +109,18 @@ function entryFilters(alias: string, p: { extensions?: string[]; modifiedAfter?:
 
 @Injectable()
 export class FileSearchQueryService {
+  private readonly logger = new Logger(FileSearchQueryService.name);
+
   constructor(private readonly repo: FileSearchRepository) {}
 
-  private run<T>(scope: FileScope, fn: (tx: FileTx) => Promise<T>): Promise<T> {
-    return this.repo.withTenant(scope.organizationId, fn, { timeoutMs: STATEMENT_TIMEOUT_MS });
+  private async run<T>(scope: FileScope, fn: (tx: FileTx) => Promise<T>): Promise<T> {
+    try {
+      return await this.repo.withTenant(scope.organizationId, fn, { timeoutMs: STATEMENT_TIMEOUT_MS });
+    } catch (err) {
+      if (!isStatementTimeout(err)) throw err;
+      this.logger.warn(`statement timeout org=${scope.organizationId} connector=${scope.connectorId}`);
+      throw new Error(SEARCH_TIMEOUT_MESSAGE);
+    }
   }
 
   /** Full-text search, grouped by file: the best page per file and the other matching pages. */

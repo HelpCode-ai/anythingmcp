@@ -37,14 +37,21 @@ describe('KeyCRM adapter — static contract', () => {
     expect(a.probe.tool).toBe('keycrm_list_order_statuses');
   });
 
-  it('offers thirteen reads and one confirm-first create', () => {
-    expect(a.tools).toHaveLength(14);
+  it('offers fourteen reads and six confirm-first writes', () => {
+    expect(a.tools).toHaveLength(20);
     expect(a.tools.every((tool) => tool.name.startsWith('keycrm_'))).toBe(true);
     const writes = a.tools.filter((tool) => tool.endpointMapping.method !== 'GET');
     expect(writes.map((tool) => [tool.name, tool.endpointMapping.method, tool.endpointMapping.path])).toEqual([
       ['keycrm_create_order', 'POST', '/order'],
+      ['keycrm_edit_product', 'PUT', '/products/{product_id}'],
+      ['keycrm_edit_offers', 'PUT', '/offers'],
+      ['keycrm_set_stock', 'PUT', '/offers/stocks'],
+      ['keycrm_edit_order', 'PUT', '/order/{order_id}'],
+      ['keycrm_edit_buyer', 'PUT', '/buyer/{buyer_id}'],
     ]);
-    expect(writes[0].description).toMatch(/confirm/i);
+    for (const write of writes) expect(`${write.name}:${/confirm/i.test(write.description)}`).toBe(`${write.name}:true`);
+    expect(byName.keycrm_list_categories.endpointMapping).toMatchObject({ method: 'GET', path: '/products/categories' });
+    for (const name of [...writes.map((tool) => tool.name), 'keycrm_list_categories']) expect(a.instructions).toContain(name);
   });
 
   it('pages with page + limit (max 50) and filters with filter[field]', () => {
@@ -75,7 +82,7 @@ describe('KeyCRM adapter — static contract', () => {
 
   it('keeps the instructions within the house limits', () => {
     expect(a.instructions.length).toBeGreaterThanOrEqual(1000);
-    expect(a.instructions.length).toBeLessThanOrEqual(2500);
+    expect(a.instructions.length).toBeLessThanOrEqual(3200);
     expect(a.instructions).not.toMatch(/—/);
     expect(a.instructions).toContain('**Getting credentials**');
     expect(a.instructions).toContain('**Cloud reachability**');

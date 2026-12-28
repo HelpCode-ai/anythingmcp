@@ -120,6 +120,26 @@ const CONTRACT: Record<string, [string, string, string[]]> = {
   moysklad_get_profit_by_counterparty: ['GET', '/report/profit/bycounterparty', []],
   moysklad_get_turnover: ['GET', '/report/turnover/all', []],
   moysklad_get_dashboard: ['GET', '/report/dashboard/{period}', ['period']],
+  moysklad_search_variants: ['GET', '/entity/variant', []],
+  moysklad_search_retail_sales: ['GET', '/entity/retaildemand', []],
+  moysklad_read_retail_sale: ['GET', '/entity/retaildemand/{retail_sale_id}', ['retail_sale_id']],
+  moysklad_search_retail_returns: ['GET', '/entity/retailsalesreturn', []],
+  moysklad_search_retail_shifts: ['GET', '/entity/retailshift', []],
+  moysklad_search_points_of_sale: ['GET', '/entity/retailstore', []],
+  moysklad_search_sales_returns: ['GET', '/entity/salesreturn', []],
+  moysklad_read_sales_return: ['GET', '/entity/salesreturn/{sales_return_id}', ['sales_return_id']],
+  moysklad_search_money_documents: ['GET', '/entity/{document_type}', ['document_type']],
+  moysklad_read_money_document: ['GET', '/entity/{document_type}/{document_id}', ['document_type', 'document_id']],
+  moysklad_search_stock_documents: ['GET', '/entity/{document_type}', ['document_type']],
+  moysklad_read_document_lines: ['GET', '/entity/{document_type}/{document_id}/positions', ['document_type', 'document_id']],
+  moysklad_search_commission_reports: ['GET', '/entity/commissionreportin', []],
+  moysklad_read_commission_returns: ['GET', '/entity/commissionreportin/{report_id}/returntocommissionerpositions', ['report_id']],
+  moysklad_read_store_cells: ['GET', '/entity/store/{store_id}/slots', ['store_id']],
+  moysklad_read_cell_stock: ['GET', '/report/stock/byslot/current', ['filter']],
+  moysklad_report_item_turnover_by_store: ['GET', '/report/turnover/bystore', ['filter']],
+  moysklad_report_item_movements: ['GET', '/report/turnover/byoperations', ['filter', 'moment_from', 'moment_to']],
+  moysklad_report_cash_flow: ['GET', '/report/money/plotseries', ['moment_from', 'moment_to', 'interval']],
+  moysklad_report_money_balances: ['GET', '/report/money/byaccount', []],
 };
 /** Installed switched off: nothing: the adapter has no delete, cancel or payment tool. */
 const SWITCHED_OFF: string[] = [];
@@ -258,7 +278,41 @@ describe('moysklad adapter: static contract', () => {
       'moysklad_update_customer_order',
       'moysklad_update_product',
     ]);
-    for (const entry of a.tools) expect(entry.endpointMapping.path).not.toMatch(/payment|cashin|cashout|delete/i);
+    for (const entry of a.tools) expect(entry.endpointMapping.path).not.toMatch(/delete/i);
+  });
+
+  it('reads payments and cash documents but never writes them', () => {
+    const kinds = ['paymentin', 'paymentout', 'cashin', 'cashout'];
+    for (const name of ['moysklad_search_money_documents', 'moysklad_read_money_document']) {
+      expect(tool(name).parameters.properties!.document_type.enum).toEqual(kinds);
+      expect(tool(name).endpointMapping.method).toBe('GET');
+    }
+    for (const entry of a.tools.filter((x) => x.endpointMapping.method !== 'GET')) {
+      expect(entry.endpointMapping.path).toMatch(/^\/entity\/(product|counterparty|customerorder)(\/|$)/);
+    }
+  });
+
+  it('restricts document kinds to the ones documented with the same calls', () => {
+    expect(tool('moysklad_search_stock_documents').parameters.properties!.document_type.enum).toEqual([
+      'move',
+      'loss',
+      'enter',
+      'inventory',
+      'purchasereturn',
+    ]);
+    for (const entry of a.tools.filter((x) => x.endpointMapping.path.includes('{document_type}'))) {
+      expect(entry.parameters.required).toContain('document_type');
+      expect(entry.parameters.properties!.document_type.enum!.length).toBeGreaterThan(3);
+    }
+  });
+
+  it('asks for the filters MoySklad requires in the reports on one item and on cells', () => {
+    const item = new RegExp(tool('moysklad_report_item_movements').parameters.properties!.filter.pattern!);
+    expect(item.test('product=https://api.moysklad.ru/api/remap/1.2/entity/product/ID')).toBe(true);
+    expect(item.test('store=https://api.moysklad.ru/api/remap/1.2/entity/store/ID')).toBe(false);
+    const cell = new RegExp(tool('moysklad_read_cell_stock').parameters.properties!.filter.pattern!);
+    expect(cell.test('storeId=12345678-b123-aaee-0a80-012b0001bb10')).toBe(true);
+    expect(cell.test('store=https://api.moysklad.ru/api/remap/1.2/entity/store/ID')).toBe(false);
   });
 
   it('reads the short stock report for all stores or per store', () => {
