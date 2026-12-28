@@ -63,7 +63,7 @@ const used = (t: Tool) => {
 const PREFIX = 'servicetitan_';
 const TENANT = '{{SERVICETITAN_TENANT_ID}}';
 const route = (module: string, rest: string) => `/${module}/tenant/${TENANT}${rest}`;
-const MODULES = ['crm/v2', 'jpm/v2', 'dispatch/v2', 'settings/v2', 'accounting/v2', 'sales/v2', 'pricebook/v2', 'memberships/v2', 'marketing/v2', 'telecom/v2', 'telecom/v3'];
+const MODULES = ['crm/v2', 'jpm/v2', 'dispatch/v2', 'settings/v2', 'accounting/v2', 'sales/v2', 'pricebook/v2', 'memberships/v2', 'marketing/v2', 'telecom/v2', 'telecom/v3', 'inventory/v2'];
 const PAGE_Q = { page: '$page', pageSize: '$page_size', includeTotal: '$include_total' };
 
 describe('servicetitan adapter: static spec conformance', () => {
@@ -153,6 +153,30 @@ describe('servicetitan adapter: static spec conformance', () => {
     expect(tool('servicetitan_get_call').endpointMapping.path).toBe(route('telecom/v2', '/calls/{id}'));
   });
 
+  it('maps estimate writes and purchase orders', () => {
+    const add = tool('servicetitan_add_estimate').endpointMapping;
+    expect(add).toMatchObject({ method: 'POST', path: route('sales/v2', '/estimates'), bodyMapping: { jobId: '$job_id', name: '$name', items: '$items', reviewStatus: '$review_status' } });
+    expect(tool('servicetitan_edit_estimate').endpointMapping).toMatchObject({ method: 'PUT', path: route('sales/v2', '/estimates/{id}') });
+    // Selling and dismissing have their own tools; the status is not a field here.
+    for (const name of ['servicetitan_add_estimate', 'servicetitan_edit_estimate']) expect(tool(name).endpointMapping.bodyMapping).not.toHaveProperty('status');
+    expect(tool('servicetitan_edit_estimate_item').endpointMapping).toMatchObject({ method: 'PUT', path: route('sales/v2', '/estimates/{id}/items'), bodyMapping: { id: '$item_id', skuId: '$sku_id', quantity: '$quantity' } });
+    expect(tool('servicetitan_mark_estimate_dismissed').endpointMapping).toEqual({ method: 'PUT', path: route('sales/v2', '/estimates/{id}/dismiss') });
+
+    expect(tool('servicetitan_search_purchase_orders').endpointMapping).toMatchObject({ method: 'GET', path: route('inventory/v2', '/purchase-orders'), queryParams: { status: '$status', jobId: '$job_id', dateOnOrAfter: '$date_on_or_after' } });
+    expect(tool('servicetitan_search_purchase_orders').parameters?.properties?.status.enum).toEqual(['Pending', 'Sent', 'PartiallyReceived', 'Received', 'Exported', 'Canceled']);
+    expect(tool('servicetitan_get_purchase_order').endpointMapping.path).toBe(route('inventory/v2', '/purchase-orders/{id}'));
+    expect(tool('servicetitan_list_po_types').endpointMapping.path).toBe(route('inventory/v2', '/purchase-order-types'));
+    expect(tool('servicetitan_list_vendors').endpointMapping.path).toBe(route('inventory/v2', '/vendors'));
+    expect(tool('servicetitan_list_inventory_warehouses').endpointMapping.path).toBe(route('inventory/v2', '/warehouses'));
+    expect(tool('servicetitan_list_trucks').endpointMapping.path).toBe(route('inventory/v2', '/trucks'));
+    expect(tool('servicetitan_add_purchase_order').endpointMapping).toMatchObject({ method: 'POST', path: route('inventory/v2', '/purchase-orders'), bodyMapping: { vendorId: '$vendor_id', typeId: '$type_id', shipTo: '$ship_to', items: '$items' } });
+    expect(tool('servicetitan_add_purchase_order').parameters?.required).toEqual([
+      'vendor_id', 'type_id', 'business_unit_id', 'inventory_location_id', 'ship_to', 'date', 'required_on', 'tax', 'shipping', 'impacts_technician_payroll', 'items',
+    ]);
+    expect(tool('servicetitan_edit_purchase_order').endpointMapping).toMatchObject({ method: 'PATCH', path: route('inventory/v2', '/purchase-orders/{id}') });
+    expect(tool('servicetitan_edit_purchase_order').description).toMatch(/made inactive/);
+  });
+
   it('drops GL accounts from invoice lines and images and vendors from pricebook items', () => {
     const gl = { id: 1, name: 'Sales', number: '4000', type: 'Income', detailType: 'x' };
     const inv = applyResponseTransform(
@@ -178,8 +202,8 @@ describe('servicetitan adapter: static spec conformance', () => {
     }
   });
 
-  it('switches nothing off (no deletes) and annotates the non-GET tools', () => {
-    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name)).toEqual([]);
+  it('installs only the estimate dismissal switched off (no deletes) and annotates the non-GET tools', () => {
+    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name)).toEqual(['servicetitan_mark_estimate_dismissed']);
     for (const t of a.tools) {
       if (t.endpointMapping.method === 'GET') expect(t.annotations).toBeUndefined();
       expect(t.endpointMapping.method).not.toBe('DELETE');

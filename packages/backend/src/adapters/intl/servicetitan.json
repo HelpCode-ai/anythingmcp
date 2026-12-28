@@ -10,7 +10,7 @@
   "category": "field-service",
   "icon": "servicetitan",
   "docsUrl": "https://developer.servicetitan.io/docs/",
-  "instructions": "## ServiceTitan\nThis connector works with the **ServiceTitan API v2** (`https://api.servicetitan.io`) of one ServiceTitan account (tenant), for home and commercial service businesses (HVAC, plumbing, electrical, roofing, pest control): customers and locations (CRM), jobs and appointments (job planning), dispatch and capacity, technicians and settings, invoices and payments, estimates, the pricebook, memberships and phone calls.\n\n**Setup (about 15 minutes, needs a ServiceTitan admin)**\n1. Sign in to the ServiceTitan Developer Portal (https://developer.servicetitan.io) with an account that may create apps for your company and create a **custom app** for your own tenant. Under the app's API scopes tick the **read** scopes of the modules you want (CRM customers, locations, contacts and leads; JPM jobs, appointments, job notes, job history, job types, job cancel reasons, projects; Dispatch appointment assignments, teams, zones, technician shifts; Settings technicians, employees, business units, tag types; Accounting invoices, payments, payment types; Sales estimates; Pricebook services, materials, equipment, categories; Memberships; Telecom calls; Marketing campaigns) and the **write** scopes only for what the AI may change (CRM customers and locations, JPM jobs and appointments, Dispatch appointment assignments and `tn.dis.capacity:w` for capacity checks, Sales estimates). Copy the app's **App Key** into `SERVICETITAN_APP_KEY`.\n2. In ServiceTitan go to **Settings, Integrations, API Application Access**, connect the app (**Connect New App**, allow access) and click **Generate** to create the **Client ID** and **Client Secret**. Paste them into `SERVICETITAN_CLIENT_ID` and `SERVICETITAN_CLIENT_SECRET`. The same page shows the **Tenant ID** (a number): paste it into `SERVICETITAN_TENANT_ID`.\n3. Install. AnythingMCP gets an access token from `https://auth.servicetitan.io/connect/token` (OAuth client credentials, renewed automatically about every 15 minutes) and sends the App Key as the `ST-App-Key` header on every call. The check runs `servicetitan_list_customers`.\n\nCredentials of ServiceTitan's **integration** (sandbox) environment do not work here: this connector talks to production.\n\n**Workflow**\n- Find a customer: `servicetitan_list_customers` (name, phone, address), then `servicetitan_get_customer`, `servicetitan_list_customer_contacts`, `servicetitan_list_customer_notes`. Locations: `servicetitan_list_locations` (customer_id), `servicetitan_get_location`, `servicetitan_list_location_contacts`. Leads that did not book yet: `servicetitan_list_leads`.\n- New customer: `servicetitan_create_customer` (with at least one location), more sites with `servicetitan_create_location`; change with `servicetitan_update_customer`; notes with `servicetitan_add_customer_note`.\n- Book work: look up `servicetitan_list_business_units`, `servicetitan_list_job_types` and `servicetitan_list_campaigns`, check free slots with `servicetitan_get_capacity`, then `servicetitan_create_job` with the first appointment. More visits: `servicetitan_add_appointment`; move one: `servicetitan_reschedule_appointment`.\n- Jobs: `servicetitan_list_jobs` (status, customer, technician, dates), `servicetitan_get_job`, `servicetitan_get_job_history`, `servicetitan_list_job_notes`, `servicetitan_add_job_note`, `servicetitan_update_job`. Cancel with a reason from `servicetitan_list_job_cancel_reasons` via `servicetitan_cancel_job` (confirm with the user first). Larger work: `servicetitan_list_projects`.\n- Schedule and dispatch: `servicetitan_list_appointments`, `servicetitan_get_appointment`, `servicetitan_list_appointment_assignments`, `servicetitan_assign_technicians`, `servicetitan_unassign_technicians`, `servicetitan_list_technician_shifts`, `servicetitan_list_teams`, `servicetitan_list_zones`.\n- People and setup: `servicetitan_list_technicians`, `servicetitan_get_technician`, `servicetitan_list_employees`, `servicetitan_list_tag_types`.\n- Money: `servicetitan_list_invoices` (by customer, job or ids), `servicetitan_list_payments`, `servicetitan_list_payment_types`.\n- Sales: `servicetitan_list_estimates`, `servicetitan_get_estimate`, `servicetitan_list_estimate_items`; `servicetitan_sell_estimate` marks one sold.\n- Pricebook: `servicetitan_list_pricebook_services`, `servicetitan_list_pricebook_materials`, `servicetitan_list_pricebook_equipment` (search_text), `servicetitan_list_pricebook_categories`.\n- Memberships: `servicetitan_list_memberships`, `servicetitan_get_membership`, `servicetitan_list_membership_types`, `servicetitan_list_recurring_service_events` (maintenance visits due).\n- Calls: `servicetitan_list_calls`, `servicetitan_get_call`.\n\n**Reading the answers**: ids are integers. Times are UTC in ISO 8601 (`2026-10-30T14:00:00Z`); convert to the business's time zone before quoting them, and send UTC when booking. Accounting amounts (`total`, `balance`, `subTotal`) come as decimal strings in the account currency. A customer is the bill-to account; work happens at its locations, and every job belongs to one location.\n\n**Paging**: lists answer `{ page, pageSize, hasMore, totalCount, data }`. Ask for the next `page` while `hasMore` is true; `include_total` adds `totalCount`. `ids` filters take at most 50 comma-separated ids. Most lists return only active records unless `active` is `Any` or `False`. `modified_on_or_after` picks up changes since a date.\n\n**Writes**: updates change only the fields passed; list fields such as `tag_type_ids` replace the whole list. Show the user what will be booked, cancelled or changed and wait for a yes. Nothing here deletes records.\n\n**Limits and errors**: ServiceTitan limits requests per app and tenant and answers 429 when they come too fast; wait and retry. 401 means the client ID or secret is wrong or the app was disconnected; 403 means the app lacks the scope for that module (add it in the Developer Portal, then reconnect in API Application Access) or the App Key is missing or wrong; 404 an unknown id or a wrong tenant ID; 400 lists the invalid fields.",
+  "instructions": "## ServiceTitan\nThis connector works with the **ServiceTitan API v2** (`https://api.servicetitan.io`) of one ServiceTitan account (tenant), for home and commercial service businesses (HVAC, plumbing, electrical, roofing, pest control): customers and locations (CRM), jobs and appointments (job planning), dispatch and capacity, technicians and settings, invoices and payments, estimates, purchase orders, the pricebook, memberships and phone calls.\n\n**Setup (about 15 minutes, needs a ServiceTitan admin)**\n1. Sign in to the ServiceTitan Developer Portal (https://developer.servicetitan.io) with an account that may create apps for your company and create a **custom app** for your own tenant. Under the app's API scopes tick the **read** scopes of the modules you want (CRM customers, locations, contacts and leads; JPM jobs, appointments, job notes, job history, job types, job cancel reasons, projects; Dispatch appointment assignments, teams, zones, technician shifts; Settings technicians, employees, business units, tag types; Accounting invoices, payments, payment types; Sales estimates; Pricebook services, materials, equipment, categories; Memberships; Telecom calls; Marketing campaigns; Inventory purchase orders, purchase order types, vendors, warehouses and trucks) and the **write** scopes only for what the AI may change (CRM customers and locations, JPM jobs and appointments, Dispatch appointment assignments and `tn.dis.capacity:w` for capacity checks, Sales estimates, Inventory purchase orders). Copy the app's **App Key** into `SERVICETITAN_APP_KEY`.\n2. In ServiceTitan go to **Settings, Integrations, API Application Access**, connect the app (**Connect New App**, allow access) and click **Generate** to create the **Client ID** and **Client Secret**. Paste them into `SERVICETITAN_CLIENT_ID` and `SERVICETITAN_CLIENT_SECRET`. The same page shows the **Tenant ID** (a number): paste it into `SERVICETITAN_TENANT_ID`.\n3. Install. AnythingMCP gets an access token from `https://auth.servicetitan.io/connect/token` (OAuth client credentials, renewed automatically about every 15 minutes) and sends the App Key as the `ST-App-Key` header on every call. The check runs `servicetitan_list_customers`.\n\nCredentials of ServiceTitan's **integration** (sandbox) environment do not work here: this connector talks to production.\n\n**Workflow**\n- Find a customer: `servicetitan_list_customers` (name, phone, address), then `servicetitan_get_customer`, `servicetitan_list_customer_contacts`, `servicetitan_list_customer_notes`. Locations: `servicetitan_list_locations` (customer_id), `servicetitan_get_location`, `servicetitan_list_location_contacts`. Leads that did not book yet: `servicetitan_list_leads`.\n- New customer: `servicetitan_create_customer` (with at least one location), more sites with `servicetitan_create_location`; change with `servicetitan_update_customer`; notes with `servicetitan_add_customer_note`.\n- Book work: look up `servicetitan_list_business_units`, `servicetitan_list_job_types` and `servicetitan_list_campaigns`, check free slots with `servicetitan_get_capacity`, then `servicetitan_create_job` with the first appointment. More visits: `servicetitan_add_appointment`; move one: `servicetitan_reschedule_appointment`.\n- Jobs: `servicetitan_list_jobs` (status, customer, technician, dates), `servicetitan_get_job`, `servicetitan_get_job_history`, `servicetitan_list_job_notes`, `servicetitan_add_job_note`, `servicetitan_update_job`. Cancel with a reason from `servicetitan_list_job_cancel_reasons` via `servicetitan_cancel_job` (confirm with the user first). Larger work: `servicetitan_list_projects`.\n- Schedule and dispatch: `servicetitan_list_appointments`, `servicetitan_get_appointment`, `servicetitan_list_appointment_assignments`, `servicetitan_assign_technicians`, `servicetitan_unassign_technicians`, `servicetitan_list_technician_shifts`, `servicetitan_list_teams`, `servicetitan_list_zones`.\n- People and setup: `servicetitan_list_technicians`, `servicetitan_get_technician`, `servicetitan_list_employees`, `servicetitan_list_tag_types`.\n- Money: `servicetitan_list_invoices` (by customer, job or ids), `servicetitan_list_payments`, `servicetitan_list_payment_types`.\n- Sales: `servicetitan_list_estimates`, `servicetitan_get_estimate`, `servicetitan_list_estimate_items`; `servicetitan_sell_estimate` marks one sold. `servicetitan_add_estimate` creates one with lines from the pricebook, `servicetitan_edit_estimate` changes it, `servicetitan_edit_estimate_item` adds or changes one line; `servicetitan_mark_estimate_dismissed` (switched off at install) records that the customer declined.\n- Purchasing: `servicetitan_search_purchase_orders`, `servicetitan_get_purchase_order`. For a new one look up `servicetitan_list_vendors`, `servicetitan_list_po_types` and the inventory location (`servicetitan_list_inventory_warehouses` or `servicetitan_list_trucks`), then `servicetitan_add_purchase_order`; change it with `servicetitan_edit_purchase_order` (items left out of the list become inactive).\n- Pricebook: `servicetitan_list_pricebook_services`, `servicetitan_list_pricebook_materials`, `servicetitan_list_pricebook_equipment` (search_text), `servicetitan_list_pricebook_categories`.\n- Memberships: `servicetitan_list_memberships`, `servicetitan_get_membership`, `servicetitan_list_membership_types`, `servicetitan_list_recurring_service_events` (maintenance visits due).\n- Calls: `servicetitan_list_calls`, `servicetitan_get_call`.\n\n**Reading the answers**: ids are integers. Times are UTC in ISO 8601 (`2026-10-30T14:00:00Z`); convert to the business's time zone before quoting them, and send UTC when booking. Accounting amounts (`total`, `balance`, `subTotal`) come as decimal strings in the account currency. A customer is the bill-to account; work happens at its locations, and every job belongs to one location.\n\n**Paging**: lists answer `{ page, pageSize, hasMore, totalCount, data }`. Ask for the next `page` while `hasMore` is true; `include_total` adds `totalCount`. `ids` filters take at most 50 comma-separated ids. Most lists return only active records unless `active` is `Any` or `False`. `modified_on_or_after` picks up changes since a date.\n\n**Writes**: updates change only the fields passed (except `servicetitan_edit_estimate`, a full update: send the values to keep as well); list fields such as `tag_type_ids` replace the whole list. Show the user what will be booked, cancelled or changed and wait for a yes. Nothing here deletes records.\n\n**Limits and errors**: ServiceTitan limits requests per app and tenant and answers 429 when they come too fast; wait and retry. 401 means the client ID or secret is wrong or the app was disconnected; 403 means the app lacks the scope for that module (add it in the Developer Portal, then reconnect in API Application Access) or the App Key is missing or wrong; 404 an unknown id or a wrong tenant ID; 400 lists the invalid fields.",
   "prerequisites": "A ServiceTitan account (tenant) and an admin who can create a custom app in the ServiceTitan Developer Portal (App Key) and connect it under Settings, Integrations, API Application Access (Client ID, Client Secret, Tenant ID).",
   "requiredEnvVars": [
     "SERVICETITAN_CLIENT_ID",
@@ -2747,6 +2747,1115 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true
+      }
+    },
+    {
+      "name": "servicetitan_add_estimate",
+      "description": "Create an estimate (a quote option) for a job, project or location with its lines from the pricebook. It starts open and is not sold. Give job_id, or project_id or location_id for one without a job. Show the user the lines, prices and total and confirm first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "integer",
+            "description": "Job the estimate belongs to."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Project the estimate belongs to."
+          },
+          "location_id": {
+            "type": "integer",
+            "description": "Customer location, for an estimate without a job."
+          },
+          "name": {
+            "type": "string",
+            "description": "Estimate name, shown to the customer."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Summary text."
+          },
+          "items": {
+            "type": "array",
+            "description": "Lines of the estimate. Take skuId from the pricebook tools; a line with id changes an existing line.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "description": "Estimate item id of an existing line."
+                },
+                "skuId": {
+                  "type": "integer",
+                  "description": "Pricebook SKU id (service, material or equipment)."
+                },
+                "skuName": {
+                  "type": "string",
+                  "description": "SKU name."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Line description (HTML allowed)."
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "Quantity."
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "description": "Unit price."
+                },
+                "unitCost": {
+                  "type": "number",
+                  "description": "Unit cost."
+                },
+                "isAddOn": {
+                  "type": "boolean",
+                  "description": "true for an optional add-on."
+                },
+                "chargeable": {
+                  "type": "boolean",
+                  "description": "false for a line the customer does not pay."
+                },
+                "parentItemId": {
+                  "type": "integer",
+                  "description": "Id of the line this one belongs to."
+                },
+                "itemGroupName": {
+                  "type": "string",
+                  "description": "Name of the item group."
+                },
+                "itemGroupRootId": {
+                  "type": "integer",
+                  "description": "Root line id of the item group."
+                }
+              }
+            }
+          },
+          "tax": {
+            "type": "number",
+            "description": "Tax amount."
+          },
+          "is_recommended": {
+            "type": "boolean",
+            "description": "true marks this option as recommended."
+          },
+          "review_status": {
+            "type": "string",
+            "description": "Internal review status.",
+            "enum": [
+              "None",
+              "NeedsApproval",
+              "Approved",
+              "NotApproved"
+            ]
+          },
+          "external_links": {
+            "type": "array",
+            "description": "Links shown with the estimate.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Link text."
+                },
+                "url": {
+                  "type": "string",
+                  "description": "Address."
+                }
+              },
+              "required": [
+                "name",
+                "url"
+              ]
+            }
+          },
+          "deposit_amount": {
+            "type": "number",
+            "description": "Deposit as an amount."
+          },
+          "deposit_percent": {
+            "type": "number",
+            "description": "Deposit in percent."
+          },
+          "require_deposit_on_signature": {
+            "type": "boolean",
+            "description": "true asks for the deposit when the customer signs."
+          }
+        },
+        "required": [
+          "name",
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/sales/v2/tenant/{{SERVICETITAN_TENANT_ID}}/estimates",
+        "bodyMapping": {
+          "jobId": "$job_id",
+          "projectId": "$project_id",
+          "locationId": "$location_id",
+          "name": "$name",
+          "summary": "$summary",
+          "items": "$items",
+          "tax": "$tax",
+          "isRecommended": "$is_recommended",
+          "reviewStatus": "$review_status",
+          "externalLinks": "$external_links",
+          "depositAmount": "$deposit_amount",
+          "depositPercent": "$deposit_percent",
+          "requireDepositOnSignature": "$require_deposit_on_signature"
+        }
+      }
+    },
+    {
+      "name": "servicetitan_edit_estimate",
+      "description": "Change an estimate: name, summary, lines, tax, review status, links or deposit. This is a PUT: read the estimate with servicetitan_get_estimate first and send the values to keep together with the changes, above all the complete list of lines when you send items. To change a single line use servicetitan_edit_estimate_item. Show the user the change and confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Estimate id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Estimate name, shown to the customer."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Summary text."
+          },
+          "items": {
+            "type": "array",
+            "description": "Lines of the estimate. Take skuId from the pricebook tools; a line with id changes an existing line.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "description": "Estimate item id of an existing line."
+                },
+                "skuId": {
+                  "type": "integer",
+                  "description": "Pricebook SKU id (service, material or equipment)."
+                },
+                "skuName": {
+                  "type": "string",
+                  "description": "SKU name."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Line description (HTML allowed)."
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "Quantity."
+                },
+                "unitPrice": {
+                  "type": "number",
+                  "description": "Unit price."
+                },
+                "unitCost": {
+                  "type": "number",
+                  "description": "Unit cost."
+                },
+                "isAddOn": {
+                  "type": "boolean",
+                  "description": "true for an optional add-on."
+                },
+                "chargeable": {
+                  "type": "boolean",
+                  "description": "false for a line the customer does not pay."
+                },
+                "parentItemId": {
+                  "type": "integer",
+                  "description": "Id of the line this one belongs to."
+                },
+                "itemGroupName": {
+                  "type": "string",
+                  "description": "Name of the item group."
+                },
+                "itemGroupRootId": {
+                  "type": "integer",
+                  "description": "Root line id of the item group."
+                }
+              }
+            }
+          },
+          "tax": {
+            "type": "number",
+            "description": "Tax amount."
+          },
+          "is_recommended": {
+            "type": "boolean",
+            "description": "true marks this option as recommended."
+          },
+          "review_status": {
+            "type": "string",
+            "description": "Internal review status.",
+            "enum": [
+              "None",
+              "NeedsApproval",
+              "Approved",
+              "NotApproved"
+            ]
+          },
+          "external_links": {
+            "type": "array",
+            "description": "Links shown with the estimate.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Link text."
+                },
+                "url": {
+                  "type": "string",
+                  "description": "Address."
+                }
+              },
+              "required": [
+                "name",
+                "url"
+              ]
+            }
+          },
+          "deposit_amount": {
+            "type": "number",
+            "description": "Deposit as an amount."
+          },
+          "deposit_percent": {
+            "type": "number",
+            "description": "Deposit in percent."
+          },
+          "require_deposit_on_signature": {
+            "type": "boolean",
+            "description": "true asks for the deposit when the customer signs."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/sales/v2/tenant/{{SERVICETITAN_TENANT_ID}}/estimates/{id}",
+        "bodyMapping": {
+          "name": "$name",
+          "summary": "$summary",
+          "items": "$items",
+          "tax": "$tax",
+          "isRecommended": "$is_recommended",
+          "reviewStatus": "$review_status",
+          "externalLinks": "$external_links",
+          "depositAmount": "$deposit_amount",
+          "depositPercent": "$deposit_percent",
+          "requireDepositOnSignature": "$require_deposit_on_signature"
+        }
+      }
+    },
+    {
+      "name": "servicetitan_edit_estimate_item",
+      "description": "Add or change one line of an estimate. With item_id the line is changed; without it a new line is added. Read the lines with servicetitan_list_estimate_items (estimate_id) and send the values to keep. Show the user the line and confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Estimate id."
+          },
+          "item_id": {
+            "type": "integer",
+            "description": "Estimate item id to change; leave out to add a line."
+          },
+          "sku_id": {
+            "type": "integer",
+            "description": "Pricebook SKU id (service, material or equipment)."
+          },
+          "sku_name": {
+            "type": "string",
+            "description": "SKU name."
+          },
+          "description": {
+            "type": "string",
+            "description": "Line description (HTML allowed)."
+          },
+          "quantity": {
+            "type": "number",
+            "description": "Quantity."
+          },
+          "unit_price": {
+            "type": "number",
+            "description": "Unit price."
+          },
+          "unit_cost": {
+            "type": "number",
+            "description": "Unit cost."
+          },
+          "is_add_on": {
+            "type": "boolean",
+            "description": "true for an optional add-on."
+          },
+          "chargeable": {
+            "type": "boolean",
+            "description": "false for a line the customer does not pay."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/sales/v2/tenant/{{SERVICETITAN_TENANT_ID}}/estimates/{id}/items",
+        "bodyMapping": {
+          "id": "$item_id",
+          "skuId": "$sku_id",
+          "skuName": "$sku_name",
+          "description": "$description",
+          "quantity": "$quantity",
+          "unitPrice": "$unit_price",
+          "unitCost": "$unit_cost",
+          "isAddOn": "$is_add_on",
+          "chargeable": "$chargeable"
+        }
+      }
+    },
+    {
+      "name": "servicetitan_mark_estimate_dismissed",
+      "description": "Dismiss an estimate the customer declined: its status becomes Dismissed. Installed switched off. Confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Estimate id."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/sales/v2/tenant/{{SERVICETITAN_TENANT_ID}}/estimates/{id}/dismiss"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "servicetitan_search_purchase_orders",
+      "description": "List purchase orders: number, status, type, vendor, job, project, inventory location, dates, total, tax, shipping and items. Filter by status, number, job, project, technician or dates.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Purchase order status.",
+            "enum": [
+              "Pending",
+              "Sent",
+              "PartiallyReceived",
+              "Received",
+              "Exported",
+              "Canceled"
+            ]
+          },
+          "number": {
+            "type": "string",
+            "description": "Purchase order number."
+          },
+          "job_id": {
+            "type": "integer",
+            "description": "Orders for this job."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Orders for this project."
+          },
+          "technician_id": {
+            "type": "integer",
+            "description": "Orders of this technician."
+          },
+          "date_on_or_after": {
+            "type": "string",
+            "description": "Order date on or after, ISO 8601."
+          },
+          "date_before": {
+            "type": "string",
+            "description": "Order date before, ISO 8601."
+          },
+          "required_on_or_after": {
+            "type": "string",
+            "description": "Goods needed on or after, ISO 8601."
+          },
+          "required_before": {
+            "type": "string",
+            "description": "Goods needed before, ISO 8601."
+          },
+          "ids": {
+            "type": "string",
+            "description": "Comma-separated ids to fetch (at most 50)."
+          },
+          "created_on_or_after": {
+            "type": "string",
+            "description": "Only records created at or after this UTC time, ISO 8601 (2026-10-01T00:00:00Z)."
+          },
+          "modified_on_or_after": {
+            "type": "string",
+            "description": "Only records changed at or after this UTC time, ISO 8601. Use it to pick up changes since a last sync."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Records per page (50 by default). Keep it at a few hundred or less."
+          },
+          "include_total": {
+            "type": "boolean",
+            "description": "Also return totalCount (slower on big lists)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inventory/v2/tenant/{{SERVICETITAN_TENANT_ID}}/purchase-orders",
+        "queryParams": {
+          "status": "$status",
+          "number": "$number",
+          "jobId": "$job_id",
+          "projectId": "$project_id",
+          "technicianId": "$technician_id",
+          "dateOnOrAfter": "$date_on_or_after",
+          "dateBefore": "$date_before",
+          "requiredOnOnOrAfter": "$required_on_or_after",
+          "requiredOnBefore": "$required_before",
+          "ids": "$ids",
+          "createdOnOrAfter": "$created_on_or_after",
+          "modifiedOnOrAfter": "$modified_on_or_after",
+          "page": "$page",
+          "pageSize": "$page_size",
+          "includeTotal": "$include_total"
+        }
+      }
+    },
+    {
+      "name": "servicetitan_get_purchase_order",
+      "description": "Read one purchase order with its vendor, addresses, dates, amounts and items (each with the item id that servicetitan_edit_purchase_order needs).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Purchase order id."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inventory/v2/tenant/{{SERVICETITAN_TENANT_ID}}/purchase-orders/{id}"
+      }
+    },
+    {
+      "name": "servicetitan_list_po_types",
+      "description": "List the purchase order types with id, name and whether they are received automatically. Use the id as type_id of a purchase order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "string",
+            "description": "True (default): active only, False: inactive only, Any: both.",
+            "enum": [
+              "True",
+              "False",
+              "Any"
+            ]
+          },
+          "created_on_or_after": {
+            "type": "string",
+            "description": "Only records created at or after this UTC time, ISO 8601 (2026-10-01T00:00:00Z)."
+          },
+          "modified_on_or_after": {
+            "type": "string",
+            "description": "Only records changed at or after this UTC time, ISO 8601. Use it to pick up changes since a last sync."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Records per page (50 by default). Keep it at a few hundred or less."
+          },
+          "include_total": {
+            "type": "boolean",
+            "description": "Also return totalCount (slower on big lists)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inventory/v2/tenant/{{SERVICETITAN_TENANT_ID}}/purchase-order-types",
+        "queryParams": {
+          "active": "$active",
+          "createdOnOrAfter": "$created_on_or_after",
+          "modifiedOnOrAfter": "$modified_on_or_after",
+          "page": "$page",
+          "pageSize": "$page_size",
+          "includeTotal": "$include_total"
+        }
+      }
+    },
+    {
+      "name": "servicetitan_list_vendors",
+      "description": "List the vendors (suppliers) of the inventory module with id, name, contact details, address and default tax rate. Use the id as vendor_id of a purchase order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Vendor name contains this text."
+          },
+          "active": {
+            "type": "string",
+            "description": "True (default): active only, False: inactive only, Any: both.",
+            "enum": [
+              "True",
+              "False",
+              "Any"
+            ]
+          },
+          "created_on_or_after": {
+            "type": "string",
+            "description": "Only records created at or after this UTC time, ISO 8601 (2026-10-01T00:00:00Z)."
+          },
+          "modified_on_or_after": {
+            "type": "string",
+            "description": "Only records changed at or after this UTC time, ISO 8601. Use it to pick up changes since a last sync."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Records per page (50 by default). Keep it at a few hundred or less."
+          },
+          "include_total": {
+            "type": "boolean",
+            "description": "Also return totalCount (slower on big lists)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inventory/v2/tenant/{{SERVICETITAN_TENANT_ID}}/vendors",
+        "queryParams": {
+          "name": "$name",
+          "active": "$active",
+          "createdOnOrAfter": "$created_on_or_after",
+          "modifiedOnOrAfter": "$modified_on_or_after",
+          "page": "$page",
+          "pageSize": "$page_size",
+          "includeTotal": "$include_total"
+        }
+      }
+    },
+    {
+      "name": "servicetitan_list_inventory_warehouses",
+      "description": "List the warehouses with id, name and address. The id is an inventory_location_id for purchase orders.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "string",
+            "description": "Comma-separated ids to fetch (at most 50)."
+          },
+          "active": {
+            "type": "string",
+            "description": "True (default): active only, False: inactive only, Any: both.",
+            "enum": [
+              "True",
+              "False",
+              "Any"
+            ]
+          },
+          "created_on_or_after": {
+            "type": "string",
+            "description": "Only records created at or after this UTC time, ISO 8601 (2026-10-01T00:00:00Z)."
+          },
+          "modified_on_or_after": {
+            "type": "string",
+            "description": "Only records changed at or after this UTC time, ISO 8601. Use it to pick up changes since a last sync."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Records per page (50 by default). Keep it at a few hundred or less."
+          },
+          "include_total": {
+            "type": "boolean",
+            "description": "Also return totalCount (slower on big lists)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inventory/v2/tenant/{{SERVICETITAN_TENANT_ID}}/warehouses",
+        "queryParams": {
+          "ids": "$ids",
+          "active": "$active",
+          "createdOnOrAfter": "$created_on_or_after",
+          "modifiedOnOrAfter": "$modified_on_or_after",
+          "page": "$page",
+          "pageSize": "$page_size",
+          "includeTotal": "$include_total"
+        }
+      }
+    },
+    {
+      "name": "servicetitan_list_trucks",
+      "description": "List the trucks that hold stock, with id, name, technicians and warehouse. The id is an inventory_location_id for purchase orders.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "string",
+            "description": "Comma-separated ids to fetch (at most 50)."
+          },
+          "active": {
+            "type": "string",
+            "description": "True (default): active only, False: inactive only, Any: both.",
+            "enum": [
+              "True",
+              "False",
+              "Any"
+            ]
+          },
+          "created_on_or_after": {
+            "type": "string",
+            "description": "Only records created at or after this UTC time, ISO 8601 (2026-10-01T00:00:00Z)."
+          },
+          "modified_on_or_after": {
+            "type": "string",
+            "description": "Only records changed at or after this UTC time, ISO 8601. Use it to pick up changes since a last sync."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Records per page (50 by default). Keep it at a few hundred or less."
+          },
+          "include_total": {
+            "type": "boolean",
+            "description": "Also return totalCount (slower on big lists)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inventory/v2/tenant/{{SERVICETITAN_TENANT_ID}}/trucks",
+        "queryParams": {
+          "ids": "$ids",
+          "active": "$active",
+          "createdOnOrAfter": "$created_on_or_after",
+          "modifiedOnOrAfter": "$modified_on_or_after",
+          "page": "$page",
+          "pageSize": "$page_size",
+          "includeTotal": "$include_total"
+        }
+      }
+    },
+    {
+      "name": "servicetitan_add_purchase_order",
+      "description": "Create a purchase order to a vendor, for a job or for stock. It orders nothing by itself until it is sent in ServiceTitan, but purchase order types that are received automatically take the goods in at once. Show the user vendor, items, quantities and costs and confirm first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "vendor_id": {
+            "type": "integer",
+            "description": "Vendor id from servicetitan_list_vendors."
+          },
+          "type_id": {
+            "type": "integer",
+            "description": "Purchase order type id from servicetitan_list_po_types."
+          },
+          "business_unit_id": {
+            "type": "integer",
+            "description": "Business unit id."
+          },
+          "inventory_location_id": {
+            "type": "integer",
+            "description": "Warehouse or truck id, from servicetitan_list_inventory_warehouses or servicetitan_list_trucks."
+          },
+          "ship_to": {
+            "type": "object",
+            "description": "Where the goods go.",
+            "properties": {
+              "description": {
+                "type": "string",
+                "description": "What the address is, e.g. the customer address or a technician's truck."
+              },
+              "address": {
+                "type": "object",
+                "description": "Postal address.",
+                "properties": {
+                  "street": {
+                    "type": "string",
+                    "description": "Street and number."
+                  },
+                  "unit": {
+                    "type": "string",
+                    "description": "Unit; empty text when there is none."
+                  },
+                  "city": {
+                    "type": "string",
+                    "description": "City."
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "State."
+                  },
+                  "zip": {
+                    "type": "string",
+                    "description": "ZIP code."
+                  },
+                  "country": {
+                    "type": "string",
+                    "description": "Country."
+                  }
+                },
+                "required": [
+                  "street",
+                  "unit",
+                  "city",
+                  "state",
+                  "zip",
+                  "country"
+                ]
+              }
+            },
+            "required": [
+              "description",
+              "address"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "description": "Purchase order date, ISO 8601."
+          },
+          "required_on": {
+            "type": "string",
+            "description": "Date the goods are needed, ISO 8601."
+          },
+          "tax": {
+            "type": "number",
+            "description": "Tax amount, 0 if none."
+          },
+          "shipping": {
+            "type": "number",
+            "description": "Shipping cost, 0 if none."
+          },
+          "impacts_technician_payroll": {
+            "type": "boolean",
+            "description": "true when the order counts towards the technician's payroll."
+          },
+          "job_id": {
+            "type": "integer",
+            "description": "Job the order is for; without it the order is not tied to a job."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Project id."
+          },
+          "technician_id": {
+            "type": "integer",
+            "description": "Technician id."
+          },
+          "memo": {
+            "type": "string",
+            "description": "Memo."
+          },
+          "vendor_invoice_number": {
+            "type": "string",
+            "description": "Invoice number of the vendor."
+          },
+          "items": {
+            "type": "array",
+            "description": "Items to order.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "skuId": {
+                  "type": "integer",
+                  "description": "Pricebook SKU id of an active material or equipment."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Line description."
+                },
+                "vendorPartNumber": {
+                  "type": "string",
+                  "description": "Part number of the vendor."
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "Quantity."
+                },
+                "cost": {
+                  "type": "number",
+                  "description": "Cost per unit."
+                }
+              },
+              "required": [
+                "skuId",
+                "description",
+                "vendorPartNumber",
+                "quantity",
+                "cost"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "vendor_id",
+          "type_id",
+          "business_unit_id",
+          "inventory_location_id",
+          "ship_to",
+          "date",
+          "required_on",
+          "tax",
+          "shipping",
+          "impacts_technician_payroll",
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/inventory/v2/tenant/{{SERVICETITAN_TENANT_ID}}/purchase-orders",
+        "bodyMapping": {
+          "vendorId": "$vendor_id",
+          "typeId": "$type_id",
+          "businessUnitId": "$business_unit_id",
+          "inventoryLocationId": "$inventory_location_id",
+          "shipTo": "$ship_to",
+          "date": "$date",
+          "requiredOn": "$required_on",
+          "tax": "$tax",
+          "shipping": "$shipping",
+          "impactsTechnicianPayroll": "$impacts_technician_payroll",
+          "jobId": "$job_id",
+          "projectId": "$project_id",
+          "technicianId": "$technician_id",
+          "memo": "$memo",
+          "vendorInvoiceNumber": "$vendor_invoice_number",
+          "items": "$items"
+        }
+      }
+    },
+    {
+      "name": "servicetitan_edit_purchase_order",
+      "description": "Change a purchase order. Only the fields passed change, with one exception: items is the complete list, and every current item that is missing from it is made inactive. Read the order with servicetitan_get_purchase_order first, show the user the change and confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Purchase order id."
+          },
+          "vendor_id": {
+            "type": "integer",
+            "description": "Vendor id from servicetitan_list_vendors."
+          },
+          "type_id": {
+            "type": "integer",
+            "description": "Purchase order type id from servicetitan_list_po_types."
+          },
+          "business_unit_id": {
+            "type": "integer",
+            "description": "Business unit id."
+          },
+          "inventory_location_id": {
+            "type": "integer",
+            "description": "Warehouse or truck id, from servicetitan_list_inventory_warehouses or servicetitan_list_trucks."
+          },
+          "ship_to": {
+            "type": "object",
+            "description": "Where the goods go.",
+            "properties": {
+              "description": {
+                "type": "string",
+                "description": "What the address is, e.g. the customer address or a technician's truck."
+              },
+              "address": {
+                "type": "object",
+                "description": "Postal address.",
+                "properties": {
+                  "street": {
+                    "type": "string",
+                    "description": "Street and number."
+                  },
+                  "unit": {
+                    "type": "string",
+                    "description": "Unit; empty text when there is none."
+                  },
+                  "city": {
+                    "type": "string",
+                    "description": "City."
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "State."
+                  },
+                  "zip": {
+                    "type": "string",
+                    "description": "ZIP code."
+                  },
+                  "country": {
+                    "type": "string",
+                    "description": "Country."
+                  }
+                },
+                "required": [
+                  "street",
+                  "unit",
+                  "city",
+                  "state",
+                  "zip",
+                  "country"
+                ]
+              }
+            },
+            "required": [
+              "description",
+              "address"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "description": "Purchase order date, ISO 8601."
+          },
+          "required_on": {
+            "type": "string",
+            "description": "Date the goods are needed, ISO 8601."
+          },
+          "tax": {
+            "type": "number",
+            "description": "Tax amount, 0 if none."
+          },
+          "shipping": {
+            "type": "number",
+            "description": "Shipping cost, 0 if none."
+          },
+          "impacts_technician_payroll": {
+            "type": "boolean",
+            "description": "true when the order counts towards the technician's payroll."
+          },
+          "job_id": {
+            "type": "integer",
+            "description": "Job the order is for; without it the order is not tied to a job."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Project id."
+          },
+          "technician_id": {
+            "type": "integer",
+            "description": "Technician id."
+          },
+          "memo": {
+            "type": "string",
+            "description": "Memo."
+          },
+          "vendor_invoice_number": {
+            "type": "string",
+            "description": "Invoice number of the vendor."
+          },
+          "items": {
+            "type": "array",
+            "description": "Complete list of items after the change; current items left out become inactive.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "description": "Id of the purchase order item."
+                },
+                "skuId": {
+                  "type": "integer",
+                  "description": "Pricebook SKU id of an active material or equipment."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Line description."
+                },
+                "vendorPartNumber": {
+                  "type": "string",
+                  "description": "Part number of the vendor."
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "Quantity."
+                },
+                "cost": {
+                  "type": "number",
+                  "description": "Cost per unit."
+                }
+              },
+              "required": [
+                "id",
+                "skuId",
+                "description",
+                "quantity",
+                "cost"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/inventory/v2/tenant/{{SERVICETITAN_TENANT_ID}}/purchase-orders/{id}",
+        "bodyMapping": {
+          "vendorId": "$vendor_id",
+          "typeId": "$type_id",
+          "businessUnitId": "$business_unit_id",
+          "inventoryLocationId": "$inventory_location_id",
+          "shipTo": "$ship_to",
+          "date": "$date",
+          "requiredOn": "$required_on",
+          "tax": "$tax",
+          "shipping": "$shipping",
+          "impactsTechnicianPayroll": "$impacts_technician_payroll",
+          "jobId": "$job_id",
+          "projectId": "$project_id",
+          "technicianId": "$technician_id",
+          "memo": "$memo",
+          "vendorInvoiceNumber": "$vendor_invoice_number",
+          "items": "$items"
+        }
       }
     },
     {

@@ -106,3 +106,19 @@ describe('instagram_get_media_insights metrics', () => {
     expect(t.parameters?.properties?.metric.description).not.toMatch(/follows|profile_visits/);
   });
 });
+
+describe('instagram_create_media_container: collaborators and trial reels', () => {
+  const t = tool('instagram_create_media_container') as unknown as {
+    parameters: { properties: Record<string, { enum?: string[] }>; required?: string[] };
+    endpointMapping: Record<string, unknown>;
+  };
+  it('offers both as optional parameters, sent under the names of the media endpoint', () => {
+    expect(t.parameters.properties.trial_graduation_strategy.enum).toEqual(['MANUAL', 'SS_PERFORMANCE']);
+    expect(t.parameters.properties.collaborators).toBeDefined();
+    for (const p of ['collaborators', 'trial_graduation_strategy']) expect(t.parameters.required ?? []).not.toContain(p);
+    const mapping = JSON.stringify(t.endpointMapping);
+    expect(mapping).toContain('"collaborators":"$collaborators"');
+    expect(mapping).toContain('"trial_params":');
+    expect(mapping).toContain('${trial_graduation_strategy}');
+  });
+});

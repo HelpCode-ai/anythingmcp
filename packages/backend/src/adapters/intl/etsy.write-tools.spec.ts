@@ -233,9 +233,14 @@ describe('etsy adapter: write tools', () => {
     expect(off.sort()).toEqual([
       'etsy_delete_listing_image',
       'etsy_delete_listing_permanently',
+      'etsy_delete_listing_personalization',
       'etsy_delete_listing_property',
       'etsy_delete_return_policy',
       'etsy_delete_shop_section',
+      'etsy_remove_listing_file',
+      'etsy_remove_listing_video',
+      'etsy_remove_shipping_destination',
+      'etsy_remove_shipping_upgrade',
     ]);
     for (const t of tools) {
       if (t.endpointMapping.method === 'DELETE') expect(off).toContain(t.name);
@@ -335,6 +340,130 @@ describe('etsy adapter: write tools', () => {
       'etsy_add_return_policy', 'etsy_edit_return_policy', 'etsy_delete_return_policy',
     ]) {
       expect(`${name}:${tool(name).endpointMapping.encodePathParams}`).toBe(`${name}:true`);
+    }
+  });
+
+  /**
+   * Payment account, EU product safety (GPSR), personalization and shipping
+   * profiles. Paths, parameters and bodies follow Etsy's OpenAPI file:
+   * getShopPaymentAccountLedgerEntries, getShopEconomicOperators,
+   * updateListingPersonalization, createShopShippingProfile and the
+   * destination and upgrade operations.
+   */
+  const COMPLIANCE_FIELDS = [
+    'production_partner_ids',
+    'gpsr_manufacturer_type', 'gpsr_manufacturer_id', 'gpsr_responsible_person_type', 'gpsr_responsible_person_id',
+    'gpsr_serial_number', 'gpsr_safety_warnings',
+    'ecgt_garan_brand', 'ecgt_garan_model', 'ecgt_garan_years', 'ecgt_garan_guarantee_details',
+    'ecgt_other_commercial_guarantee_details', 'ecgt_after_sales_service_info', 'ecgt_software_update_details',
+  ];
+
+  it('takes the compliance fields on create and edit, all optional and named as in the Etsy spec', () => {
+    for (const name of ['etsy_create_listing_draft', 'etsy_edit_listing']) {
+      const t = tool(name);
+      for (const field of COMPLIANCE_FIELDS) {
+        expect(t.parameters.properties).toHaveProperty(field);
+        expect(t.endpointMapping.bodyMapping[field]).toBe(`$${field}`);
+        expect(t.parameters.required).not.toContain(field);
+      }
+    }
+  });
+
+  it('sends the GPSR fields given and drops the others from the body', async () => {
+    await run('etsy_edit_listing', {
+      shop_id: 123,
+      listing_id: 456,
+      production_partner_ids: '11,22',
+      gpsr_manufacturer_type: 'economic_operator',
+      gpsr_manufacturer_id: 77,
+      gpsr_responsible_person_type: 'seller',
+    });
+    expect(Object.fromEntries(new URLSearchParams(sent().data))).toEqual({
+      production_partner_ids: '11,22',
+      gpsr_manufacturer_type: 'economic_operator',
+      gpsr_manufacturer_id: '77',
+      gpsr_responsible_person_type: 'seller',
+    });
+  });
+
+  it('reads the payment account by period, by entry and by the payments behind entries', async () => {
+    const base = 'https://openapi.etsy.com/v3/application/shops/123/payment-account/ledger-entries';
+    await run('etsy_list_ledger_entries', { shop_id: 123, min_created: 1764547200, max_created: 1767225600, limit: 100 });
+    expect(sent().url).toBe(base);
+    expect(sent().params).toEqual({ min_created: 1764547200, max_created: 1767225600, limit: 100 });
+    expect(tool('etsy_list_ledger_entries').parameters.required).toEqual(['shop_id', 'min_created', 'max_created']);
+    mockedAxios.mockClear();
+    await run('etsy_get_ledger_entry', { shop_id: 123, ledger_entry_id: 9 });
+    expect(sent().url).toBe(`${base}/9`);
+    mockedAxios.mockClear();
+    await run('etsy_list_ledger_entry_payments', { shop_id: 123, ledger_entry_ids: '42362821,69507139' });
+    expect(sent().url).toBe(`${base}/payments`);
+    expect(sent().params).toEqual({ ledger_entry_ids: '42362821,69507139' });
+    expect((tool('etsy_list_ledger_entry_payments') as Tool & { description: string }).description).toMatch(/buyer data/);
+  });
+
+  it('replaces the personalization with a JSON body and never deletes questions unless told to', async () => {
+    const personalization_questions = [
+      { question_text: 'Name on the mug', question_type: 'text_input', required: true, max_allowed_characters: 20 },
+    ];
+    await run('etsy_replace_listing_personalization', { shop_id: 123, listing_id: 456, personalization_questions });
+    expect(sent().method).toBe('POST');
+    expect(sent().url).toBe('https://openapi.etsy.com/v3/application/shops/123/listings/456/personalization');
+    expect(sent().data).toEqual({ personalization_questions });
+    // Without this flag Etsy answers 409 instead of deleting missing questions.
+    expect(sent().params ?? {}).not.toHaveProperty('supports_multiple_personalization_questions');
+    mockedAxios.mockClear();
+    await run('etsy_replace_listing_personalization', {
+      shop_id: 123, listing_id: 456, personalization_questions, supports_multiple_personalization_questions: true,
+    });
+    expect(sent().params).toEqual({ supports_multiple_personalization_questions: true });
+    const flag = tool('etsy_replace_listing_personalization').parameters.properties
+      .supports_multiple_personalization_questions as { default?: unknown };
+    expect(flag.default).toBeUndefined();
+  });
+
+  it('creates shipping profiles, destinations and upgrades form-urlencoded, with only the fields given', async () => {
+    const profiles = 'https://openapi.etsy.com/v3/application/shops/123/shipping-profiles';
+    const cost = { primary_cost: 4.9, secondary_cost: 0 };
+    const days = { min_delivery_days: 2, max_delivery_days: 5 };
+    for (const [name, params, method, url, body] of [
+      ['etsy_add_shipping_profile', { shop_id: 123, title: 'DE', origin_country_iso: 'DE', destination_country_iso: 'DE', ...cost, ...days },
+        'POST', profiles, 'title=DE&origin_country_iso=DE&primary_cost=4.9&secondary_cost=0&destination_country_iso=DE&min_delivery_days=2&max_delivery_days=5'],
+      ['etsy_add_shipping_destination', { shop_id: 123, shipping_profile_id: 7, destination_region: 'eu', ...cost, ...days },
+        'POST', `${profiles}/7/destinations`, 'primary_cost=4.9&secondary_cost=0&destination_region=eu&min_delivery_days=2&max_delivery_days=5'],
+      ['etsy_edit_shipping_destination', { shop_id: 123, shipping_profile_id: 7, shipping_profile_destination_id: 8, primary_cost: 5 },
+        'PUT', `${profiles}/7/destinations/8`, 'primary_cost=5'],
+      ['etsy_add_shipping_upgrade', { shop_id: 123, shipping_profile_id: 7, type: 0, upgrade_name: 'Express', price: 6, secondary_price: 1 },
+        'POST', `${profiles}/7/upgrades`, 'type=0&upgrade_name=Express&price=6&secondary_price=1'],
+      ['etsy_edit_shipping_upgrade', { shop_id: 123, shipping_profile_id: 7, upgrade_id: 5, price: 7 },
+        'PUT', `${profiles}/7/upgrades/5`, 'price=7'],
+    ] as const) {
+      mockedAxios.mockClear();
+      await run(name, params);
+      expect(`${name}:${sent().method}:${sent().url}`).toBe(`${name}:${method}:${url}`);
+      expect(sent().headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+      expect(`${name}:${sent().data}`).toBe(`${name}:${body}`);
+    }
+  });
+
+  it('puts the ids of the remaining new tools into the right path, encoded', async () => {
+    const shop = 'https://openapi.etsy.com/v3/application/shops/123';
+    for (const [name, params, method, url] of [
+      ['etsy_list_shop_economic_operators', { shop_id: 123 }, 'GET', `${shop}/economic-operators`],
+      ['etsy_get_economic_operator', { shop_id: 123, economic_operator_id: 4 }, 'GET', `${shop}/economic-operators/4`],
+      ['etsy_read_listing_personalization', { listing_id: 456 }, 'GET', 'https://openapi.etsy.com/v3/application/listings/456/personalization'],
+      ['etsy_delete_listing_personalization', { shop_id: 123, listing_id: 456 }, 'DELETE', `${shop}/listings/456/personalization`],
+      ['etsy_list_shipping_carriers', { origin_country_iso: 'DE' }, 'GET', 'https://openapi.etsy.com/v3/application/shipping-carriers'],
+      ['etsy_list_shipping_destinations', { shop_id: 123, shipping_profile_id: 7 }, 'GET', `${shop}/shipping-profiles/7/destinations`],
+      ['etsy_remove_shipping_destination', { shop_id: 123, shipping_profile_id: 7, shipping_profile_destination_id: 8 }, 'DELETE', `${shop}/shipping-profiles/7/destinations/8`],
+      ['etsy_remove_shipping_upgrade', { shop_id: 123, shipping_profile_id: 7, upgrade_id: 5 }, 'DELETE', `${shop}/shipping-profiles/7/upgrades/5`],
+      ['etsy_remove_listing_video', { shop_id: 123, listing_id: 456, video_id: 3 }, 'DELETE', `${shop}/listings/456/videos/3`],
+      ['etsy_remove_listing_file', { shop_id: 123, listing_id: 456, listing_file_id: 2 }, 'DELETE', `${shop}/listings/456/files/2`],
+      ['etsy_get_economic_operator', { shop_id: 123, economic_operator_id: '../../users/1' }, 'GET', `${shop}/economic-operators/..%2F..%2Fusers%2F1`],
+    ] as const) {
+      mockedAxios.mockClear();
+      await run(name, params);
+      expect(`${name}:${sent().method}:${sent().url}`).toBe(`${name}:${method}:${url}`);
     }
   });
 

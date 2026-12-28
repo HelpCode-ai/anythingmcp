@@ -1,0 +1,1640 @@
+{
+  "slug": "opendart",
+  "name": "OpenDART",
+  "aliases": [
+    "DART",
+    "Open DART",
+    "FSS DART",
+    "전자공시시스템"
+  ],
+  "description": "Korean company disclosures from OpenDART, the open API of the Financial Supervisory Service: search filings, company profiles, financial statements and ratios, shareholders, dividends, employees, audit opinions, and reports on convertible bonds, capital increases, mergers and lawsuits. Read-only, free API key.",
+  "instructions": "## OpenDART\nThis connector reads **OpenDART**, the open API of DART, the electronic disclosure system of the Korean Financial Supervisory Service (FSS): filings of listed and other reporting companies in Korea, company profiles, financial statements and ratios, shareholders, dividends, employees, auditors and reports on major issues. Everything is read-only and free.\n\n**Setup (about 5 minutes)**\n1. Request an authentication key: on the English site https://engopendart.fss.or.kr open **Request an Authentication Key**, or use the Korean site https://opendart.fss.or.kr. A personal account gets its key at once; a corporate account is approved by hand in 1 to 2 business days and works only from the IP addresses registered with it. The key has 40 characters.\n2. Paste it into `OPENDART_API_KEY`. It is sent as the `crtfc_key` query parameter.\n3. Choose in `OPENDART_BASE_URL` the site where you requested the key. The Korean service answers in Korean, the English service in English; the fields are the same. If the key is refused with status 010, try the other site.\n\n**Find the corporation code first**: nearly every tool needs `corp_code`, an 8-digit number with leading zeros. It is not the 6-digit stock code. OpenDART publishes the full list only as a ZIP file, which this connector cannot open, and it has no search by name. So:\n- Call `opendart_search_disclosures` with a period in which the company filed something and read `corp_code` from its row. Without a code the period may be three months at most. Annual reports (`disclosure_detail_type` A001) of companies with a December year end are mostly filed in March; quarterly and half-year reports follow in May, August and November. Narrow with `market` and `sort_by` crp (company name), and page on.\n- Check with `opendart_get_company`. Example: 00126380 is Samsung Electronics, stock code 005930.\n\n**Where to start**\n- Figures: `opendart_get_main_accounts`, `opendart_compare_main_accounts` for up to 100 companies, `opendart_get_full_statements` for every line, `opendart_get_financial_ratios` and `opendart_compare_financial_ratios` (from 2022).\n- Owners: `opendart_get_largest_shareholders`, `opendart_list_shareholder_changes`, `opendart_get_minority_shareholders`, `opendart_list_major_holdings` (5 percent rule), `opendart_list_insider_holdings`.\n- Shares and payout: `opendart_get_share_count`, `opendart_get_dividends`, `opendart_list_capital_changes`, `opendart_get_treasury_shares`.\n- Company: `opendart_list_executives`, `opendart_get_employees`, `opendart_get_audit_opinion`, `opendart_get_audit_contracts`, `opendart_list_investments`.\n- Reports on major issues by filing date: `opendart_list_capital_increases`, `opendart_list_bonus_issues`, `opendart_list_capital_reductions`, `opendart_list_convertible_bonds`, `opendart_list_warrant_bonds`, `opendart_list_exchangeable_bonds`, `opendart_list_treasury_purchases`, `opendart_list_treasury_disposals`, `opendart_list_mergers`, `opendart_list_company_splits`, `opendart_list_lawsuits`, `opendart_list_defaults`.\n\n**How fresh**: filings and the figures of annual reports appear about 15 minutes after the filing, later around reporting deadlines; company profiles the next business day.\n\n**Reading the fields** (short forms of Korean words)\n- `thstrm` this term, `frmtrm` the term before, `bfefrmtrm` or `lwfr` two terms before; `_nm` name, `_dt` date, `_amount` amount. In a quarterly income statement `thstrm_amount` is the three months and `thstrm_add_amount` the total since the start of the year.\n- `fs_div` CFS consolidated, OFS separate. `sj_div` BS financial position, IS income, CIS comprehensive income, CF cash flow, SCE changes in equity.\n- `bsis` start and `trmend` end of the period, `stlm_dt` closing date, `rm` note, `se` category, `corp_cls` Y KOSPI, K KOSDAQ, N KONEX, E other.\n- `rcept_no` is the 14-digit filing number. Link for the user: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=NUMBER`, in English `https://englishdart.fss.or.kr/dsbh001/main.do?rcpNo=NUMBER`.\n- Amounts are text with thousands separators, in KRW unless `currency` says otherwise. A hyphen means no value.\n\n**Status codes**: OpenDART answers HTTP 200 with a `status`. 000 is success. **013 means no data for this question**, not an error: check the year, the report code (a report that is not filed yet has no data) or use OFS instead of CFS. 010, 011 and 901 are a wrong, suspended or expired key, 012 an IP address that is not registered for a corporate key, 020 the call limit (normally 20,000 requests a day per key; more than 1,000 a minute can get a key restricted), 021 more than 100 companies, 100 a wrong value, 800 maintenance.\n\n**Not included**: the original filing documents, the XBRL files and the corporation code list, because OpenDART serves them only as ZIP files; use the link above. The figures come from the companies' own filings; this is no investment advice.",
+  "region": "intl",
+  "category": "finance",
+  "icon": "opendart",
+  "docsUrl": "https://engopendart.fss.or.kr/guide/main.do?apiGrpCd=DE001",
+  "prerequisites": "A free OpenDART authentication key, requested with an e-mail address at https://engopendart.fss.or.kr (English) or https://opendart.fss.or.kr (Korean).",
+  "requiredEnvVars": [
+    "OPENDART_API_KEY"
+  ],
+  "optionalEnvVars": [
+    "OPENDART_BASE_URL"
+  ],
+  "envVarMeta": {
+    "OPENDART_API_KEY": {
+      "label": "Authentication key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Free. Request it on the English or the Korean OpenDART site; it has 40 characters.",
+      "link": "https://engopendart.fss.or.kr/uss/umt/EgovMberInsertView.do",
+      "pattern": "^[A-Za-z0-9]{40}$",
+      "patternMessage": "Paste the 40 characters of the key, without crtfc_key= or spaces."
+    },
+    "OPENDART_BASE_URL": {
+      "label": "Service",
+      "kind": "address",
+      "help": "The site where you requested the key. The Korean service answers in Korean, the English one in English.",
+      "default": "https://opendart.fss.or.kr/api",
+      "options": [
+        {
+          "value": "https://opendart.fss.or.kr/api",
+          "label": "Korean (opendart.fss.or.kr)"
+        },
+        {
+          "value": "https://engopendart.fss.or.kr/engapi",
+          "label": "English (engopendart.fss.or.kr)"
+        }
+      ],
+      "pattern": "^https://(opendart\\.fss\\.or\\.kr/api|engopendart\\.fss\\.or\\.kr/engapi)$",
+      "patternMessage": "Choose the Korean or the English service."
+    }
+  },
+  "verifyHints": {
+    "401": "OpenDART does not accept this key (status 010, 011 or 901). Copy all 40 characters again and choose the site where you requested the key: opendart.fss.or.kr or engopendart.fss.or.kr.",
+    "403": "OpenDART refuses this address or access (status 012 or 101). A corporate key works only from the IP addresses registered with it: add the address of your AnythingMCP server on the OpenDART site, or use a personal key.",
+    "429": "The call limit of the key is used up (status 020, normally 20,000 requests a day). Try again tomorrow."
+  },
+  "probe": {
+    "tool": "opendart_get_company",
+    "params": {
+      "corp_code": "00126380"
+    }
+  },
+  "connector": {
+    "name": "OpenDART",
+    "type": "REST",
+    "baseUrl": "{{OPENDART_BASE_URL}}",
+    "authType": "QUERY_AUTH",
+    "authConfig": {
+      "crtfc_key": "{{OPENDART_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    },
+    "config": {
+      "errorWhen": [
+        {
+          "path": "status",
+          "in": [
+            "010",
+            "011",
+            "901"
+          ],
+          "messagePath": "message",
+          "status": 401
+        },
+        {
+          "path": "status",
+          "in": [
+            "012",
+            "101"
+          ],
+          "messagePath": "message",
+          "status": 403
+        },
+        {
+          "path": "status",
+          "in": [
+            "014"
+          ],
+          "messagePath": "message",
+          "status": 404
+        },
+        {
+          "path": "status",
+          "in": [
+            "020"
+          ],
+          "messagePath": "message",
+          "status": 429
+        },
+        {
+          "path": "status",
+          "in": [
+            "021",
+            "100"
+          ],
+          "messagePath": "message",
+          "status": 400
+        },
+        {
+          "path": "status",
+          "in": [
+            "800",
+            "900"
+          ],
+          "messagePath": "message",
+          "status": 503
+        }
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "opendart_search_disclosures",
+      "description": "Search the filings on DART, newest first: company name (corp_name), its 8-digit corp_code, stock code, report title (report_nm), filing number (rcept_no), who filed it (flr_nm) and the filing date (rcept_dt). Also the way to find a corp_code. There is no search by name: narrow by date, market and type and look for the company in the rows. Returns total_count and total_page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Only filings of this company, 8 digits. Without it the period may be at most three months."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Default: the same day as filed_to."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD. Default: today."
+          },
+          "disclosure_type": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D",
+              "E",
+              "F",
+              "G",
+              "H",
+              "I",
+              "J"
+            ],
+            "description": "A periodic reports, B reports on major issues, C issuance of securities, D equity holdings, E other, F external audit, G funds, H asset-backed securities, I exchange disclosures, J Fair Trade Commission."
+          },
+          "disclosure_detail_type": {
+            "type": "string",
+            "pattern": "^[A-J][0-9]{3}$",
+            "description": "A finer type: A001 annual report, A002 half-year report, A003 quarterly report, B001 report on major issues, C001 securities report for shares, C002 for debt, D001 large holdings (5 percent rule), D002 holdings of executives and major shareholders, D003 proxy solicitation, D004 tender offer, E001 treasury shares, E006 shareholder meeting, F001 audit report, F002 consolidated audit report, I001 ad hoc disclosure, I002 fair disclosure. More are in the OpenDART guide."
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "Y",
+              "K",
+              "N",
+              "E"
+            ],
+            "description": "Y KOSPI, K KOSDAQ, N KONEX, E other (not listed). One value only."
+          },
+          "final_reports_only": {
+            "type": "string",
+            "enum": [
+              "Y",
+              "N"
+            ],
+            "default": "N",
+            "description": "Y leaves out reports that were corrected later, N returns all."
+          },
+          "sort_by": {
+            "type": "string",
+            "enum": [
+              "date",
+              "crp",
+              "rpt"
+            ],
+            "default": "date",
+            "description": "date filing date, crp company name, rpt report title."
+          },
+          "sort_order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "default": "desc",
+            "description": "Sort direction."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Rows per page, 1 to 100."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/list.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to",
+          "pblntf_ty": "$disclosure_type",
+          "pblntf_detail_ty": "$disclosure_detail_type",
+          "corp_cls": "$market",
+          "last_reprt_at": "$final_reports_only",
+          "sort": "$sort_by",
+          "sort_mth": "$sort_order",
+          "page_no": "$page",
+          "page_count": "$page_size"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_company",
+      "description": "Get the profile of one company: Korean and English name, stock name and code, representative (ceo_nm), market, corporate and business registration numbers, address, websites, phone, industry code, date of establishment (est_dt) and month of the fiscal year end (acc_mt).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          }
+        },
+        "required": [
+          "corp_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/company.json",
+        "queryParams": {
+          "corp_code": "$corp_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_main_accounts",
+      "description": "Get the main accounts of one company from a periodic report: assets, liabilities, equity, sales, operating profit, profit before tax and net profit, consolidated (fs_div CFS) and separate (OFS), for this period and the ones before. The quick answer to how a company is doing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fnlttSinglAcnt.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_compare_main_accounts",
+      "description": "Get the main accounts of several companies in one call, to compare them. Same fields as opendart_get_main_accounts, with the stock code on each row.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_codes": {
+            "type": "string",
+            "pattern": "^[0-9]{8}(,[0-9]{8}){0,99}$",
+            "description": "Corporation codes of up to 100 companies, 8 digits each, separated by commas without spaces, e.g. 00334624,00126380."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_codes",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fnlttMultiAcnt.json",
+        "queryParams": {
+          "corp_code": "$corp_codes",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_full_statements",
+      "description": "Get every line of the financial statements of one company: financial position (BS), income (IS), comprehensive income (CIS), cash flow (CF) and changes in equity (SCE), with the XBRL account id. A long answer, often over 100 rows; use opendart_get_main_accounts for the headline figures.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          },
+          "statement_scope": {
+            "type": "string",
+            "enum": [
+              "CFS",
+              "OFS"
+            ],
+            "default": "CFS",
+            "description": "CFS consolidated, OFS separate (the company alone). A company without subsidiaries has only OFS."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fnlttSinglAcntAll.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code",
+          "fs_div": "$statement_scope"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_financial_ratios",
+      "description": "Get the financial ratios of one company in one group, e.g. return on equity or debt ratio: name (idx_nm) and value (idx_val).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Ratios start with 2022."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          },
+          "ratio_group": {
+            "type": "string",
+            "enum": [
+              "M210000",
+              "M220000",
+              "M230000",
+              "M240000"
+            ],
+            "description": "Group of ratios: M210000 profitability, M220000 stability, M230000 growth, M240000 activity."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year",
+          "ratio_group"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fnlttSinglIndx.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code",
+          "idx_cl_code": "$ratio_group"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_compare_financial_ratios",
+      "description": "Get one group of financial ratios for several companies in one call.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_codes": {
+            "type": "string",
+            "pattern": "^[0-9]{8}(,[0-9]{8}){0,99}$",
+            "description": "Corporation codes of up to 100 companies, 8 digits each, separated by commas without spaces, e.g. 00334624,00126380."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Ratios start with 2022."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          },
+          "ratio_group": {
+            "type": "string",
+            "enum": [
+              "M210000",
+              "M220000",
+              "M230000",
+              "M240000"
+            ],
+            "description": "Group of ratios: M210000 profitability, M220000 stability, M230000 growth, M240000 activity."
+          }
+        },
+        "required": [
+          "corp_codes",
+          "fiscal_year",
+          "ratio_group"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fnlttCmpnyIndx.json",
+        "queryParams": {
+          "corp_code": "$corp_codes",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code",
+          "idx_cl_code": "$ratio_group"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_major_holdings",
+      "description": "List the large shareholding reports on one company (5 percent rule): who reported (repror), shares held (stkqy) and change (stkqy_irds), holding ratio in percent (stkrt) and change (stkrt_irds), and the reason. Covers about the last two years.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          }
+        },
+        "required": [
+          "corp_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/majorstock.json",
+        "queryParams": {
+          "corp_code": "$corp_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_insider_holdings",
+      "description": "List the holdings reported by executives and major shareholders of one company: name (repror), position, shares held (sp_stock_lmp_cnt) and change (sp_stock_lmp_irds_cnt), ratio in percent. Covers about the last two years. Published by law; the rows name private persons.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          }
+        },
+        "required": [
+          "corp_code"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/elestock.json",
+        "queryParams": {
+          "corp_code": "$corp_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_largest_shareholders",
+      "description": "Get the largest shareholder and related parties from a periodic report: name (nm), relationship (relate), type of share, shares and ratio at the start (bsis) and end (trmend) of the period.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/hyslrSttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_shareholder_changes",
+      "description": "List the changes of the largest shareholder: date (change_on), name, shares held, ratio (qota_rt) and cause.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/hyslrChgSttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_minority_shareholders",
+      "description": "Get the number of minority shareholders and the shares they hold, with ratios.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/mrhlSttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_share_count",
+      "description": "Get the number of shares per class: authorised (isu_stock_totqy), issued (istc_totqy), treasury shares (tesstk_co) and shares in circulation (distb_stock_co).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/stockTotqySttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_dividends",
+      "description": "Get the dividend figures of a periodic report, one row per item (se): earnings per share, total cash dividends, payout ratio, dividend yield and dividend per share, for this term (thstrm), the one before (frmtrm) and two before (lwfr).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/alotMatter.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_capital_changes",
+      "description": "List the capital increases and reductions of one company: date (isu_dcrs_de), type (isu_dcrs_stle), class, quantity, par value and price per share.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/irdsSttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_treasury_shares",
+      "description": "Get the treasury shares by method of acquisition: opening balance (bsis_qy), acquired, disposed, retired (change_qy_incnr) and closing balance (trmend_qy).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tesstkAcqsDspsSttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_executives",
+      "description": "List the executives of one company: name, gender, birth month, position (ofcps), whether registered and full-time, duties (chrg_job), career, period of employment and end of term. Published by law, but personal data: use it for the purpose asked only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/exctvSttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_employees",
+      "description": "Get the employee figures by business division and gender: permanent (rgllbr_co) and fixed-term (cnttk_co) staff, total (sm), average years of service, total pay (fyer_salary_totamt) and average pay per person (jan_salary_am). Totals only, no names.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/empSttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_audit_opinion",
+      "description": "Get the auditor (adtor) and the audit opinion (adt_opinion) for the current and earlier terms, with emphasis and key audit matters.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/accnutAdtorNmNdAdtOpinion.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_get_audit_contracts",
+      "description": "Get the audit contracts: auditor, content, fee and hours agreed and actually spent.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/adtServcCnclsSttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_investments",
+      "description": "List the stakes of one company in other corporations: name (inv_prm), purpose, quantity, ratio and book value at the start and end of the period, and the last total assets and profit of the investee.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "fiscal_year": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$",
+            "description": "Fiscal year, 4 digits, e.g. 2025. Data starts with 2015."
+          },
+          "report_code": {
+            "type": "string",
+            "enum": [
+              "11011",
+              "11012",
+              "11013",
+              "11014"
+            ],
+            "default": "11011",
+            "description": "Which periodic report: 11011 annual, 11012 half-year, 11013 first quarter, 11014 third quarter."
+          }
+        },
+        "required": [
+          "corp_code",
+          "fiscal_year"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/otrCprInvstmntSttus.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bsns_year": "$fiscal_year",
+          "reprt_code": "$report_code"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_capital_increases",
+      "description": "List decisions on paid-in capital increases: new shares, par value, shares before the increase, use of the money (facilities, operations, debt, acquisitions) and method.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/piicDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_bonus_issues",
+      "description": "List decisions on bonus issues (free new shares): number of new shares, record date, new shares per share held and listing date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/fricDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_capital_reductions",
+      "description": "List decisions on capital reductions: shares, capital before and after, ratio, method, reason and schedule.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/crDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_convertible_bonds",
+      "description": "List decisions to issue convertible bonds: total face value (bd_fta), use of the money, coupon (bd_intr_ex) and yield to maturity (bd_intr_sf), maturity (bd_mtd), conversion price (cv_prc), shares on conversion (cvisstk_cnt) and conversion period.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/cvbdIsDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_warrant_bonds",
+      "description": "List decisions to issue bonds with warrants: face value, use of the money, interest, maturity, exercise price (ex_prc), new shares and exercise period.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/bdwtIsDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_exchangeable_bonds",
+      "description": "List decisions to issue exchangeable bonds: face value, use of the money, interest, maturity, exchange price (ex_prc) and the shares they can be exchanged for.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/exbdIsDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_treasury_purchases",
+      "description": "List decisions to buy back own shares: number of shares, estimated amount, period, purpose (aq_pp) and method.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tsstkAqDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_treasury_disposals",
+      "description": "List decisions to dispose of own shares: number of shares, price, amount, period, purpose (dp_pp) and method.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tsstkDpDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_mergers",
+      "description": "List decisions on mergers: method, purpose, ratio (mg_rt), external valuation, the other company with its last figures, and the schedule.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/cmpMgDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_company_splits",
+      "description": "List decisions to split a company: method, effects, ratio, the surviving company and the new one with their figures.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/cmpDvDecsn.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_lawsuits",
+      "description": "List reports on lawsuits: case name (icnm), plaintiff (ac_ap), claim (rq_cn), court (cpct), planned action and date of filing (lgd).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/lwstLg.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "opendart_list_defaults",
+      "description": "List reports on a dishonoured bill or suspended current account: content, amount in KRW (df_amt), bank, date and reason.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "corp_code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Corporation code of the company: 8 digits with leading zeros, e.g. 00126380 (Samsung Electronics). It is not the 6-digit stock code. Take it from corp_code in opendart_search_disclosures."
+          },
+          "filed_from": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date from, YYYYMMDD. Data starts with 2015."
+          },
+          "filed_to": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$",
+            "description": "Filing date to, YYYYMMDD."
+          }
+        },
+        "required": [
+          "corp_code",
+          "filed_from",
+          "filed_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/dfOcr.json",
+        "queryParams": {
+          "corp_code": "$corp_code",
+          "bgn_de": "$filed_from",
+          "end_de": "$filed_to"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

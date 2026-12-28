@@ -544,6 +544,7 @@ describe('shared /mcp tool set', () => {
   // with the reason why it does not generate media with an AI model.
   it('has a decision for every catalog tool named like media generation', () => {
     const NOT_GENERATION: Record<string, string> = {
+      ebay_sell_create_video: 'registers an existing video file for upload',
       figma_render_images: 'exports existing design nodes as files',
       google_slides_create_image: 'places an existing image on a slide',
       instagram_create_media_container: 'publishes an existing image or video',

@@ -62,3 +62,40 @@ const live = process.env.RUN_EXACT_ONLINE_LIVE === '1';
     expect(a.probe?.tool ?? toolNames[0]).toBeTruthy();
   });
 });
+
+describe('exact-online adapter: purchase orders and drop shipments', () => {
+  const t = adapter as unknown as {
+    instructions: string;
+    tools: Array<{ name: string; description: string; parameters: { required?: string[] }; endpointMapping: Record<string, any> }>;
+  };
+  const get = (name: string) => t.tools.find((x) => x.name === name)!;
+  it.each([
+    ['exact_online_search_purchase_orders', 'purchaseorder/PurchaseOrders'],
+    ['exact_online_search_purchase_order_lines', 'purchaseorder/PurchaseOrderLines'],
+    ['exact_online_search_goods_receipts', 'purchaseorder/GoodsReceipts'],
+    ['exact_online_search_drop_shipments', 'salesorder/DropShipments'],
+    ['exact_online_search_drop_shipment_lines', 'salesorder/DropShipmentLines'],
+  ])('%s reads %s with OData options', (name, path) => {
+    expect(get(name).endpointMapping).toEqual({
+      method: 'GET',
+      path: `/{EXACT_DIVISION}/${path}`,
+      queryParams: { $select: '$select', $filter: '$filter', $top: '$top', $orderby: '$orderby' },
+    });
+    expect(t.instructions).toContain(name);
+  });
+
+  it('creates a purchase order with Supplier and PurchaseOrderLines, after a confirmation', () => {
+    const add = get('exact_online_add_purchase_order');
+    expect(add.endpointMapping).toMatchObject({
+      method: 'POST',
+      path: '/{EXACT_DIVISION}/purchaseorder/PurchaseOrders',
+      bodyMapping: { Supplier: '$supplier', PurchaseOrderLines: '$lines' },
+    });
+    expect(add.parameters.required).toEqual(['supplier', 'lines']);
+    expect(add.description).toMatch(/confirm/i);
+  });
+
+  it('names the app permissions the new resources need', () => {
+    expect(t.instructions).toMatch(/\*\*Purchase orders\*\* and \*\*Logistics\*\*/);
+  });
+});

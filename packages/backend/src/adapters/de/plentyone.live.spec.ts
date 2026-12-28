@@ -78,6 +78,10 @@ const EDITS = [
   'plentyone_edit_variation_market_sku',
   'plentyone_check_listing_market',
   'plentyone_edit_order',
+  'plentyone_create_reorder',
+  'plentyone_set_reorder_dates',
+  'plentyone_add_address_option',
+  'plentyone_edit_address_option',
 ];
 const ENV = { PLENTYONE_URL: 'https://p12345.my.plentysystems.com', PLENTYONE_USERNAME: 'api', PLENTYONE_PASSWORD: 'secret-pass' };
 const stubLogin = { getToken: async () => ({ token: 'tok', expiresAt: Date.now() + 86_400_000 }), forceRelogin: async () => ({ token: 'tok', expiresAt: Date.now() + 86_400_000 }) } as unknown as LoginTokenService;
@@ -163,6 +167,33 @@ describe('plentyone adapter: static spec conformance', () => {
     expect((await send('plentyone_edit_order', { orderId: 500, orderItems: [{ id: 345, quantity: 2 }] })).data).toEqual({ orderItems: [{ id: 345, quantity: 2 }] });
     expect((await send('plentyone_search_listing_markets', { status: 'online', with: ['infos'] })).params).toEqual({ status: 'online', 'with[]': ['infos'], page: 1, itemsPerPage: 25 });
     expect((await send('plentyone_list_property_relations', { relationTypeIdentifier: 'item', relationTargetId: 1001 })).params).toEqual({ relationTypeIdentifier: 'item', relationTargetId: 1001, paginate: 1, page: 1, itemsPerPage: 25 });
+  });
+
+  // Routes and fields from the official OpenAPI reference and the purchase order guide.
+  it('maps stock movements, availabilities, reorders and address options', () => {
+    const routes: Array<[string, string, string]> = [
+      ['plentyone_list_availabilities', 'GET', '/availabilities'],
+      ['plentyone_list_reorders', 'GET', '/orders/search'],
+      ['plentyone_create_reorder', 'POST', '/reorders'],
+      ['plentyone_set_reorder_dates', 'PUT', '/reorders/{orderId}'],
+      ['plentyone_list_address_options', 'GET', '/accounts/addresses/{addressId}/options'],
+      ['plentyone_add_address_option', 'POST', '/accounts/addresses/{addressId}/options'],
+      ['plentyone_edit_address_option', 'PUT', '/accounts/addresses/{addressId}/options'],
+    ];
+    for (const [name, method, path] of routes) {
+      expect(`${name}:${tool(name).endpointMapping.method} ${tool(name).endpointMapping.path}`).toBe(`${name}:${method} ${path}`);
+    }
+    for (const name of ['plentyone_list_stock_movements', 'plentyone_list_warehouse_stock_movements']) {
+      expect(tool(name).endpointMapping.method).toBe('GET');
+      expect(tool(name).endpointMapping.path).toMatch(/movements$/i);
+    }
+    expect(JSON.stringify(tool('plentyone_list_reorders').endpointMapping.queryParams)).toContain('12');
+  });
+
+  it('updates weight, availability, customs number and VAT rate of a variation only when given', async () => {
+    const ids = { itemId: 10, variationId: 1001 };
+    expect((await send('plentyone_update_variation', { ...ids, weightNetG: 450, customsTariffNumber: '69111000' })).data).toEqual({ weightNetG: 450, customsTariffNumber: '69111000' });
+    expect((await send('plentyone_update_variation', { ...ids, availability: 1, vatId: 0 })).data).toEqual({ availability: 1, vatId: 0 });
   });
 
   it('edits are annotated as writes, installed on, and ask for a yes', () => {

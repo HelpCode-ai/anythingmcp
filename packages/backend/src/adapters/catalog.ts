@@ -12,6 +12,7 @@ import * as bundesbank from './de/bundesbank.json';
 import * as casGenesisworld from './de/cas-genesisworld.json';
 import * as checkmk from './de/checkmk.json';
 import * as cleverreach from './de/cleverreach.json';
+import * as clockin from './de/clockin.json';
 import * as clockodo from './de/clockodo.json';
 import * as conrad from './de/conrad.json';
 import * as crewmeister from './de/crewmeister.json';
@@ -71,6 +72,7 @@ import * as planradar from './de/planradar.json';
 import * as plentyone from './de/plentyone.json';
 import * as propstack from './de/propstack.json';
 import * as ready2order from './de/ready2order.json';
+import * as reonic from './de/reonic.json';
 import * as sage100 from './de/sage-100.json';
 import * as sapBusinessOne from './de/sap-business-one.json';
 import * as scopevisio from './de/scopevisio.json';
@@ -592,6 +594,7 @@ import * as openai from './intl/openai.json';
 import * as openalex from './intl/openalex.json';
 import * as opencart from './intl/opencart.json';
 import * as opencartBridge from './intl/opencart-bridge.json';
+import * as opendart from './intl/opendart.json';
 import * as openrouter from './intl/openrouter.json';
 import * as openrouteservice from './intl/openrouteservice.json';
 import * as opentable from './intl/opentable.json';
@@ -801,6 +804,7 @@ import * as theKnot from './intl/the-knot.json';
 import * as theOddsApi from './intl/the-odds-api.json';
 import * as threads from './intl/threads.json';
 import * as threataware from './intl/threataware.json';
+import * as threatlocker from './intl/threatlocker.json';
 import * as ticktick from './intl/ticktick.json';
 import * as tidio from './intl/tidio.json';
 import * as tiki from './intl/tiki.json';
@@ -860,6 +864,7 @@ import * as whatnot from './intl/whatnot.json';
 import * as whatsappBusiness from './intl/whatsapp-business.json';
 import * as whoop from './intl/whoop.json';
 import * as whop from './intl/whop.json';
+import * as wialon from './intl/wialon.json';
 import * as wildberries from './intl/wildberries.json';
 import * as wish from './intl/wish.json';
 import * as wix from './intl/wix.json';
@@ -883,6 +888,7 @@ import * as yclients from './intl/yclients.json';
 import * as youcom from './intl/youcom.json';
 import * as yougile from './intl/yougile.json';
 import * as youtrack from './intl/youtrack.json';
+import * as youtubeChannel from './intl/youtube-channel.json';
 import * as youtubeData from './intl/youtube-data.json';
 import * as yunexpress from './intl/yunexpress.json';
 import * as zabbix from './intl/zabbix.json';
@@ -1366,6 +1372,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   casGenesisworld as unknown as AdapterDefinition,
   checkmk as unknown as AdapterDefinition,
   cleverreach as unknown as AdapterDefinition,
+  clockin as unknown as AdapterDefinition,
   clockodo as unknown as AdapterDefinition,
   conrad as unknown as AdapterDefinition,
   crewmeister as unknown as AdapterDefinition,
@@ -1425,6 +1432,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   plentyone as unknown as AdapterDefinition,
   propstack as unknown as AdapterDefinition,
   ready2order as unknown as AdapterDefinition,
+  reonic as unknown as AdapterDefinition,
   sage100 as unknown as AdapterDefinition,
   sapBusinessOne as unknown as AdapterDefinition,
   scopevisio as unknown as AdapterDefinition,
@@ -1946,6 +1954,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   openalex as unknown as AdapterDefinition,
   opencart as unknown as AdapterDefinition,
   opencartBridge as unknown as AdapterDefinition,
+  opendart as unknown as AdapterDefinition,
   openrouter as unknown as AdapterDefinition,
   openrouteservice as unknown as AdapterDefinition,
   opentable as unknown as AdapterDefinition,
@@ -2155,6 +2164,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   theOddsApi as unknown as AdapterDefinition,
   threads as unknown as AdapterDefinition,
   threataware as unknown as AdapterDefinition,
+  threatlocker as unknown as AdapterDefinition,
   ticktick as unknown as AdapterDefinition,
   tidio as unknown as AdapterDefinition,
   tiki as unknown as AdapterDefinition,
@@ -2214,6 +2224,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   whatsappBusiness as unknown as AdapterDefinition,
   whoop as unknown as AdapterDefinition,
   whop as unknown as AdapterDefinition,
+  wialon as unknown as AdapterDefinition,
   wildberries as unknown as AdapterDefinition,
   wish as unknown as AdapterDefinition,
   wix as unknown as AdapterDefinition,
@@ -2237,6 +2248,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   youcom as unknown as AdapterDefinition,
   yougile as unknown as AdapterDefinition,
   youtrack as unknown as AdapterDefinition,
+  youtubeChannel as unknown as AdapterDefinition,
   youtubeData as unknown as AdapterDefinition,
   yunexpress as unknown as AdapterDefinition,
   zabbix as unknown as AdapterDefinition,

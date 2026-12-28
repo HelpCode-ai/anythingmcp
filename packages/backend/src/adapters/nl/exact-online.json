@@ -1,12 +1,12 @@
 {
   "slug": "exact-online",
   "name": "Exact Online",
-  "description": "Exact Online — the Dutch accounting and ERP standard: accounts, sales and purchase invoices, items, stock, GL accounts and outstanding receivables. OData REST API, OAuth 2.0, scoped to one administration.",
+  "description": "Exact Online, the Dutch accounting and ERP standard: accounts, sales and purchase invoices, purchase orders, goods receipts and drop shipments, items, stock, GL accounts and outstanding receivables. OData REST API, OAuth 2.0, scoped to one administration.",
   "region": "nl",
   "category": "accounting",
   "icon": "exact-online",
   "docsUrl": "https://start.exactonline.nl/docs/HlpRestAPIResources.aspx",
-  "instructions": "**Setup**\n1. Register an app in the **Exact Online App Centre** for your country (`apps.exactonline.com`) and set its redirect URI to `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself. You receive a client id and client secret.\n2. Set `EXACT_CLIENT_ID`, `EXACT_CLIENT_SECRET`, `EXACT_BASE_HOST` and `EXACT_DIVISION`, leave `EXACT_REFRESH_TOKEN` empty, and install.\n3. Open the connector and click **Authorize with Provider**. You sign in on your country's host (`https://<EXACT_BASE_HOST>/api/oauth2/auth`) and land back on the connector page with the tools ready. Exact's access tokens last ten minutes; AnythingMCP renews them and stores the new refresh token Exact returns each time.\n\nExact Online takes no scope in the authorization request: what the app may read is set on its registration in the App Centre.\n\n**Already have a refresh token?** You can paste it into `EXACT_REFRESH_TOKEN` instead of step 3, if you obtained it yourself for the same app on the same host. Exact replaces the refresh token on every renewal, so a token that was already used once (to test it, say) is no longer valid and the connector fails with `invalid_grant`. Authorizing from the connector page avoids this.\n\n**The host is country-specific.** `start.exactonline.nl` for the Netherlands, `.be` for Belgium, `.de` for Germany, `.co.uk`, `.fr`, `.es`, `.com` for the US. A token issued on one host does not work on another, and this is the most common cause of a 401 that looks like a bad secret. Set `EXACT_BASE_HOST` to the one your customer is on, hostname only.\n\n**Division is the administration id**, a number. One Exact account can hold dozens of administrations and every data path carries one. `exact_online_get_me` returns `CurrentDivision` — use it to find the right value for `EXACT_DIVISION`.\n\n**Rate limits are strict and enforced per app.** Exact allows on the order of 60 calls a minute and a few thousand a day. The response headers carry the remaining budget. Bulk work needs pacing, not retrying.\n\n**OData v3-flavoured.** `$select`, `$filter`, `$top`, `$orderby`, `$expand` all work. `$filter` uses single quotes for strings and `datetime'2026-01-01'` for dates. Always `$select` — Exact entities have very many columns.\n\n**Cloud reachability**: the Exact hosts are public with valid certificates.",
+  "instructions": "**Setup**\n1. Register an app in the **Exact Online App Centre** for your country (`apps.exactonline.com`) and set its redirect URI to `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself. You receive a client id and client secret.\n2. Set `EXACT_CLIENT_ID`, `EXACT_CLIENT_SECRET`, `EXACT_BASE_HOST` and `EXACT_DIVISION`, leave `EXACT_REFRESH_TOKEN` empty, and install.\n3. Open the connector and click **Authorize with Provider**. You sign in on your country's host (`https://<EXACT_BASE_HOST>/api/oauth2/auth`) and land back on the connector page with the tools ready. Exact's access tokens last ten minutes; AnythingMCP renews them and stores the new refresh token Exact returns each time.\n\nExact Online takes no scope in the authorization request: what the app may read is set on its registration in the App Centre.\n\n**Already have a refresh token?** You can paste it into `EXACT_REFRESH_TOKEN` instead of step 3, if you obtained it yourself for the same app on the same host. Exact replaces the refresh token on every renewal, so a token that was already used once (to test it, say) is no longer valid and the connector fails with `invalid_grant`. Authorizing from the connector page avoids this.\n\n**The host is country-specific.** `start.exactonline.nl` for the Netherlands, `.be` for Belgium, `.de` for Germany, `.co.uk`, `.fr`, `.es`, `.com` for the US. A token issued on one host does not work on another, and this is the most common cause of a 401 that looks like a bad secret. Set `EXACT_BASE_HOST` to the one your customer is on, hostname only.\n\n**Division is the administration id**, a number. One Exact account can hold dozens of administrations and every data path carries one. `exact_online_get_me` returns `CurrentDivision` — use it to find the right value for `EXACT_DIVISION`.\n\n**Rate limits are strict and enforced per app.** Exact allows on the order of 60 calls a minute and a few thousand a day. The response headers carry the remaining budget. Bulk work needs pacing, not retrying.\n\n**Purchasing and drop shipments.** `exact_online_search_purchase_orders` and `exact_online_search_purchase_order_lines` read purchase orders, `exact_online_search_goods_receipts` what has arrived, `exact_online_search_drop_shipments` and `exact_online_search_drop_shipment_lines` what suppliers sent straight to customers. `exact_online_add_purchase_order` creates a purchase order: show it to the user and wait for a yes. These tools need the permissions **Purchase orders** and **Logistics** on the app registration in the App Centre; add them there, then click **Authorize with Provider** again. The administration also needs a package with purchase orders (Manufacturing, Wholesale and Distribution, or Professional Services); without it Exact answers 403.\n\n**OData v3-flavoured.** `$select`, `$filter`, `$top`, `$orderby`, `$expand` all work. `$filter` uses single quotes for strings and `datetime'2026-01-01'` for dates. Always `$select` — Exact entities have very many columns.\n\n**Cloud reachability**: the Exact hosts are public with valid certificates.",
   "requiredEnvVars": [
     "EXACT_CLIENT_ID",
     "EXACT_CLIENT_SECRET",
@@ -252,6 +252,297 @@
           "$filter": "$filter",
           "$top": "$top",
           "$orderby": "$orderby"
+        }
+      }
+    },
+    {
+      "name": "exact_online_search_purchase_orders",
+      "description": "List purchase orders with supplier, dates, amount and status. OrderStatus and ReceiptStatus: 10 open, 20 partial, 30 complete, 40 canceled. DropShipment true marks orders delivered straight to the customer. Needs the Purchase orders permission on the app registration.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "select": {
+            "type": "string",
+            "description": "OData $select list. Default: the columns that matter most.",
+            "default": "PurchaseOrderID,OrderNumber,SupplierName,OrderDate,ReceiptDate,AmountDC,OrderStatus,ReceiptStatus,Description,YourRef,DropShipment"
+          },
+          "filter": {
+            "type": "string",
+            "description": "OData $filter, e.g. OrderStatus eq 10 and OrderDate ge datetime'2026-01-01'."
+          },
+          "top": {
+            "type": "integer",
+            "description": "Rows to return (OData $top).",
+            "minimum": 1
+          },
+          "orderby": {
+            "type": "string",
+            "description": "OData $orderby, e.g. OrderDate desc."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{EXACT_DIVISION}/purchaseorder/PurchaseOrders",
+        "queryParams": {
+          "$select": "$select",
+          "$filter": "$filter",
+          "$top": "$top",
+          "$orderby": "$orderby"
+        }
+      }
+    },
+    {
+      "name": "exact_online_search_purchase_order_lines",
+      "description": "List purchase order lines: item, ordered, received and invoiced quantity, net price, amount, receipt date and the linked sales order number. Filter by one order with its PurchaseOrderID.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "select": {
+            "type": "string",
+            "description": "OData $select list. Default: the columns that matter most.",
+            "default": "ID,PurchaseOrderID,LineNumber,ItemCode,ItemDescription,Quantity,ReceivedQuantity,InvoicedQuantity,NetPrice,AmountDC,ReceiptDate,SalesOrderNumber"
+          },
+          "filter": {
+            "type": "string",
+            "description": "OData $filter, e.g. PurchaseOrderID eq guid'00000000-0000-0000-0000-000000000000'."
+          },
+          "top": {
+            "type": "integer",
+            "description": "Rows to return (OData $top).",
+            "minimum": 1
+          },
+          "orderby": {
+            "type": "string",
+            "description": "OData $orderby, e.g. ReceiptDate asc."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{EXACT_DIVISION}/purchaseorder/PurchaseOrderLines",
+        "queryParams": {
+          "$select": "$select",
+          "$filter": "$filter",
+          "$top": "$top",
+          "$orderby": "$orderby"
+        }
+      }
+    },
+    {
+      "name": "exact_online_search_goods_receipts",
+      "description": "List goods receipts (deliveries from suppliers that were booked in): receipt number, date, supplier and description. Needs the Logistics permission on the app registration.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "select": {
+            "type": "string",
+            "description": "OData $select list. Default: the columns that matter most.",
+            "default": "ID,ReceiptNumber,ReceiptDate,SupplierName,Description,YourRef"
+          },
+          "filter": {
+            "type": "string",
+            "description": "OData $filter, e.g. ReceiptDate ge datetime'2026-01-01'."
+          },
+          "top": {
+            "type": "integer",
+            "description": "Rows to return (OData $top).",
+            "minimum": 1
+          },
+          "orderby": {
+            "type": "string",
+            "description": "OData $orderby, e.g. ReceiptDate desc."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{EXACT_DIVISION}/purchaseorder/GoodsReceipts",
+        "queryParams": {
+          "$select": "$select",
+          "$filter": "$filter",
+          "$top": "$top",
+          "$orderby": "$orderby"
+        }
+      }
+    },
+    {
+      "name": "exact_online_search_drop_shipments",
+      "description": "List drop shipments (deliveries a supplier sends straight to the customer): delivery number and date, delivery account, shipping method and tracking number. Returns customer names. Needs the Logistics permission and a Manufacturing or Wholesale and Distribution package.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "select": {
+            "type": "string",
+            "description": "OData $select list. Default: the columns that matter most.",
+            "default": "EntryID,DeliveryNumber,DeliveryAccountName,DeliveryDate,Description,ShippingMethodDescription,TrackingNumber"
+          },
+          "filter": {
+            "type": "string",
+            "description": "OData $filter, e.g. DeliveryDate ge datetime'2026-01-01'."
+          },
+          "top": {
+            "type": "integer",
+            "description": "Rows to return (OData $top).",
+            "minimum": 1
+          },
+          "orderby": {
+            "type": "string",
+            "description": "OData $orderby, e.g. DeliveryDate desc."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{EXACT_DIVISION}/salesorder/DropShipments",
+        "queryParams": {
+          "$select": "$select",
+          "$filter": "$filter",
+          "$top": "$top",
+          "$orderby": "$orderby"
+        }
+      }
+    },
+    {
+      "name": "exact_online_search_drop_shipment_lines",
+      "description": "List the lines of drop shipments: item, delivered and ordered quantity and sales order number. Filter by one shipment with its EntryID.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "select": {
+            "type": "string",
+            "description": "OData $select list. Default: the columns that matter most.",
+            "default": "ID,EntryID,LineNumber,ItemCode,ItemDescription,QuantityDelivered,QuantityOrdered,SalesOrderNumber"
+          },
+          "filter": {
+            "type": "string",
+            "description": "OData $filter, e.g. EntryID eq guid'00000000-0000-0000-0000-000000000000'."
+          },
+          "top": {
+            "type": "integer",
+            "description": "Rows to return (OData $top).",
+            "minimum": 1
+          },
+          "orderby": {
+            "type": "string",
+            "description": "OData $orderby, e.g. LineNumber asc."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/{EXACT_DIVISION}/salesorder/DropShipmentLines",
+        "queryParams": {
+          "$select": "$select",
+          "$filter": "$filter",
+          "$top": "$top",
+          "$orderby": "$orderby"
+        }
+      }
+    },
+    {
+      "name": "exact_online_add_purchase_order",
+      "description": "Create a purchase order for a supplier. Supplier, items and warehouse are GUIDs: the supplier is the ID of an account from exact_online_list_accounts, the item the ID from exact_online_list_items. Without prices and dates Exact fills in its defaults. This creates a real order in the administration; show the user supplier, items, quantities and prices and confirm first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "supplier": {
+            "type": "string",
+            "description": "Supplier account ID (GUID)."
+          },
+          "lines": {
+            "type": "array",
+            "description": "Order lines.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "Item": {
+                  "type": "string",
+                  "description": "Item ID (GUID)."
+                },
+                "QuantityInPurchaseUnits": {
+                  "type": "number",
+                  "description": "Quantity in the purchase unit of the item."
+                },
+                "UnitPrice": {
+                  "type": "number",
+                  "description": "Price per purchase unit."
+                },
+                "Description": {
+                  "type": "string",
+                  "description": "Line description."
+                },
+                "ReceiptDate": {
+                  "type": "string",
+                  "description": "Expected receipt date of the line, YYYY-MM-DD."
+                },
+                "Unit": {
+                  "type": "string",
+                  "description": "Unit code."
+                },
+                "VATCode": {
+                  "type": "string",
+                  "description": "VAT code."
+                },
+                "Notes": {
+                  "type": "string",
+                  "description": "Notes."
+                }
+              },
+              "required": [
+                "Item",
+                "QuantityInPurchaseUnits"
+              ]
+            },
+            "minItems": 1
+          },
+          "order_date": {
+            "type": "string",
+            "description": "Order date, YYYY-MM-DD."
+          },
+          "receipt_date": {
+            "type": "string",
+            "description": "Expected receipt date, YYYY-MM-DD."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description of the order."
+          },
+          "your_ref": {
+            "type": "string",
+            "description": "Reference of the supplier."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Currency code, e.g. EUR."
+          },
+          "remarks": {
+            "type": "string",
+            "description": "Remarks."
+          },
+          "warehouse": {
+            "type": "string",
+            "description": "Warehouse ID (GUID) that receives the goods."
+          }
+        },
+        "required": [
+          "supplier",
+          "lines"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/{EXACT_DIVISION}/purchaseorder/PurchaseOrders",
+        "bodyMapping": {
+          "Supplier": "$supplier",
+          "PurchaseOrderLines": "$lines",
+          "OrderDate": "$order_date",
+          "ReceiptDate": "$receipt_date",
+          "Description": "$description",
+          "YourRef": "$your_ref",
+          "Currency": "$currency",
+          "Remarks": "$remarks",
+          "Warehouse": "$warehouse"
         }
       }
     },

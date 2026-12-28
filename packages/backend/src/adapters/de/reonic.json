@@ -1,0 +1,3519 @@
+{
+  "slug": "reonic",
+  "name": "Reonic",
+  "aliases": [
+    "Reonic Solar",
+    "Reonic CRM"
+  ],
+  "description": "Reonic, the software for solar and heat pump installers, from any AI agent: residential and commercial projects, offer variants with bill of materials and simulation, signature status, contacts, activities, notes, files, tasks and appointments. Creates and updates projects, contacts, notes and tasks; deletions are switched off.",
+  "instructions": "## Reonic\nThis connector calls the **Reonic REST API v3** of Reonic, the software for solar, heat pump and energy installers: residential and commercial projects, offer variants with bill of materials and simulation, signature status, contacts, activities, notes, files, tasks, appointments and users.\n\n**Setup (about 3 minutes)**\n1. Create an API key for the **REST API v3** in the Reonic web app. It starts with `rnc_v3_`; keys of older API versions do not work.\n2. Give it only the scopes you need. For reading: `projects:read`, `contacts:read`, `users:read`, `activities:read`, `notes:read`, `files:read`, `tasks:read`, `workspace:read`, `appointments:read` and `calendars:read`, or `*:read` for everything. For the tools that write: `projects:write`, `contacts:write`, `notes:write`, `activities:write`, `tasks:write`. A write scope does not include reading.\n3. Paste it into `REONIC_API_KEY`. `reonic_get_workspace` shows which workspace and user it belongs to: what the agent creates appears under that user.\n\n**How Reonic is built**: a project goes through the stages request, offer, installation and finished; the kanban columns are the working statuses within a stage; the deal state is Open, Won or Lost. An offer has one or more variants, and `primaryOfferVariantId` marks the main one. Residential and commercial projects have separate tools and ids.\n\n**Where to start**\n- Projects: `reonic_list_residential_projects`, `reonic_get_residential_project`, `reonic_list_commercial_projects`, `reonic_get_commercial_project`. There is no search by name: find the customer with `reonic_list_contacts` (exact e-mail address or phone number), then filter projects by `contact_id`; `reonic_get_contact` reads one contact.\n- Offers: `reonic_list_residential_variants`, `reonic_get_residential_variant`, `reonic_list_commercial_variants`, `reonic_get_residential_simulation`, `reonic_list_payment_options`, `reonic_list_subsidies`, `reonic_list_signature_requests`.\n- What happened: `reonic_list_activities`, `reonic_list_calls_and_meetings`, `reonic_list_notes`, `reonic_list_files`.\n- Work: `reonic_list_tasks`, `reonic_list_appointments`, `reonic_list_calendars`.\n- Ids and names: `reonic_list_users`, `reonic_get_user`, `reonic_list_teams`, `reonic_list_kanban_boards`, `reonic_list_tags`, `reonic_list_lead_sources`.\n- Changes: `reonic_create_contact`, `reonic_update_contact`, `reonic_create_residential_project`, `reonic_update_residential_project`, `reonic_create_commercial_project`, `reonic_update_commercial_project`, `reonic_create_note`, `reonic_log_call_or_meeting`, `reonic_create_task`, `reonic_update_task`.\n\n**Reading the data**\n- Ids are UUIDs, times are ISO 8601 in UTC. Amounts are in the currency that `reonic_get_workspace` shows; check in the field whether they are net or include VAT.\n- Lists return `data` and `pagination` with `total` and `totalPages`. For a count, ask for `page_size` 1 and read `total`.\n- Reonic answers reads from a copy that can be one hour old. After a change, or for live figures, set `cache_control` to no-cache.\n- Contacts, addresses and notes are personal data of end customers.\n\n**Nothing goes to the end customer**: the API has no call that sends an offer for signature, and this connector has none that shows a file or appointment in the customer portal. When people are newly assigned to a project, Reonic can e-mail those colleagues; `notify_new_assignees` is false here unless you set it.\n\n**Switched off by default**: `reonic_delete_note`, `reonic_delete_task`.\n\n**Not included**: creating or changing offer variants and prices, uploading files, creating appointments, users and teams, time tracking, tickets, components, planning and offer templates, checklists and the wiki.\n\n**Limits and errors**: 120 fresh reads, 600 reads from the copy and 60 changes a minute, at most 20 calls a second. 429 says how long to wait. 401 means the key is wrong or not a v3 key. 403 names the missing scope in `requiredScope`. 400 lists the wrong fields in `issues`.",
+  "region": "de",
+  "category": "crm",
+  "icon": "reonic",
+  "docsUrl": "https://api.reonic.de/rest/v3/docs",
+  "prerequisites": "A Reonic workspace and an API key for the REST API v3 (it starts with rnc_v3_), created in the Reonic web app with the scopes the agent needs.",
+  "requiredEnvVars": [
+    "REONIC_API_KEY"
+  ],
+  "envVarMeta": {
+    "REONIC_API_KEY": {
+      "label": "API key (v3)",
+      "kind": "credential",
+      "secret": true,
+      "help": "Create it in the Reonic web app for the REST API v3. It starts with rnc_v3_. Choose the scopes the agent needs, e.g. *:read.",
+      "link": "https://api.reonic.de/rest/v3/docs",
+      "pattern": "^rnc_v3_\\S+$",
+      "patternMessage": "Paste the whole v3 key; it starts with rnc_v3_."
+    }
+  },
+  "verifyHints": {
+    "401": "Reonic does not accept this key. It must be an active key for the REST API v3 (it starts with rnc_v3_); keys of older versions do not work.",
+    "403": "The key lacks a scope. Add the scope named in the answer, or *:read, in the Reonic web app.",
+    "429": "Too many requests. Wait a minute and check again."
+  },
+  "probe": {
+    "tool": "reonic_get_workspace",
+    "params": {}
+  },
+  "connector": {
+    "name": "Reonic",
+    "type": "REST",
+    "baseUrl": "https://api.reonic.de/rest/v3",
+    "authType": "API_KEY",
+    "authConfig": {
+      "headerName": "X-Authorization",
+      "apiKey": "{{REONIC_API_KEY}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "reonic_get_workspace",
+      "description": "Show which workspace and user the API key belongs to, with the locale and the currency of all amounts.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/me",
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_users",
+      "description": "List the users of the workspace with name, e-mail address, phone, role (Admin, Editor, Viewer) and permissions. Personal data of employees and partners.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "only"
+            ],
+            "default": "exclude",
+            "description": "Archived users: exclude, include or only."
+          },
+          "deleted": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "only"
+            ],
+            "default": "exclude",
+            "description": "Deleted users: exclude, include or only."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/users",
+        "queryParams": {
+          "archived": "$archived",
+          "deleted": "$deleted"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_get_user",
+      "description": "Get one user by id, for example the key account manager of a project.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "description": "User id, from reonic_list_users."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "user_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/users/{user_id}",
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_teams",
+      "description": "List the teams with their leaders, members and parent team. Needs the Teams feature.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "only"
+            ],
+            "default": "exclude",
+            "description": "Archived teams: exclude, include or only."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/teams",
+        "queryParams": {
+          "archived": "$archived"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_residential_projects",
+      "description": "List the residential projects over all stages: request, offer, installation, finished. Each has the address, customer contact, stage, deal state and value, key account manager, tags, board column and dates. For figures such as deals won in a month, filter with deal_state and deal_decided_at_after and read pagination.total.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "request",
+                "offer",
+                "installation",
+                "finished"
+              ]
+            },
+            "description": "Only these stages. Leave out for all."
+          },
+          "deal_state": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "Open",
+                "Won",
+                "Lost"
+              ]
+            },
+            "description": "Only these deal states."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "only"
+            ],
+            "default": "exclude",
+            "description": "Archived projects: exclude, include or only."
+          },
+          "contact_id": {
+            "type": "string",
+            "description": "Only projects of this customer contact."
+          },
+          "customer_number": {
+            "type": "string",
+            "description": "Exact customer number, e.g. from your ERP."
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects with any of these tags, from reonic_list_tags."
+          },
+          "lead_source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects with any of these lead sources, from reonic_list_lead_sources."
+          },
+          "key_account_manager_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects whose key account manager is any of these users."
+          },
+          "assigned_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects with any of these assigned users. The key account manager does not count."
+          },
+          "assigned_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects assigned to any of these teams."
+          },
+          "kanban_board_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects on any of these boards. Not together with kanban_column_ids."
+          },
+          "kanban_column_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects in any of these board columns, from reonic_list_kanban_boards."
+          },
+          "project_created_at_after": {
+            "type": "string",
+            "description": "Only records with the project created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "project_created_at_before": {
+            "type": "string",
+            "description": "Only records with the project created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "request_created_at_after": {
+            "type": "string",
+            "description": "Only records with the request created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "request_created_at_before": {
+            "type": "string",
+            "description": "Only records with the request created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "offer_created_at_after": {
+            "type": "string",
+            "description": "Only records with the offer created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "offer_created_at_before": {
+            "type": "string",
+            "description": "Only records with the offer created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "installation_created_at_after": {
+            "type": "string",
+            "description": "Only records with the installation created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "installation_created_at_before": {
+            "type": "string",
+            "description": "Only records with the installation created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "finished_at_after": {
+            "type": "string",
+            "description": "Only records with the project finished after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "finished_at_before": {
+            "type": "string",
+            "description": "Only records with the project finished before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "updated_at_after": {
+            "type": "string",
+            "description": "Only records with the last change after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "updated_at_before": {
+            "type": "string",
+            "description": "Only records with the last change before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "deal_decided_at_after": {
+            "type": "string",
+            "description": "Only records with the deal won or lost after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "deal_decided_at_before": {
+            "type": "string",
+            "description": "Only records with the deal won or lost before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, with a minus in front for descending; several with commas. Fields: projectCreatedAt, requestCreatedAt, offerCreatedAt, installationCreatedAt, finishedAt, updatedAt. Default -projectCreatedAt."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, at most 200."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/residentialProjects",
+        "queryParams": {
+          "stage": "$stage",
+          "dealState": "$deal_state",
+          "archived": "$archived",
+          "contactId": "$contact_id",
+          "customerNumber": "$customer_number",
+          "tagIds": "$tag_ids",
+          "leadSourceIds": "$lead_source_ids",
+          "keyAccountManagerIds": "$key_account_manager_ids",
+          "assignedUserIds": "$assigned_user_ids",
+          "assignedTeamIds": "$assigned_team_ids",
+          "kanbanBoardIds": "$kanban_board_ids",
+          "kanbanColumnIds": "$kanban_column_ids",
+          "projectCreatedAt.gt": "$project_created_at_after",
+          "projectCreatedAt.lt": "$project_created_at_before",
+          "requestCreatedAt.gt": "$request_created_at_after",
+          "requestCreatedAt.lt": "$request_created_at_before",
+          "offerCreatedAt.gt": "$offer_created_at_after",
+          "offerCreatedAt.lt": "$offer_created_at_before",
+          "installationCreatedAt.gt": "$installation_created_at_after",
+          "installationCreatedAt.lt": "$installation_created_at_before",
+          "finishedAt.gt": "$finished_at_after",
+          "finishedAt.lt": "$finished_at_before",
+          "updatedAt.gt": "$updated_at_after",
+          "updatedAt.lt": "$updated_at_before",
+          "dealDecidedAt.gt": "$deal_decided_at_after",
+          "dealDecidedAt.lt": "$deal_decided_at_before",
+          "sort": "$sort",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_get_residential_project",
+      "description": "Get one residential project with all its fields, at any stage.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Residential project id, from reonic_list_residential_projects."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/residentialProjects/{project_id}",
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_residential_variants",
+      "description": "List the offer variants of residential projects, each with its bill of materials by system (solar, battery, heating, EV charger, additional). Long rows: give project_id where you can.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Residential project id, from reonic_list_residential_projects."
+          },
+          "created_at_after": {
+            "type": "string",
+            "description": "Only records with the variant created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "created_at_before": {
+            "type": "string",
+            "description": "Only records with the variant created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, with a minus in front for descending; several with commas. Fields: createdAt. Default -createdAt."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 10,
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Rows per page, at most 50."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/residentialProjects/offerVariants",
+        "queryParams": {
+          "projectId": "$project_id",
+          "createdAt.gt": "$created_at_after",
+          "createdAt.lt": "$created_at_before",
+          "sort": "$sort",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_get_residential_variant",
+      "description": "Get one offer variant of a residential project with every line item: component, brand, article number, quantity, prices and whether the customer sees the line.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Residential project id, from reonic_list_residential_projects."
+          },
+          "variant_id": {
+            "type": "string",
+            "description": "Offer variant id, from the variant lists."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "project_id",
+          "variant_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/residentialProjects/{project_id}/variants/{variant_id}",
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_get_residential_simulation",
+      "description": "Get the simulation of an offer variant of a residential project: yearly and monthly energy figures, investment, savings and the year it pays off. The first call starts the calculation and answers with status running and retryAfterSeconds: wait that long and call again. At most 10 simulations may run at a time. A 400 or 422 names a problem in the planning, to be fixed in Reonic.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Residential project id, from reonic_list_residential_projects."
+          },
+          "variant_id": {
+            "type": "string",
+            "description": "Offer variant id, from the variant lists."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "project_id",
+          "variant_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/residentialProjects/{project_id}/variants/{variant_id}/simulation",
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_payment_options",
+      "description": "List the ways to pay for the offer variants of a residential project: cash, financing or lease, as one payment or per system.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Residential project id, from reonic_list_residential_projects."
+          },
+          "variant_id": {
+            "type": "string",
+            "description": "Only the options of this variant."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/residentialProjects/{project_id}/paymentOptions",
+        "queryParams": {
+          "offerVariantId": "$variant_id"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_subsidies",
+      "description": "List the subsidies planned in the offer variants of a residential project: fixed amounts, percentages and tax deductions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Residential project id, from reonic_list_residential_projects."
+          },
+          "variant_id": {
+            "type": "string",
+            "description": "Only the subsidies of this variant."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/residentialProjects/{project_id}/subsidies",
+        "queryParams": {
+          "offerVariantId": "$variant_id"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_signature_requests",
+      "description": "List the signature requests of a residential project: status (awaitingSignature, signed, expired, withdrawn, revokedByCustomer), the signed variant and links to the offer PDFs, valid for 24 hours. This only reads; the API has no way to send an offer for signature.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Residential project id, from reonic_list_residential_projects."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/residentialProjects/{project_id}/signatureRequests",
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_commercial_projects",
+      "description": "List the commercial projects over all stages, with company, address, contact, stage, deal state and value, key account manager and dates. Same filters as the residential list, plus project_number.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "request",
+                "offer",
+                "installation",
+                "finished"
+              ]
+            },
+            "description": "Only these stages. Leave out for all."
+          },
+          "deal_state": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "Open",
+                "Won",
+                "Lost"
+              ]
+            },
+            "description": "Only these deal states."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "only"
+            ],
+            "default": "exclude",
+            "description": "Archived projects: exclude, include or only."
+          },
+          "contact_id": {
+            "type": "string",
+            "description": "Only projects of this customer contact."
+          },
+          "customer_number": {
+            "type": "string",
+            "description": "Exact customer number, e.g. from your ERP."
+          },
+          "project_number": {
+            "type": "string",
+            "description": "Exact project number."
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects with any of these tags, from reonic_list_tags."
+          },
+          "lead_source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects with any of these lead sources, from reonic_list_lead_sources."
+          },
+          "key_account_manager_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects whose key account manager is any of these users."
+          },
+          "assigned_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects with any of these assigned users. The key account manager does not count."
+          },
+          "assigned_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects assigned to any of these teams."
+          },
+          "kanban_board_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects on any of these boards. Not together with kanban_column_ids."
+          },
+          "kanban_column_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects in any of these board columns, from reonic_list_kanban_boards."
+          },
+          "project_created_at_after": {
+            "type": "string",
+            "description": "Only records with the project created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "project_created_at_before": {
+            "type": "string",
+            "description": "Only records with the project created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "request_created_at_after": {
+            "type": "string",
+            "description": "Only records with the request created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "request_created_at_before": {
+            "type": "string",
+            "description": "Only records with the request created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "offer_created_at_after": {
+            "type": "string",
+            "description": "Only records with the offer created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "offer_created_at_before": {
+            "type": "string",
+            "description": "Only records with the offer created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "installation_created_at_after": {
+            "type": "string",
+            "description": "Only records with the installation created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "installation_created_at_before": {
+            "type": "string",
+            "description": "Only records with the installation created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "finished_at_after": {
+            "type": "string",
+            "description": "Only records with the project finished after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "finished_at_before": {
+            "type": "string",
+            "description": "Only records with the project finished before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "updated_at_after": {
+            "type": "string",
+            "description": "Only records with the last change after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "updated_at_before": {
+            "type": "string",
+            "description": "Only records with the last change before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "deal_decided_at_after": {
+            "type": "string",
+            "description": "Only records with the deal won or lost after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "deal_decided_at_before": {
+            "type": "string",
+            "description": "Only records with the deal won or lost before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, with a minus in front for descending; several with commas. Fields: projectCreatedAt, requestCreatedAt, offerCreatedAt, installationCreatedAt, finishedAt, updatedAt. Default -projectCreatedAt."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, at most 200."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/commercialProjects",
+        "queryParams": {
+          "stage": "$stage",
+          "dealState": "$deal_state",
+          "archived": "$archived",
+          "contactId": "$contact_id",
+          "customerNumber": "$customer_number",
+          "projectNumber": "$project_number",
+          "tagIds": "$tag_ids",
+          "leadSourceIds": "$lead_source_ids",
+          "keyAccountManagerIds": "$key_account_manager_ids",
+          "assignedUserIds": "$assigned_user_ids",
+          "assignedTeamIds": "$assigned_team_ids",
+          "kanbanBoardIds": "$kanban_board_ids",
+          "kanbanColumnIds": "$kanban_column_ids",
+          "projectCreatedAt.gt": "$project_created_at_after",
+          "projectCreatedAt.lt": "$project_created_at_before",
+          "requestCreatedAt.gt": "$request_created_at_after",
+          "requestCreatedAt.lt": "$request_created_at_before",
+          "offerCreatedAt.gt": "$offer_created_at_after",
+          "offerCreatedAt.lt": "$offer_created_at_before",
+          "installationCreatedAt.gt": "$installation_created_at_after",
+          "installationCreatedAt.lt": "$installation_created_at_before",
+          "finishedAt.gt": "$finished_at_after",
+          "finishedAt.lt": "$finished_at_before",
+          "updatedAt.gt": "$updated_at_after",
+          "updatedAt.lt": "$updated_at_before",
+          "dealDecidedAt.gt": "$deal_decided_at_after",
+          "dealDecidedAt.lt": "$deal_decided_at_before",
+          "sort": "$sort",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_get_commercial_project",
+      "description": "Get one commercial project with all its fields, at any stage.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Commercial project id, from reonic_list_commercial_projects."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/commercialProjects/{project_id}",
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_commercial_variants",
+      "description": "List the offer variants of commercial projects with their bill of materials. Long rows: give project_id where you can.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Commercial project id, from reonic_list_commercial_projects."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 10,
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Rows per page, at most 20."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/commercialProjects/offerVariants",
+        "queryParams": {
+          "projectId": "$project_id",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_contacts",
+      "description": "List the customer contacts, or find one by its exact e-mail address or phone number. Returns name, addresses, phone numbers and dates. There is no search by name. Personal data of end customers.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Exact e-mail address, primary or secondary."
+          },
+          "phone_number": {
+            "type": "string",
+            "description": "Exact number in international form, e.g. +491511234567."
+          },
+          "created_at_after": {
+            "type": "string",
+            "description": "Only records with the contact created after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "created_at_before": {
+            "type": "string",
+            "description": "Only records with the contact created before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "updated_at_after": {
+            "type": "string",
+            "description": "Only records with the last change after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "updated_at_before": {
+            "type": "string",
+            "description": "Only records with the last change before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, with a minus in front for descending; several with commas. Fields: fullName, createdAt. Default -createdAt."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, at most 200."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contacts",
+        "queryParams": {
+          "email": "$email",
+          "phoneNumber": "$phone_number",
+          "createdAt.gt": "$created_at_after",
+          "createdAt.lt": "$created_at_before",
+          "updatedAt.gt": "$updated_at_after",
+          "updatedAt.lt": "$updated_at_before",
+          "sort": "$sort",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_get_contact",
+      "description": "Get one customer contact by id, with addresses and phone numbers.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "string",
+            "description": "Contact id, from reonic_list_contacts or the customerContact of a project."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/contacts/{contact_id}",
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_activities",
+      "description": "List what happened, newest first, in the whole workspace or on one project or contact: status changes, files, notes, tags, signatures and logged calls. Each row names the kind, the record and the user, not the text; read the text with reonic_list_notes or reonic_list_calls_and_meetings.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "residentialProject",
+              "commercialProject",
+              "package",
+              "solarComponent",
+              "contact",
+              "photogrammetryJob",
+              "user"
+            ],
+            "description": "Kind of record in parent_id."
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "Only activities of this record."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "note",
+              "file",
+              "task",
+              "user",
+              "team",
+              "status",
+              "signature",
+              "tag",
+              "checklist",
+              "checklistContainer",
+              "manualActivity",
+              "heatpumpSubsidyDe",
+              "heatpumpSubsidyIt",
+              "gridRegistrationDeCreated",
+              "gridRegistrationDeUpdated",
+              "gridRegistrationItCreated",
+              "gridRegistrationItUpdated",
+              "constraintCheckItCreated",
+              "constraintCheckItUpdated",
+              "gridRegistrationBrCreated",
+              "gridRegistrationBrUpdated",
+              "heatloadRoomScan",
+              "dealValue",
+              "closeDate",
+              "calendarEvent",
+              "variant",
+              "timeEntry",
+              "invoice",
+              "buildingAddress",
+              "oilTankRemoval",
+              "baustellenservice",
+              "ticket"
+            ],
+            "description": "Only this kind of activity."
+          },
+          "from": {
+            "type": "string",
+            "description": "From this time, ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "to": {
+            "type": "string",
+            "description": "To this time, ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, at most 200."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/activities",
+        "queryParams": {
+          "parentType": "$parent_type",
+          "parentId": "$parent_id",
+          "type": "$type",
+          "from": "$from",
+          "to": "$to",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_calls_and_meetings",
+      "description": "List the calls and meetings logged by hand on one project, with outcome and note.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "residentialProject",
+              "commercialProject"
+            ],
+            "description": "Kind of project."
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "Project id."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, at most 200."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        },
+        "required": [
+          "parent_type",
+          "parent_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/activities/manual",
+        "queryParams": {
+          "parentType": "$parent_type",
+          "parentId": "$parent_id",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_notes",
+      "description": "List the notes on a project, contact or task, or of one author. Text as plain text and Markdown.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "residentialProject",
+              "commercialProject",
+              "checklistItem",
+              "task",
+              "photogrammetryJob"
+            ],
+            "description": "Kind of record the notes are on."
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "Id of that record."
+          },
+          "created_by_id": {
+            "type": "string",
+            "description": "Only notes of this user."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "createdAt",
+              "-createdAt"
+            ],
+            "description": "createdAt oldest first, -createdAt newest first."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, at most 200."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/notes",
+        "queryParams": {
+          "parentType": "$parent_type",
+          "parentId": "$parent_id",
+          "createdById": "$created_by_id",
+          "sort": "$sort",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_files",
+      "description": "List the files of a project or contact: name, type, folder, whether the customer sees it in the portal, and a download link valid for 24 hours.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "residentialProject",
+              "commercialProject"
+            ],
+            "description": "Kind of record."
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "Id of that record. Needs parent_type."
+          },
+          "created_by_customer": {
+            "type": "boolean",
+            "description": "true only files uploaded by the customer, false only those of users."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "createdAt",
+              "-createdAt"
+            ],
+            "description": "createdAt oldest first, -createdAt newest first."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, at most 200."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/files",
+        "queryParams": {
+          "parentType": "$parent_type",
+          "parentId": "$parent_id",
+          "createdByCustomer": "$created_by_customer",
+          "sort": "$sort",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_tasks",
+      "description": "List the tasks with title, due date, assigned users, checklist progress and the project they belong to. For open tasks set completed to exclude.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "user",
+              "residentialProject",
+              "commercialProject",
+              "ticket"
+            ],
+            "description": "Kind of record the task is on."
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "Id of that record. Needs parent_type."
+          },
+          "assigned_user_id": {
+            "type": "string",
+            "description": "Only tasks of this user."
+          },
+          "assigned_team_id": {
+            "type": "string",
+            "description": "Only tasks of this team."
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tasks with any of these tags."
+          },
+          "completed": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "only"
+            ],
+            "default": "include",
+            "description": "Completed tasks: exclude, include or only."
+          },
+          "due_at_after": {
+            "type": "string",
+            "description": "Only records with a due date after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "due_at_before": {
+            "type": "string",
+            "description": "Only records with a due date before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "completed_at_after": {
+            "type": "string",
+            "description": "Only records with a completion after this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "completed_at_before": {
+            "type": "string",
+            "description": "Only records with a completion before this time (exclusive), ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field, with a minus in front for descending; several with commas. Fields: title, dueAt, createdAt, completedAt. Default -createdAt."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, at most 200."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tasks",
+        "queryParams": {
+          "parentType": "$parent_type",
+          "parentId": "$parent_id",
+          "assignedUserId": "$assigned_user_id",
+          "assignedTeamId": "$assigned_team_id",
+          "tagIds": "$tag_ids",
+          "completed": "$completed",
+          "dueAt.gt": "$due_at_after",
+          "dueAt.lt": "$due_at_before",
+          "completedAt.gt": "$completed_at_after",
+          "completedAt.lt": "$completed_at_before",
+          "sort": "$sort",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_appointments",
+      "description": "List the appointments on the Reonic calendars. Without dates it shows those from now to one year ahead. Needs the Calendars feature.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "calendar_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these calendars, from reonic_list_calendars."
+          },
+          "project_id": {
+            "type": "string",
+            "description": "Only appointments of this project."
+          },
+          "start_after": {
+            "type": "string",
+            "description": "Start after, ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "start_before": {
+            "type": "string",
+            "description": "Start before, ISO 8601, e.g. 2026-09-01T00:00:00Z. Default: one year from now."
+          },
+          "end_after": {
+            "type": "string",
+            "description": "End after, ISO 8601, e.g. 2026-09-01T00:00:00Z. Default: now. Set it to see past appointments."
+          },
+          "end_before": {
+            "type": "string",
+            "description": "End before, ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1,
+            "description": "Page number, starting at 1."
+          },
+          "page_size": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Rows per page, at most 200."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/appointments",
+        "queryParams": {
+          "calendarIds": "$calendar_ids",
+          "projectId": "$project_id",
+          "start.gt": "$start_after",
+          "start.lt": "$start_before",
+          "end.gt": "$end_after",
+          "end.lt": "$end_before",
+          "page": "$page",
+          "itemsPerPage": "$page_size"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_calendars",
+      "description": "List the calendars with id, name, type and owner. Needs the Calendars feature.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/calendars",
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_kanban_boards",
+      "description": "List the kanban boards with their columns: the working statuses of projects. The column ids are used in the project filters and in kanban_placements.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_domain": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial"
+            ],
+            "description": "Boards for residential or commercial projects."
+          },
+          "project_stage": {
+            "type": "string",
+            "enum": [
+              "request",
+              "offer",
+              "installation",
+              "finished"
+            ],
+            "description": "Boards of this stage."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "only"
+            ],
+            "default": "exclude",
+            "description": "Archived boards: exclude, include or only."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/kanbanBoards",
+        "queryParams": {
+          "projectDomain": "$project_domain",
+          "projectStage": "$project_stage",
+          "archived": "$archived"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_tags",
+      "description": "List the tags for projects, tasks or tickets, to filter by or to set.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "residentialProject",
+              "commercialProject",
+              "task",
+              "ticket"
+            ],
+            "description": "What the tag is for."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "only"
+            ],
+            "default": "exclude",
+            "description": "Archived tags: exclude, include or only."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/tags",
+        "queryParams": {
+          "parentType": "$parent_type",
+          "archived": "$archived"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_list_lead_sources",
+      "description": "List the lead sources with their ids, to filter projects or to set one.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_domain": {
+            "type": "string",
+            "enum": [
+              "residential",
+              "commercial"
+            ],
+            "description": "For residential or commercial projects."
+          },
+          "archived": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "include",
+              "only"
+            ],
+            "default": "exclude",
+            "description": "Archived lead sources: exclude, include or only."
+          },
+          "cache_control": {
+            "type": "string",
+            "enum": [
+              "no-cache"
+            ],
+            "description": "Set to no-cache to read fresh data instead of the answer Reonic keeps for up to one hour, for example right after a change. Counts against the smaller limit of 120 calls a minute."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/leadSources",
+        "queryParams": {
+          "projectDomain": "$project_domain",
+          "archived": "$archived"
+        },
+        "headers": {
+          "Reonic-Cache-Control": "${cache_control}"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "reonic_create_contact",
+      "description": "Create a customer contact. Look with reonic_list_contacts for the e-mail address first, to avoid a double.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "salutation": {
+            "type": "string",
+            "enum": [
+              "Female",
+              "Male",
+              "Diverse",
+              "Family",
+              "Business"
+            ],
+            "description": "Salutation."
+          },
+          "primary_email": {
+            "type": "string",
+            "description": "E-mail address."
+          },
+          "secondary_email": {
+            "type": "string",
+            "description": "Second e-mail address."
+          },
+          "mobile": {
+            "type": "string",
+            "description": "Mobile number, best in international form, e.g. +491511234567."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Landline number, same form."
+          },
+          "address": {
+            "type": "object",
+            "properties": {
+              "street": {
+                "type": "string",
+                "description": "Street."
+              },
+              "houseNumber": {
+                "type": "string",
+                "description": "House number."
+              },
+              "postcode": {
+                "type": "string",
+                "description": "Postal code."
+              },
+              "city": {
+                "type": "string",
+                "description": "City."
+              },
+              "country": {
+                "type": "string",
+                "description": "Country."
+              }
+            },
+            "description": "Postal address."
+          },
+          "marketing_consent": {
+            "type": "boolean",
+            "description": "Whether the person agreed to marketing. Set true only when the user confirms that the consent exists."
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name",
+          "marketing_consent"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contacts/create",
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "salutation": "$salutation",
+          "primaryEmail": "$primary_email",
+          "secondaryEmail": "$secondary_email",
+          "mobile": "$mobile",
+          "phone": "$phone",
+          "address": "$address",
+          "marketingConsent": "$marketing_consent"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_update_contact",
+      "description": "Change the name, address or phone numbers of a customer contact. Only the fields you send change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contact_id": {
+            "type": "string",
+            "description": "Contact id, from reonic_list_contacts or the customerContact of a project."
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "salutation": {
+            "type": "string",
+            "enum": [
+              "Female",
+              "Male",
+              "Diverse",
+              "Family",
+              "Business"
+            ],
+            "description": "Salutation."
+          },
+          "primary_email": {
+            "type": "string",
+            "description": "E-mail address."
+          },
+          "secondary_email": {
+            "type": "string",
+            "description": "Second e-mail address."
+          },
+          "mobile": {
+            "type": "string",
+            "description": "Mobile number, best in international form, e.g. +491511234567."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Landline number, same form."
+          },
+          "address": {
+            "type": "object",
+            "properties": {
+              "street": {
+                "type": "string",
+                "description": "Street."
+              },
+              "houseNumber": {
+                "type": "string",
+                "description": "House number."
+              },
+              "postcode": {
+                "type": "string",
+                "description": "Postal code."
+              },
+              "city": {
+                "type": "string",
+                "description": "City."
+              },
+              "country": {
+                "type": "string",
+                "description": "Country."
+              }
+            },
+            "description": "Postal address."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/contacts/{contact_id}/update",
+        "bodyMapping": {
+          "firstName": "$first_name",
+          "lastName": "$last_name",
+          "salutation": "$salutation",
+          "primaryEmail": "$primary_email",
+          "secondaryEmail": "$secondary_email",
+          "mobile": "$mobile",
+          "phone": "$phone",
+          "address": "$address"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_create_residential_project",
+      "description": "Create a residential project for an existing contact, normally as a request.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "request",
+              "offer",
+              "installation",
+              "finished"
+            ],
+            "default": "request",
+            "description": "Stage of the new project."
+          },
+          "contact_id": {
+            "type": "string",
+            "description": "Id of the customer contact. Create one first with reonic_create_contact if needed."
+          },
+          "name": {
+            "type": "string",
+            "description": "Project name."
+          },
+          "address": {
+            "type": "object",
+            "properties": {
+              "street": {
+                "type": "string",
+                "description": "Street."
+              },
+              "houseNumber": {
+                "type": "string",
+                "description": "House number."
+              },
+              "postcode": {
+                "type": "string",
+                "description": "Postal code."
+              },
+              "city": {
+                "type": "string",
+                "description": "City."
+              },
+              "country": {
+                "type": "string",
+                "enum": [
+                  "Austria",
+                  "Switzerland",
+                  "Germany",
+                  "Liechtenstein",
+                  "Luxembourg",
+                  "Czechia",
+                  "Slovakia",
+                  "Hungary",
+                  "Poland",
+                  "Slovenia",
+                  "France",
+                  "Belgium",
+                  "Netherlands",
+                  "Monaco",
+                  "Andorra",
+                  "Italy",
+                  "SanMarino",
+                  "VaticanCity",
+                  "Malta",
+                  "Spain",
+                  "Portugal",
+                  "Gibraltar",
+                  "Denmark",
+                  "Sweden",
+                  "Norway",
+                  "Finland",
+                  "Iceland",
+                  "FaroeIslands",
+                  "Greenland",
+                  "Albania",
+                  "Armenia",
+                  "Azerbaijan",
+                  "Belarus",
+                  "BosniaAndHerzegovina",
+                  "Bulgaria",
+                  "Croatia",
+                  "Cyprus",
+                  "Estonia",
+                  "Georgia",
+                  "Greece",
+                  "Kazakhstan",
+                  "Kosovo",
+                  "Latvia",
+                  "Lithuania",
+                  "Moldova",
+                  "Montenegro",
+                  "NorthMacedonia",
+                  "Romania",
+                  "Russia",
+                  "Serbia",
+                  "Turkey",
+                  "Ukraine",
+                  "UnitedKingdom",
+                  "Jersey",
+                  "Guernsey",
+                  "Ireland",
+                  "Martinique",
+                  "Guadeloupe",
+                  "Reunion",
+                  "SaintMartin",
+                  "SaintBarthelemy",
+                  "SaintPierreAndMiquelon",
+                  "FrenchGuiana",
+                  "Bahamas",
+                  "Barbados",
+                  "Dominica",
+                  "Grenada",
+                  "Jamaica",
+                  "SaintKittsAndNevis",
+                  "SaintLucia",
+                  "SaintVincentAndTheGrenadines",
+                  "TrinidadAndTobago",
+                  "AntiguaAndBarbuda",
+                  "Aruba",
+                  "Curacao",
+                  "Bermuda",
+                  "CaymanIslands",
+                  "TurksAndCaicosIslands",
+                  "Anguilla",
+                  "Montserrat",
+                  "BritishVirginIslands",
+                  "USVirginIslands",
+                  "SintMaarten",
+                  "BonaireSintEustatiusSaba",
+                  "Argentina",
+                  "Bolivia",
+                  "Belize",
+                  "Brazil",
+                  "Chile",
+                  "Colombia",
+                  "CostaRica",
+                  "Cuba",
+                  "DominicanRepublic",
+                  "Ecuador",
+                  "ElSalvador",
+                  "Guatemala",
+                  "Guyana",
+                  "Honduras",
+                  "Haiti",
+                  "Mexico",
+                  "Nicaragua",
+                  "Panama",
+                  "Paraguay",
+                  "Peru",
+                  "Suriname",
+                  "Uruguay",
+                  "Venezuela",
+                  "FalklandIslands",
+                  "UnitedStates",
+                  "Morocco",
+                  "SouthAfrica"
+                ],
+                "description": "Country as Reonic writes it: the English name without spaces, e.g. Germany, Austria, Switzerland, UnitedKingdom."
+              }
+            },
+            "required": [
+              "postcode",
+              "city",
+              "country"
+            ],
+            "description": "Address of the building."
+          },
+          "customer_number": {
+            "type": "string",
+            "description": "Customer number, e.g. from your ERP."
+          },
+          "key_account_manager_id": {
+            "type": "string",
+            "description": "User id of the key account manager."
+          },
+          "assigned_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "User ids of the assigned users."
+          },
+          "assigned_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Team ids."
+          },
+          "notify_new_assignees": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether Reonic e-mails newly assigned users and team members. Reonic does so unless this is false."
+          },
+          "kanban_placements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "boardId": {
+                  "type": "string",
+                  "description": "Board id, from reonic_list_kanban_boards."
+                },
+                "columnId": {
+                  "type": "string",
+                  "description": "Column id. Left out: the first column."
+                }
+              },
+              "required": [
+                "boardId"
+              ],
+              "description": "One board."
+            },
+            "description": "Boards to place the project on."
+          },
+          "lead_source_id": {
+            "type": "string",
+            "description": "Lead source id, from reonic_list_lead_sources."
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tag ids, from reonic_list_tags."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/residentialProjects/create",
+        "bodyMapping": {
+          "stage": "$stage",
+          "customerContact": {
+            "id": "$contact_id"
+          },
+          "name": "$name",
+          "address": "$address",
+          "customerNumber": "$customer_number",
+          "keyAccountManagerId": "$key_account_manager_id",
+          "assignedUserIds": "$assigned_user_ids",
+          "assignedTeamIds": "$assigned_team_ids",
+          "notifyNewAssignees": "$notify_new_assignees",
+          "kanbanPlacements": "$kanban_placements",
+          "leadSourceId": "$lead_source_id",
+          "tagIds": "$tag_ids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_update_residential_project",
+      "description": "Change a residential project: stage, board column, people, tags, address, deal result or archive state. Only the fields you send change; lists such as tag_ids and kanban_placements are sent whole. Contact details are changed with reonic_update_contact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Residential project id, from reonic_list_residential_projects."
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "request",
+              "offer",
+              "installation",
+              "finished"
+            ],
+            "description": "Move the project to this stage."
+          },
+          "name": {
+            "type": "string",
+            "description": "Project name."
+          },
+          "address": {
+            "type": "object",
+            "properties": {
+              "street": {
+                "type": "string",
+                "description": "Street."
+              },
+              "houseNumber": {
+                "type": "string",
+                "description": "House number."
+              },
+              "postcode": {
+                "type": "string",
+                "description": "Postal code."
+              },
+              "city": {
+                "type": "string",
+                "description": "City."
+              },
+              "country": {
+                "type": "string",
+                "enum": [
+                  "Austria",
+                  "Switzerland",
+                  "Germany",
+                  "Liechtenstein",
+                  "Luxembourg",
+                  "Czechia",
+                  "Slovakia",
+                  "Hungary",
+                  "Poland",
+                  "Slovenia",
+                  "France",
+                  "Belgium",
+                  "Netherlands",
+                  "Monaco",
+                  "Andorra",
+                  "Italy",
+                  "SanMarino",
+                  "VaticanCity",
+                  "Malta",
+                  "Spain",
+                  "Portugal",
+                  "Gibraltar",
+                  "Denmark",
+                  "Sweden",
+                  "Norway",
+                  "Finland",
+                  "Iceland",
+                  "FaroeIslands",
+                  "Greenland",
+                  "Albania",
+                  "Armenia",
+                  "Azerbaijan",
+                  "Belarus",
+                  "BosniaAndHerzegovina",
+                  "Bulgaria",
+                  "Croatia",
+                  "Cyprus",
+                  "Estonia",
+                  "Georgia",
+                  "Greece",
+                  "Kazakhstan",
+                  "Kosovo",
+                  "Latvia",
+                  "Lithuania",
+                  "Moldova",
+                  "Montenegro",
+                  "NorthMacedonia",
+                  "Romania",
+                  "Russia",
+                  "Serbia",
+                  "Turkey",
+                  "Ukraine",
+                  "UnitedKingdom",
+                  "Jersey",
+                  "Guernsey",
+                  "Ireland",
+                  "Martinique",
+                  "Guadeloupe",
+                  "Reunion",
+                  "SaintMartin",
+                  "SaintBarthelemy",
+                  "SaintPierreAndMiquelon",
+                  "FrenchGuiana",
+                  "Bahamas",
+                  "Barbados",
+                  "Dominica",
+                  "Grenada",
+                  "Jamaica",
+                  "SaintKittsAndNevis",
+                  "SaintLucia",
+                  "SaintVincentAndTheGrenadines",
+                  "TrinidadAndTobago",
+                  "AntiguaAndBarbuda",
+                  "Aruba",
+                  "Curacao",
+                  "Bermuda",
+                  "CaymanIslands",
+                  "TurksAndCaicosIslands",
+                  "Anguilla",
+                  "Montserrat",
+                  "BritishVirginIslands",
+                  "USVirginIslands",
+                  "SintMaarten",
+                  "BonaireSintEustatiusSaba",
+                  "Argentina",
+                  "Bolivia",
+                  "Belize",
+                  "Brazil",
+                  "Chile",
+                  "Colombia",
+                  "CostaRica",
+                  "Cuba",
+                  "DominicanRepublic",
+                  "Ecuador",
+                  "ElSalvador",
+                  "Guatemala",
+                  "Guyana",
+                  "Honduras",
+                  "Haiti",
+                  "Mexico",
+                  "Nicaragua",
+                  "Panama",
+                  "Paraguay",
+                  "Peru",
+                  "Suriname",
+                  "Uruguay",
+                  "Venezuela",
+                  "FalklandIslands",
+                  "UnitedStates",
+                  "Morocco",
+                  "SouthAfrica"
+                ],
+                "description": "Country as Reonic writes it: the English name without spaces, e.g. Germany, Austria, Switzerland, UnitedKingdom."
+              }
+            },
+            "required": [
+              "postcode",
+              "city",
+              "country"
+            ],
+            "description": "Address of the building."
+          },
+          "customer_number": {
+            "type": "string",
+            "description": "Customer number, e.g. from your ERP."
+          },
+          "key_account_manager_id": {
+            "type": "string",
+            "description": "User id of the key account manager."
+          },
+          "assigned_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "User ids of the assigned users."
+          },
+          "assigned_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Team ids."
+          },
+          "notify_new_assignees": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether Reonic e-mails newly assigned users and team members. Reonic does so unless this is false."
+          },
+          "kanban_placements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "boardId": {
+                  "type": "string",
+                  "description": "Board id, from reonic_list_kanban_boards."
+                },
+                "columnId": {
+                  "type": "string",
+                  "description": "Column id. Left out: the first column."
+                }
+              },
+              "required": [
+                "boardId"
+              ],
+              "description": "One board."
+            },
+            "description": "Boards to place the project on."
+          },
+          "lead_source_id": {
+            "type": "string",
+            "description": "Lead source id, from reonic_list_lead_sources."
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tag ids, from reonic_list_tags."
+          },
+          "deal": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "Open",
+                  "Won",
+                  "Lost"
+                ],
+                "description": "Open, Won or Lost."
+              },
+              "lostReason": {
+                "type": "string",
+                "enum": [
+                  "notInterested",
+                  "purchasedFromCompetitor",
+                  "budgetConstraints",
+                  "noResponseFromLead",
+                  "leadIsNotQualified",
+                  "changedDecision",
+                  "projectPostponed",
+                  "wentWithAnotherSolution",
+                  "featuresNotMatchingRequirements",
+                  "timingIssues",
+                  "lackOfResources",
+                  "highPricing",
+                  "poorFitForOurServices",
+                  "unsatisfactoryProductDemo",
+                  "leadLostContact",
+                  "internalDecisionToPausePurchase",
+                  "movedForwardWithInHouseSolution",
+                  "lackOfTrustInTheBrand",
+                  "dissatisfiedWithCustomerService",
+                  "productLimitations",
+                  "marketConditions",
+                  "preferredAnotherVendor",
+                  "technicalIssues",
+                  "leadHadIncorrectInformation",
+                  "legalOrRegulatoryIssues"
+                ],
+                "description": "Required with Lost, not allowed otherwise."
+              },
+              "notes": {
+                "type": "string",
+                "description": "Note, with Won or Lost."
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "description": "Result of the deal: `{\"state\":\"Won\"}`, `{\"state\":\"Open\"}`, or `{\"state\":\"Lost\",\"lostReason\":\"highPricing\"}`. Confirm with the user."
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "true archives the project, false brings it back."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/residentialProjects/{project_id}/update",
+        "bodyMapping": {
+          "stage": "$stage",
+          "name": "$name",
+          "address": "$address",
+          "customerNumber": "$customer_number",
+          "keyAccountManagerId": "$key_account_manager_id",
+          "assignedUserIds": "$assigned_user_ids",
+          "assignedTeamIds": "$assigned_team_ids",
+          "notifyNewAssignees": "$notify_new_assignees",
+          "kanbanPlacements": "$kanban_placements",
+          "leadSourceId": "$lead_source_id",
+          "tagIds": "$tag_ids",
+          "deal": "$deal",
+          "archived": "$archived"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_create_commercial_project",
+      "description": "Create a commercial project for an existing contact, normally as a request.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "request",
+              "offer",
+              "installation",
+              "finished"
+            ],
+            "default": "request",
+            "description": "Stage of the new project."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "landlordToTenantCommercial",
+              "landlordToTenantResidential",
+              "powerPurchaseAgreement"
+            ],
+            "default": "generic",
+            "description": "Kind of project: generic, landlord-to-tenant (commercial or residential) or power purchase agreement."
+          },
+          "contact_id": {
+            "type": "string",
+            "description": "Id of the customer contact. Create one first with reonic_create_contact if needed."
+          },
+          "company_name": {
+            "type": "string",
+            "description": "Company the project belongs to, shown on the offer cover."
+          },
+          "project_number": {
+            "type": "string",
+            "description": "Your project number."
+          },
+          "name": {
+            "type": "string",
+            "description": "Project name."
+          },
+          "address": {
+            "type": "object",
+            "properties": {
+              "street": {
+                "type": "string",
+                "description": "Street."
+              },
+              "houseNumber": {
+                "type": "string",
+                "description": "House number."
+              },
+              "postcode": {
+                "type": "string",
+                "description": "Postal code."
+              },
+              "city": {
+                "type": "string",
+                "description": "City."
+              },
+              "country": {
+                "type": "string",
+                "enum": [
+                  "Austria",
+                  "Switzerland",
+                  "Germany",
+                  "Liechtenstein",
+                  "Luxembourg",
+                  "Czechia",
+                  "Slovakia",
+                  "Hungary",
+                  "Poland",
+                  "Slovenia",
+                  "France",
+                  "Belgium",
+                  "Netherlands",
+                  "Monaco",
+                  "Andorra",
+                  "Italy",
+                  "SanMarino",
+                  "VaticanCity",
+                  "Malta",
+                  "Spain",
+                  "Portugal",
+                  "Gibraltar",
+                  "Denmark",
+                  "Sweden",
+                  "Norway",
+                  "Finland",
+                  "Iceland",
+                  "FaroeIslands",
+                  "Greenland",
+                  "Albania",
+                  "Armenia",
+                  "Azerbaijan",
+                  "Belarus",
+                  "BosniaAndHerzegovina",
+                  "Bulgaria",
+                  "Croatia",
+                  "Cyprus",
+                  "Estonia",
+                  "Georgia",
+                  "Greece",
+                  "Kazakhstan",
+                  "Kosovo",
+                  "Latvia",
+                  "Lithuania",
+                  "Moldova",
+                  "Montenegro",
+                  "NorthMacedonia",
+                  "Romania",
+                  "Russia",
+                  "Serbia",
+                  "Turkey",
+                  "Ukraine",
+                  "UnitedKingdom",
+                  "Jersey",
+                  "Guernsey",
+                  "Ireland",
+                  "Martinique",
+                  "Guadeloupe",
+                  "Reunion",
+                  "SaintMartin",
+                  "SaintBarthelemy",
+                  "SaintPierreAndMiquelon",
+                  "FrenchGuiana",
+                  "Bahamas",
+                  "Barbados",
+                  "Dominica",
+                  "Grenada",
+                  "Jamaica",
+                  "SaintKittsAndNevis",
+                  "SaintLucia",
+                  "SaintVincentAndTheGrenadines",
+                  "TrinidadAndTobago",
+                  "AntiguaAndBarbuda",
+                  "Aruba",
+                  "Curacao",
+                  "Bermuda",
+                  "CaymanIslands",
+                  "TurksAndCaicosIslands",
+                  "Anguilla",
+                  "Montserrat",
+                  "BritishVirginIslands",
+                  "USVirginIslands",
+                  "SintMaarten",
+                  "BonaireSintEustatiusSaba",
+                  "Argentina",
+                  "Bolivia",
+                  "Belize",
+                  "Brazil",
+                  "Chile",
+                  "Colombia",
+                  "CostaRica",
+                  "Cuba",
+                  "DominicanRepublic",
+                  "Ecuador",
+                  "ElSalvador",
+                  "Guatemala",
+                  "Guyana",
+                  "Honduras",
+                  "Haiti",
+                  "Mexico",
+                  "Nicaragua",
+                  "Panama",
+                  "Paraguay",
+                  "Peru",
+                  "Suriname",
+                  "Uruguay",
+                  "Venezuela",
+                  "FalklandIslands",
+                  "UnitedStates",
+                  "Morocco",
+                  "SouthAfrica"
+                ],
+                "description": "Country as Reonic writes it: the English name without spaces, e.g. Germany, Austria, Switzerland, UnitedKingdom."
+              }
+            },
+            "required": [
+              "postcode",
+              "city",
+              "country"
+            ],
+            "description": "Address of the building."
+          },
+          "customer_number": {
+            "type": "string",
+            "description": "Customer number, e.g. from your ERP."
+          },
+          "key_account_manager_id": {
+            "type": "string",
+            "description": "User id of the key account manager."
+          },
+          "assigned_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "User ids of the assigned users."
+          },
+          "assigned_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Team ids."
+          },
+          "notify_new_assignees": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether Reonic e-mails newly assigned users and team members. Reonic does so unless this is false."
+          },
+          "kanban_placements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "boardId": {
+                  "type": "string",
+                  "description": "Board id, from reonic_list_kanban_boards."
+                },
+                "columnId": {
+                  "type": "string",
+                  "description": "Column id. Left out: the first column."
+                }
+              },
+              "required": [
+                "boardId"
+              ],
+              "description": "One board."
+            },
+            "description": "Boards to place the project on."
+          },
+          "lead_source_id": {
+            "type": "string",
+            "description": "Lead source id, from reonic_list_lead_sources."
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tag ids, from reonic_list_tags."
+          }
+        },
+        "required": [
+          "contact_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/commercialProjects/create",
+        "bodyMapping": {
+          "stage": "$stage",
+          "type": "$type",
+          "customerContact": {
+            "id": "$contact_id"
+          },
+          "companyName": "$company_name",
+          "projectNumber": "$project_number",
+          "name": "$name",
+          "address": "$address",
+          "customerNumber": "$customer_number",
+          "keyAccountManagerId": "$key_account_manager_id",
+          "assignedUserIds": "$assigned_user_ids",
+          "assignedTeamIds": "$assigned_team_ids",
+          "notifyNewAssignees": "$notify_new_assignees",
+          "kanbanPlacements": "$kanban_placements",
+          "leadSourceId": "$lead_source_id",
+          "tagIds": "$tag_ids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_update_commercial_project",
+      "description": "Change a commercial project, with the same fields as the residential one plus company name and project number.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Commercial project id, from reonic_list_commercial_projects."
+          },
+          "company_name": {
+            "type": "string",
+            "description": "Company name."
+          },
+          "project_number": {
+            "type": "string",
+            "description": "Project number."
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "request",
+              "offer",
+              "installation",
+              "finished"
+            ],
+            "description": "Move the project to this stage."
+          },
+          "name": {
+            "type": "string",
+            "description": "Project name."
+          },
+          "address": {
+            "type": "object",
+            "properties": {
+              "street": {
+                "type": "string",
+                "description": "Street."
+              },
+              "houseNumber": {
+                "type": "string",
+                "description": "House number."
+              },
+              "postcode": {
+                "type": "string",
+                "description": "Postal code."
+              },
+              "city": {
+                "type": "string",
+                "description": "City."
+              },
+              "country": {
+                "type": "string",
+                "enum": [
+                  "Austria",
+                  "Switzerland",
+                  "Germany",
+                  "Liechtenstein",
+                  "Luxembourg",
+                  "Czechia",
+                  "Slovakia",
+                  "Hungary",
+                  "Poland",
+                  "Slovenia",
+                  "France",
+                  "Belgium",
+                  "Netherlands",
+                  "Monaco",
+                  "Andorra",
+                  "Italy",
+                  "SanMarino",
+                  "VaticanCity",
+                  "Malta",
+                  "Spain",
+                  "Portugal",
+                  "Gibraltar",
+                  "Denmark",
+                  "Sweden",
+                  "Norway",
+                  "Finland",
+                  "Iceland",
+                  "FaroeIslands",
+                  "Greenland",
+                  "Albania",
+                  "Armenia",
+                  "Azerbaijan",
+                  "Belarus",
+                  "BosniaAndHerzegovina",
+                  "Bulgaria",
+                  "Croatia",
+                  "Cyprus",
+                  "Estonia",
+                  "Georgia",
+                  "Greece",
+                  "Kazakhstan",
+                  "Kosovo",
+                  "Latvia",
+                  "Lithuania",
+                  "Moldova",
+                  "Montenegro",
+                  "NorthMacedonia",
+                  "Romania",
+                  "Russia",
+                  "Serbia",
+                  "Turkey",
+                  "Ukraine",
+                  "UnitedKingdom",
+                  "Jersey",
+                  "Guernsey",
+                  "Ireland",
+                  "Martinique",
+                  "Guadeloupe",
+                  "Reunion",
+                  "SaintMartin",
+                  "SaintBarthelemy",
+                  "SaintPierreAndMiquelon",
+                  "FrenchGuiana",
+                  "Bahamas",
+                  "Barbados",
+                  "Dominica",
+                  "Grenada",
+                  "Jamaica",
+                  "SaintKittsAndNevis",
+                  "SaintLucia",
+                  "SaintVincentAndTheGrenadines",
+                  "TrinidadAndTobago",
+                  "AntiguaAndBarbuda",
+                  "Aruba",
+                  "Curacao",
+                  "Bermuda",
+                  "CaymanIslands",
+                  "TurksAndCaicosIslands",
+                  "Anguilla",
+                  "Montserrat",
+                  "BritishVirginIslands",
+                  "USVirginIslands",
+                  "SintMaarten",
+                  "BonaireSintEustatiusSaba",
+                  "Argentina",
+                  "Bolivia",
+                  "Belize",
+                  "Brazil",
+                  "Chile",
+                  "Colombia",
+                  "CostaRica",
+                  "Cuba",
+                  "DominicanRepublic",
+                  "Ecuador",
+                  "ElSalvador",
+                  "Guatemala",
+                  "Guyana",
+                  "Honduras",
+                  "Haiti",
+                  "Mexico",
+                  "Nicaragua",
+                  "Panama",
+                  "Paraguay",
+                  "Peru",
+                  "Suriname",
+                  "Uruguay",
+                  "Venezuela",
+                  "FalklandIslands",
+                  "UnitedStates",
+                  "Morocco",
+                  "SouthAfrica"
+                ],
+                "description": "Country as Reonic writes it: the English name without spaces, e.g. Germany, Austria, Switzerland, UnitedKingdom."
+              }
+            },
+            "required": [
+              "postcode",
+              "city",
+              "country"
+            ],
+            "description": "Address of the building."
+          },
+          "customer_number": {
+            "type": "string",
+            "description": "Customer number, e.g. from your ERP."
+          },
+          "key_account_manager_id": {
+            "type": "string",
+            "description": "User id of the key account manager."
+          },
+          "assigned_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "User ids of the assigned users."
+          },
+          "assigned_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Team ids."
+          },
+          "notify_new_assignees": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether Reonic e-mails newly assigned users and team members. Reonic does so unless this is false."
+          },
+          "kanban_placements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "boardId": {
+                  "type": "string",
+                  "description": "Board id, from reonic_list_kanban_boards."
+                },
+                "columnId": {
+                  "type": "string",
+                  "description": "Column id. Left out: the first column."
+                }
+              },
+              "required": [
+                "boardId"
+              ],
+              "description": "One board."
+            },
+            "description": "Boards to place the project on."
+          },
+          "lead_source_id": {
+            "type": "string",
+            "description": "Lead source id, from reonic_list_lead_sources."
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tag ids, from reonic_list_tags."
+          },
+          "deal": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "Open",
+                  "Won",
+                  "Lost"
+                ],
+                "description": "Open, Won or Lost."
+              },
+              "lostReason": {
+                "type": "string",
+                "enum": [
+                  "notInterested",
+                  "purchasedFromCompetitor",
+                  "budgetConstraints",
+                  "noResponseFromLead",
+                  "leadIsNotQualified",
+                  "changedDecision",
+                  "projectPostponed",
+                  "wentWithAnotherSolution",
+                  "featuresNotMatchingRequirements",
+                  "timingIssues",
+                  "lackOfResources",
+                  "highPricing",
+                  "poorFitForOurServices",
+                  "unsatisfactoryProductDemo",
+                  "leadLostContact",
+                  "internalDecisionToPausePurchase",
+                  "movedForwardWithInHouseSolution",
+                  "lackOfTrustInTheBrand",
+                  "dissatisfiedWithCustomerService",
+                  "productLimitations",
+                  "marketConditions",
+                  "preferredAnotherVendor",
+                  "technicalIssues",
+                  "leadHadIncorrectInformation",
+                  "legalOrRegulatoryIssues"
+                ],
+                "description": "Required with Lost, not allowed otherwise."
+              },
+              "notes": {
+                "type": "string",
+                "description": "Note, with Won or Lost."
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "description": "Result of the deal: `{\"state\":\"Won\"}`, `{\"state\":\"Open\"}`, or `{\"state\":\"Lost\",\"lostReason\":\"highPricing\"}`. Confirm with the user."
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "true archives the project, false brings it back."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/commercialProjects/{project_id}/update",
+        "bodyMapping": {
+          "companyName": "$company_name",
+          "projectNumber": "$project_number",
+          "stage": "$stage",
+          "name": "$name",
+          "address": "$address",
+          "customerNumber": "$customer_number",
+          "keyAccountManagerId": "$key_account_manager_id",
+          "assignedUserIds": "$assigned_user_ids",
+          "assignedTeamIds": "$assigned_team_ids",
+          "notifyNewAssignees": "$notify_new_assignees",
+          "kanbanPlacements": "$kanban_placements",
+          "leadSourceId": "$lead_source_id",
+          "tagIds": "$tag_ids",
+          "deal": "$deal",
+          "archived": "$archived"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_create_note",
+      "description": "Add a note to a project, contact or task. Only the team sees it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "residentialProject",
+              "commercialProject",
+              "checklistItem",
+              "task",
+              "photogrammetryJob"
+            ],
+            "description": "Kind of record."
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "Id of that record."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text, Markdown allowed."
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Pin the note at the top."
+          }
+        },
+        "required": [
+          "parent_type",
+          "parent_id",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/notes/create",
+        "bodyMapping": {
+          "parent": {
+            "id": "$parent_id",
+            "type": "$parent_type"
+          },
+          "text": "$text",
+          "pinned": "$pinned"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_log_call_or_meeting",
+      "description": "Record a call or a meeting that took place on a project. It calls nobody. Reonic accepts only the outcomes that fit the type.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "call",
+              "meeting"
+            ],
+            "description": "call or meeting."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "connectedSuccessfulDiscussion",
+              "connectedNeedsFollowup",
+              "noAnswer",
+              "leftVoicemailMessage",
+              "wrongContact",
+              "completedObjectivesMet",
+              "completedPartialProgress",
+              "requiresFollowup",
+              "rescheduled",
+              "cancelled"
+            ],
+            "description": "Result: connectedSuccessfulDiscussion, connectedNeedsFollowup, noAnswer, leftVoicemailMessage and wrongContact read like calls; the others like meetings."
+          },
+          "note": {
+            "type": "string",
+            "description": "What was said or agreed."
+          },
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "residentialProject",
+              "commercialProject"
+            ],
+            "description": "Kind of project."
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "Project id."
+          }
+        },
+        "required": [
+          "type",
+          "outcome",
+          "note",
+          "parent_type",
+          "parent_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/activities/manual/create",
+        "bodyMapping": {
+          "type": "$type",
+          "outcome": "$outcome",
+          "note": "$note",
+          "parentType": "$parent_type",
+          "parentId": "$parent_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_create_task",
+      "description": "Create a task on a project, contact, user or ticket, with due date and assigned users.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "contact",
+              "user",
+              "residentialProject",
+              "commercialProject",
+              "ticket"
+            ],
+            "description": "Kind of record."
+          },
+          "parent_id": {
+            "type": "string",
+            "description": "Id of that record."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description."
+          },
+          "due_at": {
+            "type": "string",
+            "description": "Due date, ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "reminder_at": {
+            "type": "string",
+            "description": "Reminder, ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "assigned_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "User ids."
+          },
+          "assigned_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Team ids."
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tag ids for tasks."
+          }
+        },
+        "required": [
+          "parent_type",
+          "parent_id",
+          "title"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/tasks/create",
+        "bodyMapping": {
+          "parent": {
+            "id": "$parent_id",
+            "type": "$parent_type"
+          },
+          "title": "$title",
+          "description": "$description",
+          "dueAt": "$due_at",
+          "reminderAt": "$reminder_at",
+          "assignedUserIds": "$assigned_user_ids",
+          "assignedTeamIds": "$assigned_team_ids",
+          "tagIds": "$tag_ids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_update_task",
+      "description": "Change or complete a task. A completed task is locked. Only the fields you send change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "Task id, from reonic_list_tasks."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description."
+          },
+          "due_at": {
+            "type": "string",
+            "description": "Due date, ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "reminder_at": {
+            "type": "string",
+            "description": "Reminder, ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "assigned_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "User ids."
+          },
+          "assigned_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Team ids."
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tag ids for tasks."
+          },
+          "completed_at": {
+            "type": "string",
+            "description": "Completes the task as of this time, ISO 8601, e.g. 2026-09-01T00:00:00Z."
+          },
+          "completion_note": {
+            "type": "string",
+            "description": "Note on the completion. Only together with completed_at."
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/tasks/{task_id}/update",
+        "bodyMapping": {
+          "title": "$title",
+          "description": "$description",
+          "dueAt": "$due_at",
+          "reminderAt": "$reminder_at",
+          "assignedUserIds": "$assigned_user_ids",
+          "assignedTeamIds": "$assigned_team_ids",
+          "tagIds": "$tag_ids",
+          "completedAt": "$completed_at",
+          "completionNote": "$completion_note"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "reonic_delete_note",
+      "description": "Delete a note. Works only for notes created with this API key. Switched off by default.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "note_id": {
+            "type": "string",
+            "description": "Note id, from reonic_list_notes."
+          }
+        },
+        "required": [
+          "note_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/notes/{note_id}/delete"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "reonic_delete_task",
+      "description": "Delete a task. Switched off by default; complete it with reonic_update_task instead.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "Task id, from reonic_list_tasks."
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/tasks/{task_id}/delete"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    }
+  ]
+}
