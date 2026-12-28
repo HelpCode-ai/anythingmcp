@@ -121,12 +121,12 @@
     },
     {
       "name": "printify_list_products",
-      "description": "List the products of a shop, newest first, with title, variants and prices, images, visibility and the sales channel listing in `external`. Paged: up to 50 per page. To keep pages small, the print areas and each image's list of variant ids are left out: printify_get_product returns them for one product.",
+      "description": "List the products of a shop, newest first, as short summaries: title, tags, visibility, blueprint and print provider, dates, the sales channel listing in `external`, the default image, and for the variants their number (`variants_total`, `variants_enabled`) and the price range of the enabled ones in cents (`price_min`, `price_max`). Paged: up to 50 per page. Single variants with price, cost and SKU, the description, options, all images and print areas come from printify_get_product, one product at a time.",
       "parameters": {
         "type": "object",
         "properties": {
           "shop_id": { "type": "integer", "description": "Shop id from printify_list_shops." },
-          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Products per page, 1-50. Default 10. Ask for fewer when titles and prices are enough: a full page of products with many variants is large." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Products per page, 1-50. Default 10." },
           "page": { "type": "integer", "description": "Page number, starting at 1." }
         },
         "required": ["shop_id"]
@@ -137,7 +137,10 @@
         "queryParams": { "limit": "$limit", "page": "$page" }
       },
       "responseMapping": {
-        "transform": { "exclude": ["data[*].print_areas", "data[*].images[*].variant_ids"] }
+        "transform": {
+          "mode": "jmespath",
+          "expression": "{current_page: current_page, last_page: last_page, per_page: per_page, total: total, data: data[].{id: id, title: title, tags: tags, visible: visible, is_locked: is_locked, blueprint_id: blueprint_id, print_provider_id: print_provider_id, created_at: created_at, updated_at: updated_at, external: external, image: (images || `[]`)[?is_default].src | [0], variants_total: length(variants || `[]`), variants_enabled: length((variants || `[]`)[?is_enabled]), price_min: min((variants || `[]`)[?is_enabled].price), price_max: max((variants || `[]`)[?is_enabled].price)}}"
+        }
       }
     },
     {

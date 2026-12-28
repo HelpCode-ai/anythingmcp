@@ -89,6 +89,20 @@ type CatalogTool = AdapterDefinition['tools'][number] & {
   useProxy?: boolean;
 };
 
+/**
+ * Response mappings an earlier catalog shipped and the current one replaced,
+ * by tool name. An installed tool that still holds exactly one of these was
+ * never shaped by its operator, so the sync may put the current mapping in its
+ * place. When a catalog mapping changes, add the previous one here: without it
+ * the change reaches new installs only.
+ */
+const SUPERSEDED_CATALOG_MAPPINGS: Record<string, unknown[]> = {
+  // v0.55.46 to v0.55.51: every variant stayed in, and pages reached 7.9 MB.
+  printify_list_products: [
+    { transform: { exclude: ['data[*].print_areas', 'data[*].images[*].variant_ids'] } },
+  ],
+};
+
 const PLAIN_PARAM_REF = /^\$([A-Za-z_][A-Za-z0-9_]*)$/;
 
 /**
@@ -368,12 +382,22 @@ export class CatalogResyncService {
    * sandbox it was deliberately set to. So the diff proposes and the caller
    * decides, per connector.
    */
-  /** The catalog ships a response mapping and the installed tool has none. */
+  /**
+   * The catalog ships a response mapping and the installed tool has none, or
+   * still has one an earlier catalog gave it (SUPERSEDED_CATALOG_MAPPINGS). A
+   * mapping the operator wrote or changed matches neither.
+   */
   static catalogMappingMissing(
-    ct: { responseMapping?: unknown },
+    ct: { name: string; responseMapping?: unknown },
     et: { responseMapping?: unknown },
   ): boolean {
-    return et.responseMapping == null && ct.responseMapping != null;
+    if (ct.responseMapping == null) return false;
+    if (et.responseMapping == null) return true;
+    const installed = hashContent(et.responseMapping);
+    return (
+      installed !== hashContent(ct.responseMapping) &&
+      (SUPERSEDED_CATALOG_MAPPINGS[ct.name] ?? []).some((old) => hashContent(old) === installed)
+    );
   }
 
   /** Something a safe-mode resync would actually change. */
@@ -462,7 +486,8 @@ export class CatalogResyncService {
             !!additive || (endpointChanged && additiveAllowed && addedTimeoutOnly(ct, et));
           if (mode === 'safe' && endpointChanged && !safeEndpoint) continue;
           // A response mapping the operator wrote is theirs and stays. One
-          // the catalog ships is only applied where the tool has none — so an
+          // the catalog ships is only applied where the tool has none, or
+          // still has the catalog's previous one (catalogMappingMissing) — so an
           // adapter that gains a mapping (Deutsche Bahn's move to MOTIS cut its
           // boards from 12 KB to 2 KB this way) reaches installed connectors,
           // while a tool the operator has already shaped is left alone.
