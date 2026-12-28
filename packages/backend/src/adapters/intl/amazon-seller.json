@@ -823,6 +823,7 @@
       "endpointMapping": {
         "method": "POST",
         "path": "/solicitations/v1/orders/{amazonOrderId}/solicitations/productReviewAndSellerFeedback",
+        "bodyTemplate": "{}",
         "queryParams": {
           "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}"
         }

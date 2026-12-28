@@ -38,6 +38,7 @@ interface Tool {
     encodePathParams?: boolean;
     queryParams?: Record<string, unknown>;
     bodyMapping?: Record<string, unknown>;
+    bodyTemplate?: string;
     staticResponse?: string;
   };
 }
@@ -180,6 +181,9 @@ describe('amazon-seller adapter — static spec conformance', () => {
     expect(request.endpointMapping.path).toBe(
       '/solicitations/v1/orders/{amazonOrderId}/solicitations/productReviewAndSellerFeedback',
     );
+    // Without a body no Content-Type goes out and Amazon answers 400
+    // "Content type must be set to application/json".
+    expect(request.endpointMapping.bodyTemplate).toBe('{}');
     expect(request.enabled).toBe(false);
     expect(a.tools.find((x) => x.name === 'amazon_seller_delete_listings_item')!.enabled).toBe(false);
   });
