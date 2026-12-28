@@ -170,8 +170,12 @@ export const BROWSER_IGNORE_ERRORS: Array<string | RegExp> = [
   /Error invoking \w+: Method not found/,
   // React Server Components stream cut mid-response by the network (seen on
   // mobile connections, ANYTHINGMCP-WEBSITE-A). Next falls back to a full
-  // navigation; there is nothing to fix on our side.
+  // navigation; there is nothing to fix on our side. Production React sends
+  // it minified as error #412, and Sentry expands that text only on its
+  // server, after this list has run (ANYTHINGMCP-CLOUD-FRONTEND-11, -1D);
+  // the plain text is what development builds throw.
   /^Connection closed\.$/,
+  /^Minified React error #412;/,
   // A WebExtension (runtime.sendMessage is extension-only API; the site
   // never calls it) messaging a tab that has closed (ANYTHINGMCP-WEBSITE-J on the site).
   /Invalid call to runtime\.sendMessage\(\)\. Tab not found/,
