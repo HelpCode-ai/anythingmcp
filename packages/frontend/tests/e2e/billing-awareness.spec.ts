@@ -57,6 +57,12 @@ test.describe('billing helpers', () => {
     });
   });
 
+  test('a payment the bank is processing is not a failed payment', () => {
+    const s = describeBilling(billing({ status: 'past_due', paymentProcessing: true }) as any);
+    expect(s).toMatchObject({ tone: 'info', paymentIssue: false, paymentProcessing: true });
+    expect(s?.text).toContain('there is nothing you need to do');
+  });
+
   test('the banner shows only when there is something to act on soon', () => {
     const now = Date.now();
     expect(shouldShowSubscriptionBanner(billing() as any, now)).toBe(false);
@@ -181,6 +187,43 @@ test.describe('subscription state in the app (cloud)', () => {
     await expect(page.getByRole('link', { name: 'Update payment method' })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
   });
+
+  for (const [locale, text] of [
+    ['en', 'Your bank is processing your payment. This can take a few days, and there is nothing you need to do.'],
+    ['de', 'Ihre Bank verarbeitet Ihre Zahlung. Das kann einige Tage dauern, Sie müssen nichts tun.'],
+    ['it', 'La tua banca sta elaborando il pagamento. Possono volerci alcuni giorni e non devi fare nulla.'],
+  ]) {
+    test(`a payment the bank is processing asks for nothing, in the banner and on the licence page (${locale})`, async ({ page }) => {
+      await cloudSession(page, {
+        license: {
+          plan: 'team',
+          status: 'active',
+          expiresAt: null,
+          features: {},
+          billing: billing({ status: 'past_due', paymentProcessing: true }),
+        },
+      });
+      await page.context().addCookies([
+        { name: 'amcp_locale', value: locale, url: test.info().project.use.baseURL ?? 'http://localhost:3100' },
+      ]);
+      await page.goto('/settings/license');
+      // Once in the app-wide banner, once on the page itself.
+      await expect(page.getByText(text, { exact: true })).toHaveCount(2, { timeout: 15_000 });
+      await expect(page.getByText(/payment failed/)).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Update payment method' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Dismiss' }).click();
+      await expect(page.getByText(text, { exact: true })).toHaveCount(1);
+    });
+  }
+
+  test('a dismissed processing notice does not hide a payment that then fails', async ({ page }) => {
+    await cloudSession(page, {
+      license: { plan: 'team', status: 'active', expiresAt: null, features: {}, billing: billing({ status: 'past_due' }) },
+    });
+    await page.addInitScript(() => sessionStorage.setItem('amcp_subscription_banner_dismissed', '1'));
+    await page.goto('/settings/license');
+    await expect(page.getByRole('link', { name: 'Update payment method' })).toBeVisible({ timeout: 15_000 });
+  });
 });
 
 test.describe('a declined card (cloud)', () => {
@@ -207,6 +250,23 @@ test.describe('a declined card (cloud)', () => {
     const portal = posted.find((p) => p.path.endsWith('/license/billing-portal'));
     expect(portal?.body).toMatchObject({ flow: 'payment_method_update' });
     expect(posted.some((p) => p.path.endsWith('/license/checkout-link'))).toBe(false);
+  });
+
+  test('the wall only says to wait while the bank processes the payment', async ({ page }) => {
+    const { posted } = await cloudSession(page, {
+      license: {
+        ...declined,
+        paymentFailed: undefined,
+        paymentProcessing: true,
+        billing: billing({ status: 'past_due', amount: 1900, paymentProcessing: true }),
+      },
+    });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Your payment is being processed' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/there is nothing you need to do/).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Update payment method|I’ve updated|Subscribe/ })).toHaveCount(0);
+    await expect(page.getByText(/View Plans|Already purchased/)).toHaveCount(0);
+    expect(posted).toHaveLength(0);
   });
 
   test('the licence page sends a failed payment to the card page too', async ({ page }) => {
