@@ -23,6 +23,7 @@ import { wsdlUrlForLog } from './parsers/wsdl.parser';
 import { connectorSecretValues, isSecretName } from './connector-secrets.util';
 import { classifyToolExecutionError } from './connector-error.util';
 import { egressIps } from './egress';
+import { checkedSettings, PassedChecks, passedEarlierMessage, sweepMayRun } from './health-sweep.util';
 import { withoutTypedValues } from './user-variable-save.util';
 import { moveUrlCredentials, urlUserinfo } from './database-url-credentials.util';
 import { BASE_URL_SECRET_RULES, baseUrlSecrets } from './base-url-secrets.util';
@@ -141,6 +142,8 @@ export interface UserVariableSwitchPreview {
 export class ConnectorsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ConnectorsService.name);
   private readonly encryptionKey: string;
+  /** Adapter check calls that passed, which the health check sweep does not repeat for a while. */
+  private readonly passedChecks = new PassedChecks();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -680,6 +683,7 @@ export class ConnectorsService implements OnApplicationBootstrap {
     // A new authorization or new client settings: a token cached from the
     // old ones, or the error the old refresh token got, no longer applies.
     this.oauth2TokenService?.forget(id);
+    this.passedChecks.forget(id);
     await this.authStatus?.clear(id, { exceptRef: authCredentialRef(merged) });
     return updated;
   }
@@ -944,10 +948,15 @@ export class ConnectorsService implements OnApplicationBootstrap {
        * check after a sign-in at the provider). A connector without a test
        * path then runs its adapter's setup check call instead of a GET on the
        * base URL, which many APIs refuse whatever the credentials are, and a
-       * refusal is worded with the adapter's own advice. The health check
-       * sweep does not set it.
+       * refusal is worded with the adapter's own advice.
        */
       interactive?: boolean;
+      /**
+       * The health check of all connectors, on every dashboard load. Runs the
+       * same check call as an interactive test, but only one that cannot
+       * write, and not again for a while once it passed (health-sweep.util).
+       */
+      sweep?: boolean;
     } = {},
   ): Promise<{
     ok: boolean;
@@ -1020,19 +1029,28 @@ export class ConnectorsService implements OnApplicationBootstrap {
     // The connector's own path, else its catalog adapter's, else "/".
     const healthcheck = resolveHealthcheckPath(connector);
 
-    // An interactive test of a connector without a test path: the call the
-    // adapter declares as its check, when the connector still has that tool.
+    // An interactive test or a sweep of a connector without a test path: the
+    // call the adapter declares as its check, when the connector still has
+    // that tool.
     const check =
-      options.interactive && adapter?.probe?.tool && connector.type === 'REST' && healthcheck.source === 'default'
+      (options.interactive || options.sweep) && adapter?.probe?.tool && connector.type === 'REST' && healthcheck.source === 'default'
         ? pickProbe(adapter)
         : null;
-    const checkTool = check
+    const ownCheckTool = check
       ? (
           (connector as {
             tools?: Array<{ name: string; endpointMapping: unknown; parameters: unknown; useProxy?: boolean }>;
           }).tools ?? []
         ).find((t) => t.name === check.toolName)
       : undefined;
+    const checkTool =
+      ownCheckTool && adapter && options.sweep && !sweepMayRun(adapter, ownCheckTool) ? undefined : ownCheckTool;
+    // What the check call is remembered under when it passes. Not for a
+    // per-user connector: it passes for one user, not for the others.
+    const checkSettings =
+      checkTool && connector.credentialScope !== 'USER'
+        ? checkedSettings(connector, this.readAuthConfig(connector.authConfig), checkTool.endpointMapping)
+        : undefined;
 
     // The key of a test with values not stored yet; what engines cached under it is dropped afterwards.
     let oneOffKey: string | undefined;
@@ -1140,6 +1158,10 @@ export class ConnectorsService implements OnApplicationBootstrap {
       switch (connector.type) {
         case 'REST': {
           if (check && checkTool && adapter) {
+            const passedAt = options.sweep && checkSettings ? this.passedChecks.passedAt(id, checkSettings) : null;
+            if (passedAt !== null) return { ok: true, kind: 'ok', message: passedEarlierMessage(passedAt) };
+            // Forgotten first, so a check that fails in any way leaves nothing.
+            this.passedChecks.forget(id);
             const answer = await this.executeConnectorCall(
               connector,
               checkTool.endpointMapping as Parameters<ConnectorsService['executeConnectorCall']>[1],
@@ -1150,6 +1172,7 @@ export class ConnectorsService implements OnApplicationBootstrap {
             );
             const refused = probeResultFailure(adapter, answer);
             if (refused) return { ok: false, kind: testKind(refused.kind), message: refused.message };
+            if (checkSettings) this.passedChecks.remember(id, checkSettings);
             break;
           }
           // The configured healthcheckPath (auto-detected on OpenAPI import,
@@ -1302,10 +1325,11 @@ export class ConnectorsService implements OnApplicationBootstrap {
         }
       }
       if (checkTool && adapter && probePassesOnStatus(adapter, errorStatus(error))) {
+        if (checkSettings) this.passedChecks.remember(id, checkSettings);
         return { ok: true, kind: 'ok', message: 'Connection successful' };
       }
       const result = this.classifyTestError(error, healthcheck.path, baseUrlOnly);
-      return options.interactive && adapter
+      return (options.interactive || checkTool) && adapter
         ? this.withAdapterAdvice(result, error, { adapter, connector, checkTool })
         : result;
     } finally {
