@@ -303,7 +303,7 @@
         "properties": {
           "created_at": {
             "type": "string",
-            "description": "Creation time. Operator expression: gte.<time>, lte.<time> or and(gte.<time>,lte.<time>), times as 2026-10-01T00:00:00Z."
+            "description": "Creation time. Operator expression: gte.<time>, lte.<time> or and(gte.<time>,lte.<time>), times as 2026-10-01T00:00:00Z. Only gte and lte here: lt is refused (400), unlike closed_at, which takes lt."
           },
           "closed_at": {
             "type": "string",
