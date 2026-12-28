@@ -6,7 +6,7 @@
   "category": "support",
   "icon": "zammad",
   "docsUrl": "https://docs.zammad.org/en/latest/api/intro.html",
-  "instructions": "**Getting a token**\n1. Sign in to Zammad, open your avatar → **Profile → Token Access**, and switch token access on if an admin has not already.\n2. Create a token with the permissions the agent needs — `ticket.agent` to read and answer tickets, `admin` only if you really want the agent to change configuration.\n3. Put it in `ZAMMAD_API_TOKEN` and your instance's base URL (no trailing slash, no `/api`) in `ZAMMAD_URL`.\n\n**The Authorization header is `Token token=…`**, Zammad's own scheme — not `Bearer`. This adapter sends it correctly; it is the first thing to check when hand-building a Zammad connector that 401s with a token you know is good.\n\n**Permissions are per-token *and* per-group.** A token whose user is not a member of a group cannot see that group's tickets, and Zammad reports this as an empty list rather than an error. An agent that says 'there are no tickets' may simply be looking through the wrong account.\n\n**Search syntax** is Elasticsearch-flavoured when Zammad has Elasticsearch attached, and falls back to a much simpler SQL LIKE otherwise. `state.name:open AND group.name:Support` works on the former and not the latter, so keep queries simple if you are unsure.\n\n**expand=true** turns id references (`state_id`, `owner_id`) into readable names. The list tools below pass it through; it costs a little latency and saves several follow-up calls.\n**Self-hosted, which is the thing to plan for.**\n- On **AnythingMCP Cloud** the instance must be reachable from the public internet on a real hostname with a valid TLS certificate. A self-signed certificate will fail: the connector offers no trust-anything switch.\n- On an internal host (`zammad.intern`, `10.0.0.x`), self-host AnythingMCP on the same network and add that host to `SSRF_ALLOWED_HOSTS`, or the outbound guard refuses the call before it is made.\n\n**Writes**: `zammad_create_ticket` opens a real ticket that notifies the customer, and `zammad_add_article` sends a real reply if `type` is `email`. Use `type: note` with `internal: true` for anything the customer should not see. `zammad_edit_ticket` changes state, owner, group or priority (a state change can trigger Zammad's notifications and triggers), and `zammad_merge_ticket` merges one ticket into another, which cannot be undone.",
+  "instructions": "**Getting a token**\n1. Sign in to Zammad, open your avatar → **Profile → Token Access**, and switch token access on if an admin has not already.\n2. Create a token with the permissions the agent needs — `ticket.agent` to read and answer tickets, `admin` only if you really want the agent to change configuration.\n3. Put it in `ZAMMAD_API_TOKEN` and your instance's base URL (no trailing slash, no `/api`) in `ZAMMAD_URL`.\n\n**The Authorization header is `Token token=…`**, Zammad's own scheme — not `Bearer`. This adapter sends it correctly; it is the first thing to check when hand-building a Zammad connector that 401s with a token you know is good.\n\n**Permissions are per-token *and* per-group.** A token whose user is not a member of a group cannot see that group's tickets, and Zammad reports this as an empty list rather than an error. An agent that says 'there are no tickets' may simply be looking through the wrong account.\n\n**Search syntax** is Elasticsearch-flavoured when Zammad has Elasticsearch attached, and falls back to a much simpler SQL LIKE otherwise. `state.name:open AND group.name:Support` works on the former and not the latter, so keep queries simple if you are unsure.\n\n**expand=true** turns id references (`state_id`, `owner_id`) into readable names. The list tools below pass it through; it costs a little latency and saves several follow-up calls.\n**Self-hosted, which is the thing to plan for.**\n- On **AnythingMCP Cloud** the instance must be reachable from the public internet on a real hostname with a valid TLS certificate. A self-signed certificate will fail: the connector offers no trust-anything switch.\n- On an internal host (`zammad.intern`, `10.0.0.x`), self-host AnythingMCP on the same network and add that host to `SSRF_ALLOWED_HOSTS`, or the outbound guard refuses the call before it is made.\n\n**Writes**: `zammad_create_ticket` opens a real ticket that notifies the customer, and `zammad_add_article` sends a real reply if `type` is `email`. Use `type: note` with `internal: true` for anything the customer should not see. `zammad_edit_ticket` changes state, owner, group, priority or customer (a state change can trigger Zammad's notifications and triggers), and `zammad_merge_ticket` merges one ticket into another, which cannot be undone.\n\n**When `zammad_create_ticket` answers 422**, the message names the cause:\n- `No lookup value found for 'customer'`: nobody has that address or login. Search with `zammad_search_users`, or pass `customer_id` as `guess:ana@example.com`, which creates the user; leave `customer` out then.\n- `No lookup value found for 'group'` (or `'priority'`): the name must match exactly; take the group from `zammad_list_groups`.\n- `Sending an email without a valid recipient is not possible.`: type `email` needs `to` with a valid address. The same goes for `zammad_add_article`.\n- `This group has no email address configured for outgoing communication.`: the group cannot send mail; use another group, or type `note` or `phone`.\n- A customer is always needed: pass `customer` or `customer_id`.\nDo not repeat a refused call unchanged.",
   "requiredEnvVars": [
     "ZAMMAD_URL",
     "ZAMMAD_API_TOKEN"
@@ -255,7 +255,7 @@
     },
     {
       "name": "zammad_create_ticket",
-      "description": "Open a real ticket in the live instance. Zammad notifies the customer according to the group's settings, so this is not a dry run.",
+      "description": "Open a real ticket in the live instance. Zammad notifies the customer according to the group's settings, so this is not a dry run. The customer is required: customer (someone who exists) or customer_id (an id, or `guess:` plus an e-mail address for a new one). With type `email` also pass to. The article takes the ticket title as its subject. Unknown customer, group or priority names are refused with 422. Confirm with the user first.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -265,15 +265,18 @@
           },
           "group": {
             "type": "string",
-            "description": "Group (queue) name the ticket is routed to, e.g. Support."
+            "description": "Group (queue) name exactly as in zammad_list_groups, e.g. Support. An unknown name is refused with 422."
           },
           "customer": {
             "type": "string",
-            "description": "Customer's e-mail address (or login). Zammad looks the user up and creates them if they do not exist. Use this OR customer_id."
+            "description": "E-mail address or login of a customer who already exists in Zammad (check with zammad_search_users). An unknown one is refused with 422; for a new customer use customer_id with `guess:`. Give either customer or customer_id, not both."
           },
           "customer_id": {
-            "type": "integer",
-            "description": "Numeric Zammad user id of the customer. Use this OR customer."
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "Numeric Zammad user id of the customer, or `guess:` followed by an e-mail address, e.g. `guess:ana@example.com`, which finds the user or creates one. Give either customer or customer_id."
           },
           "body": {
             "type": "string",
@@ -281,7 +284,7 @@
           },
           "type": {
             "type": "string",
-            "description": "Article type: `note`, `email` or `phone`. `email` actually sends mail."
+            "description": "Article type: `note` (Zammad's default), `phone` or `email`. `email` actually sends mail and needs `to`."
           },
           "internal": {
             "type": "boolean",
@@ -290,6 +293,14 @@
           "priority": {
             "type": "string",
             "description": "Priority name: `1 low`, `2 normal` or `3 high`."
+          },
+          "to": {
+            "type": "string",
+            "description": "Recipient address of the first article. Required when type is `email`, otherwise Zammad answers 422."
+          },
+          "cc": {
+            "type": "string",
+            "description": "Cc addresses of an `email` article, separated by commas."
           }
         },
         "required": [
@@ -311,14 +322,16 @@
             "subject": "$title",
             "body": "$body",
             "type": "$type",
-            "internal": "$internal"
+            "internal": "$internal",
+            "to": "$to",
+            "cc": "$cc"
           }
         }
       }
     },
     {
       "name": "zammad_add_article",
-      "description": "Add an article to an existing ticket. With type `email` Zammad sends it to the customer; use type `note` with internal=true for a private comment.",
+      "description": "Add an article to an existing ticket. With type `email` Zammad sends it to the address in to (required then); use type `note` with internal=true for a private comment.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -332,7 +345,7 @@
           },
           "type": {
             "type": "string",
-            "description": "`note`, `email` or `phone`. `email` actually sends mail."
+            "description": "`note` (Zammad's default), `phone` or `email`. `email` actually sends mail and needs `to`."
           },
           "internal": {
             "type": "boolean",
@@ -340,7 +353,15 @@
           },
           "subject": {
             "type": "string",
-            "description": "Article subject; defaults to the ticket title."
+            "description": "Article subject, e.g. the subject line of an `email` article."
+          },
+          "to": {
+            "type": "string",
+            "description": "Recipient address. Required when type is `email`, otherwise Zammad answers 422; for a reply use the customer's address (from of their last article, zammad_list_ticket_articles)."
+          },
+          "cc": {
+            "type": "string",
+            "description": "Cc addresses of an `email` article, separated by commas."
           }
         },
         "required": [
@@ -356,13 +377,15 @@
           "body": "$body",
           "type": "$type",
           "internal": "$internal",
-          "subject": "$subject"
+          "subject": "$subject",
+          "to": "$to",
+          "cc": "$cc"
         }
       }
     },
     {
       "name": "zammad_edit_ticket",
-      "description": "Change a ticket: state, owner, group, priority, title or pending time. Only the fields you send change. Names are accepted instead of ids for state (\"new\", \"open\", \"pending reminder\", \"pending close\", \"closed\"), group and priority (\"1 low\", \"2 normal\", \"3 high\"); the owner is set by owner_id (ids from zammad_list_users or zammad_search_users). A pending state needs pending_time. To add a reply or note, use zammad_add_article instead. Confirm the change with the user first.",
+      "description": "Change a ticket: state, owner, group, priority, customer, title or pending time. Only the fields you send change. Names are accepted instead of ids for state (\"new\", \"open\", \"pending reminder\", \"pending close\", \"closed\"), group and priority (\"1 low\", \"2 normal\", \"3 high\"); the owner is set by owner_id (ids from zammad_list_users or zammad_search_users). A pending state needs pending_time. To add a reply or note, use zammad_add_article instead. Confirm the change with the user first.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -393,6 +416,10 @@
           "pending_time": {
             "type": "string",
             "description": "ISO 8601 date-time for pending reminder / pending close, e.g. 2026-10-26T07:00:00Z."
+          },
+          "customer_id": {
+            "type": "integer",
+            "description": "Numeric Zammad user id of the new customer of the ticket, from zammad_search_users. An e-mail address or guess: does not work here."
           }
         },
         "required": [
@@ -408,7 +435,8 @@
           "group": "$group",
           "priority": "$priority",
           "title": "$title",
-          "pending_time": "$pending_time"
+          "pending_time": "$pending_time",
+          "customer_id": "$customer_id"
         }
       }
     },

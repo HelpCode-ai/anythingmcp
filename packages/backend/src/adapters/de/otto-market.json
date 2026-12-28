@@ -1,12 +1,12 @@
 {
   "slug": "otto-market",
   "name": "OTTO Market",
-  "description": "OTTO Market partner API: orders and their positions, product variations, stock and price updates, and returns for sellers on otto.de. OAuth 2.0 with the partner's client credentials.",
+  "description": "OTTO Market partner API: orders, product creation and updates, marketplace and active status, brands, categories, prices, stock, delivery data and returns for sellers on otto.de. OAuth 2.0 with the partner's client credentials.",
   "region": "de",
   "category": "e-commerce",
   "icon": "otto-market",
   "docsUrl": "https://api.otto.market/docs",
-  "instructions": "**Getting credentials**\n1. You must already be an OTTO Market partner. In **OTTO Partner Connect** create an **app** for your own account and enable the interfaces **Orders**, **Products**, **Availability** and **Returns**. You receive a **client id** and a **client secret** (shown once; rotate it if lost).\n2. Set `OTTO_USERNAME` to the **client id** and `OTTO_PASSWORD` to the **client secret**. The variable names are historical; no OTTO user name or password is involved.\n3. AnythingMCP runs OTTO's client-credentials flow against `https://api.otto.market/v1/token` (form-encoded, credentials in the body) and asks for the scopes `orders products availability returns`. OTTO issues no refresh token; a new access token is fetched when the old one (30 minutes) expires. OTTO requires every interface you call to be listed as a scope, so the app must have all four enabled; if a token request fails, check the app's interfaces first.\n\n**Every endpoint is versioned separately.** OTTO versions per resource, not per API: orders are on `/v4/orders`, products and prices on `/v5/products`, stock on `/v1/availability/quantities`, returns on `/v3/returns`. The tools below carry the version each resource is actually on — do not assume one prefix works everywhere.\n\n**Orders page with a cursor.** `otto_market_list_orders` returns `links` with a `next` link carrying `nextcursor=...`; pass that cursor string back as `nextCursor` to walk the list. Do not compute an offset; OTTO's order stream is append-only and offsets drift. Products and returns page with `page` and `limit`.\n\n**State the date range you mean.** `fromOrderDate` / `toOrderDate` bound the order list; without them OTTO decides the window.\n\n**Stock and price are eventually consistent.** A price update is accepted with a 202 and a process id and applied asynchronously, so reading the value back immediately will often still show the old number. That is OTTO's design, not a failed write.\n\n**Checked against OTTO's published OpenAPI specification** (api.otto.market/docs), not yet against a live partner account. A correction from anyone running this against a real system is welcome.\n\n**Writes**: `otto_market_update_quantity` and `otto_market_update_price` change what shoppers on otto.de see.",
+  "instructions": "**Getting credentials**\n1. You must already be an OTTO Market partner. In **OTTO Partner Connect** create an **app** for your own account and enable the interfaces **Orders**, **Products**, **Availability** and **Returns**. You receive a **client id** and a **client secret** (shown once; rotate it if lost).\n2. Set `OTTO_USERNAME` to the **client id** and `OTTO_PASSWORD` to the **client secret**. The variable names are historical; no OTTO user name or password is involved.\n3. AnythingMCP runs OTTO's client-credentials flow against `https://api.otto.market/v1/token` (form-encoded, credentials in the body) and asks for the scopes `orders products availability returns`. OTTO issues no refresh token; a new access token is fetched when the old one (30 minutes) expires. OTTO requires every interface you call to be listed as a scope, so the app must have all four enabled; if a token request fails, check the app's interfaces first.\n\n**Every endpoint is versioned separately.** OTTO versions per resource, not per API: orders are on `/v4/orders`, products and prices on `/v5/products`, stock on `/v1/availability/quantities`, returns on `/v3/returns`. The tools below carry the version each resource is actually on — do not assume one prefix works everywhere.\n\n**Orders page with a cursor.** `otto_market_list_orders` returns `links` with a `next` link carrying `nextcursor=...`; pass that cursor string back as `nextCursor` to walk the list. Do not compute an offset; OTTO's order stream is append-only and offsets drift. Products and returns page with `page` and `limit`.\n\n**State the date range you mean.** `fromOrderDate` / `toOrderDate` bound the order list; without them OTTO decides the window.\n\n**Stock and price are eventually consistent.** A price update is accepted with a 202 and a process id and applied asynchronously, so reading the value back immediately will often still show the old number. That is OTTO's design, not a failed write.\n\n**Checked against OTTO's published OpenAPI specification** (api.otto.market/docs), not yet against a live partner account. A correction from anyone running this against a real system is welcome.\n\n**Writes**: `otto_market_update_quantity`, `otto_market_update_price`, `otto_market_set_sale_price`, `otto_market_set_active_status`, `otto_market_assign_shipping_profile` and `otto_market_submit_product_variations` change what shoppers on otto.de see.\n\n**Creating a product**\n1. Find the brand id with `otto_market_browse_brands` (only brands with `usable` true) and the exact category name with `otto_market_read_categories`, which also lists the attributes the category wants.\n2. Send complete variations with `otto_market_submit_product_variations` (up to 500). To change a product, read it with `otto_market_get_product` or `otto_market_list_products` first and send the whole variation back with your change.\n3. Take the process id from the `links` of the answer (`/v5/products/update-tasks/...`), poll `otto_market_read_update_task` until `state` is `done`, then read `otto_market_list_update_task_results` with `failed` for the errors.\n4. Set stock with `otto_market_update_quantity` and delivery data with `otto_market_assign_shipping_profile`. Without both, the SKU cannot be bought.\n5. `otto_market_search_marketplace_status` or `otto_market_read_marketplace_status` shows whether the SKU is `ONLINE` and why not. If OTTO offers a MOIN of an existing listing that matches your product, send the variation again with that `moin`.\n\n**Two different statuses.** `otto_market_read_active_status` is your own on/off switch, the marketplace status is OTTO's verdict after its checks. `otto_market_list_content_changes` shows listings whose content changed in the last 28 days.\n\n**Prices, stock and delivery.** `otto_market_read_prices` lists regular and sale prices, `otto_market_list_quantities` and `otto_market_get_quantity` the stock, `otto_market_read_product_delivery` and `otto_market_get_product_delivery` the shipping profile and processing time per SKU. The interface that creates and lists shipping profiles needs its own scope (`shipping-profiles`), which this connector does not request: take the profile ids from `otto_market_read_product_delivery` or from OTTO Partner Connect. Receipts and shipments need their own scopes too and are not covered.\n\n**Orders and returns.** `otto_market_get_order` takes the order number or the sales order id. `otto_market_list_returns` lists the items that came back. Switched off by default: `otto_market_accept_return_items` (leads to a refund), `otto_market_reject_return_items` and `otto_market_cancel_order`. An admin can switch them on in the connector's tool list.\n\n**Limits.** OTTO allows 1,000 calls a minute and 20 a second per partner; on 429 wait for the time in `Retry-After`. SKUs with a slash or a dot do not work in tools that take one SKU; use the list tools with the `sku` filter.",
   "requiredEnvVars": [
     "OTTO_USERNAME",
     "OTTO_PASSWORD"
@@ -35,7 +35,7 @@
   "tools": [
     {
       "name": "otto_market_list_orders",
-      "description": "List orders with their positions, buyer, delivery address and fulfilment status, optionally from/to an order date. Page by passing back the `nextcursor` value from the response's `links` (rel=next) as nextCursor.",
+      "description": "List orders with their positions, buyer, delivery address and fulfilment status, optionally by order date, change date or status. Contains buyer names and addresses. Page by passing back the `nextcursor` value from the response's `links` (rel=next) as nextCursor.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -66,6 +66,10 @@
           "nextCursor": {
             "type": "string",
             "description": "The `nextcursor` value from the previous response's next link (only the cursor string). With a cursor, OTTO ignores every other filter except limit."
+          },
+          "fromDate": {
+            "type": "string",
+            "description": "Only orders changed since this date, ISO 8601 with a zone. Good for a regular sync."
           }
         }
       },
@@ -77,7 +81,8 @@
           "toOrderDate": "$toOrderDate",
           "fulfillmentStatus": "$fulfillmentStatus",
           "limit": "$limit",
-          "nextcursor": "$nextCursor"
+          "nextcursor": "$nextCursor",
+          "fromDate": "$fromDate"
         }
       }
     },
@@ -300,6 +305,1220 @@
             }
           }
         ]
+      }
+    },
+    {
+      "name": "otto_market_submit_product_variations",
+      "description": "Create or update up to 500 product variations in one upload. Each variation must be complete, because OTTO processes it as the new state of that SKU. The answer is a process, not the result: read it with otto_market_read_update_task and otto_market_list_update_task_results, then check otto_market_search_marketplace_status. A new SKU also needs stock and a shipping profile before buyers can order it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "variations": {
+            "type": "array",
+            "description": "The variations to create or update, 1 to 500.",
+            "items": {
+              "type": "object",
+              "description": "One product variation, always complete.",
+              "properties": {
+                "productReference": {
+                  "type": "string",
+                  "description": "Groups the variations of one product (e.g. all sizes of a shirt). Free text, max 50 characters, not shown to buyers."
+                },
+                "sku": {
+                  "type": "string",
+                  "description": "Your own unique id of the variation, max 50 characters."
+                },
+                "ean": {
+                  "type": "string",
+                  "description": "EAN / GTIN, unique in your assortment, must not start with 2."
+                },
+                "pzn": {
+                  "type": "string",
+                  "description": "Pharmazentralnummer, only for pharmaceutical products."
+                },
+                "mpn": {
+                  "type": "string",
+                  "description": "Manufacturer part number, max 50 characters."
+                },
+                "moin": {
+                  "type": "string",
+                  "description": "OTTO id of an existing listing, from the marketplace status. Send it to confirm that your offer belongs to that listing."
+                },
+                "releaseDate": {
+                  "type": "string",
+                  "description": "Release date, ISO 8601."
+                },
+                "productDescription": {
+                  "type": "object",
+                  "description": "Category, brand, texts and attributes.",
+                  "properties": {
+                    "category": {
+                      "type": "string",
+                      "description": "Exact category name from otto_market_read_categories; the same for all variations of a product."
+                    },
+                    "brandId": {
+                      "type": "string",
+                      "description": "Brand id from otto_market_browse_brands; the same for all variations of a product."
+                    },
+                    "productLine": {
+                      "type": "string",
+                      "description": "Proper name of the product, max 70 characters; the same for all variations."
+                    },
+                    "description": {
+                      "type": "string",
+                      "description": "Product text, up to 2000 characters. Simple HTML formatting tags are kept, others are removed."
+                    },
+                    "bulletPoints": {
+                      "type": "array",
+                      "description": "Key selling points, each 3 to 180 characters.",
+                      "items": {
+                        "type": "string",
+                        "description": "Selling point."
+                      }
+                    },
+                    "attributes": {
+                      "type": "array",
+                      "description": "Attributes of the category, checked against otto_market_read_categories.",
+                      "items": {
+                        "type": "object",
+                        "description": "One attribute.",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "description": "Attribute name, e.g. Farbe."
+                          },
+                          "values": {
+                            "type": "array",
+                            "description": "Values as text.",
+                            "items": {
+                              "type": "string",
+                              "description": "Value."
+                            }
+                          },
+                          "additional": {
+                            "type": "boolean",
+                            "description": "True when the attribute is your own and not defined by OTTO."
+                          }
+                        }
+                      }
+                    },
+                    "productUrl": {
+                      "type": "string",
+                      "description": "Link to the product in your own shop."
+                    },
+                    "productionDate": {
+                      "type": "string",
+                      "description": "Date of manufacture, ISO 8601."
+                    },
+                    "multiPack": {
+                      "type": "boolean",
+                      "description": "Part of a set."
+                    },
+                    "bundle": {
+                      "type": "boolean",
+                      "description": "Part of a bundle."
+                    },
+                    "fscCertified": {
+                      "type": "boolean",
+                      "description": "FSC certified."
+                    },
+                    "disposal": {
+                      "type": "boolean",
+                      "description": "Show disposal information on otto.de."
+                    }
+                  },
+                  "required": [
+                    "category",
+                    "brandId"
+                  ]
+                },
+                "mediaAssets": {
+                  "type": "array",
+                  "description": "Media files as public URLs OTTO downloads; at least one of type IMAGE (JPG or PNG, RGB, at least 500 x 1000 pixels, at most 4500 wide).",
+                  "items": {
+                    "type": "object",
+                    "description": "One media file.",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "description": "Kind of file.",
+                        "enum": [
+                          "IMAGE",
+                          "DIMENSIONAL_DRAWING",
+                          "COLOR_VARIANT",
+                          "ENERGY_EFFICIENCY_LABEL",
+                          "MATERIAL_SAMPLE",
+                          "PRODUCT_DATASHEET",
+                          "USER_MANUAL",
+                          "MANUFACTURER_WARRANTY",
+                          "SAFETY_DATASHEET",
+                          "ASSEMBLY_INSTRUCTIONS",
+                          "WARNING_LABEL"
+                        ]
+                      },
+                      "location": {
+                        "type": "string",
+                        "description": "Public URL, max 2083 characters."
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "location"
+                    ]
+                  }
+                },
+                "order": {
+                  "type": "object",
+                  "description": "Order limit per buyer.",
+                  "properties": {
+                    "maxOrderQuantity": {
+                      "type": "object",
+                      "description": "Highest quantity a buyer may order in a period.",
+                      "properties": {
+                        "quantity": {
+                          "type": "integer",
+                          "description": "1 to 50."
+                        },
+                        "periodInDays": {
+                          "type": "integer",
+                          "description": "1 to 90."
+                        }
+                      }
+                    }
+                  }
+                },
+                "pricing": {
+                  "type": "object",
+                  "description": "Prices and VAT.",
+                  "properties": {
+                    "standardPrice": {
+                      "type": "object",
+                      "description": "Regular gross price.",
+                      "properties": {
+                        "amount": {
+                          "type": "number",
+                          "description": "Amount in euros with at most two decimals, e.g. 19.95."
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "Always EUR; OTTO rejects every other currency."
+                        }
+                      }
+                    },
+                    "vat": {
+                      "type": "string",
+                      "description": "VAT rate contained in the price.",
+                      "enum": [
+                        "FULL",
+                        "REDUCED",
+                        "FREE"
+                      ]
+                    },
+                    "msrp": {
+                      "type": "object",
+                      "description": "Recommended retail price.",
+                      "properties": {
+                        "amount": {
+                          "type": "number",
+                          "description": "Amount in euros with at most two decimals, e.g. 19.95."
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "Always EUR; OTTO rejects every other currency."
+                        }
+                      }
+                    },
+                    "sale": {
+                      "type": "object",
+                      "description": "Sale price for a period.",
+                      "properties": {
+                        "salePrice": {
+                          "type": "object",
+                          "description": "Sale price.",
+                          "properties": {
+                            "amount": {
+                              "type": "number",
+                              "description": "Amount in euros with at most two decimals, e.g. 19.95."
+                            },
+                            "currency": {
+                              "type": "string",
+                              "description": "Always EUR; OTTO rejects every other currency."
+                            }
+                          }
+                        },
+                        "startDate": {
+                          "type": "string",
+                          "description": "Start, ISO 8601."
+                        },
+                        "endDate": {
+                          "type": "string",
+                          "description": "End, ISO 8601."
+                        }
+                      }
+                    },
+                    "normPriceInfo": {
+                      "type": "object",
+                      "description": "Base price data; send all four fields or none.",
+                      "properties": {
+                        "normAmount": {
+                          "type": "integer",
+                          "description": "Reference amount.",
+                          "enum": [
+                            1,
+                            100,
+                            1000
+                          ]
+                        },
+                        "normUnit": {
+                          "type": "string",
+                          "description": "Reference unit.",
+                          "enum": [
+                            "Stk",
+                            "qm",
+                            "kg",
+                            "l",
+                            "m",
+                            "ml",
+                            "g",
+                            "Paar",
+                            "RM",
+                            "dm3"
+                          ]
+                        },
+                        "salesAmount": {
+                          "type": "number",
+                          "description": "Amount in the pack sold."
+                        },
+                        "salesUnit": {
+                          "type": "string",
+                          "description": "Unit of the pack sold.",
+                          "enum": [
+                            "Stk",
+                            "qm",
+                            "kg",
+                            "l",
+                            "m",
+                            "ml",
+                            "g",
+                            "Paar",
+                            "RM",
+                            "dm3"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "standardPrice",
+                    "vat"
+                  ]
+                },
+                "logistics": {
+                  "type": "object",
+                  "description": "Packing data, for OTTO logistics services.",
+                  "properties": {
+                    "packingUnitCount": {
+                      "type": "integer",
+                      "description": "Number of packages."
+                    },
+                    "packingUnits": {
+                      "type": "array",
+                      "description": "One entry per package.",
+                      "items": {
+                        "type": "object",
+                        "description": "Package.",
+                        "properties": {
+                          "weight": {
+                            "type": "integer",
+                            "description": "Grams."
+                          },
+                          "width": {
+                            "type": "integer",
+                            "description": "Millimetres."
+                          },
+                          "height": {
+                            "type": "integer",
+                            "description": "Millimetres."
+                          },
+                          "length": {
+                            "type": "integer",
+                            "description": "Millimetres."
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "compliance": {
+                  "type": "object",
+                  "description": "Required product compliance data: productSafety or foodInformation, depending on the category.",
+                  "properties": {
+                    "productSafety": {
+                      "type": "object",
+                      "description": "Manufacturer and distributor for EU product safety; at least one DISTRIBUTOR.",
+                      "properties": {
+                        "addresses": {
+                          "type": "array",
+                          "description": "Companies; each needs an email or a url.",
+                          "items": {
+                            "type": "object",
+                            "description": "One company with its address.",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "description": "Company name, max 100 characters."
+                              },
+                              "address": {
+                                "type": "string",
+                                "description": "Full address in one line, comma separated: street, postal code, city, country. Max 200 characters."
+                              },
+                              "regionCode": {
+                                "type": "string",
+                                "description": "ISO 3166 alpha-2 country code, e.g. DE."
+                              },
+                              "email": {
+                                "type": "string",
+                                "description": "Contact email."
+                              },
+                              "url": {
+                                "type": "string",
+                                "description": "Contact page URL."
+                              },
+                              "phone": {
+                                "type": "string",
+                                "description": "Phone number, max 20 characters."
+                              },
+                              "roles": {
+                                "type": "array",
+                                "description": "Roles of this company.",
+                                "items": {
+                                  "type": "string",
+                                  "description": "Role.",
+                                  "enum": [
+                                    "MANUFACTURER",
+                                    "DISTRIBUTOR"
+                                  ]
+                                }
+                              },
+                              "components": {
+                                "type": "array",
+                                "description": "Only for sets: the parts of the set this address belongs to.",
+                                "items": {
+                                  "type": "string",
+                                  "description": "Set component."
+                                }
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "address",
+                              "roles"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "foodInformation": {
+                      "type": "object",
+                      "description": "Food or animal feed business operator, for food and feed categories.",
+                      "properties": {
+                        "addresses": {
+                          "type": "array",
+                          "description": "Companies with name, address and role.",
+                          "items": {
+                            "type": "object",
+                            "description": "One company with its address.",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "description": "Company name, max 100 characters."
+                              },
+                              "address": {
+                                "type": "string",
+                                "description": "Full address in one line, comma separated: street, postal code, city, country. Max 200 characters."
+                              },
+                              "regionCode": {
+                                "type": "string",
+                                "description": "ISO 3166 alpha-2 country code, e.g. DE."
+                              },
+                              "email": {
+                                "type": "string",
+                                "description": "Contact email."
+                              },
+                              "url": {
+                                "type": "string",
+                                "description": "Contact page URL."
+                              },
+                              "phone": {
+                                "type": "string",
+                                "description": "Phone number, max 20 characters."
+                              },
+                              "roles": {
+                                "type": "array",
+                                "description": "Roles of this company.",
+                                "items": {
+                                  "type": "string",
+                                  "description": "Role.",
+                                  "enum": [
+                                    "FOOD_BUSINESS_OPERATOR",
+                                    "FEED_BUSINESS_OPERATOR"
+                                  ]
+                                }
+                              },
+                              "components": {
+                                "type": "array",
+                                "description": "Only for sets: the parts of the set this address belongs to.",
+                                "items": {
+                                  "type": "string",
+                                  "description": "Set component."
+                                }
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "address",
+                              "roles"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "required": [
+                "productReference",
+                "sku",
+                "ean",
+                "productDescription",
+                "mediaAssets",
+                "pricing",
+                "compliance"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "variations"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v5/products",
+        "bodyMapping": {
+          "__raw": "$variations"
+        }
+      }
+    },
+    {
+      "name": "otto_market_read_update_task",
+      "description": "Read the progress of an upload (products, prices or active status): state pending or done, total, succeeded, failed and unchanged counts, and when to ask again (`pingAfter`).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "processUuid": {
+            "type": "string",
+            "description": "Process id of the upload: the last part of the `/v5/products/update-tasks/...` link in the answer to a product, price or active status write."
+          }
+        },
+        "required": [
+          "processUuid"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v5/products/update-tasks/{processUuid}"
+      }
+    },
+    {
+      "name": "otto_market_list_update_task_results",
+      "description": "List the SKUs of a finished upload by outcome. For failed SKUs the answer explains each error with code, title and the path of the wrong field.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "processUuid": {
+            "type": "string",
+            "description": "Process id of the upload: the last part of the `/v5/products/update-tasks/...` link in the answer to a product, price or active status write."
+          },
+          "outcome": {
+            "type": "string",
+            "description": "Which SKUs to list.",
+            "enum": [
+              "failed",
+              "succeeded",
+              "unchanged"
+            ]
+          }
+        },
+        "required": [
+          "processUuid",
+          "outcome"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v5/products/update-tasks/{processUuid}/{outcome}"
+      }
+    },
+    {
+      "name": "otto_market_search_marketplace_status",
+      "description": "List whether your variations are live on otto.de: status PENDING, ONLINE, RESTRICTED, REJECTED or INACTIVE, the errors that keep a SKU offline, the MOIN and the shop link. Newest change first; 100 rows per page unless limit is set.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Exact SKU. Use this filter for SKUs that contain a slash or a dot."
+          },
+          "productReference": {
+            "type": "string",
+            "description": "Product reference shared by the variations of one product."
+          },
+          "category": {
+            "type": "string",
+            "description": "OTTO category name, exactly as in otto_market_read_categories."
+          },
+          "brandId": {
+            "type": "string",
+            "description": "OTTO brand id from otto_market_browse_brands."
+          },
+          "marketPlaceStatus": {
+            "type": "array",
+            "description": "Only these statuses.",
+            "items": {
+              "type": "string",
+              "description": "Status.",
+              "enum": [
+                "PENDING",
+                "ONLINE",
+                "RESTRICTED",
+                "REJECTED",
+                "INACTIVE"
+              ]
+            }
+          },
+          "fromDate": {
+            "type": "string",
+            "description": "Only statuses changed since this ISO 8601 time, e.g. 2026-10-09T07:52:19.820Z."
+          },
+          "sortOrder": {
+            "type": "string",
+            "description": "desc for newest change first (default), asc for oldest first.",
+            "enum": [
+              "desc",
+              "asc"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, max 1000."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v5/products/marketplace-status",
+        "queryParams": {
+          "sku": "$sku",
+          "productReference": "$productReference",
+          "category": "$category",
+          "brandId": "$brandId",
+          "marketPlaceStatus": "$marketPlaceStatus",
+          "fromDate": "$fromDate",
+          "sort-order": "$sortOrder",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "otto_market_read_marketplace_status",
+      "description": "Read the otto.de status of one SKU: PENDING, ONLINE, RESTRICTED, REJECTED or INACTIVE, with the errors, the MOIN and the link to the shop page. For a SKU with a slash or a dot use otto_market_search_marketplace_status.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Your own SKU of the product variation."
+          }
+        },
+        "required": [
+          "sku"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v5/products/{sku}/marketplace-status",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "otto_market_read_active_status",
+      "description": "List whether your variations are switched on for sale (`active` true or false) and when that changed. This is your own switch; whether a SKU is really online is in otto_market_search_marketplace_status.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Exact SKU. Use this filter for SKUs that contain a slash or a dot."
+          },
+          "productReference": {
+            "type": "string",
+            "description": "Product reference shared by the variations of one product."
+          },
+          "category": {
+            "type": "string",
+            "description": "OTTO category name, exactly as in otto_market_read_categories."
+          },
+          "brandId": {
+            "type": "string",
+            "description": "OTTO brand id from otto_market_browse_brands."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, max 100 (default)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v5/products/active-status",
+        "queryParams": {
+          "sku": "$sku",
+          "productReference": "$productReference",
+          "category": "$category",
+          "brandId": "$brandId",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "otto_market_set_active_status",
+      "description": "Take variations off otto.de or put them back, up to 500 at once. The products are kept. OTTO answers with a process id; check it with otto_market_read_update_task.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "array",
+            "description": "One entry per SKU.",
+            "items": {
+              "type": "object",
+              "description": "SKU and switch.",
+              "properties": {
+                "sku": {
+                  "type": "string",
+                  "description": "Your own SKU of the product variation."
+                },
+                "active": {
+                  "type": "boolean",
+                  "description": "True to offer the SKU, false to take it off otto.de."
+                }
+              },
+              "required": [
+                "sku",
+                "active"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v5/products/active-status",
+        "bodyMapping": {
+          "status": "$status"
+        }
+      }
+    },
+    {
+      "name": "otto_market_browse_brands",
+      "description": "List the brands OTTO knows with their id, name and whether you may use them (`usable`). Product uploads need the brand id. There is no name search, so page through the list: 100 brands per page by default.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Brands per page, max 1000."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v5/products/brands",
+        "queryParams": {
+          "page": "$page",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "otto_market_read_categories",
+      "description": "Read OTTO category groups with their categories, variation themes and attributes (allowed values, units, relevance). Pass one category name when you know it: a full page is very large.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Exact name of one category, e.g. Outdoorjacke."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Category groups per page, max 2000 (default 100). Start with 5 to 10."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v5/products/categories",
+        "queryParams": {
+          "category": "$category",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "otto_market_read_prices",
+      "description": "List the prices OTTO holds for your variations: regular price and, when set, the sale price with its start and end. Amounts in euros.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Exact SKU. Use this filter for SKUs that contain a slash or a dot."
+          },
+          "productReference": {
+            "type": "string",
+            "description": "Product reference shared by the variations of one product."
+          },
+          "category": {
+            "type": "string",
+            "description": "OTTO category name, exactly as in otto_market_read_categories."
+          },
+          "brandId": {
+            "type": "string",
+            "description": "OTTO brand id from otto_market_browse_brands."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, max 100 (default)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v5/products/prices",
+        "queryParams": {
+          "sku": "$sku",
+          "productReference": "$productReference",
+          "category": "$category",
+          "brandId": "$brandId",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "otto_market_set_sale_price",
+      "description": "Set a sale price with a period for one SKU. OTTO also requires the regular price in the same call, so read it first with otto_market_read_prices. Applied asynchronously; the answer carries a process id. otto_market_update_price sends the regular price only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Your own SKU of the product variation."
+          },
+          "standardAmount": {
+            "type": "number",
+            "description": "Regular gross price in euros, e.g. 29.99."
+          },
+          "saleAmount": {
+            "type": "number",
+            "description": "Sale price in euros, e.g. 19.99."
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Start of the sale, ISO 8601, e.g. 2026-11-20T00:00:00Z."
+          },
+          "endDate": {
+            "type": "string",
+            "description": "End of the sale, ISO 8601."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Always EUR.",
+            "default": "EUR"
+          }
+        },
+        "required": [
+          "sku",
+          "standardAmount",
+          "saleAmount",
+          "startDate",
+          "endDate"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v5/products/prices",
+        "bodyMapping": [
+          {
+            "sku": "$sku",
+            "standardPrice": {
+              "amount": "$standardAmount",
+              "currency": "$currency"
+            },
+            "sale": {
+              "salePrice": {
+                "amount": "$saleAmount",
+                "currency": "$currency"
+              },
+              "startDate": "$startDate",
+              "endDate": "$endDate"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "otto_market_list_content_changes",
+      "description": "List variations whose content on otto.de changed in the last 28 days, with EAN, product reference, shop link and the time of the change. Useful to notice when OTTO or another seller changed a shared listing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "array",
+            "description": "Only these SKUs.",
+            "items": {
+              "type": "string",
+              "description": "SKU."
+            }
+          },
+          "fromDate": {
+            "type": "string",
+            "description": "Changes since this ISO 8601 time; at most 28 days back, which is also the default."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 0."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, max 100 (default)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v5/products/content-changes",
+        "queryParams": {
+          "sku": "$sku",
+          "fromDate": "$fromDate",
+          "page": "$page",
+          "limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "otto_market_get_quantity",
+      "description": "Read the stock OTTO holds for one SKU and when it was last changed. For the whole assortment use otto_market_list_quantities.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Your own SKU of the product variation."
+          }
+        },
+        "required": [
+          "sku"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/availability/quantities/{sku}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "otto_market_read_product_delivery",
+      "description": "List which shipping profile and processing time each SKU uses, up to 200 per page. Also the way to find the shipping profile ids in use. For the next page pass the cursor from the `links` address.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Rows per page, max 200 (default)."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Cursor value from the previous answer, unchanged."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/availability/product-delivery-information",
+        "queryParams": {
+          "limit": "$limit",
+          "cursor": "$cursor"
+        }
+      }
+    },
+    {
+      "name": "otto_market_get_product_delivery",
+      "description": "Read the shipping profile id and the processing time (days, or DEFAULT for the time of the profile) of one SKU.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Your own SKU of the product variation."
+          }
+        },
+        "required": [
+          "sku"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v1/availability/product-delivery-information/{sku}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "otto_market_assign_shipping_profile",
+      "description": "Assign a shipping profile and a processing time to SKUs; OTTO needs this before a SKU can be bought. The answer lists results and errors per SKU.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "One entry per SKU.",
+            "items": {
+              "type": "object",
+              "description": "Assignment.",
+              "properties": {
+                "sku": {
+                  "type": "string",
+                  "description": "Your own SKU of the product variation."
+                },
+                "shippingProfileId": {
+                  "type": "string",
+                  "description": "Shipping profile id (UUID), from otto_market_read_product_delivery or OTTO Partner Connect."
+                },
+                "processingTime": {
+                  "type": "string",
+                  "description": "Days you need before handing over to the carrier, 1 to 99, or DEFAULT for the time set in the profile.",
+                  "pattern": "^([1-9][0-9]?|DEFAULT)$"
+                }
+              },
+              "required": [
+                "sku",
+                "shippingProfileId",
+                "processingTime"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v1/availability/product-delivery-information",
+        "bodyMapping": {
+          "__raw": "$items"
+        }
+      }
+    },
+    {
+      "name": "otto_market_accept_return_items",
+      "description": "Accept returned items, up to 200 per call. Accepting settles the return in favour of the buyer, who gets the money back, and it cannot be turned into a rejection later. Switched off by default.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "positionItems": {
+            "type": "array",
+            "description": "Position items to decide on, at most 200.",
+            "items": {
+              "type": "object",
+              "description": "One position item.",
+              "properties": {
+                "positionItemId": {
+                  "type": "string",
+                  "description": "Position item id from otto_market_list_returns."
+                },
+                "salesOrderId": {
+                  "type": "string",
+                  "description": "Sales order id of that item."
+                },
+                "condition": {
+                  "type": "string",
+                  "description": "Condition: A original packaging, B like new, C slightly used, D heavily used, E mistake (incomplete or missing).",
+                  "enum": [
+                    "A",
+                    "B",
+                    "C",
+                    "D",
+                    "E"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "Reason.",
+                  "enum": [
+                    "RETURN_RECEIVED",
+                    "STATUS_SENT_BY_ACCIDENT",
+                    "CANCEL_REQUEST_BY_CUSTOMER",
+                    "REFUND_AFTER_AFFIDAVIT",
+                    "COMPLAINT",
+                    "SHIPMENT_LOST",
+                    "RETURN_LOST",
+                    "UNDELIVERABLE"
+                  ]
+                }
+              },
+              "required": [
+                "positionItemId",
+                "salesOrderId"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "positionItems"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/returns/acceptance",
+        "bodyMapping": {
+          "positionItems": "$positionItems"
+        }
+      }
+    },
+    {
+      "name": "otto_market_reject_return_items",
+      "description": "Reject returned items with a reason, up to 200 per call, for example because the wrong item came back. Switched off by default.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "positionItems": {
+            "type": "array",
+            "description": "Position items to decide on, at most 200.",
+            "items": {
+              "type": "object",
+              "description": "One position item.",
+              "properties": {
+                "positionItemId": {
+                  "type": "string",
+                  "description": "Position item id from otto_market_list_returns."
+                },
+                "salesOrderId": {
+                  "type": "string",
+                  "description": "Sales order id of that item."
+                },
+                "condition": {
+                  "type": "string",
+                  "description": "Condition: A original packaging, B like new, C slightly used, D heavily used, E mistake (incomplete or missing).",
+                  "enum": [
+                    "A",
+                    "B",
+                    "C",
+                    "D",
+                    "E"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "Reason.",
+                  "enum": [
+                    "THIRD_PARTY_ITEM",
+                    "WRONG_ITEM",
+                    "EXCHANGE",
+                    "DAMAGE_TO_THE_HYGIENE_SEAL",
+                    "ITEM_DAMAGED",
+                    "RETURN_PERIOD_EXCEEDED",
+                    "ITEM_NOT_IN_THE_PARCEL"
+                  ]
+                }
+              },
+              "required": [
+                "positionItemId",
+                "salesOrderId",
+                "reason"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "positionItems"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/returns/rejection",
+        "bodyMapping": {
+          "positionItems": "$positionItems"
+        }
+      }
+    },
+    {
+      "name": "otto_market_cancel_order",
+      "description": "Cancel every item of an order that is still PROCESSABLE; items in another state are ignored. The cancellation cannot be undone. Switched off by default.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "salesOrderId": {
+            "type": "string",
+            "description": "Sales order id (UUID) from otto_market_list_orders, not the order number."
+          }
+        },
+        "required": [
+          "salesOrderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v4/orders/{salesOrderId}/cancellation"
       }
     }
   ]

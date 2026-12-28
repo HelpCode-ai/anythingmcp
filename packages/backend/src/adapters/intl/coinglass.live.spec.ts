@@ -152,6 +152,100 @@ describe('coinglass adapter: static spec conformance', () => {
   });
 });
 
+describe('coinglass adapter: order flow and indicator tools', () => {
+  type AddedTool = {
+    name: string;
+    description: string;
+    enabled?: boolean;
+    parameters: { properties: Record<string, { default?: unknown }>; required?: string[] };
+    endpointMapping: { method: string; path: string; queryParams?: Record<string, unknown>; bodyMapping?: unknown };
+  };
+  const all = adapter as unknown as { instructions: string; tools: AddedTool[] };
+  const find = (name: string): AddedTool => {
+    const found = all.tools.find((t) => t.name === name);
+    if (!found) throw new Error(`missing tool ${name}`);
+    return found;
+  };
+
+  const ADDED: Array<[string, string]> = [
+    ['coinglass_read_futures_cvd', 'GET /api/futures/cvd/history'],
+    ['coinglass_read_spot_cvd', 'GET /api/spot/cvd/history'],
+    ['coinglass_read_coin_futures_cvd', 'GET /api/futures/aggregated-cvd/history'],
+    ['coinglass_read_coin_spot_cvd', 'GET /api/spot/aggregated-cvd/history'],
+    ['coinglass_read_futures_taker_volume', 'GET /api/futures/v2/taker-buy-sell-volume/history'],
+    [
+      'coinglass_read_coin_futures_taker_volume',
+      'GET /api/futures/aggregated-taker-buy-sell-volume/history',
+    ],
+    ['coinglass_read_spot_taker_volume', 'GET /api/spot/taker-buy-sell-volume/history'],
+    [
+      'coinglass_read_coin_spot_taker_volume',
+      'GET /api/spot/aggregated-taker-buy-sell-volume/history',
+    ],
+    [
+      'coinglass_list_taker_volume_by_exchange',
+      'GET /api/futures/taker-buy-sell-volume/exchange-list',
+    ],
+    ['coinglass_list_rsi_by_coin', 'GET /api/futures/rsi/list'],
+    ['coinglass_read_rsi', 'GET /api/futures/indicators/rsi'],
+    ['coinglass_read_moving_average', 'GET /api/futures/indicators/ma'],
+    ['coinglass_read_exponential_average', 'GET /api/futures/indicators/ema'],
+    ['coinglass_read_macd', 'GET /api/futures/indicators/macd'],
+    ['coinglass_read_bollinger_bands', 'GET /api/futures/indicators/boll'],
+    ['coinglass_read_atr', 'GET /api/futures/indicators/avg-true-range'],
+    ['coinglass_read_td_counts', 'GET /api/futures/indicators/td'],
+    ['coinglass_read_futures_netflow', 'GET /api/futures/coin/netflow'],
+    ['coinglass_read_spot_netflow', 'GET /api/spot/coin/netflow'],
+    ['coinglass_list_liquidations_by_exchange', 'GET /api/futures/liquidation/exchange-list'],
+  ];
+  const SWITCHED_OFF = [] as string[];
+
+  it('calls the documented method and path of every added tool', () => {
+    for (const [name, call] of ADDED) {
+      const { method, path } = find(name).endpointMapping;
+      expect(`${method} ${path}`).toBe(call);
+    }
+  });
+
+  it('names every added tool in the instructions', () => {
+    for (const [name] of ADDED) expect(all.instructions).toContain(name);
+  });
+
+  it('declares every parameter it uses, and uses every parameter it declares', () => {
+    for (const [name] of ADDED) {
+      const { parameters, endpointMapping } = find(name);
+      const text = JSON.stringify(endpointMapping);
+      const used = new Set(
+        [...text.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)|(?<!\{)\{([A-Za-z_][A-Za-z0-9_]*)\}(?!\})/g)].map((m) => m[1] ?? m[2]),
+      );
+      expect([...used].sort()).toEqual(Object.keys(parameters.properties).sort());
+    }
+  });
+
+  it('switches off exactly the tools that cancel, refund, delete or cost money', () => {
+    const off = ADDED.map(([name]) => name).filter((name) => find(name).enabled === false);
+    expect(off).toEqual(SWITCHED_OFF);
+  });
+
+  it('names the traps of CVD and of the default indicator periods', () => {
+    for (const n of ['coinglass_read_futures_cvd', 'coinglass_read_spot_cvd', 'coinglass_read_coin_futures_cvd', 'coinglass_read_coin_spot_cvd']) {
+      expect(tool(n).description).toMatch(/starts at the first point of the answer/);
+      expect(tool(n).endpointMapping.queryParams).toMatchObject({ unit: '$unit' });
+    }
+    expect(tool('coinglass_read_rsi').description).toMatch(/default period is 9/);
+    expect(tool('coinglass_read_bollinger_bands').endpointMapping.queryParams).toMatchObject({ window: '$window', mult: '$mult' });
+    expect(tool('coinglass_read_macd').endpointMapping.queryParams).toMatchObject({ fast_window: '$fast_window', slow_window: '$slow_window', signal_window: '$signal_window' });
+  });
+
+  it('offers unit only where CoinGlass reads it and pins the documented ranges', () => {
+    for (const n of ['coinglass_read_futures_taker_volume', 'coinglass_read_coin_futures_taker_volume', 'coinglass_read_spot_taker_volume', 'coinglass_read_coin_spot_taker_volume']) {
+      expect(tool(n).parameters?.properties?.unit).toBeUndefined();
+    }
+    expect(tool('coinglass_list_taker_volume_by_exchange').parameters?.properties?.range.enum).toEqual(['5m', '15m', '30m', '1h', '4h', '12h', '24h']);
+    expect(tool('coinglass_list_liquidations_by_exchange').parameters?.properties?.range.enum).toEqual(['1h', '4h', '12h', '24h']);
+  });
+});
+
 const live = process.env.RUN_COINGLASS_LIVE === '1' && process.env.COINGLASS_API_KEY ? describe : describe.skip;
 live('coinglass adapter: live (read-only)', () => {
   const get = async (path: string, q: Record<string, string | number> = {}) => {

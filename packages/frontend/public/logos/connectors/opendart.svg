@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="OpenDART connector">
+  <rect width="128" height="128" rx="24" fill="#14407A"/>
+  <path d="M36 28h26c22 0 36 14 36 36s-14 36-36 36H36Zm14 13v46h12c13 0 21-9 21-23s-8-23-21-23Z" fill="#fff" fill-rule="evenodd"/>
+</svg>

@@ -2,7 +2,7 @@
   "slug": "etsy",
   "name": "Etsy",
   "description": "Run an Etsy shop from any AI agent: create draft listings, edit and publish them, add photos, videos and digital files, set price, stock, attributes and translations, add tracking to orders, and read listings, orders, receipts and reviews. OAuth2 with automatic refresh-token rotation + x-api-key dual auth.",
-  "instructions": "This connector uses the Etsy Open API v3 (developers.etsy.com). You authorize it once, in AnythingMCP; from then on the short-lived access token (1 hour) is renewed automatically, and the refresh token Etsy replaces on every renewal is stored for you.\n\n**Setup**:\n1. Create an app at Etsy. For your own shop that is a **seller app**: https://www.etsy.com/developers/register-seller-app (two fields; Etsy approves it automatically, usually within minutes, for an active shop that has no other app). When Etsy does not offer you one, register a personal app at https://www.etsy.com/developers/register instead, which Etsy reviews by hand (status *Pending Personal Approval*, usually about a day). Etsy lists the app on https://www.etsy.com/developers/your-apps under **Seller Apps** or **Personal Apps**. Leave **Developer Mode** in Etsy's developer settings switched off: it takes the shop out of Etsy's search, and only Etsy's support can switch it back.\n2. Copy the app's **Keystring** and **Shared Secret** (the eye icon next to it shows it) from that list into `ETSY_CLIENT_ID` and `ETSY_CLIENT_SECRET`, leave `ETSY_REFRESH_TOKEN` empty, and save. This works while the app is still pending.\n3. Wait until Etsy has approved the app: minutes for a seller app, about a day for a personal app (Etsy emails you). Until then Etsy refuses the keys with a 403 and the app's page does not open.\n4. Once the app is active, open it (click its name, or **Edit callback URLs** in the menu next to it) and add this **callback URL**: `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself. Etsy compares it character for character (https, upper/lower case, no trailing slash).\n5. Open the connector and click **Authorize with Provider**. Sign in to Etsy, approve, and you land back on the connector page with the tools ready. AnythingMCP runs Etsy's OAuth2 PKCE flow (S256) for you.\n\n**Scopes**: the connector asks for `email_r shops_r shops_w listings_r listings_w listings_d transactions_r transactions_w`: read your account, shops, listings and orders, edit the shop's settings, sections and return policies, edit listings, delete listings (the delete tools are installed switched off), and add tracking to orders. **Connectors authorized with an earlier scope list** (only the read scopes, or without `listings_d` or `shops_w`) get the current list when you click **Authorize with Provider** again; until then Etsy answers \"Access token lacks scope\" to the tools that need the missing scope.\n\n**Already have a refresh token?** You can paste it into `ETSY_REFRESH_TOKEN` instead of step 5, if you obtained it yourself through Etsy's OAuth2 PKCE flow for the same app. Connectors set up that way keep working as they are; there is nothing to do. Clicking **Authorize with Provider** on one replaces its token with a new one, and needs the callback URL from step 4.\n\n**Authentication**: the connector attaches both headers on every request:\n  - `Authorization: Bearer <auto-refreshed access token>`\n  - `x-api-key: ${ETSY_CLIENT_ID}:${ETSY_CLIENT_SECRET}`\n\nEtsy requires the API key on **every** request, OAuth or not, and it must carry the\nKeystring AND the Shared secret separated by a colon. The Keystring alone earns a\n`403 {\"error\":\"Invalid API key: should be in the format 'keystring:shared_secret'.\"}`\non every call.\n\nThe access token is kept in memory and written back, together with the rotated refresh token, into this connector's own encrypted configuration, so a restart does not lose it. Per Etsy's policy, **refresh tokens rotate on each use**; AnythingMCP stores the new one from every refresh response and re-uses it automatically.\n\n**If a call says the access token could not be renewed**: an Etsy refresh token works once and expires after 90 days unused. Click **Authorize with Provider** on the connector page to get a new one.\n\n**Shop ID**: every account has a shop_id. Get it from `etsy_get_authenticated_user` then `etsy_get_user_shops`.\n\n**Reading the shop**: `etsy_get_listings_by_shop` lists your own listings in any state (active, draft, inactive, sold out); `etsy_get_shop_listings_active` is the public view any visitor sees; `etsy_list_shop_sections` and `etsy_get_listings_by_shop_section` go by shop section; `etsy_get_shop_reviews` lists the reviews. `etsy_list_taxonomy_properties` gives the properties (size, colour, material) a category allows.\n\n**Orders and sales**: `etsy_get_shop_receipts` lists orders and `etsy_get_shop_receipt` reads one with its line items. `etsy_get_shop_transactions` lists the sold line items of the whole shop (listing, SKU, quantity, price, variations), the view for sales per product. `etsy_get_listings_by_ids` then reads up to 100 of the listings behind them in one call. `etsy_add_order_tracking` marks an order as shipped with its tracking code, and Etsy e-mails the buyer at once.\n\n**Attributes, translations and media**: `etsy_get_listing_properties` reads a listing's attributes (colour, material, size) and `etsy_set_listing_property` sets one, with ids from `etsy_list_taxonomy_properties`. `etsy_read_listing_translation`, `etsy_add_listing_translation` (new language) and `etsy_replace_listing_translation` (existing one) handle titles, descriptions and tags in de, en, es, fr, it, ja, nl, pl and pt. `etsy_list_listing_images` lists the photos; `etsy_list_listing_variation_images` and `etsy_assign_variation_images` link photos to variation values (the assign call replaces every link). `etsy_list_listing_videos` and `etsy_add_listing_video` handle the listing video (one per listing, 5 to 15 seconds); `etsy_list_listing_files` and `etsy_upload_listing_file` the files buyers download from a digital listing. Uploads take a public URL that AnythingMCP downloads, up to the server's upload limit (10 MB by default). `etsy_list_production_partners` gives the ids for production_partner_ids.\n\n**Beyond your shop**: `etsy_search_active_listings` searches every active listing on Etsy (keywords, category, price range) and `etsy_search_shops` finds shops by name.\n\n**Switched off at install**: `etsy_delete_listing_permanently` (deletes a listing for good; to hide one, set state=inactive with `etsy_edit_listing`), `etsy_delete_listing_image`, `etsy_delete_listing_property`, `etsy_delete_shop_section` and `etsy_delete_return_policy`. Turn them on under the connector's tools when you need them.\n\n**Pagination**: `?limit=N&offset=M` (limit max 100).\n\n**Rate limits**: 10k req/24h per app. On 429 back off.\n\n**Creating a listing** takes a few steps, in this order: find the category with `etsy_list_seller_taxonomy`; for a physical item get a shipping profile (`etsy_list_shipping_profiles`), a processing profile (`etsy_list_processing_profiles`) and, outside the EU, a return policy (`etsy_list_return_policies`); create the draft with `etsy_create_listing_draft`; add at least one photo with `etsy_add_listing_image`; publish with `etsy_edit_listing` and `state=active`. Change price or stock with `etsy_read_listing_inventory` then `etsy_set_listing_inventory`, which replaces the whole inventory. Etsy rejects titles with more than three words in capitals and tags longer than 20 characters; a shop on vacation cannot change listings.\n\n**Shop settings**: `etsy_edit_shop` changes the shop title, announcement, sale messages and additional policies (`policy_additional` only for shops located in the EU: Etsy refuses it elsewhere). Sections (`etsy_add_shop_section`, `etsy_rename_shop_section`, `etsy_delete_shop_section`) and return policies (`etsy_add_return_policy`, `etsy_edit_return_policy`, `etsy_delete_return_policy`) have their own tools; a return policy can only be deleted when no listing uses it. These tools need the `shops_w` scope.\n\n**Out of scope here**: payment account, billing, shipping profile edits, taxonomy edits.",
+  "instructions": "This connector uses the Etsy Open API v3 (developers.etsy.com). You authorize it once, in AnythingMCP; from then on the short-lived access token (1 hour) is renewed automatically, and the refresh token Etsy replaces on every renewal is stored for you.\n\n**Setup**:\n1. Create an app at Etsy. For your own shop that is a **seller app**: https://www.etsy.com/developers/register-seller-app (two fields; Etsy approves it automatically, usually within minutes, for an active shop that has no other app). When Etsy does not offer you one, register a personal app at https://www.etsy.com/developers/register instead, which Etsy reviews by hand (status *Pending Personal Approval*, usually about a day). Etsy lists the app on https://www.etsy.com/developers/your-apps under **Seller Apps** or **Personal Apps**. Leave **Developer Mode** in Etsy's developer settings switched off: it takes the shop out of Etsy's search, and only Etsy's support can switch it back.\n2. Copy the app's **Keystring** and **Shared Secret** (the eye icon next to it shows it) from that list into `ETSY_CLIENT_ID` and `ETSY_CLIENT_SECRET`, leave `ETSY_REFRESH_TOKEN` empty, and save. This works while the app is still pending.\n3. Wait until Etsy has approved the app: minutes for a seller app, about a day for a personal app (Etsy emails you). Until then Etsy refuses the keys with a 403 and the app's page does not open.\n4. Once the app is active, open it (click its name, or **Edit callback URLs** in the menu next to it) and add this **callback URL**: `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself. Etsy compares it character for character (https, upper/lower case, no trailing slash).\n5. Open the connector and click **Authorize with Provider**. Sign in to Etsy, approve, and you land back on the connector page with the tools ready. AnythingMCP runs Etsy's OAuth2 PKCE flow (S256) for you.\n\n**Scopes**: the connector asks for `email_r shops_r shops_w listings_r listings_w listings_d transactions_r transactions_w`: read your account, shops, listings and orders, edit the shop's settings, sections and return policies, edit listings, delete listings (the delete tools are installed switched off), and add tracking to orders. **Connectors authorized with an earlier scope list** (only the read scopes, or without `listings_d` or `shops_w`) get the current list when you click **Authorize with Provider** again; until then Etsy answers \"Access token lacks scope\" to the tools that need the missing scope.\n\n**Already have a refresh token?** You can paste it into `ETSY_REFRESH_TOKEN` instead of step 5, if you obtained it yourself through Etsy's OAuth2 PKCE flow for the same app. Connectors set up that way keep working as they are; there is nothing to do. Clicking **Authorize with Provider** on one replaces its token with a new one, and needs the callback URL from step 4.\n\n**Authentication**: the connector attaches both headers on every request:\n  - `Authorization: Bearer <auto-refreshed access token>`\n  - `x-api-key: ${ETSY_CLIENT_ID}:${ETSY_CLIENT_SECRET}`\n\nEtsy requires the API key on **every** request, OAuth or not, and it must carry the\nKeystring AND the Shared secret separated by a colon. The Keystring alone earns a\n`403 {\"error\":\"Invalid API key: should be in the format 'keystring:shared_secret'.\"}`\non every call.\n\nThe access token is kept in memory and written back, together with the rotated refresh token, into this connector's own encrypted configuration, so a restart does not lose it. Per Etsy's policy, **refresh tokens rotate on each use**; AnythingMCP stores the new one from every refresh response and re-uses it automatically.\n\n**If a call says the access token could not be renewed**: an Etsy refresh token works once and expires after 90 days unused. Click **Authorize with Provider** on the connector page to get a new one.\n\n**Shop ID**: every account has a shop_id. Get it from `etsy_get_authenticated_user` then `etsy_get_user_shops`.\n\n**Reading the shop**: `etsy_get_listings_by_shop` lists your own listings in any state (active, draft, inactive, sold out); `etsy_get_shop_listings_active` is the public view any visitor sees; `etsy_list_shop_sections` and `etsy_get_listings_by_shop_section` go by shop section; `etsy_get_shop_reviews` lists the reviews. `etsy_list_taxonomy_properties` gives the properties (size, colour, material) a category allows.\n\n**Orders and sales**: `etsy_get_shop_receipts` lists orders and `etsy_get_shop_receipt` reads one with its line items. `etsy_get_shop_transactions` lists the sold line items of the whole shop (listing, SKU, quantity, price, variations), the view for sales per product. `etsy_get_listings_by_ids` then reads up to 100 of the listings behind them in one call. `etsy_add_order_tracking` marks an order as shipped with its tracking code, and Etsy e-mails the buyer at once.\n\n**Attributes, translations and media**: `etsy_get_listing_properties` reads a listing's attributes (colour, material, size) and `etsy_set_listing_property` sets one, with ids from `etsy_list_taxonomy_properties`. `etsy_read_listing_translation`, `etsy_add_listing_translation` (new language) and `etsy_replace_listing_translation` (existing one) handle titles, descriptions and tags in de, en, es, fr, it, ja, nl, pl and pt. `etsy_list_listing_images` lists the photos; `etsy_list_listing_variation_images` and `etsy_assign_variation_images` link photos to variation values (the assign call replaces every link). `etsy_list_listing_videos` and `etsy_add_listing_video` handle the listing video (one per listing, 5 to 15 seconds); `etsy_list_listing_files` and `etsy_upload_listing_file` the files buyers download from a digital listing. Uploads take a public URL that AnythingMCP downloads, up to the server's upload limit (10 MB by default). `etsy_list_production_partners` gives the ids for `production_partner_ids`, which `etsy_create_listing_draft` and `etsy_edit_listing` take as one comma-separated string.\n\n**Beyond your shop**: `etsy_search_active_listings` searches every active listing on Etsy (keywords, category, price range) and `etsy_search_shops` finds shops by name.\n\n**Switched off at install**: `etsy_delete_listing_permanently` (deletes a listing for good; to hide one, set state=inactive with `etsy_edit_listing`), `etsy_delete_listing_image`, `etsy_delete_listing_property`, `etsy_delete_shop_section`, `etsy_delete_return_policy`, `etsy_delete_listing_personalization`, `etsy_remove_listing_video`, `etsy_remove_listing_file`, `etsy_remove_shipping_destination` and `etsy_remove_shipping_upgrade`. Turn them on under the connector's tools when you need them.\n\n**Pagination**: `?limit=N&offset=M` (limit max 100).\n\n**Rate limits**: 10k req/24h per app. On 429 back off.\n\n**Creating a listing** takes a few steps, in this order: find the category with `etsy_list_seller_taxonomy`; for a physical item get a shipping profile (`etsy_list_shipping_profiles`), a processing profile (`etsy_list_processing_profiles`) and, outside the EU, a return policy (`etsy_list_return_policies`); create the draft with `etsy_create_listing_draft`; add at least one photo with `etsy_add_listing_image`; publish with `etsy_edit_listing` and `state=active`. Change price or stock with `etsy_read_listing_inventory` then `etsy_set_listing_inventory`, which replaces the whole inventory. Etsy rejects titles with more than three words in capitals and tags longer than 20 characters; a shop on vacation cannot change listings.\n\n**Shop settings**: `etsy_edit_shop` changes the shop title, announcement, sale messages and additional policies (`policy_additional` only for shops located in the EU: Etsy refuses it elsewhere). Sections (`etsy_add_shop_section`, `etsy_rename_shop_section`, `etsy_delete_shop_section`) and return policies (`etsy_add_return_policy`, `etsy_edit_return_policy`, `etsy_delete_return_policy`) have their own tools; a return policy can only be deleted when no listing uses it. These tools need the `shops_w` scope.\n\n**Payment account**: `etsy_list_ledger_entries` lists the payments, refunds, fees and bank transfers of the shop's payment account for a period (dates as Unix timestamps in seconds), `etsy_get_ledger_entry` reads one entry and `etsy_list_ledger_entry_payments` gives the order and payment behind entries. Ledger amounts are integers in the smallest unit of the currency (1250 is 12.50 for EUR or USD).\n\n**EU product safety (GPSR)**: `etsy_list_shop_economic_operators` and `etsy_get_economic_operator` read the manufacturers and EU responsible persons saved in the shop; add new ones on etsy.com. On a listing, set the `gpsr_` fields of `etsy_create_listing_draft` or `etsy_edit_listing`: a manufacturer (`seller` or an economic operator id), an EU responsible person, safety warnings and a serial number. The `ecgt_` fields hold the EU commercial guarantee and after-sales information; Etsy ignores them for shops that are not eligible EU traders. `etsy_get_shop` shows whether the shop is one (`is_eea_trader_for_physical_listings`). Fill these fields only with facts the seller gives you.\n\n**Personalization**: `etsy_read_listing_personalization` reads the questions buyers answer on a listing, `etsy_replace_listing_personalization` replaces all of them at once, `etsy_delete_listing_personalization` turns personalization off.\n\n**Shipping profiles**: `etsy_list_shipping_profiles` returns each profile with its destinations and upgrades. `etsy_add_shipping_profile` creates one, `etsy_list_shipping_destinations`, `etsy_add_shipping_destination` and `etsy_edit_shipping_destination` handle where it ships and at what cost, `etsy_add_shipping_upgrade` and `etsy_edit_shipping_upgrade` the faster options, and `etsy_list_shipping_carriers` gives the carrier and mail class ids. A change to a profile applies at once to every listing that uses it.\n\n**Out of scope here**: Etsy bills, refunds, adding economic operators, renaming or deleting a shipping profile, taxonomy edits.",
   "region": "intl",
   "category": "e-commerce",
   "icon": "etsy",
@@ -1240,6 +1240,79 @@
           "is_taxable": {
             "type": "boolean",
             "description": "Apply the shop's tax rates at checkout."
+          },
+          "production_partner_ids": {
+            "type": "string",
+            "description": "Production partner IDs, comma-separated (from etsy_list_production_partners), for items made with outside help."
+          },
+          "gpsr_manufacturer_type": {
+            "type": "string",
+            "enum": [
+              "seller",
+              "economic_operator"
+            ],
+            "description": "Manufacturer for EU product safety (GPSR): seller (the shop itself; Etsy refuses it when who_made is someone_else) or economic_operator (a manufacturer record, named in gpsr_manufacturer_id)."
+          },
+          "gpsr_manufacturer_id": {
+            "type": "integer",
+            "description": "economic_operator_id of the manufacturer (from etsy_list_shop_economic_operators). Needed with gpsr_manufacturer_type economic_operator, refused with seller."
+          },
+          "gpsr_responsible_person_type": {
+            "type": "string",
+            "enum": [
+              "seller",
+              "economic_operator"
+            ],
+            "description": "EU responsible person (GPSR): seller (only for a shop with an address in the EU) or economic_operator (a record with an EU address, named in gpsr_responsible_person_id)."
+          },
+          "gpsr_responsible_person_id": {
+            "type": "integer",
+            "description": "economic_operator_id of the EU responsible person (from etsy_list_shop_economic_operators); its address must be in the EU. Needed with gpsr_responsible_person_type economic_operator, refused with seller."
+          },
+          "gpsr_serial_number": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Serial, batch or lot number that lets the product be traced, at most 255 characters."
+          },
+          "gpsr_safety_warnings": {
+            "type": "string",
+            "description": "Safety warnings and information shown to buyers on the listing page (age limits, choking hazards, care), at most 102,400 characters."
+          },
+          "ecgt_garan_brand": {
+            "type": "string",
+            "maxLength": 25,
+            "description": "EU commercial guarantee: brand or trademark name, at most 25 characters. The four ecgt_garan_ fields go together: Etsy wants all or none."
+          },
+          "ecgt_garan_model": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "EU commercial guarantee: product model or reference number, at most 20 characters. Goes with the other ecgt_garan_ fields."
+          },
+          "ecgt_garan_years": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 99,
+            "description": "EU commercial guarantee: duration in whole years, 3 to 99. Goes with the other ecgt_garan_ fields."
+          },
+          "ecgt_garan_guarantee_details": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "EU commercial guarantee: terms and coverage, at most 255 characters. Goes with the other ecgt_garan_ fields."
+          },
+          "ecgt_other_commercial_guarantee_details": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Any other commercial guarantee or warranty, at most 255 characters. Physical listings of EU traders only."
+          },
+          "ecgt_after_sales_service_info": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "After-sales service, repair or eco-friendly delivery information, at most 255 characters. Physical listings of EU traders only."
+          },
+          "ecgt_software_update_details": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Which software updates the buyer gets and for how long, at most 255 characters. Digital listings of EU traders only."
           }
         },
         "required": [
@@ -1281,7 +1354,21 @@
           "item_height": "$item_height",
           "item_dimensions_unit": "$item_dimensions_unit",
           "should_auto_renew": "$should_auto_renew",
-          "is_taxable": "$is_taxable"
+          "is_taxable": "$is_taxable",
+          "production_partner_ids": "$production_partner_ids",
+          "gpsr_manufacturer_type": "$gpsr_manufacturer_type",
+          "gpsr_manufacturer_id": "$gpsr_manufacturer_id",
+          "gpsr_responsible_person_type": "$gpsr_responsible_person_type",
+          "gpsr_responsible_person_id": "$gpsr_responsible_person_id",
+          "gpsr_serial_number": "$gpsr_serial_number",
+          "gpsr_safety_warnings": "$gpsr_safety_warnings",
+          "ecgt_garan_brand": "$ecgt_garan_brand",
+          "ecgt_garan_model": "$ecgt_garan_model",
+          "ecgt_garan_years": "$ecgt_garan_years",
+          "ecgt_garan_guarantee_details": "$ecgt_garan_guarantee_details",
+          "ecgt_other_commercial_guarantee_details": "$ecgt_other_commercial_guarantee_details",
+          "ecgt_after_sales_service_info": "$ecgt_after_sales_service_info",
+          "ecgt_software_update_details": "$ecgt_software_update_details"
         }
       }
     },
@@ -1432,6 +1519,79 @@
           "is_taxable": {
             "type": "boolean",
             "description": "Apply the shop's tax rates at checkout."
+          },
+          "production_partner_ids": {
+            "type": "string",
+            "description": "Production partner IDs, comma-separated (from etsy_list_production_partners), for items made with outside help."
+          },
+          "gpsr_manufacturer_type": {
+            "type": "string",
+            "enum": [
+              "seller",
+              "economic_operator"
+            ],
+            "description": "Manufacturer for EU product safety (GPSR): seller (the shop itself; Etsy refuses it when who_made is someone_else) or economic_operator (a manufacturer record, named in gpsr_manufacturer_id)."
+          },
+          "gpsr_manufacturer_id": {
+            "type": "integer",
+            "description": "economic_operator_id of the manufacturer (from etsy_list_shop_economic_operators). Needed with gpsr_manufacturer_type economic_operator, refused with seller."
+          },
+          "gpsr_responsible_person_type": {
+            "type": "string",
+            "enum": [
+              "seller",
+              "economic_operator"
+            ],
+            "description": "EU responsible person (GPSR): seller (only for a shop with an address in the EU) or economic_operator (a record with an EU address, named in gpsr_responsible_person_id)."
+          },
+          "gpsr_responsible_person_id": {
+            "type": "integer",
+            "description": "economic_operator_id of the EU responsible person (from etsy_list_shop_economic_operators); its address must be in the EU. Needed with gpsr_responsible_person_type economic_operator, refused with seller."
+          },
+          "gpsr_serial_number": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Serial, batch or lot number that lets the product be traced, at most 255 characters."
+          },
+          "gpsr_safety_warnings": {
+            "type": "string",
+            "description": "Safety warnings and information shown to buyers on the listing page (age limits, choking hazards, care), at most 102,400 characters."
+          },
+          "ecgt_garan_brand": {
+            "type": "string",
+            "maxLength": 25,
+            "description": "EU commercial guarantee: brand or trademark name, at most 25 characters. The four ecgt_garan_ fields go together: Etsy wants all or none."
+          },
+          "ecgt_garan_model": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "EU commercial guarantee: product model or reference number, at most 20 characters. Goes with the other ecgt_garan_ fields."
+          },
+          "ecgt_garan_years": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 99,
+            "description": "EU commercial guarantee: duration in whole years, 3 to 99. Goes with the other ecgt_garan_ fields."
+          },
+          "ecgt_garan_guarantee_details": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "EU commercial guarantee: terms and coverage, at most 255 characters. Goes with the other ecgt_garan_ fields."
+          },
+          "ecgt_other_commercial_guarantee_details": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Any other commercial guarantee or warranty, at most 255 characters. Physical listings of EU traders only."
+          },
+          "ecgt_after_sales_service_info": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "After-sales service, repair or eco-friendly delivery information, at most 255 characters. Physical listings of EU traders only."
+          },
+          "ecgt_software_update_details": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Which software updates the buyer gets and for how long, at most 255 characters. Digital listings of EU traders only."
           }
         },
         "required": [
@@ -1465,7 +1625,21 @@
           "item_height": "$item_height",
           "item_dimensions_unit": "$item_dimensions_unit",
           "should_auto_renew": "$should_auto_renew",
-          "is_taxable": "$is_taxable"
+          "is_taxable": "$is_taxable",
+          "production_partner_ids": "$production_partner_ids",
+          "gpsr_manufacturer_type": "$gpsr_manufacturer_type",
+          "gpsr_manufacturer_id": "$gpsr_manufacturer_id",
+          "gpsr_responsible_person_type": "$gpsr_responsible_person_type",
+          "gpsr_responsible_person_id": "$gpsr_responsible_person_id",
+          "gpsr_serial_number": "$gpsr_serial_number",
+          "gpsr_safety_warnings": "$gpsr_safety_warnings",
+          "ecgt_garan_brand": "$ecgt_garan_brand",
+          "ecgt_garan_model": "$ecgt_garan_model",
+          "ecgt_garan_years": "$ecgt_garan_years",
+          "ecgt_garan_guarantee_details": "$ecgt_garan_guarantee_details",
+          "ecgt_other_commercial_guarantee_details": "$ecgt_other_commercial_guarantee_details",
+          "ecgt_after_sales_service_info": "$ecgt_after_sales_service_info",
+          "ecgt_software_update_details": "$ecgt_software_update_details"
         }
       }
     },
@@ -2346,6 +2520,967 @@
         "path": "/shops/{shop_id}/production-partners",
         "encodePathParams": true
       }
+    },
+    {
+      "name": "etsy_list_ledger_entries",
+      "description": "List the movements of the shop's Etsy payment account between two dates: payments, refunds, fees and bill payments, and transfers to the seller's bank (disbursements). Each entry has entry_id, amount and balance (integers in the smallest unit of currency, e.g. cents; negative amounts are charges), currency, description (the kind of entry), created_timestamp, reference_type and reference_id. Returns count and results; page with limit and offset. For the order behind an entry use etsy_list_ledger_entry_payments.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "min_created": {
+            "type": "integer",
+            "minimum": 946684800,
+            "description": "Start of the period as a Unix timestamp in seconds, e.g. 1764547200 for 1 December 2025."
+          },
+          "max_created": {
+            "type": "integer",
+            "minimum": 946684800,
+            "description": "End of the period as a Unix timestamp in seconds."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Results per page, 1 to 100 (default 25)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Results to skip, for paging (default 0)."
+          }
+        },
+        "required": [
+          "shop_id",
+          "min_created",
+          "max_created"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shops/{shop_id}/payment-account/ledger-entries",
+        "encodePathParams": true,
+        "queryParams": {
+          "min_created": "$min_created",
+          "max_created": "$max_created",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "etsy_get_ledger_entry",
+      "description": "Get one entry of the shop's payment account by its id: amount and balance in the smallest unit of currency, description, reference and any payment adjustments.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "ledger_entry_id": {
+            "type": "integer",
+            "description": "Ledger entry ID (entry_id from etsy_list_ledger_entries)."
+          }
+        },
+        "required": [
+          "shop_id",
+          "ledger_entry_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shops/{shop_id}/payment-account/ledger-entries/{ledger_entry_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "etsy_list_ledger_entry_payments",
+      "description": "Get the payments behind ledger entries: receipt_id of the order, gross, fee and net amounts (also after adjustments), currency and status. Use it to match account movements to orders. Returns buyer data (buyer user ID, address IDs). Entries without a payment, such as listing fees, return none.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "ledger_entry_ids": {
+            "type": "string",
+            "description": "Ledger entry IDs, comma-separated, e.g. '42362821,69507139' (entry_id from etsy_list_ledger_entries)."
+          }
+        },
+        "required": [
+          "shop_id",
+          "ledger_entry_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shops/{shop_id}/payment-account/ledger-entries/payments",
+        "encodePathParams": true,
+        "queryParams": {
+          "ledger_entry_ids": "$ledger_entry_ids"
+        }
+      }
+    },
+    {
+      "name": "etsy_list_shop_economic_operators",
+      "description": "List the shop's economic operators: the manufacturers and EU responsible persons used for EU product safety (GPSR), with economic_operator_id, name, e-mail, phone and address. Use the id as gpsr_manufacturer_id or gpsr_responsible_person_id in etsy_create_listing_draft and etsy_edit_listing. New operators are added on etsy.com.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          }
+        },
+        "required": [
+          "shop_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shops/{shop_id}/economic-operators",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "etsy_get_economic_operator",
+      "description": "Get one economic operator (manufacturer or EU responsible person) of the shop: name, trademark, e-mail, phone and address.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "economic_operator_id": {
+            "type": "integer",
+            "description": "Economic operator ID (from etsy_list_shop_economic_operators)."
+          }
+        },
+        "required": [
+          "shop_id",
+          "economic_operator_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shops/{shop_id}/economic-operators/{economic_operator_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "etsy_read_listing_personalization",
+      "description": "Read the personalization questions of a listing: what the buyer is asked, the question type, whether an answer is required, length and file limits, options and add-on price. Read it before etsy_replace_listing_personalization and keep the question_id and option_id values.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing ID."
+          }
+        },
+        "required": [
+          "listing_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/listings/{listing_id}/personalization",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "etsy_replace_listing_personalization",
+      "description": "Set what buyers can personalize on a listing. The list replaces every existing question, so read the current ones with etsy_read_listing_personalization first and send them all back with your change. 1 to 5 questions, at most one of them an upload. Confirm with the user before replacing questions.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing ID."
+          },
+          "personalization_questions": {
+            "type": "array",
+            "description": "All questions of the listing, in order.",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "properties": {
+                "question_id": {
+                  "type": "integer",
+                  "description": "ID of an existing question to keep; leave out for a new one."
+                },
+                "question_text": {
+                  "type": "string",
+                  "maxLength": 45,
+                  "description": "The question, 1 to 45 characters, starting with a letter or number; at most one word starting with three or more capitals."
+                },
+                "question_type": {
+                  "type": "string",
+                  "enum": [
+                    "text_input",
+                    "dropdown",
+                    "unlabeled_upload",
+                    "labeled_upload"
+                  ],
+                  "description": "text_input (free text), dropdown (one of the options), unlabeled_upload or labeled_upload (files from the buyer)."
+                },
+                "instructions": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "description": "Help text, at most 120 characters. Not for dropdown."
+                },
+                "required": {
+                  "type": "boolean",
+                  "description": "true when the buyer must answer."
+                },
+                "max_allowed_characters": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1024,
+                  "description": "text_input only, and required there: longest answer, 1 to 1024."
+                },
+                "max_allowed_files": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10,
+                  "description": "Upload questions only, and required there: number of files, 1 to 10 (labeled_upload at least 2)."
+                },
+                "options": {
+                  "type": "array",
+                  "description": "Required for dropdown (1 to 30 options, labels up to 20 characters, all different) and labeled_upload (one label of up to 45 characters per file, as many as max_allowed_files).",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "option_id": {
+                        "type": "integer",
+                        "description": "ID of an existing option to keep; leave out for a new one."
+                      },
+                      "label": {
+                        "type": "string",
+                        "description": "Text of the option."
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ]
+                  }
+                },
+                "add_on_price": {
+                  "type": "number",
+                  "description": "Extra price in the shop currency when the buyer answers. Only for text_input questions that are not required."
+                }
+              },
+              "required": [
+                "question_text",
+                "question_type",
+                "required"
+              ]
+            }
+          },
+          "supports_multiple_personalization_questions": {
+            "type": "boolean",
+            "description": "Set true to send more than one question, or a type other than text_input. It also lets the call delete questions that are missing from the list; without it Etsy answers 409 instead of deleting them."
+          }
+        },
+        "required": [
+          "shop_id",
+          "listing_id",
+          "personalization_questions"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/shops/{shop_id}/listings/{listing_id}/personalization",
+        "encodePathParams": true,
+        "queryParams": {
+          "supports_multiple_personalization_questions": "$supports_multiple_personalization_questions"
+        },
+        "bodyMapping": {
+          "personalization_questions": "$personalization_questions"
+        }
+      }
+    },
+    {
+      "name": "etsy_delete_listing_personalization",
+      "description": "Turn personalization off for a listing and delete all of its questions. Cannot be undone: the questions have to be written again with etsy_replace_listing_personalization.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing ID."
+          }
+        },
+        "required": [
+          "shop_id",
+          "listing_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/shops/{shop_id}/listings/{listing_id}/personalization",
+        "encodePathParams": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "etsy_list_shipping_carriers",
+      "description": "List the shipping carriers Etsy knows for a country of origin, with their mail classes (domestic_classes and international_classes). shipping_carrier_id and mail_class_key go into the shipping profile, destination and upgrade tools, where Etsy uses them to estimate the delivery date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "origin_country_iso": {
+            "type": "string",
+            "description": "Two-letter code of the country the items ship from, e.g. 'DE'."
+          }
+        },
+        "required": [
+          "origin_country_iso"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipping-carriers",
+        "encodePathParams": true,
+        "queryParams": {
+          "origin_country_iso": "$origin_country_iso"
+        }
+      }
+    },
+    {
+      "name": "etsy_add_shipping_profile",
+      "description": "Create a shipping profile with its first destination; add more with etsy_add_shipping_destination. Give a destination_country_iso or a destination_region, not both, and either shipping_carrier_id with mail_class or min_delivery_days with max_delivery_days. Returns the new shipping_profile_id. Listings use it only once it is set on them with etsy_edit_listing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Name of the profile, for the seller only."
+          },
+          "origin_country_iso": {
+            "type": "string",
+            "description": "Two-letter code of the country the items ship from, e.g. 'US'."
+          },
+          "origin_postal_code": {
+            "type": "string",
+            "description": "Postal code the items ship from. Required for countries that use postal codes."
+          },
+          "primary_cost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Shipping cost of one item sent alone, in the shop currency, e.g. 4.9. 0 is free shipping."
+          },
+          "secondary_cost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Shipping cost of each further item in the same order, in the shop currency."
+          },
+          "destination_country_iso": {
+            "type": "string",
+            "description": "Two-letter country code of the destination, e.g. 'DE'. Not together with destination_region."
+          },
+          "destination_region": {
+            "type": "string",
+            "enum": [
+              "eu",
+              "non_eu",
+              "none"
+            ],
+            "description": "Region instead of a country: eu (European Union) or non_eu (European countries outside the EU)."
+          },
+          "min_processing_time": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Shortest processing time before shipping, 1 to 10, in processing_time_unit."
+          },
+          "max_processing_time": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Longest processing time before shipping, 1 to 10, in processing_time_unit."
+          },
+          "processing_time_unit": {
+            "type": "string",
+            "enum": [
+              "business_days",
+              "weeks"
+            ],
+            "description": "Unit of the processing times (default business_days)."
+          },
+          "shipping_carrier_id": {
+            "type": "integer",
+            "description": "Carrier ID (from etsy_list_shipping_carriers). Goes with mail_class."
+          },
+          "mail_class": {
+            "type": "string",
+            "description": "mail_class_key of the carrier (from etsy_list_shipping_carriers). Goes with shipping_carrier_id."
+          },
+          "min_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Shortest delivery time in business days after shipping, 1 to 45. Goes with max_delivery_days."
+          },
+          "max_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Longest delivery time in business days after shipping, 1 to 45. Goes with min_delivery_days."
+          }
+        },
+        "required": [
+          "shop_id",
+          "title",
+          "origin_country_iso",
+          "primary_cost",
+          "secondary_cost"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/shops/{shop_id}/shipping-profiles",
+        "encodePathParams": true,
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "title": "$title",
+          "origin_country_iso": "$origin_country_iso",
+          "origin_postal_code": "$origin_postal_code",
+          "primary_cost": "$primary_cost",
+          "secondary_cost": "$secondary_cost",
+          "destination_country_iso": "$destination_country_iso",
+          "destination_region": "$destination_region",
+          "min_processing_time": "$min_processing_time",
+          "max_processing_time": "$max_processing_time",
+          "processing_time_unit": "$processing_time_unit",
+          "shipping_carrier_id": "$shipping_carrier_id",
+          "mail_class": "$mail_class",
+          "min_delivery_days": "$min_delivery_days",
+          "max_delivery_days": "$max_delivery_days"
+        }
+      }
+    },
+    {
+      "name": "etsy_list_shipping_destinations",
+      "description": "List the destinations of a shipping profile: country or region, cost of the first item and of each further item, carrier and delivery days. Costs come as amount and divisor (amount 490, divisor 100 is 4.90).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "shipping_profile_id": {
+            "type": "integer",
+            "description": "Shipping profile ID (from etsy_list_shipping_profiles)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Results per page, 1 to 100 (default 25)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Results to skip, for paging (default 0)."
+          }
+        },
+        "required": [
+          "shop_id",
+          "shipping_profile_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shops/{shop_id}/shipping-profiles/{shipping_profile_id}/destinations",
+        "encodePathParams": true,
+        "queryParams": {
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "etsy_add_shipping_destination",
+      "description": "Add a destination with its shipping costs to a shipping profile. It applies at once to every listing that uses the profile. Give a destination_country_iso or a destination_region; with neither, the destination is everywhere. Also give either shipping_carrier_id with mail_class or min_delivery_days with max_delivery_days.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "shipping_profile_id": {
+            "type": "integer",
+            "description": "Shipping profile ID (from etsy_list_shipping_profiles)."
+          },
+          "primary_cost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Shipping cost of one item sent alone, in the shop currency, e.g. 4.9. 0 is free shipping."
+          },
+          "secondary_cost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Shipping cost of each further item in the same order, in the shop currency."
+          },
+          "destination_country_iso": {
+            "type": "string",
+            "description": "Two-letter country code of the destination, e.g. 'DE'. Not together with destination_region."
+          },
+          "destination_region": {
+            "type": "string",
+            "enum": [
+              "eu",
+              "non_eu",
+              "none"
+            ],
+            "description": "Region instead of a country: eu (European Union) or non_eu (European countries outside the EU)."
+          },
+          "shipping_carrier_id": {
+            "type": "integer",
+            "description": "Carrier ID (from etsy_list_shipping_carriers). Goes with mail_class."
+          },
+          "mail_class": {
+            "type": "string",
+            "description": "mail_class_key of the carrier (from etsy_list_shipping_carriers). Goes with shipping_carrier_id."
+          },
+          "min_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Shortest delivery time in business days after shipping, 1 to 45. Goes with max_delivery_days."
+          },
+          "max_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Longest delivery time in business days after shipping, 1 to 45. Goes with min_delivery_days."
+          }
+        },
+        "required": [
+          "shop_id",
+          "shipping_profile_id",
+          "primary_cost",
+          "secondary_cost"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/shops/{shop_id}/shipping-profiles/{shipping_profile_id}/destinations",
+        "encodePathParams": true,
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "primary_cost": "$primary_cost",
+          "secondary_cost": "$secondary_cost",
+          "destination_country_iso": "$destination_country_iso",
+          "destination_region": "$destination_region",
+          "shipping_carrier_id": "$shipping_carrier_id",
+          "mail_class": "$mail_class",
+          "min_delivery_days": "$min_delivery_days",
+          "max_delivery_days": "$max_delivery_days"
+        }
+      }
+    },
+    {
+      "name": "etsy_edit_shipping_destination",
+      "description": "Change the costs, carrier or delivery time of one destination of a shipping profile. It applies at once to every listing that uses the profile, so confirm new prices with the user. Read the destination first with etsy_list_shipping_destinations and send its country or region and its carrier or delivery days along with the change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "shipping_profile_id": {
+            "type": "integer",
+            "description": "Shipping profile ID (from etsy_list_shipping_profiles)."
+          },
+          "shipping_profile_destination_id": {
+            "type": "integer",
+            "description": "Destination ID (from etsy_list_shipping_destinations)."
+          },
+          "primary_cost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Shipping cost of one item sent alone, in the shop currency, e.g. 4.9. 0 is free shipping."
+          },
+          "secondary_cost": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Shipping cost of each further item in the same order, in the shop currency."
+          },
+          "destination_country_iso": {
+            "type": "string",
+            "description": "Two-letter country code of the destination, e.g. 'DE'. Not together with destination_region."
+          },
+          "destination_region": {
+            "type": "string",
+            "enum": [
+              "eu",
+              "non_eu",
+              "none"
+            ],
+            "description": "Region instead of a country: eu (European Union) or non_eu (European countries outside the EU)."
+          },
+          "shipping_carrier_id": {
+            "type": "integer",
+            "description": "Carrier ID (from etsy_list_shipping_carriers). Goes with mail_class."
+          },
+          "mail_class": {
+            "type": "string",
+            "description": "mail_class_key of the carrier (from etsy_list_shipping_carriers). Goes with shipping_carrier_id."
+          },
+          "min_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Shortest delivery time in business days after shipping, 1 to 45. Goes with max_delivery_days."
+          },
+          "max_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Longest delivery time in business days after shipping, 1 to 45. Goes with min_delivery_days."
+          }
+        },
+        "required": [
+          "shop_id",
+          "shipping_profile_id",
+          "shipping_profile_destination_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/shops/{shop_id}/shipping-profiles/{shipping_profile_id}/destinations/{shipping_profile_destination_id}",
+        "encodePathParams": true,
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "primary_cost": "$primary_cost",
+          "secondary_cost": "$secondary_cost",
+          "destination_country_iso": "$destination_country_iso",
+          "destination_region": "$destination_region",
+          "shipping_carrier_id": "$shipping_carrier_id",
+          "mail_class": "$mail_class",
+          "min_delivery_days": "$min_delivery_days",
+          "max_delivery_days": "$max_delivery_days"
+        }
+      }
+    },
+    {
+      "name": "etsy_remove_shipping_destination",
+      "description": "Delete a destination from a shipping profile. Every listing that uses the profile stops shipping there. The last destination of a profile cannot be deleted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "shipping_profile_id": {
+            "type": "integer",
+            "description": "Shipping profile ID (from etsy_list_shipping_profiles)."
+          },
+          "shipping_profile_destination_id": {
+            "type": "integer",
+            "description": "Destination ID (from etsy_list_shipping_destinations)."
+          }
+        },
+        "required": [
+          "shop_id",
+          "shipping_profile_id",
+          "shipping_profile_destination_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/shops/{shop_id}/shipping-profiles/{shipping_profile_id}/destinations/{shipping_profile_destination_id}",
+        "encodePathParams": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "etsy_add_shipping_upgrade",
+      "description": "Add a faster or better shipping option to a shipping profile, which buyers can choose at checkout for an extra price. Give either shipping_carrier_id with mail_class or min_delivery_days with max_delivery_days. It applies to every listing that uses the profile.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "shipping_profile_id": {
+            "type": "integer",
+            "description": "Shipping profile ID (from etsy_list_shipping_profiles)."
+          },
+          "type": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "0 = domestic, 1 = international."
+          },
+          "upgrade_name": {
+            "type": "string",
+            "description": "Name buyers see at checkout, e.g. 'DHL Express'."
+          },
+          "price": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Extra cost of the upgrade for the first item, in the shop currency."
+          },
+          "secondary_price": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Extra cost of the upgrade for each further item, in the shop currency."
+          },
+          "shipping_carrier_id": {
+            "type": "integer",
+            "description": "Carrier ID (from etsy_list_shipping_carriers). Goes with mail_class."
+          },
+          "mail_class": {
+            "type": "string",
+            "description": "mail_class_key of the carrier (from etsy_list_shipping_carriers). Goes with shipping_carrier_id."
+          },
+          "min_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Shortest delivery time in business days after shipping, 1 to 45. Goes with max_delivery_days."
+          },
+          "max_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Longest delivery time in business days after shipping, 1 to 45. Goes with min_delivery_days."
+          }
+        },
+        "required": [
+          "shop_id",
+          "shipping_profile_id",
+          "type",
+          "upgrade_name",
+          "price",
+          "secondary_price"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/shops/{shop_id}/shipping-profiles/{shipping_profile_id}/upgrades",
+        "encodePathParams": true,
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "type": "$type",
+          "upgrade_name": "$upgrade_name",
+          "price": "$price",
+          "secondary_price": "$secondary_price",
+          "shipping_carrier_id": "$shipping_carrier_id",
+          "mail_class": "$mail_class",
+          "min_delivery_days": "$min_delivery_days",
+          "max_delivery_days": "$max_delivery_days"
+        }
+      }
+    },
+    {
+      "name": "etsy_edit_shipping_upgrade",
+      "description": "Change the name, price, carrier or delivery time of a shipping upgrade. It applies at once to every listing that uses the profile. Read the upgrade first (shipping_profile_upgrades in etsy_list_shipping_profiles) and send its other fields along with the change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "shipping_profile_id": {
+            "type": "integer",
+            "description": "Shipping profile ID (from etsy_list_shipping_profiles)."
+          },
+          "upgrade_id": {
+            "type": "integer",
+            "description": "Upgrade ID (from shipping_profile_upgrades in etsy_list_shipping_profiles)."
+          },
+          "type": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "0 = domestic, 1 = international."
+          },
+          "upgrade_name": {
+            "type": "string",
+            "description": "Name buyers see at checkout, e.g. 'DHL Express'."
+          },
+          "price": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Extra cost of the upgrade for the first item, in the shop currency."
+          },
+          "secondary_price": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Extra cost of the upgrade for each further item, in the shop currency."
+          },
+          "shipping_carrier_id": {
+            "type": "integer",
+            "description": "Carrier ID (from etsy_list_shipping_carriers). Goes with mail_class."
+          },
+          "mail_class": {
+            "type": "string",
+            "description": "mail_class_key of the carrier (from etsy_list_shipping_carriers). Goes with shipping_carrier_id."
+          },
+          "min_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Shortest delivery time in business days after shipping, 1 to 45. Goes with max_delivery_days."
+          },
+          "max_delivery_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45,
+            "description": "Longest delivery time in business days after shipping, 1 to 45. Goes with min_delivery_days."
+          }
+        },
+        "required": [
+          "shop_id",
+          "shipping_profile_id",
+          "upgrade_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/shops/{shop_id}/shipping-profiles/{shipping_profile_id}/upgrades/{upgrade_id}",
+        "encodePathParams": true,
+        "bodyEncoding": "form-urlencoded",
+        "bodyMapping": {
+          "type": "$type",
+          "upgrade_name": "$upgrade_name",
+          "price": "$price",
+          "secondary_price": "$secondary_price",
+          "shipping_carrier_id": "$shipping_carrier_id",
+          "mail_class": "$mail_class",
+          "min_delivery_days": "$min_delivery_days",
+          "max_delivery_days": "$max_delivery_days"
+        }
+      }
+    },
+    {
+      "name": "etsy_remove_shipping_upgrade",
+      "description": "Delete a shipping upgrade from a shipping profile and from every listing that uses the profile.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "shipping_profile_id": {
+            "type": "integer",
+            "description": "Shipping profile ID (from etsy_list_shipping_profiles)."
+          },
+          "upgrade_id": {
+            "type": "integer",
+            "description": "Upgrade ID (from shipping_profile_upgrades in etsy_list_shipping_profiles)."
+          }
+        },
+        "required": [
+          "shop_id",
+          "shipping_profile_id",
+          "upgrade_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/shops/{shop_id}/shipping-profiles/{shipping_profile_id}/upgrades/{upgrade_id}",
+        "encodePathParams": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "etsy_remove_listing_video",
+      "description": "Remove the video from a listing. Etsy keeps a copy, so the same video can be attached again by its video ID on Etsy.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing ID."
+          },
+          "video_id": {
+            "type": "integer",
+            "description": "Video ID (from etsy_list_listing_videos)."
+          }
+        },
+        "required": [
+          "shop_id",
+          "listing_id",
+          "video_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/shops/{shop_id}/listings/{listing_id}/videos/{video_id}",
+        "encodePathParams": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "etsy_remove_listing_file",
+      "description": "Remove a download file from a digital listing. Removing the last file turns the listing into a physical one, so upload the replacement first with etsy_upload_listing_file.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shop_id": {
+            "type": "integer",
+            "description": "Shop ID (from etsy_get_user_shops)."
+          },
+          "listing_id": {
+            "type": "integer",
+            "description": "Listing ID."
+          },
+          "listing_file_id": {
+            "type": "integer",
+            "description": "File ID (from etsy_list_listing_files)."
+          }
+        },
+        "required": [
+          "shop_id",
+          "listing_id",
+          "listing_file_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/shops/{shop_id}/listings/{listing_id}/files/{listing_file_id}",
+        "encodePathParams": true
+      },
+      "enabled": false
     }
   ]
 }

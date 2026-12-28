@@ -1,13 +1,16 @@
 {
   "slug": "magento",
   "name": "Magento (Adobe Commerce)",
-  "description": "Drive Magento 2 / Adobe Commerce from any AI agent: products (also per store view), categories, attribute options, stock per source and low-stock items, special prices, orders and credit memos, customers and carts, cart price rules and coupons, guest checkout, and CMS pages and blocks. Bearer admin-token auth, per-store base URL.",
-  "instructions": "This connector uses the Magento 2 / Adobe Commerce REST API (developer.adobe.com/commerce/webapi/rest).\n\n**Setup**:\n1. As Magento admin open **System > Extensions > Integrations > Add New Integration**.\n2. Name and e-mail, then on the API tab grant the resources you need: Catalog (Products, Categories, Inventory), Customers, Sales (Orders, Credit Memos), Carts, Marketing (Cart Price Rules), Stores (Product attributes), Content (Pages, Blocks).\n3. **Activate** the integration and allow access. Magento shows an **Access Token** (long-lived).\n4. Set `MAGENTO_BASE_URL` to the store address (e.g. `https://shop.example.com`, without `/rest`) and `MAGENTO_ACCESS_TOKEN` to the integration access token.\n\n**Authentication**: `Authorization: Bearer <MAGENTO_ACCESS_TOKEN>`. Since 2.4.4 this needs Stores > Configuration > Services > OAuth > Consumer Settings > \"Allow OAuth Access Tokens to be used as standalone Bearer tokens\" set to Yes.\n\n**Store views**: requests go to `/rest/default/V1/...`, the default store view. `magento_list_store_views` lists the views and their codes. The guest cart tools take the store view code as `storeCode`; CMS pages and blocks always use `all` (see below). `magento_update_product` writes through the default view, so the values it sends are saved for that view; `magento_update_product_in_scope` takes `storeCode` (default `all`, the global scope every view inherits) for a product change that should not become a view override.\n\n**Search criteria**: Magento list endpoints filter with `searchCriteria[filter_groups][i][filters][j][field|value|condition_type]`, `searchCriteria[pageSize]` and `searchCriteria[currentPage]`. The search tools turn their flat parameters into these keys; filters in different groups combine with AND. `magento_find_carts`, `magento_find_cart_price_rules`, `magento_find_coupons`, `magento_list_credit_memos` and `magento_list_source_items` take up to three generic filters (`filter1_field`, `filter1_value`, `filter1_condition`, ...), a sort and `fields` (e.g. `items[id,name],total_count`) to keep the answer small; they return 20 rows per page unless `pageSize` says otherwise.\n\n**SKU as key**: product endpoints use the SKU, not the numeric id, in the URL.\n\n**Rate limits**: not enforced by Magento core; they depend on the hosting. On 429 wait and try again.\n\n**Tools**: store views `magento_list_store_views`; catalog `magento_search_products`, `magento_get_product`, `magento_create_product`, `magento_update_product`, `magento_delete_product`, `magento_update_stock`, `magento_list_low_stock_items`, `magento_list_categories`; catalog extras `magento_update_product_in_scope`, `magento_list_attribute_options`, `magento_add_attribute_option`, `magento_get_special_prices`, `magento_schedule_special_prices`, `magento_list_source_items`, `magento_set_source_items`; sales `magento_search_orders`, `magento_get_order`, `magento_cancel_order`, `magento_list_credit_memos`, `magento_get_credit_memo`; customers `magento_search_customers`, `magento_get_customer`, `magento_find_carts`; promotions `magento_find_cart_price_rules`, `magento_get_cart_price_rule`, `magento_create_cart_price_rule`, `magento_update_cart_price_rule`, `magento_find_coupons`, `magento_add_coupon_code`, `magento_generate_coupon_codes`; CMS `magento_search_cms_pages`, `magento_get_cms_page`, `magento_search_cms_blocks`, `magento_get_cms_block`, `magento_create_cms_page`, `magento_update_cms_page`, `magento_create_cms_block`, `magento_update_cms_block`.\n\n**Low stock**: `magento_list_low_stock_items` takes a quantity threshold and the stock scope (0 for the default stock). It reads the legacy catalog inventory; with Multi-Source Inventory the per-source stock is not in this list.\n\n**Guest checkout (an order on behalf of a guest)**: the guest cart tools work in one store view (`storeCode`, `default` unless the shop has several views; keep the same code for the whole cart). Flow: `magento_create_guest_cart` returns a cart id > `magento_add_guest_cart_item` per SKU > optionally `magento_apply_guest_cart_coupon` > `magento_estimate_guest_cart_shipping` for the carrier and method codes > `magento_set_guest_cart_shipping` with the addresses and the chosen method > `magento_list_guest_cart_payment_methods` > `magento_place_guest_order` with the customer e-mail and payment method, which returns the order id. `magento_get_guest_cart` and `magento_get_guest_cart_totals` show the cart and its totals at any step. The cart writes and the order placement are installed switched off: an admin turns them on for shops that take orders this way. Before placing an order show the items, totals, address and payment method and wait for a yes.\n\n**Multi-Source Inventory**: `magento_list_source_items` and `magento_set_source_items` read and set the quantity per source (`source_code`, `default` on a single-source store); the salable quantity Magento shows is derived from them.\n\n**Promotions**: a cart price rule (`magento_find_cart_price_rules`) holds the discount; coupon codes belong to a rule (`magento_find_coupons` with `rule_id`). `magento_create_cart_price_rule` needs the required flags and counters shown in its example; `magento_update_cart_price_rule` saves the whole rule, so read it first. Special prices (`magento_schedule_special_prices`) are per SKU, store and period.\n\n**Out of scope here**: the GraphQL endpoint, refunds (creating credit memos), managing sources and stocks themselves, deleting rules or coupons, and B2B features (shared catalogs, companies).\n\n**CMS pages and blocks** always go through the `all` store code (`/rest/all/V1/cmsPage`, `/rest/all/V1/cmsBlock`), Magento's admin scope, so a page written there is not silently moved to one store view. The create and update tools change the live storefront and are installed switched off; there is no delete tool.",
+  "description": "Drive Magento 2 / Adobe Commerce from any AI agent: products (also per store view), categories, attributes, stock per source and low-stock items, base and special prices, orders, order lines, invoices, shipments and credit memos, customers and carts, cart price rules and coupons, guest checkout, and CMS pages and blocks. Bearer admin-token auth, per-store base URL.",
+  "instructions": "This connector uses the Magento 2 / Adobe Commerce REST API (developer.adobe.com/commerce/webapi/rest).\n\n**Setup**:\n1. As Magento admin open **System > Extensions > Integrations > Add New Integration**.\n2. Name and e-mail, then on the API tab grant the resources you need: Catalog (Products, Categories, Inventory), Customers, Sales (Orders, Credit Memos), Carts, Marketing (Cart Price Rules), Stores (Product attributes), Content (Pages, Blocks).\n3. **Activate** the integration and allow access. Magento shows an **Access Token** (long-lived).\n4. Set `MAGENTO_BASE_URL` to the store address (e.g. `https://shop.example.com`, without `/rest`) and `MAGENTO_ACCESS_TOKEN` to the integration access token.\n\n**Authentication**: `Authorization: Bearer <MAGENTO_ACCESS_TOKEN>`. Since 2.4.4 this needs Stores > Configuration > Services > OAuth > Consumer Settings > \"Allow OAuth Access Tokens to be used as standalone Bearer tokens\" set to Yes.\n\n**Store views**: requests go to `/rest/default/V1/...`, the default store view. `magento_list_store_views` lists the views and their codes. The guest cart tools take the store view code as `storeCode`; CMS pages and blocks always use `all` (see below). `magento_update_product` writes through the default view, so the values it sends are saved for that view; `magento_update_product_in_scope` takes `storeCode` (default `all`, the global scope every view inherits) for a product change that should not become a view override.\n\n**Search criteria**: Magento list endpoints filter with `searchCriteria[filter_groups][i][filters][j][field|value|condition_type]`, `searchCriteria[pageSize]` and `searchCriteria[currentPage]`. The search tools turn their flat parameters into these keys; filters in different groups combine with AND. `magento_find_orders`, `magento_find_products`, `magento_list_order_items`, `magento_find_invoices`, `magento_find_shipments`, `magento_find_categories`, `magento_find_attributes`, `magento_find_carts`, `magento_find_cart_price_rules`, `magento_find_coupons`, `magento_list_credit_memos` and `magento_list_source_items` take up to three generic filters (`filter1_field`, `filter1_value`, `filter1_condition`, ...), a sort and `fields` (e.g. `items[id,name],total_count`) to keep the answer small; they return 20 rows per page unless `pageSize` says otherwise.\n\n**SKU as key**: product endpoints use the SKU, not the numeric id, in the URL.\n\n**Rate limits**: not enforced by Magento core; they depend on the hosting. On 429 wait and try again.\n\n**Tools**: store views `magento_list_store_views`; catalog `magento_search_products`, `magento_get_product`, `magento_create_product`, `magento_update_product`, `magento_delete_product`, `magento_update_stock`, `magento_list_low_stock_items`, `magento_list_categories`; catalog extras `magento_update_product_in_scope`, `magento_list_attribute_options`, `magento_add_attribute_option`, `magento_get_special_prices`, `magento_schedule_special_prices`, `magento_list_source_items`, `magento_set_source_items`; sales `magento_search_orders`, `magento_get_order`, `magento_cancel_order`, `magento_list_credit_memos`, `magento_get_credit_memo`; customers `magento_search_customers`, `magento_get_customer`, `magento_find_carts`; promotions `magento_find_cart_price_rules`, `magento_get_cart_price_rule`, `magento_create_cart_price_rule`, `magento_update_cart_price_rule`, `magento_find_coupons`, `magento_add_coupon_code`, `magento_generate_coupon_codes`; CMS `magento_search_cms_pages`, `magento_get_cms_page`, `magento_search_cms_blocks`, `magento_get_cms_block`, `magento_create_cms_page`, `magento_update_cms_page`, `magento_create_cms_block`, `magento_update_cms_block`.\n\n**Categories, attributes and base prices**: `magento_find_categories` finds a category by name, `magento_read_category` shows its texts, `magento_read_category_products` its SKUs; `magento_add_category`, `magento_change_category` and `magento_put_product_in_category` write, `magento_take_product_out_of_category` is installed switched off. `magento_find_attributes` and `magento_read_attribute` explain the codes used in `custom_attributes`. `magento_read_base_prices` and `magento_set_base_prices` handle regular prices for several SKUs, `store_id` 0 meaning all views. `magento_read_product_in_store` and `magento_find_products` read a chosen store view. `magento_read_stock_item` and `magento_read_salable_quantity` show the stock of one SKU.\n\n**Order lines, invoices and shipments**: `magento_list_order_items` lists order lines across orders, for example everything sold of a SKU since a date; `magento_find_invoices` and `magento_find_shipments` (with tracking numbers) need the invoice and shipment resources under Sales in the integration. `magento_list_order_comments` reads the history of an order and `magento_comment_on_order` adds a note, internal unless you say the customer should get it. `magento_invoice_order` creates an invoice without capturing money and is installed switched off. All of these take the numeric order id (`entity_id`); find it from the order number with `magento_find_orders` and `increment_id`.\n\n**Low stock**: `magento_list_low_stock_items` takes a quantity threshold and the stock scope (0 for the default stock). It reads the legacy catalog inventory; with Multi-Source Inventory the per-source stock is not in this list.\n\n**Guest checkout (an order on behalf of a guest)**: the guest cart tools work in one store view (`storeCode`, `default` unless the shop has several views; keep the same code for the whole cart). Flow: `magento_create_guest_cart` returns a cart id > `magento_add_guest_cart_item` per SKU > optionally `magento_apply_guest_cart_coupon` > `magento_estimate_guest_cart_shipping` for the carrier and method codes > `magento_set_guest_cart_shipping` with the addresses and the chosen method > `magento_list_guest_cart_payment_methods` > `magento_place_guest_order` with the customer e-mail and payment method, which returns the order id. `magento_get_guest_cart` and `magento_get_guest_cart_totals` show the cart and its totals at any step. The cart writes and the order placement are installed switched off: an admin turns them on for shops that take orders this way. Before placing an order show the items, totals, address and payment method and wait for a yes.\n\n**Multi-Source Inventory**: `magento_list_source_items` and `magento_set_source_items` read and set the quantity per source (`source_code`, `default` on a single-source store); the salable quantity Magento shows is derived from them.\n\n**Promotions**: a cart price rule (`magento_find_cart_price_rules`) holds the discount; coupon codes belong to a rule (`magento_find_coupons` with `rule_id`). `magento_create_cart_price_rule` needs the required flags and counters shown in its example; `magento_update_cart_price_rule` saves the whole rule, so read it first. Special prices (`magento_schedule_special_prices`) are per SKU, store and period.\n\n**Out of scope here**: the GraphQL endpoint, refunds (creating credit memos), managing sources and stocks themselves, deleting rules or coupons, and B2B features (shared catalogs, companies).\n\n**CMS pages and blocks** always go through the `all` store code (`/rest/all/V1/cmsPage`, `/rest/all/V1/cmsBlock`), Magento's admin scope, so a page written there is not silently moved to one store view. The create and update tools change the live storefront and are installed switched off; there is no delete tool.",
   "region": "intl",
   "category": "e-commerce",
   "icon": "magento",
   "docsUrl": "https://developer.adobe.com/commerce/webapi/rest/",
-  "requiredEnvVars": ["MAGENTO_BASE_URL", "MAGENTO_ACCESS_TOKEN"],
+  "requiredEnvVars": [
+    "MAGENTO_BASE_URL",
+    "MAGENTO_ACCESS_TOKEN"
+  ],
   "probe": {
     "tool": "magento_list_store_views"
   },
@@ -37,43 +40,86 @@
     }
   },
   "tools": [
-    {"name": "magento_list_store_views", "description": "List the store views of the Magento / Adobe Commerce instance (id, code, name, website). A cheap read that also confirms the access token works.", "parameters": {"type": "object", "properties": {}}, "endpointMapping": {"method": "GET", "path": "/store/storeViews"}},
+    {
+      "name": "magento_list_store_views",
+      "description": "List the store views of the Magento / Adobe Commerce instance (id, code, name, website). A cheap read that also confirms the access token works.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/store/storeViews"
+      }
+    },
     {
       "name": "magento_search_products",
-      "description": "Search products with Magento's search criteria DSL. Filter by SKUs, name, status and visibility; filters combine with AND.",
+      "description": "Search products by SKUs, name, status and visibility. Give any of the filters, they combine with AND. For other fields or a smaller answer use magento_find_products.",
       "parameters": {
         "type": "object",
         "properties": {
-          "sku_in": { "type": "string", "description": "Comma-separated SKUs (matches with condition_type=in)." },
-          "name_like": { "type": "string", "description": "Name pattern for a LIKE match; wrap it in % for a substring, e.g. %shirt%." },
-          "status": { "type": "integer", "description": "1=enabled, 2=disabled." },
-          "visibility": { "type": "integer", "description": "1=not visible, 2=catalog only, 3=search only, 4=catalog+search." },
-          "pageSize": { "type": "integer", "description": "Per page (default 20, max ~300 due to URL length)." },
-          "currentPage": { "type": "integer", "description": "1-based page." },
-          "sortOrders_field": { "type": "string", "description": "Sort field (e.g. 'created_at', 'price')." },
-          "sortOrders_direction": { "type": "string", "description": "ASC or DESC." }
+          "sku_in": {
+            "type": "string",
+            "description": "Comma-separated SKUs, exact match. For a SKU that contains &, + or % use magento_find_products."
+          },
+          "name_like": {
+            "type": "string",
+            "description": "Name pattern for a LIKE match; wrap it in % for a substring, e.g. %shirt%.",
+            "default": "%"
+          },
+          "status": {
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "1=enabled, 2=disabled. Leave out for both.",
+            "default": "1,2"
+          },
+          "visibility": {
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "1=not visible, 2=catalog only, 3=search only, 4=catalog+search. Leave out for all.",
+            "default": "1,2,3,4"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page, default 20, at most about 300.",
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page."
+          },
+          "sortOrders_field": {
+            "type": "string",
+            "description": "Sort field (e.g. 'created_at', 'price')."
+          },
+          "sortOrders_direction": {
+            "type": "string",
+            "description": "ASC or DESC."
+          }
         }
       },
       "endpointMapping": {
         "method": "GET",
         "path": "/products",
         "queryParams": {
-          "searchCriteria[filter_groups][0][filters][0][field]": "sku",
-          "searchCriteria[filter_groups][0][filters][0][value]": "$sku_in",
-          "searchCriteria[filter_groups][0][filters][0][condition_type]": "in",
           "searchCriteria[filter_groups][1][filters][0][field]": "name",
           "searchCriteria[filter_groups][1][filters][0][value]": "$name_like",
           "searchCriteria[filter_groups][1][filters][0][condition_type]": "like",
           "searchCriteria[filter_groups][2][filters][0][field]": "status",
           "searchCriteria[filter_groups][2][filters][0][value]": "$status",
-          "searchCriteria[filter_groups][2][filters][0][condition_type]": "eq",
+          "searchCriteria[filter_groups][2][filters][0][condition_type]": "in",
           "searchCriteria[filter_groups][3][filters][0][field]": "visibility",
           "searchCriteria[filter_groups][3][filters][0][value]": "$visibility",
-          "searchCriteria[filter_groups][3][filters][0][condition_type]": "eq",
+          "searchCriteria[filter_groups][3][filters][0][condition_type]": "in",
           "searchCriteria[pageSize]": "$pageSize",
           "searchCriteria[currentPage]": "$currentPage",
           "searchCriteria[sortOrders][0][field]": "$sortOrders_field",
-          "searchCriteria[sortOrders][0][direction]": "$sortOrders_direction"
+          "searchCriteria[sortOrders][0][direction]": "$sortOrders_direction",
+          "__rawquery": "searchCriteria[filter_groups][0][filters][0][field]=sku&searchCriteria[filter_groups][0][filters][0][condition_type]=in&searchCriteria[filter_groups][0][filters][0][value]=${sku_in}"
         }
       }
     },
@@ -83,11 +129,19 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "sku": { "type": "string", "description": "Product SKU (URL-encode if contains special chars)." }
+          "sku": {
+            "type": "string",
+            "description": "Product SKU (URL-encode if contains special chars)."
+          }
         },
-        "required": ["sku"]
+        "required": [
+          "sku"
+        ]
       },
-      "endpointMapping": { "method": "GET", "path": "/products/{sku}" }
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/{sku}"
+      }
     },
     {
       "name": "magento_create_product",
@@ -99,9 +153,14 @@
             "type": "object",
             "description": "{sku, name, type_id:'simple'|'configurable'|'virtual'|'bundle'|'grouped'|'downloadable', attribute_set_id:N (usually 4 for default), price, status?:1, visibility?:4, weight?, custom_attributes?:[{attribute_code,value}], extension_attributes?:{stock_item:{qty,is_in_stock}}}."
           },
-          "saveOptions": { "type": "boolean", "description": "If true, save configurable options too." }
+          "saveOptions": {
+            "type": "boolean",
+            "description": "If true, save configurable options too."
+          }
         },
-        "required": ["product"]
+        "required": [
+          "product"
+        ]
       },
       "endpointMapping": {
         "method": "POST",
@@ -118,15 +177,26 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "sku": { "type": "string", "description": "Product SKU." },
-          "product": { "type": "object", "description": "Partial product object: only the fields to change." }
+          "sku": {
+            "type": "string",
+            "description": "Product SKU."
+          },
+          "product": {
+            "type": "object",
+            "description": "Partial product object: only the fields to change."
+          }
         },
-        "required": ["sku", "product"]
+        "required": [
+          "sku",
+          "product"
+        ]
       },
       "endpointMapping": {
         "method": "PUT",
         "path": "/products/{sku}",
-        "bodyMapping": { "product": "$product" }
+        "bodyMapping": {
+          "product": "$product"
+        }
       }
     },
     {
@@ -174,11 +244,19 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "sku": { "type": "string", "description": "SKU to delete." }
+          "sku": {
+            "type": "string",
+            "description": "SKU to delete."
+          }
         },
-        "required": ["sku"]
+        "required": [
+          "sku"
+        ]
       },
-      "endpointMapping": { "method": "DELETE", "path": "/products/{sku}" }
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/products/{sku}"
+      }
     },
     {
       "name": "magento_update_stock",
@@ -186,18 +264,26 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "sku": { "type": "string", "description": "SKU." },
+          "sku": {
+            "type": "string",
+            "description": "SKU."
+          },
           "stockItem": {
             "type": "object",
             "description": "{qty:N, is_in_stock:bool, manage_stock?:bool, min_qty?, max_sale_qty?}."
           }
         },
-        "required": ["sku", "stockItem"]
+        "required": [
+          "sku",
+          "stockItem"
+        ]
       },
       "endpointMapping": {
         "method": "PUT",
         "path": "/products/{sku}/stockItems/1",
-        "bodyMapping": { "stockItem": "$stockItem" }
+        "bodyMapping": {
+          "stockItem": "$stockItem"
+        }
       }
     },
     {
@@ -246,8 +332,14 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "rootCategoryId": { "type": "integer", "description": "Root category ID. Default 1 (root)." },
-          "depth": { "type": "integer", "description": "Depth of tree to return." }
+          "rootCategoryId": {
+            "type": "integer",
+            "description": "Root category ID. Default 1 (root)."
+          },
+          "depth": {
+            "type": "integer",
+            "description": "Depth of tree to return."
+          }
         }
       },
       "endpointMapping": {
@@ -261,16 +353,39 @@
     },
     {
       "name": "magento_search_orders",
-      "description": "Search orders by status, customer e-mail and creation date window: increment id, state, totals, items, addresses and payment. Pages with pageSize and currentPage.",
+      "description": "Search orders by status, customer e-mail and creation date: increment id, state, totals, items, addresses and payment. Give any of the filters, they combine with AND. Pages with pageSize and currentPage. For other fields, sorting or a smaller answer use magento_find_orders.",
       "parameters": {
         "type": "object",
         "properties": {
-          "status": { "type": "string", "description": "pending, processing, complete, closed, canceled, holded." },
-          "customer_email": { "type": "string", "description": "Filter by customer email." },
-          "created_at_from": { "type": "string", "description": "ISO 8601; orders created after this time." },
-          "created_at_to": { "type": "string", "description": "ISO 8601; orders created before this time." },
-          "pageSize": { "type": "integer", "description": "Per page." },
-          "currentPage": { "type": "integer", "description": "1-based page." }
+          "status": {
+            "type": "string",
+            "description": "pending, processing, complete, closed, canceled, holded. Leave out for every status.",
+            "default": "%"
+          },
+          "customer_email": {
+            "type": "string",
+            "description": "Customer's e-mail address; % is a wildcard. Leave out for all customers.",
+            "default": "%"
+          },
+          "created_at_from": {
+            "type": "string",
+            "description": "Orders created at or after this time (UTC), e.g. 2026-10-01 00:00:00. Leave out for no start.",
+            "default": "1970-01-01 00:00:00"
+          },
+          "created_at_to": {
+            "type": "string",
+            "description": "Orders created at or before this time (UTC), e.g. 2026-10-31 23:59:59. Leave out for no end.",
+            "default": "2100-01-01 00:00:00"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page, default 20, at most about 300.",
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page."
+          }
         }
       },
       "endpointMapping": {
@@ -279,10 +394,10 @@
         "queryParams": {
           "searchCriteria[filter_groups][0][filters][0][field]": "status",
           "searchCriteria[filter_groups][0][filters][0][value]": "$status",
-          "searchCriteria[filter_groups][0][filters][0][condition_type]": "eq",
+          "searchCriteria[filter_groups][0][filters][0][condition_type]": "like",
           "searchCriteria[filter_groups][1][filters][0][field]": "customer_email",
           "searchCriteria[filter_groups][1][filters][0][value]": "$customer_email",
-          "searchCriteria[filter_groups][1][filters][0][condition_type]": "eq",
+          "searchCriteria[filter_groups][1][filters][0][condition_type]": "like",
           "searchCriteria[filter_groups][2][filters][0][field]": "created_at",
           "searchCriteria[filter_groups][2][filters][0][value]": "$created_at_from",
           "searchCriteria[filter_groups][2][filters][0][condition_type]": "gteq",
@@ -300,11 +415,19 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "orderId": { "type": "integer", "description": "Order ID (entity_id)." }
+          "orderId": {
+            "type": "integer",
+            "description": "Order ID (entity_id)."
+          }
         },
-        "required": ["orderId"]
+        "required": [
+          "orderId"
+        ]
       },
-      "endpointMapping": { "method": "GET", "path": "/orders/{orderId}" }
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/orders/{orderId}"
+      }
     },
     {
       "name": "magento_cancel_order",
@@ -312,11 +435,19 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "orderId": { "type": "integer", "description": "Order ID." }
+          "orderId": {
+            "type": "integer",
+            "description": "Order ID."
+          }
         },
-        "required": ["orderId"]
+        "required": [
+          "orderId"
+        ]
       },
-      "endpointMapping": { "method": "POST", "path": "/orders/{orderId}/cancel" }
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/orders/{orderId}/cancel"
+      }
     },
     {
       "name": "magento_create_guest_cart",
@@ -651,11 +782,30 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "email": { "type": "string", "description": "Filter by email." },
-          "firstname_like": { "type": "string", "description": "First name LIKE." },
-          "lastname_like": { "type": "string", "description": "Last name LIKE." },
-          "pageSize": { "type": "integer", "description": "Per page." },
-          "currentPage": { "type": "integer", "description": "Page." }
+          "email": {
+            "type": "string",
+            "description": "Customer's e-mail address; % is a wildcard. Leave out for all.",
+            "default": "%"
+          },
+          "firstname_like": {
+            "type": "string",
+            "description": "First name; wrap it in % for a part of it, e.g. %ann%.",
+            "default": "%"
+          },
+          "lastname_like": {
+            "type": "string",
+            "description": "Last name; wrap it in % for a part of it, e.g. %mei%.",
+            "default": "%"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page, default 20, at most about 300.",
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page."
+          }
         }
       },
       "endpointMapping": {
@@ -664,7 +814,7 @@
         "queryParams": {
           "searchCriteria[filter_groups][0][filters][0][field]": "email",
           "searchCriteria[filter_groups][0][filters][0][value]": "$email",
-          "searchCriteria[filter_groups][0][filters][0][condition_type]": "eq",
+          "searchCriteria[filter_groups][0][filters][0][condition_type]": "like",
           "searchCriteria[filter_groups][1][filters][0][field]": "firstname",
           "searchCriteria[filter_groups][1][filters][0][value]": "$firstname_like",
           "searchCriteria[filter_groups][1][filters][0][condition_type]": "like",
@@ -682,11 +832,19 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "customerId": { "type": "integer", "description": "Customer ID." }
+          "customerId": {
+            "type": "integer",
+            "description": "Customer ID."
+          }
         },
-        "required": ["customerId"]
+        "required": [
+          "customerId"
+        ]
       },
-      "endpointMapping": { "method": "GET", "path": "/customers/{customerId}" }
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/customers/{customerId}"
+      }
     },
     {
       "name": "magento_find_carts",
@@ -1973,6 +2131,1517 @@
         }
       },
       "enabled": false
+    },
+    {
+      "name": "magento_find_orders",
+      "description": "Search orders with up to three filters of your choice, a sort and a field list: increment id, state, status, totals, customer, items, addresses and payment. Good for one order number (increment_id eq 000000123), a period (created_at gteq ...) or newest first. Contains customer names and addresses.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter1_field": {
+            "type": "string",
+            "description": "Field of filter 1, e.g. increment_id, status, customer_email, created_at (gteq 2026-10-01 00:00:00), store_id."
+          },
+          "filter1_value": {
+            "type": "string",
+            "description": "Value of filter 1; with like wrap it in %, with in separate values by commas."
+          },
+          "filter1_condition": {
+            "type": "string",
+            "description": "Comparison of filter 1; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter2_field": {
+            "type": "string",
+            "description": "Field of filter 2; filters combine with AND."
+          },
+          "filter2_value": {
+            "type": "string",
+            "description": "Value of filter 2; with like wrap it in %, with in separate values by commas."
+          },
+          "filter2_condition": {
+            "type": "string",
+            "description": "Comparison of filter 2; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter3_field": {
+            "type": "string",
+            "description": "Field of filter 3; filters combine with AND."
+          },
+          "filter3_value": {
+            "type": "string",
+            "description": "Value of filter 3; with like wrap it in %, with in separate values by commas."
+          },
+          "filter3_condition": {
+            "type": "string",
+            "description": "Comparison of filter 3; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. created_at."
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "ASC",
+              "DESC"
+            ]
+          },
+          "fields": {
+            "type": "string",
+            "description": "Optional field list to keep the answer small, e.g. items[entity_id,increment_id,status,grand_total,created_at],total_count."
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page. Default 20.",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page.",
+            "minimum": 1,
+            "default": 1
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/orders",
+        "queryParams": {
+          "searchCriteria[filter_groups][0][filters][0][field]": "$filter1_field",
+          "searchCriteria[filter_groups][0][filters][0][value]": "$filter1_value",
+          "searchCriteria[filter_groups][0][filters][0][condition_type]": "$filter1_condition",
+          "searchCriteria[filter_groups][1][filters][0][field]": "$filter2_field",
+          "searchCriteria[filter_groups][1][filters][0][value]": "$filter2_value",
+          "searchCriteria[filter_groups][1][filters][0][condition_type]": "$filter2_condition",
+          "searchCriteria[filter_groups][2][filters][0][field]": "$filter3_field",
+          "searchCriteria[filter_groups][2][filters][0][value]": "$filter3_value",
+          "searchCriteria[filter_groups][2][filters][0][condition_type]": "$filter3_condition",
+          "searchCriteria[sortOrders][0][field]": "$sort_field",
+          "searchCriteria[sortOrders][0][direction]": "$sort_direction",
+          "fields": "$fields",
+          "searchCriteria[pageSize]": "$pageSize",
+          "searchCriteria[currentPage]": "$currentPage"
+        }
+      }
+    },
+    {
+      "name": "magento_find_products",
+      "description": "Search products in one store view with up to three filters of your choice, a sort and a field list. Names, texts, status and prices come back as that view shows them. Filter any product attribute, e.g. name like %shirt%, category_id eq 12 or updated_at gteq a date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "storeCode": {
+            "type": "string",
+            "description": "Store view code from magento_list_store_views; default is the default view, all the global values.",
+            "default": "default"
+          },
+          "filter1_field": {
+            "type": "string",
+            "description": "Field of filter 1, e.g. name, sku, status (1 enabled, 2 disabled), type_id, category_id, updated_at."
+          },
+          "filter1_value": {
+            "type": "string",
+            "description": "Value of filter 1; with like wrap it in %, with in separate values by commas."
+          },
+          "filter1_condition": {
+            "type": "string",
+            "description": "Comparison of filter 1; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter2_field": {
+            "type": "string",
+            "description": "Field of filter 2; filters combine with AND."
+          },
+          "filter2_value": {
+            "type": "string",
+            "description": "Value of filter 2; with like wrap it in %, with in separate values by commas."
+          },
+          "filter2_condition": {
+            "type": "string",
+            "description": "Comparison of filter 2; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter3_field": {
+            "type": "string",
+            "description": "Field of filter 3; filters combine with AND."
+          },
+          "filter3_value": {
+            "type": "string",
+            "description": "Value of filter 3; with like wrap it in %, with in separate values by commas."
+          },
+          "filter3_condition": {
+            "type": "string",
+            "description": "Comparison of filter 3; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. updated_at."
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "ASC",
+              "DESC"
+            ]
+          },
+          "fields": {
+            "type": "string",
+            "description": "Optional field list to keep the answer small, e.g. items[sku,name,price,status],total_count."
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page. Default 20.",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page.",
+            "minimum": 1,
+            "default": 1
+          }
+        },
+        "required": [
+          "storeCode"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "{{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/products",
+        "queryParams": {
+          "searchCriteria[filter_groups][0][filters][0][field]": "$filter1_field",
+          "searchCriteria[filter_groups][0][filters][0][value]": "$filter1_value",
+          "searchCriteria[filter_groups][0][filters][0][condition_type]": "$filter1_condition",
+          "searchCriteria[filter_groups][1][filters][0][field]": "$filter2_field",
+          "searchCriteria[filter_groups][1][filters][0][value]": "$filter2_value",
+          "searchCriteria[filter_groups][1][filters][0][condition_type]": "$filter2_condition",
+          "searchCriteria[filter_groups][2][filters][0][field]": "$filter3_field",
+          "searchCriteria[filter_groups][2][filters][0][value]": "$filter3_value",
+          "searchCriteria[filter_groups][2][filters][0][condition_type]": "$filter3_condition",
+          "searchCriteria[sortOrders][0][field]": "$sort_field",
+          "searchCriteria[sortOrders][0][direction]": "$sort_direction",
+          "fields": "$fields",
+          "searchCriteria[pageSize]": "$pageSize",
+          "searchCriteria[currentPage]": "$currentPage"
+        }
+      }
+    },
+    {
+      "name": "magento_read_product_in_store",
+      "description": "Read one product by SKU as a chosen store view has it: name, price, status, all custom attributes, categories, stock item and images. Use it to check a translation or a view-specific price before magento_update_product_in_scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "storeCode": {
+            "type": "string",
+            "description": "Store view code from magento_list_store_views, or all for the global values.",
+            "default": "default"
+          },
+          "sku": {
+            "type": "string",
+            "description": "Product SKU."
+          },
+          "fields": {
+            "type": "string",
+            "description": "Optional field list to keep the answer small, e.g. sku,name,price,custom_attributes."
+          }
+        },
+        "required": [
+          "storeCode",
+          "sku"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "{{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/products/{sku}",
+        "encodePathParams": true,
+        "queryParams": {
+          "fields": "$fields"
+        }
+      }
+    },
+    {
+      "name": "magento_list_order_items",
+      "description": "Search order lines across all orders: SKU, product name, quantities ordered, invoiced, shipped, refunded and cancelled, prices, tax and discount, with the order id. The way to answer what sold in a period without opening every order. Configurable products appear as a parent and a child line (parent_item_id).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter1_field": {
+            "type": "string",
+            "description": "Field of filter 1, e.g. sku, order_id, created_at (gteq 2026-10-01 00:00:00), product_id."
+          },
+          "filter1_value": {
+            "type": "string",
+            "description": "Value of filter 1; with like wrap it in %, with in separate values by commas."
+          },
+          "filter1_condition": {
+            "type": "string",
+            "description": "Comparison of filter 1; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter2_field": {
+            "type": "string",
+            "description": "Field of filter 2; filters combine with AND."
+          },
+          "filter2_value": {
+            "type": "string",
+            "description": "Value of filter 2; with like wrap it in %, with in separate values by commas."
+          },
+          "filter2_condition": {
+            "type": "string",
+            "description": "Comparison of filter 2; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter3_field": {
+            "type": "string",
+            "description": "Field of filter 3; filters combine with AND."
+          },
+          "filter3_value": {
+            "type": "string",
+            "description": "Value of filter 3; with like wrap it in %, with in separate values by commas."
+          },
+          "filter3_condition": {
+            "type": "string",
+            "description": "Comparison of filter 3; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. created_at."
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "ASC",
+              "DESC"
+            ]
+          },
+          "fields": {
+            "type": "string",
+            "description": "Optional field list to keep the answer small, e.g. items[order_id,sku,name,qty_ordered,row_total,created_at],total_count."
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page. Default 20.",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page.",
+            "minimum": 1,
+            "default": 1
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/orders/items",
+        "queryParams": {
+          "searchCriteria[filter_groups][0][filters][0][field]": "$filter1_field",
+          "searchCriteria[filter_groups][0][filters][0][value]": "$filter1_value",
+          "searchCriteria[filter_groups][0][filters][0][condition_type]": "$filter1_condition",
+          "searchCriteria[filter_groups][1][filters][0][field]": "$filter2_field",
+          "searchCriteria[filter_groups][1][filters][0][value]": "$filter2_value",
+          "searchCriteria[filter_groups][1][filters][0][condition_type]": "$filter2_condition",
+          "searchCriteria[filter_groups][2][filters][0][field]": "$filter3_field",
+          "searchCriteria[filter_groups][2][filters][0][value]": "$filter3_value",
+          "searchCriteria[filter_groups][2][filters][0][condition_type]": "$filter3_condition",
+          "searchCriteria[sortOrders][0][field]": "$sort_field",
+          "searchCriteria[sortOrders][0][direction]": "$sort_direction",
+          "fields": "$fields",
+          "searchCriteria[pageSize]": "$pageSize",
+          "searchCriteria[currentPage]": "$currentPage"
+        }
+      }
+    },
+    {
+      "name": "magento_find_invoices",
+      "description": "Search customer invoices: number, order id, state (1 open, 2 paid, 3 cancelled), totals, tax, lines and dates. Filter e.g. order_id eq 42 or created_at gteq a date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter1_field": {
+            "type": "string",
+            "description": "Field of filter 1, e.g. order_id, created_at (gteq 2026-10-01 00:00:00), state."
+          },
+          "filter1_value": {
+            "type": "string",
+            "description": "Value of filter 1; with like wrap it in %, with in separate values by commas."
+          },
+          "filter1_condition": {
+            "type": "string",
+            "description": "Comparison of filter 1; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter2_field": {
+            "type": "string",
+            "description": "Field of filter 2; filters combine with AND."
+          },
+          "filter2_value": {
+            "type": "string",
+            "description": "Value of filter 2; with like wrap it in %, with in separate values by commas."
+          },
+          "filter2_condition": {
+            "type": "string",
+            "description": "Comparison of filter 2; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. created_at."
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "ASC",
+              "DESC"
+            ]
+          },
+          "fields": {
+            "type": "string",
+            "description": "Optional field list to keep the answer small, e.g. items[entity_id,increment_id,order_id,grand_total,state],total_count."
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page. Default 20.",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page.",
+            "minimum": 1,
+            "default": 1
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/invoices",
+        "queryParams": {
+          "searchCriteria[filter_groups][0][filters][0][field]": "$filter1_field",
+          "searchCriteria[filter_groups][0][filters][0][value]": "$filter1_value",
+          "searchCriteria[filter_groups][0][filters][0][condition_type]": "$filter1_condition",
+          "searchCriteria[filter_groups][1][filters][0][field]": "$filter2_field",
+          "searchCriteria[filter_groups][1][filters][0][value]": "$filter2_value",
+          "searchCriteria[filter_groups][1][filters][0][condition_type]": "$filter2_condition",
+          "searchCriteria[sortOrders][0][field]": "$sort_field",
+          "searchCriteria[sortOrders][0][direction]": "$sort_direction",
+          "fields": "$fields",
+          "searchCriteria[pageSize]": "$pageSize",
+          "searchCriteria[currentPage]": "$currentPage"
+        }
+      }
+    },
+    {
+      "name": "magento_find_shipments",
+      "description": "Search shipments: number, order id, lines with quantities, and tracking numbers with carrier. Filter e.g. order_id eq 42 to see whether and how an order was sent.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter1_field": {
+            "type": "string",
+            "description": "Field of filter 1, e.g. order_id, created_at (gteq 2026-10-01 00:00:00)."
+          },
+          "filter1_value": {
+            "type": "string",
+            "description": "Value of filter 1; with like wrap it in %, with in separate values by commas."
+          },
+          "filter1_condition": {
+            "type": "string",
+            "description": "Comparison of filter 1; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter2_field": {
+            "type": "string",
+            "description": "Field of filter 2; filters combine with AND."
+          },
+          "filter2_value": {
+            "type": "string",
+            "description": "Value of filter 2; with like wrap it in %, with in separate values by commas."
+          },
+          "filter2_condition": {
+            "type": "string",
+            "description": "Comparison of filter 2; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. created_at."
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "ASC",
+              "DESC"
+            ]
+          },
+          "fields": {
+            "type": "string",
+            "description": "Optional field list to keep the answer small, e.g. items[increment_id,order_id,created_at,tracks],total_count."
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page. Default 20.",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page.",
+            "minimum": 1,
+            "default": 1
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments",
+        "queryParams": {
+          "searchCriteria[filter_groups][0][filters][0][field]": "$filter1_field",
+          "searchCriteria[filter_groups][0][filters][0][value]": "$filter1_value",
+          "searchCriteria[filter_groups][0][filters][0][condition_type]": "$filter1_condition",
+          "searchCriteria[filter_groups][1][filters][0][field]": "$filter2_field",
+          "searchCriteria[filter_groups][1][filters][0][value]": "$filter2_value",
+          "searchCriteria[filter_groups][1][filters][0][condition_type]": "$filter2_condition",
+          "searchCriteria[sortOrders][0][field]": "$sort_field",
+          "searchCriteria[sortOrders][0][direction]": "$sort_direction",
+          "fields": "$fields",
+          "searchCriteria[pageSize]": "$pageSize",
+          "searchCriteria[currentPage]": "$currentPage"
+        }
+      }
+    },
+    {
+      "name": "magento_list_order_comments",
+      "description": "List the comments and status changes of an order, with time, status, and whether the customer was told or can see it in the account.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "description": "Order id (entity_id), not the order number."
+          }
+        },
+        "required": [
+          "orderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/orders/{orderId}/comments"
+      }
+    },
+    {
+      "name": "magento_comment_on_order",
+      "description": "Add a comment to an order, optionally with a new status that belongs to the same order state. By default it is an internal note: with is_customer_notified 1 Magento emails the customer, with is_visible_on_front 1 it shows in the account. Confirm the text with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "description": "Order id (entity_id)."
+          },
+          "comment": {
+            "type": "string",
+            "description": "Text of the comment."
+          },
+          "status": {
+            "type": "string",
+            "description": "New status code within the current state; leave out to keep the status."
+          },
+          "is_customer_notified": {
+            "type": "integer",
+            "description": "1 sends the comment to the customer by email, 0 does not.",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 0
+          },
+          "is_visible_on_front": {
+            "type": "integer",
+            "description": "1 shows the comment in the customer account, 0 keeps it internal.",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 0
+          }
+        },
+        "required": [
+          "orderId",
+          "comment"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/orders/{orderId}/comments",
+        "bodyMapping": {
+          "statusHistory": {
+            "comment": "$comment",
+            "status": "$status",
+            "is_customer_notified": "$is_customer_notified",
+            "is_visible_on_front": "$is_visible_on_front",
+            "parent_id": "$orderId"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "magento_invoice_order",
+      "description": "Create an invoice for an order without capturing a payment (capture is always false). Without items the whole order is invoiced. Returns the invoice id. Switched off by default; confirm with the user first.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "description": "Order id (entity_id)."
+          },
+          "items": {
+            "type": "array",
+            "description": "Lines to invoice; leave out for all of them.",
+            "items": {
+              "type": "object",
+              "description": "Line.",
+              "properties": {
+                "order_item_id": {
+                  "type": "integer",
+                  "description": "Order item id from magento_list_order_items (item_id)."
+                },
+                "qty": {
+                  "type": "number",
+                  "description": "Quantity to invoice."
+                }
+              },
+              "required": [
+                "order_item_id",
+                "qty"
+              ]
+            }
+          },
+          "notify": {
+            "type": "boolean",
+            "description": "Send the invoice email to the customer.",
+            "default": false
+          }
+        },
+        "required": [
+          "orderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/order/{orderId}/invoice",
+        "bodyMapping": {
+          "capture": false,
+          "items": "$items",
+          "notify": "$notify"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "magento_read_category",
+      "description": "Read one category in a store view: name, parent, path, position, active flag, child ids and all custom attributes such as description, URL key and meta texts. magento_list_categories gives the tree without these.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "storeCode": {
+            "type": "string",
+            "description": "Store view code, or all for the global values.",
+            "default": "default"
+          },
+          "categoryId": {
+            "type": "integer",
+            "description": "Category id."
+          }
+        },
+        "required": [
+          "storeCode",
+          "categoryId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "{{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/categories/{categoryId}"
+      }
+    },
+    {
+      "name": "magento_find_categories",
+      "description": "Search categories as a flat list, e.g. by name, with parent id, path, level, active flag and custom attributes. Quicker than walking the tree of magento_list_categories.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter1_field": {
+            "type": "string",
+            "description": "Field of filter 1, e.g. name (like %shirt%), parent_id, is_active, level."
+          },
+          "filter1_value": {
+            "type": "string",
+            "description": "Value of filter 1; with like wrap it in %, with in separate values by commas."
+          },
+          "filter1_condition": {
+            "type": "string",
+            "description": "Comparison of filter 1; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter2_field": {
+            "type": "string",
+            "description": "Field of filter 2; filters combine with AND."
+          },
+          "filter2_value": {
+            "type": "string",
+            "description": "Value of filter 2; with like wrap it in %, with in separate values by commas."
+          },
+          "filter2_condition": {
+            "type": "string",
+            "description": "Comparison of filter 2; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. position."
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "ASC",
+              "DESC"
+            ]
+          },
+          "fields": {
+            "type": "string",
+            "description": "Optional field list to keep the answer small, e.g. items[id,name,path,is_active],total_count."
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page. Default 20.",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page.",
+            "minimum": 1,
+            "default": 1
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/categories/list",
+        "queryParams": {
+          "searchCriteria[filter_groups][0][filters][0][field]": "$filter1_field",
+          "searchCriteria[filter_groups][0][filters][0][value]": "$filter1_value",
+          "searchCriteria[filter_groups][0][filters][0][condition_type]": "$filter1_condition",
+          "searchCriteria[filter_groups][1][filters][0][field]": "$filter2_field",
+          "searchCriteria[filter_groups][1][filters][0][value]": "$filter2_value",
+          "searchCriteria[filter_groups][1][filters][0][condition_type]": "$filter2_condition",
+          "searchCriteria[sortOrders][0][field]": "$sort_field",
+          "searchCriteria[sortOrders][0][direction]": "$sort_direction",
+          "fields": "$fields",
+          "searchCriteria[pageSize]": "$pageSize",
+          "searchCriteria[currentPage]": "$currentPage"
+        }
+      }
+    },
+    {
+      "name": "magento_read_category_products",
+      "description": "List the SKUs assigned to a category with their sort position. The answer is not paged and can be long for big categories; magento_find_products with category_id returns product details page by page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "integer",
+            "description": "Category id."
+          }
+        },
+        "required": [
+          "categoryId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/categories/{categoryId}/products"
+      }
+    },
+    {
+      "name": "magento_add_category",
+      "description": "Create a category below a parent. Give name and is_active in the category object; url_key, description and meta texts go into custom_attributes. Changes the live shop navigation: confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "storeCode": {
+            "type": "string",
+            "description": "all for the global scope (normal), or a store view code.",
+            "default": "all"
+          },
+          "category": {
+            "type": "object",
+            "description": "Category fields to write.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Category name."
+              },
+              "parent_id": {
+                "type": "integer",
+                "description": "Id of the parent category."
+              },
+              "is_active": {
+                "type": "boolean",
+                "description": "Whether the category is switched on."
+              },
+              "position": {
+                "type": "integer",
+                "description": "Sort position among its siblings."
+              },
+              "include_in_menu": {
+                "type": "boolean",
+                "description": "Show it in the navigation menu."
+              },
+              "available_sort_by": {
+                "type": "array",
+                "description": "Sort options offered to shoppers.",
+                "items": {
+                  "type": "string",
+                  "description": "Attribute code, e.g. price."
+                }
+              },
+              "custom_attributes": {
+                "type": "array",
+                "description": "Other attributes, e.g. description, meta_title, url_key.",
+                "items": {
+                  "type": "object",
+                  "description": "Attribute.",
+                  "properties": {
+                    "attribute_code": {
+                      "type": "string",
+                      "description": "Attribute code."
+                    },
+                    "value": {
+                      "type": "string",
+                      "description": "Value."
+                    }
+                  },
+                  "required": [
+                    "attribute_code",
+                    "value"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "parent_id",
+              "is_active"
+            ]
+          }
+        },
+        "required": [
+          "storeCode",
+          "category"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "{{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/categories",
+        "bodyMapping": {
+          "category": "$category"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "magento_change_category",
+      "description": "Change a category: send only the fields to change. storeCode all writes the values every store view inherits, a view code writes a translation for that view. To hide a category set is_active to false. Changes the live shop: confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "storeCode": {
+            "type": "string",
+            "description": "all for the global scope, or a store view code from magento_list_store_views.",
+            "default": "all"
+          },
+          "categoryId": {
+            "type": "integer",
+            "description": "Category id."
+          },
+          "category": {
+            "type": "object",
+            "description": "Category fields to write.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Category name."
+              },
+              "parent_id": {
+                "type": "integer",
+                "description": "Id of the parent category."
+              },
+              "is_active": {
+                "type": "boolean",
+                "description": "Whether the category is switched on."
+              },
+              "position": {
+                "type": "integer",
+                "description": "Sort position among its siblings."
+              },
+              "include_in_menu": {
+                "type": "boolean",
+                "description": "Show it in the navigation menu."
+              },
+              "available_sort_by": {
+                "type": "array",
+                "description": "Sort options offered to shoppers.",
+                "items": {
+                  "type": "string",
+                  "description": "Attribute code, e.g. price."
+                }
+              },
+              "custom_attributes": {
+                "type": "array",
+                "description": "Other attributes, e.g. description, meta_title, url_key.",
+                "items": {
+                  "type": "object",
+                  "description": "Attribute.",
+                  "properties": {
+                    "attribute_code": {
+                      "type": "string",
+                      "description": "Attribute code."
+                    },
+                    "value": {
+                      "type": "string",
+                      "description": "Value."
+                    }
+                  },
+                  "required": [
+                    "attribute_code",
+                    "value"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "storeCode",
+          "categoryId",
+          "category"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "{{MAGENTO_BASE_URL}}/rest/{storeCode}/V1/categories/{categoryId}",
+        "bodyMapping": {
+          "category": "$category"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "magento_put_product_in_category",
+      "description": "Assign a product to a category, or change its sort position there. Its other categories stay as they are. Confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "integer",
+            "description": "Category id."
+          },
+          "sku": {
+            "type": "string",
+            "description": "Product SKU."
+          },
+          "position": {
+            "type": "integer",
+            "description": "Sort position in the category.",
+            "default": 0
+          }
+        },
+        "required": [
+          "categoryId",
+          "sku"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/categories/{categoryId}/products",
+        "bodyMapping": {
+          "productLink": {
+            "sku": "$sku",
+            "position": "$position",
+            "category_id": "$categoryId"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "magento_take_product_out_of_category",
+      "description": "Remove a product from one category. The product itself and its other categories stay. Switched off by default; confirm with the user first.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "integer",
+            "description": "Category id."
+          },
+          "sku": {
+            "type": "string",
+            "description": "Product SKU."
+          }
+        },
+        "required": [
+          "categoryId",
+          "sku"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/categories/{categoryId}/products/{sku}",
+        "encodePathParams": true
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "magento_find_attributes",
+      "description": "Search product attributes: code, label, input type, scope, options, and whether they are required, searchable or used as a filter. Use it to find the attribute_code for custom_attributes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "filter1_field": {
+            "type": "string",
+            "description": "Field of filter 1, e.g. attribute_code (like %color%), is_user_defined, frontend_input."
+          },
+          "filter1_value": {
+            "type": "string",
+            "description": "Value of filter 1; with like wrap it in %, with in separate values by commas."
+          },
+          "filter1_condition": {
+            "type": "string",
+            "description": "Comparison of filter 1; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "filter2_field": {
+            "type": "string",
+            "description": "Field of filter 2; filters combine with AND."
+          },
+          "filter2_value": {
+            "type": "string",
+            "description": "Value of filter 2; with like wrap it in %, with in separate values by commas."
+          },
+          "filter2_condition": {
+            "type": "string",
+            "description": "Comparison of filter 2; Magento uses eq when left out.",
+            "enum": [
+              "eq",
+              "neq",
+              "like",
+              "nlike",
+              "in",
+              "nin",
+              "gt",
+              "lt",
+              "gteq",
+              "lteq",
+              "null",
+              "notnull",
+              "from",
+              "to"
+            ]
+          },
+          "sort_field": {
+            "type": "string",
+            "description": "Field to sort by, e.g. attribute_code."
+          },
+          "sort_direction": {
+            "type": "string",
+            "description": "Sort direction.",
+            "enum": [
+              "ASC",
+              "DESC"
+            ]
+          },
+          "fields": {
+            "type": "string",
+            "description": "Optional field list to keep the answer small, e.g. items[attribute_code,default_frontend_label,frontend_input],total_count."
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "Results per page. Default 20.",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 20
+          },
+          "currentPage": {
+            "type": "integer",
+            "description": "1-based page.",
+            "minimum": 1,
+            "default": 1
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/attributes",
+        "queryParams": {
+          "searchCriteria[filter_groups][0][filters][0][field]": "$filter1_field",
+          "searchCriteria[filter_groups][0][filters][0][value]": "$filter1_value",
+          "searchCriteria[filter_groups][0][filters][0][condition_type]": "$filter1_condition",
+          "searchCriteria[filter_groups][1][filters][0][field]": "$filter2_field",
+          "searchCriteria[filter_groups][1][filters][0][value]": "$filter2_value",
+          "searchCriteria[filter_groups][1][filters][0][condition_type]": "$filter2_condition",
+          "searchCriteria[sortOrders][0][field]": "$sort_field",
+          "searchCriteria[sortOrders][0][direction]": "$sort_direction",
+          "fields": "$fields",
+          "searchCriteria[pageSize]": "$pageSize",
+          "searchCriteria[currentPage]": "$currentPage"
+        }
+      }
+    },
+    {
+      "name": "magento_read_attribute",
+      "description": "Read one product attribute with its labels, input type, scope, validation rules and options. For the option ids alone magento_list_attribute_options is shorter.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "attributeCode": {
+            "type": "string",
+            "description": "Attribute code, e.g. color."
+          }
+        },
+        "required": [
+          "attributeCode"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/attributes/{attributeCode}"
+      }
+    },
+    {
+      "name": "magento_read_stock_item",
+      "description": "Read the stock record of one SKU from the classic inventory: quantity, in stock flag, minimum and maximum order quantity, backorders and notification level. With several sources use magento_list_source_items.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Product SKU."
+          },
+          "scopeId": {
+            "type": "integer",
+            "description": "Stock scope (website id); 0 is the default stock."
+          }
+        },
+        "required": [
+          "sku"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/stockItems/{sku}",
+        "encodePathParams": true,
+        "queryParams": {
+          "scopeId": "$scopeId"
+        }
+      }
+    },
+    {
+      "name": "magento_read_salable_quantity",
+      "description": "Read how many units of a SKU can be sold from a stock: source quantities minus open reservations. Returns a single number. Needs Multi-Source Inventory, part of Magento since 2.3.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Product SKU."
+          },
+          "stockId": {
+            "type": "integer",
+            "description": "Stock id; 1 is the default stock.",
+            "default": 1
+          }
+        },
+        "required": [
+          "sku",
+          "stockId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inventory/get-product-salable-quantity/{sku}/{stockId}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "magento_read_base_prices",
+      "description": "Read the regular price of several SKUs per store view in one call: price, store_id and sku. Magento answers with an error when one SKU does not exist.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "skus": {
+            "type": "array",
+            "description": "Product SKUs.",
+            "items": {
+              "type": "string",
+              "description": "SKU."
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "skus"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products/base-prices-information",
+        "bodyMapping": {
+          "skus": "$skus"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "magento_set_base_prices",
+      "description": "Set the regular price of one or more SKUs per store view, without touching the rest of the product. Returns an empty list when every price was saved, otherwise the reason per SKU. Changes live prices: confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "prices": {
+            "type": "array",
+            "description": "Prices to set.",
+            "items": {
+              "type": "object",
+              "description": "Price.",
+              "properties": {
+                "sku": {
+                  "type": "string",
+                  "description": "Product SKU."
+                },
+                "price": {
+                  "type": "number",
+                  "description": "New regular price in the currency of the shop."
+                },
+                "store_id": {
+                  "type": "integer",
+                  "description": "Store view id, 0 for all store views."
+                }
+              },
+              "required": [
+                "sku",
+                "price",
+                "store_id"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "prices"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products/base-prices",
+        "bodyMapping": {
+          "prices": "$prices"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
     }
   ]
 }

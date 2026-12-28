@@ -1,8 +1,8 @@
 {
   "slug": "microsoft-excel",
   "name": "Excel (Microsoft 365)",
-  "description": "Let your AI work with Excel workbooks in OneDrive and SharePoint: list sheets, read any range or a sheet's used range, write values and formulas, read and append table rows, add sheets and create tables. Microsoft 365 through the Microsoft Graph workbook API, signed in with your Microsoft account.",
-  "instructions": "## Excel\nThis connector reads and writes Excel workbooks (.xlsx) stored in OneDrive or SharePoint through the **Microsoft Graph workbook API** (`https://graph.microsoft.com/v1.0`): worksheets, cell ranges, the used range of a sheet, Excel tables and their rows. It works on the file in the cloud, as the user who authorized the connector; Excel for the web and desktop see the changes. Work or school accounts (Microsoft 365) are fully supported; personal OneDrive supports most read and range tools but not table rows.\n\n**Setup (one-time, about 10 minutes)**\n1. Open https://entra.microsoft.com (or https://portal.azure.com) → **Applications → App registrations → New registration**.\n2. Name it (e.g. \"AnythingMCP Microsoft 365\") and choose the **supported account types**:\n   - *Accounts in this organizational directory only* (single tenant): only your organisation's users can sign in. Set `MICROSOFT_TENANT_ID` to the **Directory (tenant) ID** shown on the app's Overview page (a GUID), or to your domain such as `contoso.onmicrosoft.com`.\n   - *Accounts in any organizational directory* (multi-tenant): set `MICROSOFT_TENANT_ID` to `organizations`.\n   - *... and personal Microsoft accounts*: set `MICROSOFT_TENANT_ID` to `common` (work, school and personal accounts) or `consumers` (personal accounts only).\n   The value must match the app's account type, otherwise Microsoft refuses the sign-in (AADSTS50194 or AADSTS50020).\n3. Under **Redirect URI** pick platform **Web** and enter `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself. It must match character for character (AADSTS50011 otherwise).\n4. **API permissions → Add a permission → Microsoft Graph → Delegated permissions**: add `offline_access`, `User.Read`, `Files.ReadWrite`.\n5. **Certificates & secrets → New client secret**. Copy the secret **Value** (not the Secret ID); it is shown once. Note its expiry date: when it expires the connector stops working until you paste a new one.\n6. Paste the **Application (client) ID** into `MICROSOFT_CLIENT_ID`, the secret value into `MICROSOFT_CLIENT_SECRET`, the tenant value from step 2 into `MICROSOFT_TENANT_ID`, and install.\n7. On the connector page click **Authorize with Provider** and sign in with the account whose workbooks the AI should work with. The refresh token is stored encrypted and access tokens (about 1 hour) are renewed automatically.\n\n**One Entra app for all Microsoft connectors**: the app registration made for the Outlook connector works here as well. Open it, add the delegated permissions from step 4 under **API permissions**, keep the same redirect URI, and reuse the same `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` and `MICROSOFT_TENANT_ID`. Each connector asks only for its own scopes when you authorize it. The permissions per connector:\n- Outlook: `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`\n- OneDrive: `Files.ReadWrite`\n- Excel: `Files.ReadWrite` (plus `Files.ReadWrite.All` for workbooks in SharePoint or shared with the user)\n- SharePoint: `Sites.ReadWrite.All` and `Files.ReadWrite.All`\nEvery connector also needs `offline_access` and `User.Read`.\n\n**Admin consent**: these delegated permissions normally do not need an administrator, but many organisations turn off user consent. If the sign-in shows \"Need admin approval\" (AADSTS65001 or AADSTS90094), a tenant administrator opens the app registration → **API permissions → Grant admin consent for <organisation>** once; afterwards every user can authorize. Each connector still works only with what the account that signed in may see.\n\n**Scopes**: `offline_access User.Read Files.ReadWrite`. `offline_access` is what makes Microsoft issue a refresh token. `Files.ReadWrite` covers workbooks in the user's own OneDrive. For workbooks in SharePoint libraries or shared by other people, add `Files.ReadWrite.All` to the app registration and replace `Files.ReadWrite` with it in the connector's OAuth settings, then authorize again. Even reading a workbook needs write permission, because Graph opens it in an Excel session. To keep the AI from changing workbooks, disable `excel_update_range`, `excel_add_worksheet`, `excel_add_table_rows`, `excel_create_table`.\n\n**Switched off at install**: `excel_clear_range` and `excel_delete_worksheet`. Turn them on per tool if the AI needs them.\n\n**Finding a workbook**: every tool takes the workbook's `drive_id` and `item_id`.\n- In the user's OneDrive: `excel_find_workbooks` (search) or `excel_get_workbook_by_path` (e.g. `Finance/Budget 2026.xlsx`) return `id` and `parentReference.driveId`.\n- In SharePoint: use the SharePoint connector's `sharepoint_list_drives` and `sharepoint_search_drive` for the library's drive id and the file's id.\nOnly `.xlsx` (and `.xlsm`, `.xlsb`) files work; `.xls` and `.csv` answer an error. Then call `excel_list_worksheets` to learn the sheet names.\n\n**Reading**: `excel_read_range` reads an address on one sheet (`A1:D50`, `A:C`, `B2`); `excel_read_used_range` reads everything that holds values and tells the sheet's size. `values` are a list of rows; numbers come as numbers and dates as Excel serial numbers (days since 30 December 1899): ask for `text` in `fields` to get them as displayed. There is no pagination: read big sheets in blocks of rows (`A1:Z500`, `A501:Z1000`), keeping each answer under the 200 KB cap. Tables: `excel_list_tables`, `excel_list_table_columns`, `excel_list_table_rows` (paged with `top` and `skip`).\n\n**Writing**\n- `excel_update_range` overwrites a range with `values` or `formulas` (English function names and commas, e.g. `=SUM(B2:B20)`), optionally with `number_format`. The arrays must match the range's shape exactly.\n- `excel_add_table_rows` appends rows to a table; it is the safest way to add records, because the table grows and keeps its formulas and formats. Send many rows in one call.\n- `excel_add_worksheet` adds a tab; `excel_create_table` turns a range into a table.\nChanges are saved to the file immediately. If someone has the file open in Excel desktop with unsaved changes, or a large workbook is still loading, Graph can answer 409 or 504: wait a moment and retry.\n\n**Limits**: Graph handles workbooks up to about 100 MB; requests time out after about 30 seconds, so keep ranges moderate. Excel throttles per workbook; a throttled call answers 429 with Retry-After.\n\n**Common errors**\n- 401 `InvalidAuthenticationToken`: the authorization was revoked or the client secret expired. Paste a new secret if needed and click **Authorize with Provider** again.\n- 403 `accessDenied`: a permission is missing, or the workbook belongs to someone else and the scope lacks `Files.ReadWrite.All`.\n- 404 `itemNotFound`: wrong drive or item id, or a worksheet or table name that does not exist (names are case-sensitive in some places; check `excel_list_worksheets`).\n- 400 `InvalidArgument`: an address Excel cannot read, or values whose shape does not match the range. 400 `ItemAlreadyExists`: a sheet with that name exists.\n- `UnsupportedWorkbook` or `NotSupported`: the file is not .xlsx, is password protected, or is too large for the workbook API.\n\n**Out of scope here**: creating new workbook files, charts, pivot tables, formatting beyond number formats, named items, and workbook sessions (every call is saved directly).",
+  "description": "Let your AI work with Excel workbooks in OneDrive and SharePoint: list sheets, read any range or a sheet's used range, write values and formulas, format cells, read and append table rows, add sheets and create tables. Microsoft 365 through the Microsoft Graph workbook API, signed in with your Microsoft account.",
+  "instructions": "## Excel\nThis connector reads and writes Excel workbooks (.xlsx) stored in OneDrive or SharePoint through the **Microsoft Graph workbook API** (`https://graph.microsoft.com/v1.0`): worksheets, cell ranges, the used range of a sheet, Excel tables and their rows. It works on the file in the cloud, as the user who authorized the connector; Excel for the web and desktop see the changes. Work or school accounts (Microsoft 365) are fully supported; personal OneDrive supports most read and range tools but not table rows.\n\n**Setup (one-time, about 10 minutes)**\n1. Open https://entra.microsoft.com (or https://portal.azure.com) → **Applications → App registrations → New registration**.\n2. Name it (e.g. \"AnythingMCP Microsoft 365\") and choose the **supported account types**:\n   - *Accounts in this organizational directory only* (single tenant): only your organisation's users can sign in. Set `MICROSOFT_TENANT_ID` to the **Directory (tenant) ID** shown on the app's Overview page (a GUID), or to your domain such as `contoso.onmicrosoft.com`.\n   - *Accounts in any organizational directory* (multi-tenant): set `MICROSOFT_TENANT_ID` to `organizations`.\n   - *... and personal Microsoft accounts*: set `MICROSOFT_TENANT_ID` to `common` (work, school and personal accounts) or `consumers` (personal accounts only).\n   The value must match the app's account type, otherwise Microsoft refuses the sign-in (AADSTS50194 or AADSTS50020).\n3. Under **Redirect URI** pick platform **Web** and enter `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself. It must match character for character (AADSTS50011 otherwise).\n4. **API permissions → Add a permission → Microsoft Graph → Delegated permissions**: add `offline_access`, `User.Read`, `Files.ReadWrite`.\n5. **Certificates & secrets → New client secret**. Copy the secret **Value** (not the Secret ID); it is shown once. Note its expiry date: when it expires the connector stops working until you paste a new one.\n6. Paste the **Application (client) ID** into `MICROSOFT_CLIENT_ID`, the secret value into `MICROSOFT_CLIENT_SECRET`, the tenant value from step 2 into `MICROSOFT_TENANT_ID`, and install.\n7. On the connector page click **Authorize with Provider** and sign in with the account whose workbooks the AI should work with. The refresh token is stored encrypted and access tokens (about 1 hour) are renewed automatically.\n\n**One Entra app for all Microsoft connectors**: the app registration made for the Outlook connector works here as well. Open it, add the delegated permissions from step 4 under **API permissions**, keep the same redirect URI, and reuse the same `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` and `MICROSOFT_TENANT_ID`. Each connector asks only for its own scopes when you authorize it. The permissions per connector:\n- Outlook: `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`\n- OneDrive: `Files.ReadWrite`\n- Excel: `Files.ReadWrite` (plus `Files.ReadWrite.All` for workbooks in SharePoint or shared with the user)\n- SharePoint: `Sites.ReadWrite.All` and `Files.ReadWrite.All`\nEvery connector also needs `offline_access` and `User.Read`.\n\n**Admin consent**: these delegated permissions normally do not need an administrator, but many organisations turn off user consent. If the sign-in shows \"Need admin approval\" (AADSTS65001 or AADSTS90094), a tenant administrator opens the app registration → **API permissions → Grant admin consent for <organisation>** once; afterwards every user can authorize. Each connector still works only with what the account that signed in may see.\n\n**Scopes**: `offline_access User.Read Files.ReadWrite`. `offline_access` is what makes Microsoft issue a refresh token. `Files.ReadWrite` covers workbooks in the user's own OneDrive. For workbooks in SharePoint libraries or shared by other people, add `Files.ReadWrite.All` to the app registration and replace `Files.ReadWrite` with it in the connector's OAuth settings, then authorize again. Even reading a workbook needs write permission, because Graph opens it in an Excel session. To keep the AI from changing workbooks, disable `excel_update_range`, `excel_add_worksheet`, `excel_add_table_rows`, `excel_create_table` and the formatting tools (`excel_set_fill_color`, `excel_remove_fill`, `excel_set_font`, `excel_set_border`, `excel_set_range_layout`, `excel_autofit_columns`).\n\n**Switched off at install**: `excel_clear_range` and `excel_delete_worksheet`. Turn them on per tool if the AI needs them.\n\n**Finding a workbook**: every tool takes the workbook's `drive_id` and `item_id`.\n- In the user's OneDrive: `excel_find_workbooks` (search) or `excel_get_workbook_by_path` (e.g. `Finance/Budget 2026.xlsx`) return `id` and `parentReference.driveId`.\n- In SharePoint: use the SharePoint connector's `sharepoint_list_drives` and `sharepoint_search_drive` for the library's drive id and the file's id.\nOnly `.xlsx` (and `.xlsm`, `.xlsb`) files work; `.xls` and `.csv` answer an error. Then call `excel_list_worksheets` to learn the sheet names.\n\n**Reading**: `excel_read_range` reads an address on one sheet (`A1:D50`, `A:C`, `B2`); `excel_read_used_range` reads everything that holds values and tells the sheet's size. `values` are a list of rows; numbers come as numbers and dates as Excel serial numbers (days since 30 December 1899): ask for `text` in `fields` to get them as displayed. There is no pagination: read big sheets in blocks of rows (`A1:Z500`, `A501:Z1000`), keeping each answer under the 200 KB cap. Tables: `excel_list_tables`, `excel_list_table_columns`, `excel_list_table_rows` (paged with `top` and `skip`).\n\n**Writing**\n- `excel_update_range` overwrites a range with `values` or `formulas` (English function names and commas, e.g. `=SUM(B2:B20)`), optionally with `number_format`. The arrays must match the range's shape exactly.\n- `excel_add_table_rows` appends rows to a table; it is the safest way to add records, because the table grows and keeps its formulas and formats. Send many rows in one call.\n- `excel_add_worksheet` adds a tab; `excel_create_table` turns a range into a table.\n- Formatting: `excel_set_fill_color` and `excel_remove_fill` (background), `excel_set_font`, `excel_set_border` (one side per call), `excel_set_range_layout` (column width, row height, alignment, wrapping) and `excel_autofit_columns`; `excel_get_range_format` reads the layout. Number formats are set with `number_format` of `excel_update_range`, which also works without `values`. Format a whole range in one call instead of cell by cell.\nChanges are saved to the file immediately. If someone has the file open in Excel desktop with unsaved changes, or a large workbook is still loading, Graph can answer 409 or 504: wait a moment and retry.\n\n**Limits**: Graph handles workbooks up to about 100 MB; requests time out after about 30 seconds, so keep ranges moderate. Excel throttles per workbook; a throttled call answers 429 with Retry-After.\n\n**Common errors**\n- 401 `InvalidAuthenticationToken`: the authorization was revoked or the client secret expired. Paste a new secret if needed and click **Authorize with Provider** again.\n- 403 `accessDenied`: a permission is missing, or the workbook belongs to someone else and the scope lacks `Files.ReadWrite.All`.\n- 404 `itemNotFound`: wrong drive or item id, or a worksheet or table name that does not exist (names are case-sensitive in some places; check `excel_list_worksheets`).\n- 400 `InvalidArgument`: an address Excel cannot read, or values whose shape does not match the range. 400 `ItemAlreadyExists`: a sheet with that name exists.\n- `UnsupportedWorkbook` or `NotSupported`: the file is not .xlsx, is password protected, or is too large for the workbook API.\n\n**Out of scope here**: creating new workbook files, charts, pivot tables, conditional formatting, named items, and workbook sessions (every call is saved directly).",
   "region": "intl",
   "category": "productivity",
   "icon": "microsoft-excel",
@@ -340,6 +340,401 @@
           "expression": "@",
           "maxBytes": 200000
         }
+      }
+    },
+    {
+      "name": "excel_get_range_format",
+      "description": "Read the format of a range: column width, row height, horizontal and vertical alignment and text wrapping. A value is null when the cells of the range differ.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "description": "Drive id of the workbook: parentReference.driveId from excel_find_workbooks or excel_get_workbook_by_path, or the id from excel_get_my_drive for the user's own OneDrive. For a SharePoint library, the drive id from the SharePoint connector's sharepoint_list_drives."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Drive item id of the .xlsx file, from excel_find_workbooks or excel_get_workbook_by_path."
+          },
+          "worksheet": {
+            "type": "string",
+            "description": "Worksheet name (e.g. \"Sheet1\", \"Sales 2026\") or id, from excel_list_worksheets."
+          },
+          "address": {
+            "type": "string",
+            "description": "Cell range in A1 notation without the sheet name, e.g. \"A1:D20\", \"B2\", \"A:C\" (whole columns) or \"2:5\" (whole rows)."
+          }
+        },
+        "required": [
+          "drive_id",
+          "item_id",
+          "worksheet",
+          "address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/drives/{drive_id}/items/{item_id}/workbook/worksheets/{worksheet}/range(address='{address}')/format",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "excel_set_fill_color",
+      "description": "Set the background colour of a range, e.g. to highlight a header row. The values stay as they are.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "description": "Drive id of the workbook: parentReference.driveId from excel_find_workbooks or excel_get_workbook_by_path, or the id from excel_get_my_drive for the user's own OneDrive. For a SharePoint library, the drive id from the SharePoint connector's sharepoint_list_drives."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Drive item id of the .xlsx file, from excel_find_workbooks or excel_get_workbook_by_path."
+          },
+          "worksheet": {
+            "type": "string",
+            "description": "Worksheet name (e.g. \"Sheet1\", \"Sales 2026\") or id, from excel_list_worksheets."
+          },
+          "address": {
+            "type": "string",
+            "description": "Cell range in A1 notation without the sheet name, e.g. \"A1:D20\", \"B2\", \"A:C\" (whole columns) or \"2:5\" (whole rows)."
+          },
+          "color": {
+            "type": "string",
+            "description": "Colour as #RRGGBB (e.g. \"#FFC000\") or an HTML colour name (e.g. \"orange\")."
+          }
+        },
+        "required": [
+          "drive_id",
+          "item_id",
+          "worksheet",
+          "address",
+          "color"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/drives/{drive_id}/items/{item_id}/workbook/worksheets/{worksheet}/range(address='{address}')/format/fill",
+        "encodePathParams": true,
+        "bodyMapping": {
+          "color": "$color"
+        }
+      }
+    },
+    {
+      "name": "excel_remove_fill",
+      "description": "Remove the background colour of a range. The values and other formats stay as they are.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "description": "Drive id of the workbook: parentReference.driveId from excel_find_workbooks or excel_get_workbook_by_path, or the id from excel_get_my_drive for the user's own OneDrive. For a SharePoint library, the drive id from the SharePoint connector's sharepoint_list_drives."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Drive item id of the .xlsx file, from excel_find_workbooks or excel_get_workbook_by_path."
+          },
+          "worksheet": {
+            "type": "string",
+            "description": "Worksheet name (e.g. \"Sheet1\", \"Sales 2026\") or id, from excel_list_worksheets."
+          },
+          "address": {
+            "type": "string",
+            "description": "Cell range in A1 notation without the sheet name, e.g. \"A1:D20\", \"B2\", \"A:C\" (whole columns) or \"2:5\" (whole rows)."
+          }
+        },
+        "required": [
+          "drive_id",
+          "item_id",
+          "worksheet",
+          "address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/drives/{drive_id}/items/{item_id}/workbook/worksheets/{worksheet}/range(address='{address}')/format/fill/clear",
+        "encodePathParams": true
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "excel_set_font",
+      "description": "Change the font of a range: bold, italic, underline, size, colour or font name. Only the properties given change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "description": "Drive id of the workbook: parentReference.driveId from excel_find_workbooks or excel_get_workbook_by_path, or the id from excel_get_my_drive for the user's own OneDrive. For a SharePoint library, the drive id from the SharePoint connector's sharepoint_list_drives."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Drive item id of the .xlsx file, from excel_find_workbooks or excel_get_workbook_by_path."
+          },
+          "worksheet": {
+            "type": "string",
+            "description": "Worksheet name (e.g. \"Sheet1\", \"Sales 2026\") or id, from excel_list_worksheets."
+          },
+          "address": {
+            "type": "string",
+            "description": "Cell range in A1 notation without the sheet name, e.g. \"A1:D20\", \"B2\", \"A:C\" (whole columns) or \"2:5\" (whole rows)."
+          },
+          "bold": {
+            "type": "boolean",
+            "description": "true for bold."
+          },
+          "italic": {
+            "type": "boolean",
+            "description": "true for italic."
+          },
+          "underline": {
+            "type": "string",
+            "description": "Underline style.",
+            "enum": [
+              "None",
+              "Single",
+              "Double",
+              "SingleAccountant",
+              "DoubleAccountant"
+            ]
+          },
+          "size": {
+            "type": "number",
+            "description": "Font size in points, e.g. 11."
+          },
+          "color": {
+            "type": "string",
+            "description": "Text colour as #RRGGBB (e.g. \"#FFC000\") or an HTML colour name (e.g. \"orange\")."
+          },
+          "name": {
+            "type": "string",
+            "description": "Font name, e.g. \"Calibri\"."
+          }
+        },
+        "required": [
+          "drive_id",
+          "item_id",
+          "worksheet",
+          "address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/drives/{drive_id}/items/{item_id}/workbook/worksheets/{worksheet}/range(address='{address}')/format/font",
+        "encodePathParams": true,
+        "bodyMapping": {
+          "bold": "$bold",
+          "italic": "$italic",
+          "underline": "$underline",
+          "size": "$size",
+          "color": "$color",
+          "name": "$name"
+        }
+      }
+    },
+    {
+      "name": "excel_set_border",
+      "description": "Set one side of the borders of a range: style, weight and colour. For a frame call it for EdgeTop, EdgeBottom, EdgeLeft and EdgeRight; InsideHorizontal and InsideVertical draw the lines between the cells. Style None removes the line.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "description": "Drive id of the workbook: parentReference.driveId from excel_find_workbooks or excel_get_workbook_by_path, or the id from excel_get_my_drive for the user's own OneDrive. For a SharePoint library, the drive id from the SharePoint connector's sharepoint_list_drives."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Drive item id of the .xlsx file, from excel_find_workbooks or excel_get_workbook_by_path."
+          },
+          "worksheet": {
+            "type": "string",
+            "description": "Worksheet name (e.g. \"Sheet1\", \"Sales 2026\") or id, from excel_list_worksheets."
+          },
+          "address": {
+            "type": "string",
+            "description": "Cell range in A1 notation without the sheet name, e.g. \"A1:D20\", \"B2\", \"A:C\" (whole columns) or \"2:5\" (whole rows)."
+          },
+          "side": {
+            "type": "string",
+            "description": "Which border.",
+            "enum": [
+              "EdgeTop",
+              "EdgeBottom",
+              "EdgeLeft",
+              "EdgeRight",
+              "InsideVertical",
+              "InsideHorizontal",
+              "DiagonalDown",
+              "DiagonalUp"
+            ]
+          },
+          "style": {
+            "type": "string",
+            "description": "Line style.",
+            "enum": [
+              "None",
+              "Continuous",
+              "Dash",
+              "DashDot",
+              "DashDotDot",
+              "Dot",
+              "Double",
+              "SlantDashDot"
+            ]
+          },
+          "weight": {
+            "type": "string",
+            "description": "Line weight.",
+            "enum": [
+              "Hairline",
+              "Thin",
+              "Medium",
+              "Thick"
+            ]
+          },
+          "color": {
+            "type": "string",
+            "description": "Line colour as #RRGGBB (e.g. \"#FFC000\") or an HTML colour name (e.g. \"orange\")."
+          }
+        },
+        "required": [
+          "drive_id",
+          "item_id",
+          "worksheet",
+          "address",
+          "side"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/drives/{drive_id}/items/{item_id}/workbook/worksheets/{worksheet}/range(address='{address}')/format/borders/{side}",
+        "encodePathParams": true,
+        "bodyMapping": {
+          "style": "$style",
+          "weight": "$weight",
+          "color": "$color"
+        }
+      }
+    },
+    {
+      "name": "excel_set_range_layout",
+      "description": "Set column width, row height, alignment or text wrapping of a range. Width and height apply to every column and row the range touches. Only the properties given change.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "description": "Drive id of the workbook: parentReference.driveId from excel_find_workbooks or excel_get_workbook_by_path, or the id from excel_get_my_drive for the user's own OneDrive. For a SharePoint library, the drive id from the SharePoint connector's sharepoint_list_drives."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Drive item id of the .xlsx file, from excel_find_workbooks or excel_get_workbook_by_path."
+          },
+          "worksheet": {
+            "type": "string",
+            "description": "Worksheet name (e.g. \"Sheet1\", \"Sales 2026\") or id, from excel_list_worksheets."
+          },
+          "address": {
+            "type": "string",
+            "description": "Cell range in A1 notation without the sheet name, e.g. \"A1:D20\", \"B2\", \"A:C\" (whole columns) or \"2:5\" (whole rows)."
+          },
+          "column_width": {
+            "type": "number",
+            "description": "Width of all columns in the range."
+          },
+          "row_height": {
+            "type": "number",
+            "description": "Height of all rows in the range."
+          },
+          "horizontal_alignment": {
+            "type": "string",
+            "description": "Horizontal alignment.",
+            "enum": [
+              "General",
+              "Left",
+              "Center",
+              "Right",
+              "Fill",
+              "Justify",
+              "CenterAcrossSelection",
+              "Distributed"
+            ]
+          },
+          "vertical_alignment": {
+            "type": "string",
+            "description": "Vertical alignment.",
+            "enum": [
+              "Top",
+              "Center",
+              "Bottom",
+              "Justify",
+              "Distributed"
+            ]
+          },
+          "wrap_text": {
+            "type": "boolean",
+            "description": "true to wrap long text in the cell."
+          }
+        },
+        "required": [
+          "drive_id",
+          "item_id",
+          "worksheet",
+          "address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/drives/{drive_id}/items/{item_id}/workbook/worksheets/{worksheet}/range(address='{address}')/format",
+        "encodePathParams": true,
+        "bodyMapping": {
+          "columnWidth": "$column_width",
+          "rowHeight": "$row_height",
+          "horizontalAlignment": "$horizontal_alignment",
+          "verticalAlignment": "$vertical_alignment",
+          "wrapText": "$wrap_text"
+        }
+      }
+    },
+    {
+      "name": "excel_autofit_columns",
+      "description": "Fit the width of the columns of a range to their contents, e.g. after writing longer texts.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "drive_id": {
+            "type": "string",
+            "description": "Drive id of the workbook: parentReference.driveId from excel_find_workbooks or excel_get_workbook_by_path, or the id from excel_get_my_drive for the user's own OneDrive. For a SharePoint library, the drive id from the SharePoint connector's sharepoint_list_drives."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Drive item id of the .xlsx file, from excel_find_workbooks or excel_get_workbook_by_path."
+          },
+          "worksheet": {
+            "type": "string",
+            "description": "Worksheet name (e.g. \"Sheet1\", \"Sales 2026\") or id, from excel_list_worksheets."
+          },
+          "address": {
+            "type": "string",
+            "description": "Cell range in A1 notation without the sheet name, e.g. \"A1:D20\", \"B2\", \"A:C\" (whole columns) or \"2:5\" (whole rows)."
+          }
+        },
+        "required": [
+          "drive_id",
+          "item_id",
+          "worksheet",
+          "address"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/drives/{drive_id}/items/{item_id}/workbook/worksheets/{worksheet}/range(address='{address}')/format/autofitColumns",
+        "encodePathParams": true
       }
     },
     {

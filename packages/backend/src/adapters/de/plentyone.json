@@ -7,12 +7,12 @@
     "plentysystems",
     "Plenty ONE"
   ],
-  "description": "PlentyONE (plentymarkets) e-commerce ERP: orders with items and addresses, order statuses and sales channels, items and variations with prices, barcodes, texts, properties and market SKUs, marketplace listings with their messages and history, stock per warehouse, categories, manufacturers, sales prices and contacts. Edit items, texts, properties, market SKUs and orders; creating items and changing variations are installed switched off.",
+  "description": "PlentyONE (plentymarkets) e-commerce ERP: orders with items and addresses, order statuses and sales channels, items and variations with prices, barcodes, texts, properties and market SKUs, marketplace listings with their messages and history, stock and stock movements per warehouse, purchase orders to suppliers (reorders), categories, manufacturers, sales prices and contacts. Edit items, texts, properties, market SKUs and orders; creating items and changing variations are installed switched off.",
   "region": "de",
   "category": "e-commerce",
   "icon": "plentyone",
   "docsUrl": "https://developers.plentymarkets.com/en-gb/plentymarkets-rest-api/index.html",
-  "instructions": "## PlentyONE (plentymarkets)\nThis connector uses the **plentyONE REST API** (formerly plentymarkets) of your own plentyONE system: orders, order statuses and sales channels (referrers), items and variations with prices, barcodes and texts, stock per warehouse, categories, manufacturers, units, sales prices and contacts, item properties, marketplace SKUs and listings. Items, texts, properties, market SKUs and orders can be edited; creating an item and changing a variation are installed switched off.\n\n**Setup (about 5 minutes)**\n1. REST access needs a plentyONE plan above Lite. In plentyONE open **Setup > Account management > Roles**, create a role for the AI, switch to **Advanced** and tick the REST API rights it needs, e.g. Items (show), Stock management (show), Categories (show), Orders and Order statuses (show), CRM contacts (show); for the edit tools also the matching update rights (items, properties, listings, orders). No REST right is active by default.\n2. Under **Setup > Account management > Accounts** create a user with access **Only API user**, give it that role and a password.\n3. `PLENTYONE_URL` is the address of your system without `/rest`, e.g. `https://p12345.my.plentysystems.com` (plentyONE shows it under Setup > Client > Settings, or use the address you sign in at). `PLENTYONE_USERNAME` and `PLENTYONE_PASSWORD` are that API user's sign-in.\n4. Install and run `plentyone_list_webstores` to check the sign-in.\n\nThe connector signs in at `/rest/login` and keeps the access token (valid 24 hours) until it expires. plentyONE allows only a few signed-in sessions per user at the same time (3 by default, shared with the back end), so use a dedicated API user rather than a person's account.\n\n**Workflow**\n- Products: `plentyone_search_variations` finds a SKU by exact number, part of the number, barcode, item name or category; `plentyone_get_variation` with `with=variationSalesPrices,variationBarcodes,stock` adds prices, EANs and stock. `plentyone_search_items` / `plentyone_get_item` read the item (the article) and `plentyone_get_item_texts` its names and descriptions per language.\n- Stock: `plentyone_list_warehouses`, then `plentyone_get_stock` (all warehouses, by variation) or `plentyone_get_warehouse_stock` (one warehouse). `stockNet` is what can be sold; `stockPhysical` what is on the shelf; `reservedStock` what open orders hold.\n- Orders: `plentyone_search_orders` with plentyONE's filter syntax (`statusId` `in:3,4`, `createdAt` `between:<from>,<to>` in ISO 8601 with offset), then `plentyone_get_order` with `with` [\"addresses\",\"orderItems.variation\"]. `plentyone_list_order_statuses` and `plentyone_list_referrers` explain status and channel ids.\n- Properties: `plentyone_list_property_relations` (relationTypeIdentifier `item`, relationTargetId = variation id) shows which properties are linked; `plentyone_get_variation_property_values` reads the classic variation property values. `plentyone_link_property` links a property, `plentyone_add_property_relation_value` adds a text value per language and `plentyone_set_property_relation_values` changes several values at once.\n- Marketplaces: `plentyone_get_variation_market_skus` lists a variation's SKU per market and account (`plentyone_edit_variation_market_sku` changes one). `plentyone_search_listing_markets` finds listings (e.g. eBay offers), `plentyone_search_listing_market_messages` shows the errors and warnings a market returned, `plentyone_search_listing_market_history` the times a listing was online, and `plentyone_check_listing_market` asks the market to verify a listing without publishing it.\n- Master data: `plentyone_list_categories`, `plentyone_list_manufacturers`, `plentyone_list_units`, `plentyone_list_sales_prices`, `plentyone_search_contacts`, `plentyone_list_webstores`.\n\n**Paging**: list answers carry `page`, `totalsCount`, `isLastPage` and `lastPageNumber`; ask for the next page until `isLastPage` is true.\n\n**Edits**: `plentyone_edit_item` (item fields such as manufacturer, condition, flags), `plentyone_edit_item_texts` (names and descriptions in one language), `plentyone_edit_order` (status, owner, order items) and the property and SKU tools change live data that feeds the shop and the marketplaces. Only the fields sent are changed. Show the user the current and the new values and wait for a yes before every edit.\n\n**Writes switched off**: `plentyone_create_item` creates an item with one (inactive) variation and `plentyone_update_variation` changes a variation's name, number, model, active flag, weight or dimensions. Both change the live catalogue that feeds your shop and marketplaces, so an admin turns them on deliberately and the AI shows the change and waits for a yes.\n\n**Limits and errors**: plentyONE allows about 200 reads and 80 writes per user and minute on Expand and Scale plans and answers 429 above that; wait a minute. 401 means a wrong username or password, or a user without API access. 403 lists the missing right in `missing_permissions` (e.g. `order.show`): add it to the user's role. 404 on every call means a wrong `PLENTYONE_URL`.",
+  "instructions": "## PlentyONE (plentymarkets)\nThis connector uses the **plentyONE REST API** (formerly plentymarkets) of your own plentyONE system: orders, order statuses and sales channels (referrers), items and variations with prices, barcodes and texts, stock per warehouse, categories, manufacturers, units, sales prices and contacts, item properties, marketplace SKUs and listings. Items, texts, properties, market SKUs and orders can be edited; creating an item and changing a variation are installed switched off.\n\n**Setup (about 5 minutes)**\n1. REST access needs a plentyONE plan above Lite. In plentyONE open **Setup > Account management > Roles**, create a role for the AI, switch to **Advanced** and tick the REST API rights it needs, e.g. Items (show), Stock management (show), Categories (show), Orders and Order statuses (show), CRM contacts (show); for the edit tools also the matching update rights (items, properties, listings, orders, addresses) and the create right for reorders. No REST right is active by default.\n2. Under **Setup > Account management > Accounts** create a user with access **Only API user**, give it that role and a password.\n3. `PLENTYONE_URL` is the address of your system without `/rest`, e.g. `https://p12345.my.plentysystems.com` (plentyONE shows it under Setup > Client > Settings, or use the address you sign in at). `PLENTYONE_USERNAME` and `PLENTYONE_PASSWORD` are that API user's sign-in.\n4. Install and run `plentyone_list_webstores` to check the sign-in.\n\nThe connector signs in at `/rest/login` and keeps the access token (valid 24 hours) until it expires. plentyONE allows only a few signed-in sessions per user at the same time (3 by default, shared with the back end), so use a dedicated API user rather than a person's account.\n\n**Workflow**\n- Products: `plentyone_search_variations` finds a SKU by exact number, part of the number, barcode, item name or category; `plentyone_get_variation` with `with=variationSalesPrices,variationBarcodes,stock` adds prices, EANs and stock. `plentyone_search_items` / `plentyone_get_item` read the item (the article) and `plentyone_get_item_texts` its names and descriptions per language.\n- Stock: `plentyone_list_warehouses`, then `plentyone_get_stock` (all warehouses, by variation) or `plentyone_get_warehouse_stock` (one warehouse). `stockNet` is what can be sold; `stockPhysical` what is on the shelf; `reservedStock` what open orders hold. `plentyone_list_stock_movements` (one variation) and `plentyone_list_warehouse_stock_movements` (one warehouse) show why the stock changed; movements older than 3 months need `year`. `plentyone_list_availabilities` names the availability levels.\n- Orders: `plentyone_search_orders` with plentyONE's filter syntax (`statusId` `in:3,4`, `createdAt` `between:<from>,<to>` in ISO 8601 with offset), then `plentyone_get_order` with `with` [\"addresses\",\"orderItems.variation\"]. `plentyone_list_order_statuses` and `plentyone_list_referrers` explain status and channel ids.\n- Purchasing: `plentyone_list_reorders` lists purchase orders to suppliers, `plentyone_get_order` reads one. `plentyone_create_reorder` creates one (supplier contact, receiving warehouse, items with purchase price), `plentyone_calculate_reorder_delivery_date` works out the expected date and `plentyone_set_reorder_dates` starts it (date type 16), sets the estimated delivery (11) or finishes it (17). Receiving goods is booked in plentyONE.\n- Properties: `plentyone_list_property_relations` (relationTypeIdentifier `item`, relationTargetId = variation id) shows which properties are linked; `plentyone_get_variation_property_values` reads the classic variation property values. `plentyone_link_property` links a property, `plentyone_add_property_relation_value` adds a text value per language and `plentyone_set_property_relation_values` changes several values at once.\n- Marketplaces: `plentyone_get_variation_market_skus` lists a variation's SKU per market and account (`plentyone_edit_variation_market_sku` changes one). `plentyone_search_listing_markets` finds listings (e.g. eBay offers), `plentyone_search_listing_market_messages` shows the errors and warnings a market returned, `plentyone_search_listing_market_history` the times a listing was online, and `plentyone_check_listing_market` asks the market to verify a listing without publishing it.\n- Master data: `plentyone_list_categories`, `plentyone_list_manufacturers`, `plentyone_list_units`, `plentyone_list_sales_prices`, `plentyone_search_contacts`, `plentyone_list_webstores`. The VAT number of a customer is an option (type 1) of the address: `plentyone_list_address_options` reads it, `plentyone_add_address_option` and `plentyone_edit_address_option` set it.\n\n**Paging**: list answers carry `page`, `totalsCount`, `isLastPage` and `lastPageNumber`; ask for the next page until `isLastPage` is true.\n\n**Edits**: `plentyone_edit_item` (item fields such as manufacturer, condition, flags), `plentyone_edit_item_texts` (names and descriptions in one language), `plentyone_edit_order` (status, owner, order items), the reorder and address option tools and the property and SKU tools change live data that feeds the shop and the marketplaces. Only the fields sent are changed. Show the user the current and the new values and wait for a yes before every edit.\n\n**Writes switched off**: `plentyone_create_item` creates an item with one (inactive) variation and `plentyone_update_variation` changes a variation's name, number, model, active flag, weight (gross and net), dimensions, availability, customs tariff number or VAT rate. Both change the live catalogue that feeds your shop and marketplaces, so an admin turns them on deliberately and the AI shows the change and waits for a yes.\n\n**Limits and errors**: plentyONE allows about 200 reads and 80 writes per user and minute on Expand and Scale plans and answers 429 above that; wait a minute. 401 means a wrong username or password, or a user without API access. 403 lists the missing right in `missing_permissions` (e.g. `order.show`): add it to the user's role. 404 on every call means a wrong `PLENTYONE_URL`.",
   "prerequisites": "A plentyONE system on a plan with REST access (above Lite) and a back-end user with access \"Only API user\" and a role with the REST API rights to read.",
   "requiredEnvVars": [
     "PLENTYONE_URL",
@@ -225,6 +225,93 @@
         "queryParams": {
           "with[]": "$with"
         }
+      }
+    },
+    {
+      "name": "plentyone_list_reorders",
+      "description": "List purchase orders to suppliers (reorders, order type 12): id, status, relations (supplier contact as sender, warehouse as receiver), dates and, with with, order items and amounts. Same filter syntax as plentyone_search_orders. Read one in full with plentyone_get_order and with [\"orderItems.transactions\"], which shows what has been received.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "statusId": {
+            "type": "string",
+            "description": "Status id or range, e.g. 19.1, in:19.1,19.2."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Creation date range, e.g. between:2026-10-01T00:00:00+02:00,2026-10-21T23:59:59+02:00."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "Last update range, same syntax as createdAt."
+          },
+          "itemVariationId": {
+            "type": "string",
+            "description": "Only reorders containing this variation id."
+          },
+          "with": {
+            "type": "string",
+            "description": "Comma-separated relations, e.g. orderItems,amounts,dates,comments."
+          },
+          "sortOrder": {
+            "type": "string",
+            "description": "Newest order id first (desc) or oldest first.",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "default": "desc"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "itemsPerPage": {
+            "type": "integer",
+            "description": "Rows per page, at most 100.",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/orders/search",
+        "queryParams": {
+          "orderTypeId": "12",
+          "statusId": "$statusId",
+          "createdAt": "$createdAt",
+          "updatedAt": "$updatedAt",
+          "itemVariationId": "$itemVariationId",
+          "with": "$with",
+          "sortBy": "orderId",
+          "sortOrder": "$sortOrder",
+          "page": "$page",
+          "itemsPerPage": "$itemsPerPage"
+        }
+      }
+    },
+    {
+      "name": "plentyone_calculate_reorder_delivery_date",
+      "description": "Work out the expected delivery date of a reorder from the delivery times stored with the supplier data of its items. Nothing is saved: set the date with plentyone_set_reorder_dates.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "description": "Reorder id."
+          }
+        },
+        "required": [
+          "orderId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/reorders/{orderId}/delivery_date"
       }
     },
     {
@@ -615,6 +702,147 @@
       }
     },
     {
+      "name": "plentyone_list_stock_movements",
+      "description": "List the stock movements of one variation: quantity, reason, reasonString, warehouse, storage location, processRowType and processRowId (what caused it: 1 incoming items, 2 order, 3 deleted order, 4 new intake), purchase price, batch, best before date, user and time. Movements older than 3 months are in an archive and need year. Needs the stock management rights for the API user.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "integer",
+            "description": "Item id."
+          },
+          "variationId": {
+            "type": "integer",
+            "description": "Variation id."
+          },
+          "warehouseId": {
+            "type": "integer",
+            "description": "Only this warehouse, from plentyone_list_warehouses."
+          },
+          "createdAtFrom": {
+            "type": "string",
+            "description": "Movements from this time, ISO 8601, e.g. 2026-10-01T00:00:00+02:00."
+          },
+          "createdAtTo": {
+            "type": "string",
+            "description": "Movements up to this time, ISO 8601."
+          },
+          "year": {
+            "type": "integer",
+            "description": "Needed for movements older than 3 months: the year to read from the archive, e.g. 2025. Ask for recent and archived movements in separate calls."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "itemsPerPage": {
+            "type": "integer",
+            "description": "Rows per page, at most 100.",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        },
+        "required": [
+          "itemId",
+          "variationId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/items/{itemId}/variations/{variationId}/stock/movements",
+        "queryParams": {
+          "warehouseId": "$warehouseId",
+          "createdAtFrom": "$createdAtFrom",
+          "createdAtTo": "$createdAtTo",
+          "year": "$year",
+          "page": "$page",
+          "itemsPerPage": "$itemsPerPage"
+        }
+      }
+    },
+    {
+      "name": "plentyone_list_warehouse_stock_movements",
+      "description": "List the stock movements of one warehouse, for all variations or filtered by variation, item or order: quantity, reason, reasonString, warehouse, storage location, processRowType and processRowId (what caused it: 1 incoming items, 2 order, 3 deleted order, 4 new intake), purchase price, batch, best before date, user and time. Movements older than 3 months need year.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "warehouseId": {
+            "type": "integer",
+            "description": "Warehouse id from plentyone_list_warehouses."
+          },
+          "variationId": {
+            "type": "integer",
+            "description": "Only this variation."
+          },
+          "itemId": {
+            "type": "integer",
+            "description": "Only this item."
+          },
+          "orderId": {
+            "type": "integer",
+            "description": "Only movements caused by this order."
+          },
+          "createdAtFrom": {
+            "type": "string",
+            "description": "Movements from this time, ISO 8601, e.g. 2026-10-01T00:00:00+02:00."
+          },
+          "createdAtTo": {
+            "type": "string",
+            "description": "Movements up to this time, ISO 8601."
+          },
+          "year": {
+            "type": "integer",
+            "description": "Needed for movements older than 3 months: the year to read from the archive, e.g. 2025. Ask for recent and archived movements in separate calls."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "itemsPerPage": {
+            "type": "integer",
+            "description": "Rows per page, at most 100.",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        },
+        "required": [
+          "warehouseId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/stockmanagement/warehouses/{warehouseId}/stock/movements",
+        "queryParams": {
+          "variationId": "$variationId",
+          "itemId": "$itemId",
+          "orderId": "$orderId",
+          "createdAtFrom": "$createdAtFrom",
+          "createdAtTo": "$createdAtTo",
+          "year": "$year",
+          "page": "$page",
+          "itemsPerPage": "$itemsPerPage"
+        }
+      }
+    },
+    {
+      "name": "plentyone_list_availabilities",
+      "description": "List the availability levels (1 to 10) set up in the system, with their names and average delivery days. A variation carries one of these ids in availability.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/availabilities"
+      }
+    },
+    {
       "name": "plentyone_list_categories",
       "description": "List categories with id, parent, level, type and, with with=details, their names and paths per language. Filter by type, name, parent or level. The id is what categoryId takes.",
       "parameters": {
@@ -853,6 +1081,114 @@
           "page": "$page",
           "itemsPerPage": "$itemsPerPage"
         }
+      }
+    },
+    {
+      "name": "plentyone_list_address_options",
+      "description": "List the options stored on a customer address: VAT number, telephone, email, post number and others, each with typeId, value and position. VAT number is type 1; others are 2 external address id, 4 telephone, 5 email, 6 post number, 12 contact person, 13 external customer id. Returns personal data.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "addressId": {
+            "type": "integer",
+            "description": "Address id, from plentyone_search_contacts or plentyone_get_order with addresses."
+          }
+        },
+        "required": [
+          "addressId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/accounts/addresses/{addressId}/options"
+      }
+    },
+    {
+      "name": "plentyone_add_address_option",
+      "description": "Add an option to a customer address, for example its VAT number (typeId 1). Check with plentyone_list_address_options that the type is not there yet; change an existing one with plentyone_edit_address_option. Show the user the address and the value and wait for a yes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "addressId": {
+            "type": "integer",
+            "description": "Address id, from plentyone_search_contacts or plentyone_get_order with addresses."
+          },
+          "typeId": {
+            "type": "integer",
+            "description": "Option type. VAT number is type 1; others are 2 external address id, 4 telephone, 5 email, 6 post number, 12 contact person, 13 external customer id."
+          },
+          "value": {
+            "type": "string",
+            "description": "New value, e.g. the VAT number with its country prefix (DE123456789)."
+          },
+          "position": {
+            "type": "integer",
+            "description": "Sort position, optional."
+          }
+        },
+        "required": [
+          "addressId",
+          "typeId",
+          "value"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/accounts/addresses/{addressId}/options",
+        "bodyMapping": {
+          "typeId": "$typeId",
+          "value": "$value",
+          "position": "$position"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "plentyone_edit_address_option",
+      "description": "Change an option of a customer address, for example its VAT number (typeId 1). Read the current value with plentyone_list_address_options, show the user old and new value and wait for a yes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "addressId": {
+            "type": "integer",
+            "description": "Address id, from plentyone_search_contacts or plentyone_get_order with addresses."
+          },
+          "typeId": {
+            "type": "integer",
+            "description": "Option type. VAT number is type 1; others are 2 external address id, 4 telephone, 5 email, 6 post number, 12 contact person, 13 external customer id."
+          },
+          "value": {
+            "type": "string",
+            "description": "New value, e.g. the VAT number with its country prefix (DE123456789)."
+          },
+          "position": {
+            "type": "integer",
+            "description": "Sort position, optional."
+          }
+        },
+        "required": [
+          "addressId",
+          "typeId",
+          "value"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/accounts/addresses/{addressId}/options",
+        "bodyMapping": {
+          "typeId": "$typeId",
+          "value": "$value",
+          "position": "$position"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
       }
     },
     {
@@ -1757,6 +2093,191 @@
       }
     },
     {
+      "name": "plentyone_create_reorder",
+      "description": "Create a purchase order (reorder) to a supplier for a warehouse. It is not started until its initiated date is set with plentyone_set_reorder_dates, and no stock is booked. Find the supplier with plentyone_search_contacts (typeId 4). Show the user supplier, warehouse, items, quantities and purchase prices and wait for a yes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "plentyId": {
+            "type": "integer",
+            "description": "Client (store) id, plentyId from plentyone_list_webstores."
+          },
+          "supplierContactId": {
+            "type": "integer",
+            "description": "Contact id of the supplier."
+          },
+          "warehouseId": {
+            "type": "integer",
+            "description": "Warehouse that receives the goods."
+          },
+          "statusId": {
+            "type": "number",
+            "description": "Order status id for the new reorder, e.g. 19.1, from plentyone_list_order_statuses."
+          },
+          "ownerId": {
+            "type": "integer",
+            "description": "User id of the person responsible."
+          },
+          "orderItems": {
+            "type": "array",
+            "description": "Items to order.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "typeId": {
+                  "type": "integer",
+                  "description": "Order item type: 1 for a variation.",
+                  "enum": [
+                    1
+                  ]
+                },
+                "itemVariationId": {
+                  "type": "integer",
+                  "description": "Variation id."
+                },
+                "quantity": {
+                  "type": "number",
+                  "description": "Quantity.",
+                  "exclusiveMinimum": 0
+                },
+                "orderItemName": {
+                  "type": "string",
+                  "description": "Item name on the reorder."
+                },
+                "amounts": {
+                  "type": "array",
+                  "description": "Purchase price of one unit.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "currency": {
+                        "type": "string",
+                        "description": "Currency code, e.g. EUR."
+                      },
+                      "exchangeRate": {
+                        "type": "number",
+                        "description": "1 for the system currency."
+                      },
+                      "priceOriginalGross": {
+                        "type": "number",
+                        "description": "Purchase price per unit."
+                      }
+                    },
+                    "required": [
+                      "currency",
+                      "exchangeRate",
+                      "priceOriginalGross"
+                    ]
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "typeId",
+                "itemVariationId",
+                "quantity",
+                "orderItemName",
+                "amounts"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "plentyId",
+          "supplierContactId",
+          "warehouseId",
+          "statusId",
+          "orderItems"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/reorders",
+        "bodyMapping": {
+          "plentyId": "$plentyId",
+          "typeId": 12,
+          "referrerId": 0,
+          "statusId": "$statusId",
+          "ownerId": "$ownerId",
+          "relations": [
+            {
+              "referenceType": "contact",
+              "referenceId": "$supplierContactId",
+              "relation": "sender"
+            },
+            {
+              "referenceType": "warehouse",
+              "referenceId": "$warehouseId",
+              "relation": "receiver"
+            }
+          ],
+          "orderItems": "$orderItems"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "plentyone_set_reorder_dates",
+      "description": "Set dates on a reorder. Type 16 (initiated) starts the purchase order and triggers the event procedure for initiated purchase orders; 11 is the estimated delivery date and 17 marks it finished. Show the user which dates are set and what they trigger, and wait for a yes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "description": "Reorder id."
+          },
+          "dates": {
+            "type": "array",
+            "description": "Dates to set.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "typeId": {
+                  "type": "integer",
+                  "description": "16 initiated, 11 estimated delivery, 17 finished.",
+                  "enum": [
+                    11,
+                    16,
+                    17
+                  ]
+                },
+                "date": {
+                  "type": "string",
+                  "description": "Date and time, ISO 8601 with offset, e.g. 2026-10-26T09:00:00+01:00."
+                }
+              },
+              "required": [
+                "typeId",
+                "date"
+              ]
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "orderId",
+          "dates"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/reorders/{orderId}",
+        "bodyMapping": {
+          "dates": "$dates"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
       "name": "plentyone_create_item",
       "description": "Create a new item with its first variation. plentyONE creates the variation inactive; set texts, prices and stock afterwards in plentyONE or with plentyone_update_variation. Installed switched off: an admin turns it on. Show the user the variation number, name, category and unit and wait for a yes.",
       "parameters": {
@@ -1795,7 +2316,7 @@
     },
     {
       "name": "plentyone_update_variation",
-      "description": "Change fields of one variation: name, model, variation number, active flag, weight and dimensions. Only the fields sent are changed. Installed switched off: an admin turns it on. Show the user the variation and the new values and wait for a yes.",
+      "description": "Change fields of one variation: name, model, variation number, active flag, gross and net weight, dimensions, availability, customs tariff number and VAT rate. Only the fields sent are changed. Installed switched off: an admin turns it on. Show the user the variation and the new values and wait for a yes.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1838,6 +2359,24 @@
           "lengthMM": {
             "type": "integer",
             "description": "Length in mm."
+          },
+          "weightNetG": {
+            "type": "integer",
+            "description": "Net weight in grams."
+          },
+          "availability": {
+            "type": "integer",
+            "description": "Availability level, 1 to 10, from plentyone_list_availabilities.",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "customsTariffNumber": {
+            "type": "string",
+            "description": "Customs tariff number (HS code)."
+          },
+          "vatId": {
+            "type": "integer",
+            "description": "Id of the VAT rate set up in plentyONE (its number in the VAT configuration). Not the customer's VAT number."
           }
         },
         "required": [
@@ -1856,7 +2395,11 @@
           "weightG": "$weightG",
           "widthMM": "$widthMM",
           "heightMM": "$heightMM",
-          "lengthMM": "$lengthMM"
+          "lengthMM": "$lengthMM",
+          "weightNetG": "$weightNetG",
+          "availability": "$availability",
+          "customsTariffNumber": "$customsTariffNumber",
+          "vatId": "$vatId"
         }
       },
       "annotations": {

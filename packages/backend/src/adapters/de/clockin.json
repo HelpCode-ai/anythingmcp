@@ -1,0 +1,2554 @@
+{
+  "slug": "clockin",
+  "name": "clockin",
+  "aliases": [
+    "clockin Zeiterfassung",
+    "clockin.de"
+  ],
+  "description": "clockin time tracking (Germany) from any AI agent: projects with photos and notes, customers, employees, working days, hours per project, time stamps, absences and travel logs. Creates projects, customers, absences and time stamps; employee changes and deletions are switched off.",
+  "instructions": "## clockin\nThis connector calls the **clockin Customer API v3** of clockin, the German app for mobile time tracking: projects with their documentation, customers, employees, working days, activities, time stamps, absences, travel logs and devices.\n\n**Setup (about 3 minutes, clockin administrator)**\n1. Sign in to clockin and open https://office.clockin.de/port?clockinApi.\n2. Create an access token. Choose **read** if the agent should only look things up, or **write** if it should also create projects, customers, absences or time stamps.\n3. Paste it into `CLOCKIN_API_TOKEN`.\n\n**Personal data**: working times, absences, sickness and travel logs are personal employee data, and in Germany the works council usually has a say. Connect clockin only for people who may see this data anyway, ask for as little as the question needs, and give totals instead of single days where that is enough. Bank details, tax, health insurance, religion, family status, pay and the onboarding secret of employees are removed from every answer.\n\n**Where to start**\n- Projects: `clockin_search_projects` or `clockin_list_projects`, `clockin_get_project`, `clockin_list_project_employees`, `clockin_search_project_files` (photos, notes, checklists). Create with `clockin_create_project`, change with `clockin_update_project`, assign people with `clockin_add_project_employees`, add a document with `clockin_add_project_file`. `clockin_list_project_fields` gives the custom fields.\n- Customers: `clockin_search_customers`, `clockin_list_customers`, `clockin_get_customer`, `clockin_create_customer`, `clockin_update_customer`.\n- Employees: `clockin_search_employees`, `clockin_list_employees`, `clockin_get_employee`, `clockin_list_employee_projects`.\n- Hours: `clockin_search_workdays` for hours and overtime per employee and day, `clockin_search_activities` for hours per project, `clockin_search_events` for the single stamps, `clockin_create_event` to add a missing one.\n- Absences: `clockin_search_absences`, `clockin_get_absence`, `clockin_create_absence`, `clockin_update_absence`.\n- Other: `clockin_list_travel_logs`, `clockin_list_devices`.\n\n**Filters**: the search tools take `scopes`, a list of filters that must all match. Each has a `name` and, where needed, `parameters` as a list. Dates take the operator first: `[{\"name\":\"byStartsAt\",\"parameters\":[\">=\",\"2026-09-01T00:00:00Z\"]}]`. Several values stand side by side: `{\"name\":\"byApprovals\",\"parameters\":[\"granted\",\"pending\"]}`. A period needs two filters, one with `>=` and one with `<`. Without `scopes` a search returns everything. `clockin_search_workdays` is different: it takes employee ids and two dates.\n\n**Reading the data**: dates are ISO 8601, usually in UTC (ending in Z): convert to German time before you name a time. Working time is in seconds; divide by 3600. Travel expenses are in cents. The API writes `occured_at` with one r. Lists return 50 rows, at most 150 with `limit`; `meta.last_page` says how many pages there are.\n\n**Switched off by default**: `clockin_create_employee`, `clockin_update_employee`, `clockin_delete_event`, `clockin_delete_absence`. Deleting projects, customers and employees, removing assignments, employee documents and the SAP export format are not included.\n\n**Errors**: 401 means the token is wrong or was deleted. 403 means it may only read. 422 names the field that is missing or wrong. 429 means too many requests in one second: wait a moment.",
+  "region": "de",
+  "category": "time-tracking",
+  "icon": "clockin",
+  "docsUrl": "https://docs.clockin.de/customer-api/v3",
+  "prerequisites": "A clockin account and an administrator who can create an API token in the clockin admin panel (office.clockin.de), with read or write permission.",
+  "requiredEnvVars": [
+    "CLOCKIN_API_TOKEN"
+  ],
+  "envVarMeta": {
+    "CLOCKIN_API_TOKEN": {
+      "label": "API token",
+      "kind": "credential",
+      "secret": true,
+      "help": "clockin admin panel > API: create an access token with read permission, or write permission if the agent should also create data.",
+      "link": "https://office.clockin.de/port?clockinApi",
+      "pattern": "^\\S{20,}$",
+      "patternMessage": "Paste the whole token without spaces and without the word Bearer."
+    }
+  },
+  "verifyHints": {
+    "401": "clockin refused the API token. Create a new one as an administrator at https://office.clockin.de/port?clockinApi.",
+    "403": "The token is valid but may not read projects. Create a token with read or write permission.",
+    "429": "Too many requests in one second. Wait a moment and check again."
+  },
+  "probe": {
+    "tool": "clockin_list_projects",
+    "params": {
+      "limit": 1
+    }
+  },
+  "connector": {
+    "name": "clockin",
+    "type": "REST",
+    "baseUrl": "https://customerapi.clockin.de",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{CLOCKIN_API_TOKEN}}"
+    },
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "clockin_list_projects",
+      "description": "List the projects with number, name, status (active, completed, archived), address, contact, dates, planned hours and cost center. To filter use clockin_search_projects.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "include": {
+            "type": "string",
+            "description": "Extra data to add, one or more of customer, subProjects, projectTags, customFields, separated by commas, e.g. customer,projectTags."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          },
+          "with_deleted": {
+            "type": "boolean",
+            "description": "Also return deleted records. Default false."
+          },
+          "only_deleted": {
+            "type": "boolean",
+            "description": "Return only deleted records. Default false."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/projects",
+        "queryParams": {
+          "include": "$include",
+          "limit": "$limit",
+          "page": "$page",
+          "with_trashed": "$with_deleted",
+          "only_trashed": "$only_deleted"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data[*].employees",
+            "data[*].signed_url"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_search_projects",
+      "description": "Search the projects by number, name, customer, status or dates. All filters must match. Changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "archived",
+                    "unarchived",
+                    "completed",
+                    "uncompleted",
+                    "byStates",
+                    "byCreatedAt",
+                    "byUpdatedAt",
+                    "byStartDate",
+                    "byEndDate",
+                    "byName",
+                    "byNumber",
+                    "byCustomer",
+                    "bySource"
+                  ],
+                  "description": "Name of the filter."
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Its values in order: for dates first the operator, then the date. Leave out for filters without a value."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "description": "One filter."
+            },
+            "description": "Filters. Without a value: archived, unarchived, completed, uncompleted. byNumber (* is a wildcard), byName, byCustomer and bySource take one text; byStates takes any of active, completed, archived; byCreatedAt, byUpdatedAt, byStartDate and byEndDate take an operator (`=`, `>`, `>=`, `<` or `<=`) and an ISO 8601 date. Example: `[{\"name\":\"byUpdatedAt\",\"parameters\":[\">=\",\"2026-08-21T00:00:00Z\"]},{\"name\":\"uncompleted\"}]`."
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "created_at",
+                    "updated_at",
+                    "start_date",
+                    "end_date"
+                  ],
+                  "description": "Field."
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "description": "Direction."
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "description": "One sort key."
+            },
+            "description": "Sort order, e.g. `[{\"field\":\"created_at\",\"direction\":\"desc\"}]`."
+          },
+          "include": {
+            "type": "string",
+            "description": "Extra data to add, one or more of customer, subProjects, projectTags, customFields, separated by commas, e.g. customer,projectTags."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          },
+          "with_deleted": {
+            "type": "boolean",
+            "description": "Also return deleted records. Default false."
+          },
+          "only_deleted": {
+            "type": "boolean",
+            "description": "Return only deleted records. Default false."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/projects/search",
+        "queryParams": {
+          "include": "$include",
+          "limit": "$limit",
+          "page": "$page",
+          "with_trashed": "$with_deleted",
+          "only_trashed": "$only_deleted"
+        },
+        "bodyMapping": {
+          "scopes": "$scopes",
+          "sort": "$sort"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data[*].employees",
+            "data[*].signed_url"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_get_project",
+      "description": "Get one project with its address, contact, dates, planned hours, wage and cost limits.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "integer",
+            "description": "Project id, from clockin_search_projects."
+          },
+          "include": {
+            "type": "string",
+            "description": "Extra data to add, one or more of customer, subProjects, projectTags, customFields, separated by commas, e.g. customer,projectTags."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/projects/{project_id}",
+        "queryParams": {
+          "include": "$include"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data.employees",
+            "data.signed_url"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_list_project_fields",
+      "description": "List the custom fields defined for projects: id, label and type (text, number, date). The ids go into custom_fields.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/projects/custom-fields"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_create_project",
+      "description": "Create a project employees can record time on. Check with clockin_search_projects first that the number does not exist.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Project name."
+          },
+          "number": {
+            "type": "string",
+            "description": "Project number."
+          },
+          "customer_id": {
+            "type": "integer",
+            "description": "Customer id, from clockin_search_customers."
+          },
+          "parent_id": {
+            "type": "integer",
+            "description": "Id of the main project, to make this a sub-project."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description."
+          },
+          "destination_name": {
+            "type": "string",
+            "description": "Name of the place of work."
+          },
+          "destination_street": {
+            "type": "string",
+            "description": "Street and number."
+          },
+          "destination_zip": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "destination_city": {
+            "type": "string",
+            "description": "City."
+          },
+          "contact_name": {
+            "type": "string",
+            "description": "Contact person on site."
+          },
+          "contact_phone": {
+            "type": "string",
+            "description": "Phone number of the contact."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "Start, ISO 8601, e.g. 2026-09-01T06:00:00Z."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "End, ISO 8601."
+          },
+          "max_hours": {
+            "type": "number",
+            "description": "Planned hours."
+          },
+          "department": {
+            "type": "string",
+            "description": "Department."
+          },
+          "cost_center": {
+            "type": "string",
+            "description": "Cost center."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the project tags."
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "custom_field_id": {
+                  "type": "integer",
+                  "description": "Field id, from the list of custom fields."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Value."
+                }
+              },
+              "required": [
+                "custom_field_id",
+                "value"
+              ],
+              "description": "One value."
+            },
+            "description": "Custom field values, e.g. `[{\"custom_field_id\":1,\"value\":\"A-12\"}]`."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/projects",
+        "bodyMapping": {
+          "name": "$name",
+          "number": "$number",
+          "customer_id": "$customer_id",
+          "parent_id": "$parent_id",
+          "description": "$description",
+          "destination_name": "$destination_name",
+          "destination_street": "$destination_street",
+          "destination_zip": "$destination_zip",
+          "destination_city": "$destination_city",
+          "contact_name": "$contact_name",
+          "contact_phone": "$contact_phone",
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "max_hours": "$max_hours",
+          "department": "$department",
+          "cost_center": "$cost_center",
+          "projectTags": "$tags",
+          "custom_fields": "$custom_fields"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data.employees",
+            "data.signed_url"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_update_project",
+      "description": "Change a project. Send only the fields to change, plus the name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "integer",
+            "description": "Project id, from clockin_search_projects."
+          },
+          "name": {
+            "type": "string",
+            "description": "Project name. clockin requires it on every update: send the current name to keep it."
+          },
+          "number": {
+            "type": "string",
+            "description": "Project number."
+          },
+          "customer_id": {
+            "type": "integer",
+            "description": "Customer id, from clockin_search_customers."
+          },
+          "parent_id": {
+            "type": "integer",
+            "description": "Id of the main project, to make this a sub-project."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description."
+          },
+          "destination_name": {
+            "type": "string",
+            "description": "Name of the place of work."
+          },
+          "destination_street": {
+            "type": "string",
+            "description": "Street and number."
+          },
+          "destination_zip": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "destination_city": {
+            "type": "string",
+            "description": "City."
+          },
+          "contact_name": {
+            "type": "string",
+            "description": "Contact person on site."
+          },
+          "contact_phone": {
+            "type": "string",
+            "description": "Phone number of the contact."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "Start, ISO 8601, e.g. 2026-09-01T06:00:00Z."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "End, ISO 8601."
+          },
+          "max_hours": {
+            "type": "number",
+            "description": "Planned hours."
+          },
+          "department": {
+            "type": "string",
+            "description": "Department."
+          },
+          "cost_center": {
+            "type": "string",
+            "description": "Cost center."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the project tags."
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "custom_field_id": {
+                  "type": "integer",
+                  "description": "Field id, from the list of custom fields."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Value."
+                }
+              },
+              "required": [
+                "custom_field_id",
+                "value"
+              ],
+              "description": "One value."
+            },
+            "description": "Custom field values, e.g. `[{\"custom_field_id\":1,\"value\":\"A-12\"}]`."
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "true archives the project, false takes it out of the archive."
+          }
+        },
+        "required": [
+          "project_id",
+          "name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v3/projects/{project_id}",
+        "bodyMapping": {
+          "name": "$name",
+          "number": "$number",
+          "customer_id": "$customer_id",
+          "parent_id": "$parent_id",
+          "description": "$description",
+          "destination_name": "$destination_name",
+          "destination_street": "$destination_street",
+          "destination_zip": "$destination_zip",
+          "destination_city": "$destination_city",
+          "contact_name": "$contact_name",
+          "contact_phone": "$contact_phone",
+          "start_date": "$start_date",
+          "end_date": "$end_date",
+          "max_hours": "$max_hours",
+          "department": "$department",
+          "cost_center": "$cost_center",
+          "projectTags": "$tags",
+          "custom_fields": "$custom_fields",
+          "archived": "$archived"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data.employees",
+            "data.signed_url"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_list_project_employees",
+      "description": "List the employees assigned to one project. Personal data; bank, tax, health and pay fields are removed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "integer",
+            "description": "Project id, from clockin_search_projects."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/projects/{project_id}/employees",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data[*].onboarding_secret",
+            "data[*].iban",
+            "data[*].bic",
+            "data[*].bank_name",
+            "data[*].tax_identification_number",
+            "data[*].income_tax_class",
+            "data[*].tax_office",
+            "data[*].tax_number",
+            "data[*].social_number",
+            "data[*].healthcare_number",
+            "data[*].healthcare_provider_number",
+            "data[*].type_of_healthcare",
+            "data[*].healthcare",
+            "data[*].confession",
+            "data[*].marital_status",
+            "data[*].children",
+            "data[*].hourly_wage",
+            "data[*].brutto_month",
+            "data[*].brutto_hour",
+            "data[*].brutto_year",
+            "data[*].other_salary",
+            "data[*].superior",
+            "data[*].files"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_add_project_employees",
+      "description": "Assign employees to a project, so they can record time on it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "integer",
+            "description": "Project id, from clockin_search_projects."
+          },
+          "employee_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "description": "Employee ids to assign."
+          }
+        },
+        "required": [
+          "project_id",
+          "employee_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/projects/{project_id}/employees/attach",
+        "bodyMapping": {
+          "resources": "$employee_ids"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_search_project_files",
+      "description": "List what was documented on one project: photos and attachments, notes, checklists and confirmations, with title, text, author (employee_id) and a link to the file. Changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "integer",
+            "description": "Project id, from clockin_search_projects."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "byCreatedAt",
+                    "byUpdatedAt",
+                    "byTypes"
+                  ],
+                  "description": "Name of the filter."
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Its values in order: for dates first the operator, then the date. Leave out for filters without a value."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "description": "One filter."
+            },
+            "description": "Filters. byTypes takes any of attachment, note, checklist, confirmation; byCreatedAt and byUpdatedAt take an operator (`=`, `>`, `>=`, `<` or `<=`) and an ISO 8601 date. Example: `[{\"name\":\"byTypes\",\"parameters\":[\"note\"]}]`."
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "description": "Field."
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "description": "Direction."
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "description": "One sort key."
+            },
+            "description": "Sort order, e.g. `[{\"field\":\"created_at\",\"direction\":\"desc\"}]`."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/projects/{project_id}/files/search",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        },
+        "bodyMapping": {
+          "scopes": "$scopes",
+          "sort": "$sort"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_add_project_file",
+      "description": "Add a small file to a project, for example a plan as PDF. clockin shows it with the project.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "integer",
+            "description": "Project id, from clockin_search_projects."
+          },
+          "title": {
+            "type": "string",
+            "description": "File name with extension, e.g. Plan.pdf."
+          },
+          "content_base64": {
+            "type": "string",
+            "description": "Content of the file as Base64."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Date to show for the file, ISO 8601. Default: now."
+          }
+        },
+        "required": [
+          "project_id",
+          "title",
+          "content_base64"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/projects/{project_id}/files",
+        "bodyMapping": {
+          "title": "$title",
+          "base64_encoded_string": "$content_base64",
+          "user_defined_created_at": "$created_at"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_list_customers",
+      "description": "List the customers with company, number (identifier), address, contact person, phone and e-mail addresses.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "include": {
+            "type": "string",
+            "enum": [
+              "customFields"
+            ],
+            "description": "Set to customFields to add the custom field values."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          },
+          "with_deleted": {
+            "type": "boolean",
+            "description": "Also return deleted records. Default false."
+          },
+          "only_deleted": {
+            "type": "boolean",
+            "description": "Return only deleted records. Default false."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/customers",
+        "queryParams": {
+          "include": "$include",
+          "limit": "$limit",
+          "page": "$page",
+          "with_trashed": "$with_deleted",
+          "only_trashed": "$only_deleted"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_search_customers",
+      "description": "Search the customers by name or number, page by page. Changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "byNameOrNumber",
+                    "byIdentifier"
+                  ],
+                  "description": "Name of the filter."
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Its values in order: for dates first the operator, then the date. Leave out for filters without a value."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "description": "One filter."
+            },
+            "description": "Filters: byNameOrNumber takes one text, byIdentifier the customer number (* is a wildcard). Example: `[{\"name\":\"byNameOrNumber\",\"parameters\":[\"Miller\"]}]`."
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "description": "Field."
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "description": "Direction."
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "description": "One sort key."
+            },
+            "description": "Sort order, e.g. `[{\"field\":\"created_at\",\"direction\":\"desc\"}]`."
+          },
+          "include": {
+            "type": "string",
+            "enum": [
+              "customFields"
+            ],
+            "description": "Set to customFields to add the custom field values."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/customers/search",
+        "queryParams": {
+          "include": "$include",
+          "limit": "$limit",
+          "page": "$page"
+        },
+        "bodyMapping": {
+          "scopes": "$scopes",
+          "sort": "$sort"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_get_customer",
+      "description": "Get one customer with address, contacts, description and, on request, the custom fields.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Customer id, from clockin_search_customers."
+          },
+          "include": {
+            "type": "string",
+            "enum": [
+              "customFields"
+            ],
+            "description": "Set to customFields to add the custom field values."
+          }
+        },
+        "required": [
+          "customer_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/customers/{customer_id}",
+        "queryParams": {
+          "include": "$include"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_create_customer",
+      "description": "Create a customer. Check with clockin_search_customers first that it does not exist.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "string",
+            "description": "Company or customer name."
+          },
+          "identifier": {
+            "type": "string",
+            "description": "Customer number."
+          },
+          "street": {
+            "type": "string",
+            "description": "Street and number."
+          },
+          "zip": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "city": {
+            "type": "string",
+            "description": "City."
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "description": "Two-letter country code, e.g. DE."
+          },
+          "contact_name": {
+            "type": "string",
+            "description": "Contact person."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number."
+          },
+          "general_email": {
+            "type": "string",
+            "description": "General e-mail address."
+          },
+          "invoice_email": {
+            "type": "string",
+            "description": "E-mail address for invoices."
+          },
+          "website": {
+            "type": "string",
+            "description": "Website, with https://."
+          },
+          "sector": {
+            "type": "string",
+            "description": "Industry."
+          },
+          "description": {
+            "type": "string",
+            "description": "Notes on the customer."
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "custom_field_id": {
+                  "type": "integer",
+                  "description": "Field id, from the list of custom fields."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Value."
+                }
+              },
+              "required": [
+                "custom_field_id",
+                "value"
+              ],
+              "description": "One value."
+            },
+            "description": "Custom field values, e.g. `[{\"custom_field_id\":1,\"value\":\"A-12\"}]`."
+          }
+        },
+        "required": [
+          "company"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/customers",
+        "bodyMapping": {
+          "company": "$company",
+          "identifier": "$identifier",
+          "street": "$street",
+          "zip": "$zip",
+          "city": "$city",
+          "country": "$country",
+          "contact_name": "$contact_name",
+          "phone": "$phone",
+          "general_email": "$general_email",
+          "invoice_email": "$invoice_email",
+          "website": "$website",
+          "sector": "$sector",
+          "description": "$description",
+          "custom_fields": "$custom_fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_update_customer",
+      "description": "Change a customer. Send only the fields to change, plus the company.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "description": "Customer id, from clockin_search_customers."
+          },
+          "company": {
+            "type": "string",
+            "description": "Company or customer name. clockin requires it on every update: send the current name to keep it."
+          },
+          "identifier": {
+            "type": "string",
+            "description": "Customer number."
+          },
+          "street": {
+            "type": "string",
+            "description": "Street and number."
+          },
+          "zip": {
+            "type": "string",
+            "description": "Postal code."
+          },
+          "city": {
+            "type": "string",
+            "description": "City."
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "description": "Two-letter country code, e.g. DE."
+          },
+          "contact_name": {
+            "type": "string",
+            "description": "Contact person."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number."
+          },
+          "general_email": {
+            "type": "string",
+            "description": "General e-mail address."
+          },
+          "invoice_email": {
+            "type": "string",
+            "description": "E-mail address for invoices."
+          },
+          "website": {
+            "type": "string",
+            "description": "Website, with https://."
+          },
+          "sector": {
+            "type": "string",
+            "description": "Industry."
+          },
+          "description": {
+            "type": "string",
+            "description": "Notes on the customer."
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "custom_field_id": {
+                  "type": "integer",
+                  "description": "Field id, from the list of custom fields."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Value."
+                }
+              },
+              "required": [
+                "custom_field_id",
+                "value"
+              ],
+              "description": "One value."
+            },
+            "description": "Custom field values, e.g. `[{\"custom_field_id\":1,\"value\":\"A-12\"}]`."
+          }
+        },
+        "required": [
+          "customer_id",
+          "company"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v3/customers/{customer_id}",
+        "bodyMapping": {
+          "company": "$company",
+          "identifier": "$identifier",
+          "street": "$street",
+          "zip": "$zip",
+          "city": "$city",
+          "country": "$country",
+          "contact_name": "$contact_name",
+          "phone": "$phone",
+          "general_email": "$general_email",
+          "invoice_email": "$invoice_email",
+          "website": "$website",
+          "sector": "$sector",
+          "description": "$description",
+          "custom_fields": "$custom_fields"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_list_employees",
+      "description": "List the employees with name, personnel number, department, position, work contact and employment dates. Personal data: use only what the question needs. Bank, tax, health and pay fields are removed from the answer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "include": {
+            "type": "string",
+            "description": "Extra data to add, one or more of department, customFields, separated by commas, e.g. department."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          },
+          "with_deleted": {
+            "type": "boolean",
+            "description": "Also return deleted records. Default false."
+          },
+          "only_deleted": {
+            "type": "boolean",
+            "description": "Return only deleted records. Default false."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/employees",
+        "queryParams": {
+          "include": "$include",
+          "limit": "$limit",
+          "page": "$page",
+          "with_trashed": "$with_deleted",
+          "only_trashed": "$only_deleted"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data[*].onboarding_secret",
+            "data[*].iban",
+            "data[*].bic",
+            "data[*].bank_name",
+            "data[*].tax_identification_number",
+            "data[*].income_tax_class",
+            "data[*].tax_office",
+            "data[*].tax_number",
+            "data[*].social_number",
+            "data[*].healthcare_number",
+            "data[*].healthcare_provider_number",
+            "data[*].type_of_healthcare",
+            "data[*].healthcare",
+            "data[*].confession",
+            "data[*].marital_status",
+            "data[*].children",
+            "data[*].hourly_wage",
+            "data[*].brutto_month",
+            "data[*].brutto_hour",
+            "data[*].brutto_year",
+            "data[*].other_salary",
+            "data[*].superior",
+            "data[*].files"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_search_employees",
+      "description": "Search the employees by last name, personnel number or e-mail address. Personal data; bank, tax, health and pay fields are removed. Changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "byLastName",
+                    "byPersonnelNumber",
+                    "byEmail",
+                    "bySource"
+                  ],
+                  "description": "Name of the filter."
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Its values in order: for dates first the operator, then the date. Leave out for filters without a value."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "description": "One filter."
+            },
+            "description": "Filters, each with one text; byPersonnelNumber takes * as a wildcard. Example: `[{\"name\":\"byLastName\",\"parameters\":[\"Meier\"]}]`."
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "description": "Field."
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "description": "Direction."
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "description": "One sort key."
+            },
+            "description": "Sort order, e.g. `[{\"field\":\"created_at\",\"direction\":\"desc\"}]`."
+          },
+          "include": {
+            "type": "string",
+            "description": "Extra data to add, one or more of department, customFields, separated by commas, e.g. department."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/employees/search",
+        "queryParams": {
+          "include": "$include",
+          "limit": "$limit",
+          "page": "$page"
+        },
+        "bodyMapping": {
+          "scopes": "$scopes",
+          "sort": "$sort"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data[*].onboarding_secret",
+            "data[*].iban",
+            "data[*].bic",
+            "data[*].bank_name",
+            "data[*].tax_identification_number",
+            "data[*].income_tax_class",
+            "data[*].tax_office",
+            "data[*].tax_number",
+            "data[*].social_number",
+            "data[*].healthcare_number",
+            "data[*].healthcare_provider_number",
+            "data[*].type_of_healthcare",
+            "data[*].healthcare",
+            "data[*].confession",
+            "data[*].marital_status",
+            "data[*].children",
+            "data[*].hourly_wage",
+            "data[*].brutto_month",
+            "data[*].brutto_hour",
+            "data[*].brutto_year",
+            "data[*].other_salary",
+            "data[*].superior",
+            "data[*].files"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_get_employee",
+      "description": "Get one employee. Personal data, with private address and contact where stored; bank, tax, health and pay fields are removed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "description": "Employee id, from clockin_search_employees."
+          },
+          "include": {
+            "type": "string",
+            "description": "Extra data to add, one or more of department, customFields, separated by commas, e.g. department."
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/employees/{employee_id}",
+        "queryParams": {
+          "include": "$include"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data.onboarding_secret",
+            "data.iban",
+            "data.bic",
+            "data.bank_name",
+            "data.tax_identification_number",
+            "data.income_tax_class",
+            "data.tax_office",
+            "data.tax_number",
+            "data.social_number",
+            "data.healthcare_number",
+            "data.healthcare_provider_number",
+            "data.type_of_healthcare",
+            "data.healthcare",
+            "data.confession",
+            "data.marital_status",
+            "data.children",
+            "data.hourly_wage",
+            "data.brutto_month",
+            "data.brutto_hour",
+            "data.brutto_year",
+            "data.other_salary",
+            "data.superior",
+            "data.files"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_list_employee_projects",
+      "description": "List the projects one employee is assigned to, page by page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "description": "Employee id, from clockin_search_employees."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        },
+        "required": [
+          "employee_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/employees/{employee_id}/projects",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data[*].employees",
+            "data[*].signed_url"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_create_employee",
+      "description": "Create an employee account in clockin. Switched off by default: another employee can raise the price of the clockin subscription.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail address."
+          },
+          "personnel_number": {
+            "type": "string",
+            "description": "Personnel number."
+          },
+          "department_name": {
+            "type": "string",
+            "description": "Department."
+          },
+          "position": {
+            "type": "string",
+            "description": "Position."
+          },
+          "costcenter": {
+            "type": "string",
+            "description": "Cost center."
+          },
+          "phone_work": {
+            "type": "string",
+            "description": "Work phone."
+          },
+          "mobile_work": {
+            "type": "string",
+            "description": "Work mobile."
+          },
+          "entry_date": {
+            "type": "string",
+            "description": "First working day, YYYY-MM-DD."
+          },
+          "contract_ending": {
+            "type": "string",
+            "description": "Last day of the contract, YYYY-MM-DD."
+          },
+          "employment_type": {
+            "type": "string",
+            "enum": [
+              "INTERNSHIP",
+              "TEMPORARY_EMPLOYEE",
+              "STUDENT_ASSISTANT",
+              "EDUCATION",
+              "PART_TIME",
+              "FULL_TIME",
+              "FREELANCER",
+              "SELF_EMPLOYED",
+              "OTHER"
+            ],
+            "description": "Type of employment."
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name",
+          "email"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/employees",
+        "bodyMapping": {
+          "first_name": "$first_name",
+          "last_name": "$last_name",
+          "email": "$email",
+          "personnel_number": "$personnel_number",
+          "department_name": "$department_name",
+          "position": "$position",
+          "costcenter": "$costcenter",
+          "phone_work": "$phone_work",
+          "mobile_work": "$mobile_work",
+          "entry_date": "$entry_date",
+          "contract_ending": "$contract_ending",
+          "employment_type": "$employment_type"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data.onboarding_secret",
+            "data.iban",
+            "data.bic",
+            "data.bank_name",
+            "data.tax_identification_number",
+            "data.income_tax_class",
+            "data.tax_office",
+            "data.tax_number",
+            "data.social_number",
+            "data.healthcare_number",
+            "data.healthcare_provider_number",
+            "data.type_of_healthcare",
+            "data.healthcare",
+            "data.confession",
+            "data.marital_status",
+            "data.children",
+            "data.hourly_wage",
+            "data.brutto_month",
+            "data.brutto_hour",
+            "data.brutto_year",
+            "data.other_salary",
+            "data.superior",
+            "data.files"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_update_employee",
+      "description": "Change the work data of an employee. clockin requires first name, last name and e-mail address on every update: send the current values to keep them. Switched off by default, because it changes personnel records.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "description": "Employee id, from clockin_search_employees."
+          },
+          "first_name": {
+            "type": "string",
+            "description": "First name."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Last name."
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail address."
+          },
+          "personnel_number": {
+            "type": "string",
+            "description": "Personnel number."
+          },
+          "department_name": {
+            "type": "string",
+            "description": "Department."
+          },
+          "position": {
+            "type": "string",
+            "description": "Position."
+          },
+          "costcenter": {
+            "type": "string",
+            "description": "Cost center."
+          },
+          "phone_work": {
+            "type": "string",
+            "description": "Work phone."
+          },
+          "mobile_work": {
+            "type": "string",
+            "description": "Work mobile."
+          },
+          "entry_date": {
+            "type": "string",
+            "description": "First working day, YYYY-MM-DD."
+          },
+          "contract_ending": {
+            "type": "string",
+            "description": "Last day of the contract, YYYY-MM-DD."
+          },
+          "employment_type": {
+            "type": "string",
+            "enum": [
+              "INTERNSHIP",
+              "TEMPORARY_EMPLOYEE",
+              "STUDENT_ASSISTANT",
+              "EDUCATION",
+              "PART_TIME",
+              "FULL_TIME",
+              "FREELANCER",
+              "SELF_EMPLOYED",
+              "OTHER"
+            ],
+            "description": "Type of employment."
+          }
+        },
+        "required": [
+          "employee_id",
+          "first_name",
+          "last_name",
+          "email"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v3/employees/{employee_id}",
+        "bodyMapping": {
+          "first_name": "$first_name",
+          "last_name": "$last_name",
+          "email": "$email",
+          "personnel_number": "$personnel_number",
+          "department_name": "$department_name",
+          "position": "$position",
+          "costcenter": "$costcenter",
+          "phone_work": "$phone_work",
+          "mobile_work": "$mobile_work",
+          "entry_date": "$entry_date",
+          "contract_ending": "$contract_ending",
+          "employment_type": "$employment_type"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "mode": "select",
+          "exclude": [
+            "data.onboarding_secret",
+            "data.iban",
+            "data.bic",
+            "data.bank_name",
+            "data.tax_identification_number",
+            "data.income_tax_class",
+            "data.tax_office",
+            "data.tax_number",
+            "data.social_number",
+            "data.healthcare_number",
+            "data.healthcare_provider_number",
+            "data.type_of_healthcare",
+            "data.healthcare",
+            "data.confession",
+            "data.marital_status",
+            "data.children",
+            "data.hourly_wage",
+            "data.brutto_month",
+            "data.brutto_hour",
+            "data.brutto_year",
+            "data.other_salary",
+            "data.superior",
+            "data.files"
+          ],
+          "fallbackToRaw": false
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_search_workdays",
+      "description": "Get the working days of employees between two dates: start, end, work_seconds, break_seconds and target_seconds per day, with the activities and events of the day. The tool for hours worked and overtime. Personal employee data; changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "description": "Employee ids, from clockin_list_employees or clockin_search_employees."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD."
+          },
+          "end_date": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        },
+        "required": [
+          "employee_ids",
+          "start_date",
+          "end_date"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/workdays/search",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        },
+        "bodyMapping": {
+          "employee_ids": "$employee_ids",
+          "start_date": "$start_date",
+          "end_date": "$end_date"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_search_activities",
+      "description": "List the recorded activities: who worked on which project from when to when, with task and device. The tool for hours per project. Without an employee filter it covers all employees, so always give a date filter. Personal employee data; changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "byStartsAt",
+                    "byEndsAt",
+                    "byEmployeeId",
+                    "byProjectId",
+                    "byProjectIds",
+                    "byDeviceId",
+                    "byEmployeePersonnelNumber",
+                    "byCustomerIdentifier",
+                    "byProjectNumber",
+                    "byEmployeeSource"
+                  ],
+                  "description": "Name of the filter."
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      }
+                    ]
+                  },
+                  "description": "Its values in order: for dates first the operator, then the date. Leave out for filters without a value."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "description": "One filter."
+            },
+            "description": "Filters. byStartsAt and byEndsAt take an operator (`=`, `>`, `>=`, `<` or `<=`) and an ISO 8601 date; byEmployeeId, byProjectId and byDeviceId take ids; byProjectIds takes one list of ids (`\"parameters\":[[12,13]]`); byEmployeePersonnelNumber, byCustomerIdentifier and byProjectNumber take one text (* is a wildcard). Example: `[{\"name\":\"byStartsAt\",\"parameters\":[\">=\",\"2026-09-01T00:00:00Z\"]},{\"name\":\"byProjectId\",\"parameters\":[12]}]`."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        },
+        "required": [
+          "scopes"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/activities/search",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        },
+        "bodyMapping": {
+          "scopes": "$scopes"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_search_events",
+      "description": "List the single time stamps (clock in, driving, project, pause, clock out) behind the activities. Task ids: 2 loading, 3 driving, 4 project, 5 pause, 6 and 7 special, 8 clock out, 9 business trip, 10 working time. Personal employee data; changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "byOccuredAt",
+                    "byEmployeeId",
+                    "byTaskId"
+                  ],
+                  "description": "Name of the filter."
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "description": "Its values in order: for dates first the operator, then the date. Leave out for filters without a value."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "description": "One filter."
+            },
+            "description": "Filters. byOccuredAt (spelled like this) takes an operator (`=`, `>`, `>=`, `<` or `<=`) and an ISO 8601 date; byEmployeeId and byTaskId take ids. Example: `[{\"name\":\"byOccuredAt\",\"parameters\":[\">=\",\"2026-09-01T00:00:00Z\"]},{\"name\":\"byEmployeeId\",\"parameters\":[5]}]`."
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "occured_at"
+                  ],
+                  "description": "Field."
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "description": "Direction."
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "description": "One sort key."
+            },
+            "description": "Sort order, e.g. `[{\"field\":\"occured_at\",\"direction\":\"desc\"}]`."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        },
+        "required": [
+          "scopes"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/events/search",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        },
+        "bodyMapping": {
+          "scopes": "$scopes",
+          "sort": "$sort"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_create_event",
+      "description": "Record a time stamp for an employee. Task 8 clocks out. It counts as working time, so confirm employee, time and task with the user.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "description": "Employee id, from clockin_search_employees."
+          },
+          "occurred_at": {
+            "type": "string",
+            "description": "Time of the stamp, ISO 8601 with offset, e.g. 2026-09-01T07:30:00+02:00."
+          },
+          "task_id": {
+            "type": "integer",
+            "enum": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10
+            ],
+            "description": "2 loading, 3 driving, 4 project, 5 pause, 6 special 1, 7 special 2, 8 clock out, 9 business trip, 10 working time."
+          },
+          "project_id": {
+            "type": "integer",
+            "description": "Project id, for work on a project (task 4)."
+          },
+          "task_label": {
+            "type": "string",
+            "description": "Own name of the task. Only names set up in the clockin task settings for this task id are accepted."
+          }
+        },
+        "required": [
+          "employee_id",
+          "occurred_at",
+          "task_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/events",
+        "bodyMapping": {
+          "employee_id": "$employee_id",
+          "occured_at": "$occurred_at",
+          "task_id": "$task_id",
+          "project_id": "$project_id",
+          "task_label": "$task_label"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_delete_event",
+      "description": "Delete one time stamp. This changes recorded working time. Switched off by default.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "description": "Event id, from clockin_search_events."
+          }
+        },
+        "required": [
+          "event_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/v3/events/{event_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "clockin_search_absences",
+      "description": "List absences: employee_id, category (vacation, sick and so on), start, end, duration and approval. clockin cannot filter by employee here: filter by date and pick the rows. Absences can reveal sickness, which is sensitive employee data. Changes nothing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "byStartsAt",
+                    "byEndsAt",
+                    "byApprovals"
+                  ],
+                  "description": "Name of the filter."
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Its values in order: for dates first the operator, then the date. Leave out for filters without a value."
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "description": "One filter."
+            },
+            "description": "Filters. byStartsAt and byEndsAt take an operator (`=`, `!=`, `>`, `>=`, `<` or `<=`) and an ISO 8601 date; byApprovals takes any of granted, pending, denied. Example, everything that overlaps September: `[{\"name\":\"byStartsAt\",\"parameters\":[\"<\",\"2026-10-01T00:00:00Z\"]},{\"name\":\"byEndsAt\",\"parameters\":[\">=\",\"2026-09-01T00:00:00Z\"]}]`."
+          },
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "enum": [
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "description": "Field."
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "description": "Direction."
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "description": "One sort key."
+            },
+            "description": "Sort order, e.g. `[{\"field\":\"created_at\",\"direction\":\"desc\"}]`."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/absences/search",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        },
+        "bodyMapping": {
+          "scopes": "$scopes",
+          "sort": "$sort"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_get_absence",
+      "description": "Get one absence with category, dates and approval. Sensitive employee data.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "absence_id": {
+            "type": "integer",
+            "description": "Absence id, from clockin_search_absences."
+          }
+        },
+        "required": [
+          "absence_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/absences/{absence_id}"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_create_absence",
+      "description": "Enter an absence for an employee, for example vacation. Use approval pending unless the user has the right to approve and says so.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "employee_id": {
+            "type": "integer",
+            "description": "Employee id, from clockin_search_employees."
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "sick",
+              "vacation",
+              "workshop",
+              "special_vacation",
+              "school",
+              "working_time_account",
+              "holiday",
+              "other",
+              "parental_leave",
+              "excused_absent",
+              "not_excused_absent",
+              "sick_industrial_accident",
+              "short_time_work",
+              "maternity_pay",
+              "sick_child",
+              "sick_child_no_payment",
+              "vacation_no_payment",
+              "sick_before_short_time_work",
+              "weather_related_failure",
+              "sick_short_time_work",
+              "sick_no_payment"
+            ],
+            "description": "Kind of absence."
+          },
+          "approval": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "granted",
+              "denied"
+            ],
+            "description": "pending waits for a decision, granted approves, denied refuses."
+          },
+          "starts_at": {
+            "type": "string",
+            "description": "Start, ISO 8601. The time counts only when duration is start_end."
+          },
+          "ends_at": {
+            "type": "string",
+            "description": "End, ISO 8601. The time counts only when duration is start_end."
+          },
+          "duration": {
+            "type": "string",
+            "enum": [
+              "full_day",
+              "half_day",
+              "start_end"
+            ],
+            "description": "full_day, half_day, or start_end for exact times."
+          },
+          "note": {
+            "type": "string",
+            "description": "Note. Do not write a diagnosis."
+          }
+        },
+        "required": [
+          "employee_id",
+          "category",
+          "approval",
+          "starts_at",
+          "ends_at"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/v3/absences",
+        "bodyMapping": {
+          "employee_id": "$employee_id",
+          "absencecategory_name": "$category",
+          "approval": "$approval",
+          "starts_at": "$starts_at",
+          "ends_at": "$ends_at",
+          "duration": "$duration",
+          "note": "$note"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_update_absence",
+      "description": "Change an absence, or approve or refuse it with approval. clockin needs all main fields each time: read the absence first and send the unchanged values back.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "absence_id": {
+            "type": "integer",
+            "description": "Absence id, from clockin_search_absences."
+          },
+          "employee_id": {
+            "type": "integer",
+            "description": "Employee id, from clockin_search_employees."
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "sick",
+              "vacation",
+              "workshop",
+              "special_vacation",
+              "school",
+              "working_time_account",
+              "holiday",
+              "other",
+              "parental_leave",
+              "excused_absent",
+              "not_excused_absent",
+              "sick_industrial_accident",
+              "short_time_work",
+              "maternity_pay",
+              "sick_child",
+              "sick_child_no_payment",
+              "vacation_no_payment",
+              "sick_before_short_time_work",
+              "weather_related_failure",
+              "sick_short_time_work",
+              "sick_no_payment"
+            ],
+            "description": "Kind of absence."
+          },
+          "approval": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "granted",
+              "denied"
+            ],
+            "description": "pending waits for a decision, granted approves, denied refuses."
+          },
+          "starts_at": {
+            "type": "string",
+            "description": "Start, ISO 8601. The time counts only when duration is start_end."
+          },
+          "ends_at": {
+            "type": "string",
+            "description": "End, ISO 8601. The time counts only when duration is start_end."
+          },
+          "duration": {
+            "type": "string",
+            "enum": [
+              "full_day",
+              "half_day",
+              "start_end"
+            ],
+            "description": "full_day, half_day, or start_end for exact times."
+          },
+          "note": {
+            "type": "string",
+            "description": "Note. Do not write a diagnosis."
+          }
+        },
+        "required": [
+          "absence_id",
+          "employee_id",
+          "category",
+          "approval",
+          "starts_at",
+          "ends_at"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PATCH",
+        "path": "/v3/absences/{absence_id}",
+        "bodyMapping": {
+          "employee_id": "$employee_id",
+          "absencecategory_name": "$category",
+          "approval": "$approval",
+          "starts_at": "$starts_at",
+          "ends_at": "$ends_at",
+          "duration": "$duration",
+          "note": "$note"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "clockin_delete_absence",
+      "description": "Delete an absence of an employee for good. Switched off by default.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "absence_id": {
+            "type": "integer",
+            "description": "Absence id, from clockin_search_absences."
+          }
+        },
+        "required": [
+          "absence_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "DELETE",
+        "path": "/v3/absences/{absence_id}"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "clockin_list_travel_logs",
+      "description": "List the travel logs: employee, activity, distance_in_km, vehicle type, odometer, license plate, net expenses and tax in cents with currency. Personal employee data.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/travel_logs",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "clockin_list_devices",
+      "description": "List the devices and terminals for time recording, with id and name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 150,
+            "description": "Rows per page, up to 150. clockin returns 50 by default."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Page to return, starting at 1. Stop when `meta.current_page` equals `meta.last_page`."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/v3/devices",
+        "queryParams": {
+          "limit": "$limit",
+          "page": "$page"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

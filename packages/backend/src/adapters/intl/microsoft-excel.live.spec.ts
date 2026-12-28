@@ -164,6 +164,7 @@ describe('microsoft-excel adapter: static spec conformance', () => {
     expect(readOnly.sort()).toEqual([
       'excel_find_workbooks',
       'excel_get_my_drive',
+      'excel_get_range_format',
       'excel_get_workbook_by_path',
       'excel_list_table_columns',
       'excel_list_table_rows',
@@ -195,6 +196,13 @@ describe('microsoft-excel adapter: static spec conformance', () => {
     ['excel_read_range', { ...ids, worksheet: 'Sales 2026', address: 'A1:D20' }, 'GET', `${WB}/worksheets/Sales%202026/range(address='A1%3AD20')`],
     ['excel_read_used_range', { ...ids, worksheet: 'Sheet1' }, 'GET', `${WB}/worksheets/Sheet1/usedRange(valuesOnly=true)`],
     ['excel_update_range', { ...ids, worksheet: 'Sheet1', address: 'B2', values: [[1]] }, 'PATCH', `${WB}/worksheets/Sheet1/range(address='B2')`],
+    ['excel_get_range_format', { ...ids, worksheet: 'Sheet1', address: 'B2' }, 'GET', `${WB}/worksheets/Sheet1/range(address='B2')/format`],
+    ['excel_set_fill_color', { ...ids, worksheet: 'Sheet1', address: 'B2', color: '#FFC000' }, 'PATCH', `${WB}/worksheets/Sheet1/range(address='B2')/format/fill`],
+    ['excel_remove_fill', { ...ids, worksheet: 'Sheet1', address: 'B2' }, 'POST', `${WB}/worksheets/Sheet1/range(address='B2')/format/fill/clear`],
+    ['excel_set_font', { ...ids, worksheet: 'Sheet1', address: 'B2', bold: true }, 'PATCH', `${WB}/worksheets/Sheet1/range(address='B2')/format/font`],
+    ['excel_set_border', { ...ids, worksheet: 'Sheet1', address: 'B2', side: 'EdgeTop', style: 'Continuous' }, 'PATCH', `${WB}/worksheets/Sheet1/range(address='B2')/format/borders/EdgeTop`],
+    ['excel_set_range_layout', { ...ids, worksheet: 'Sheet1', address: 'B2', wrap_text: true }, 'PATCH', `${WB}/worksheets/Sheet1/range(address='B2')/format`],
+    ['excel_autofit_columns', { ...ids, worksheet: 'Sheet1', address: 'B2' }, 'POST', `${WB}/worksheets/Sheet1/range(address='B2')/format/autofitColumns`],
     ['excel_add_worksheet', { ...ids, name: 'New' }, 'POST', `${WB}/worksheets/add`],
     ['excel_list_tables', ids, 'GET', `${WB}/tables`],
     ['excel_list_table_columns', { ...ids, table: 'Table1' }, 'GET', `${WB}/tables/Table1/columns`],
@@ -230,6 +238,22 @@ describe('microsoft-excel adapter: static spec conformance', () => {
       number_format: [['0.00', '0.00']],
     });
     expect(sent().data).toEqual({ formulas: [['=1+1', '=A1*2']], numberFormat: [['0.00', '0.00']] });
+  });
+
+  it('sends only the format properties given', async () => {
+    const cell = { ...ids, worksheet: 'Sheet1', address: 'A1:D1' };
+    mockedAxios.mockResolvedValue({ data: {} });
+    await call('excel_set_font', { ...cell, bold: true, color: '#FFFFFF' });
+    expect(sent().data).toEqual({ bold: true, color: '#FFFFFF' });
+    mockedAxios.mockClear();
+    await call('excel_set_border', { ...cell, side: 'EdgeBottom', style: 'Continuous', weight: 'Thin' });
+    expect(sent().data).toEqual({ style: 'Continuous', weight: 'Thin' });
+    mockedAxios.mockClear();
+    await call('excel_set_range_layout', { ...cell, column_width: 90, horizontal_alignment: 'Center' });
+    expect(sent().data).toEqual({ columnWidth: 90, horizontalAlignment: 'Center' });
+    mockedAxios.mockClear();
+    await call('excel_update_range', { ...cell, number_format: [['0.00', '0.00', '@', '@']] });
+    expect(sent().data).toEqual({ numberFormat: [['0.00', '0.00', '@', '@']] });
   });
 
   it('adds table rows at the end unless an index is given, and creates tables from an address', async () => {
