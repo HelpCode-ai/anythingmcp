@@ -69,7 +69,8 @@ mkdir -p "$WORK/img" "$WORK/app" "$WORK/staged"
 cat > "$WORK/img/server.py" <<'EOF'
 import os, signal, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-# PID 1 ignores SIGTERM unless it handles it; exit at once, no draining.
+# PID 1 (the frontend here) ignores SIGTERM unless it handles it; exit at
+# once, no draining. The backend gets it from Docker's init.
 signal.signal(signal.SIGTERM, lambda *a: os._exit(0))
 if os.environ.get("BROKEN"):
     print("refusing to start", flush=True); sys.exit(1)
@@ -167,6 +168,7 @@ bluegreen_compose() {
   cat <<EOF
 x-backend: &backend
   image: ${IMAGE}:latest
+  init: true
   environment:
     - PLACEHOLDER=1
 $1${HEALTH_X}
@@ -379,6 +381,8 @@ grep -q "waiting for fake-cron.service to finish" "$WORK/release.log" || fail "h
 grep -q "Caddyfile changed" "$WORK/release.log" && fail "healthy release: Caddy was reloaded for an unchanged Caddyfile"
 docker logs "${PROJECT}-backend" 2>&1 | grep -q "registry catch-up called" || fail "healthy release: registry catch-up not called"
 assert_clean "healthy release"
+# `init: true`: the backend itself must not be PID 1.
+docker exec "${PROJECT}-backend" cat /proc/1/comm | grep -q python && fail "healthy release: the backend runs without Docker's init"
 # The old blue backend was asked for the catch-up in scenario 0: its saved
 # log has that line, with Docker's timestamp in front.
 gzip -dc "$(saved "${PROJECT}-backend" | tail -1)" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]+ registry catch-up called' \

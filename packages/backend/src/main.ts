@@ -213,8 +213,8 @@ async function bootstrap() {
   // once every connection has gone away — and an MCP server has connections
   // that never go away on their own: SSE subscription streams held open for
   // minutes, and keep-alive sockets idling for up to keepAliveTimeout. In the
-  // split-container layout the backend is PID 1 and its exit is what makes
-  // Docker restart it; tested with a plain SIGTERM, the process closed its
+  // split-container layout the backend is the container's main process and
+  // its exit is what makes Docker restart it; tested with a plain SIGTERM, the process closed its
   // listener and then sat there, unhealthy, for as long as anyone cared to
   // wait. The heap guard's own exit path (process-vitals.service.ts) would
   // have hung the same way but for its 30-second fallback.
