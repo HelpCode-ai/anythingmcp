@@ -155,7 +155,12 @@ describe('mercado-libre adapter: static spec conformance', () => {
     // A catalog re-sync matches tools by name, so a catalog tool with one of
     // these names would overwrite the workspace's own tool.
     const names = new Set(a.tools.map((t) => t.name));
-    for (const own of ['mercado_libre_list_my_items', 'create_item', 'cambios ia', 'compatibilidades']) {
+    for (const own of [
+      'mercado_libre_list_my_items', 'create_item', 'cambios ia', 'compatibilidades',
+      'mercado_libre_search_claims', 'mercado_libre_get_claim_returns', 'mercado_libre_get_pack_messages',
+      'mercado_libre_get_fulfillment_stock', 'mercado_libre_search_fulfillment_operations',
+      'mercado_libre_get_category_best_sellers', 'mercado_libre_get_shipment_label',
+    ]) {
       expect(names.has(own)).toBe(false);
     }
   });
@@ -175,7 +180,7 @@ describe('mercado-libre adapter: static spec conformance', () => {
     }
   });
 
-  it('asks for confirmation on every write, and installs only the close switched off', () => {
+  it('asks for confirmation on every write, and installs the irreversible ones switched off', () => {
     for (const name of [
       'mercado_libre_create_listing',
       'mercado_libre_update_listing',
@@ -191,6 +196,8 @@ describe('mercado-libre adapter: static spec conformance', () => {
       'mercado_libre_close_listing',
       'mercado_libre_post_answer',
       'mercado_libre_remove_item_from_promotion',
+      'mercado_libre_answer_claim',
+      'mercado_libre_open_claim_dispute',
     ]);
     expect(annotationsOf(tool('mercado_libre_close_listing')).destructiveHint).toBe(true);
     expect(annotationsOf(tool('mercado_libre_set_listing_status')).destructiveHint).toBe(false);
@@ -318,6 +325,27 @@ const SELLER_TOOLS: Array<[string, Record<string, unknown>, string, string]> = [
   ['mercado_libre_get_ad_campaign', { site_id: 'MLB', campaign_id: '77' }, 'GET', '/advertising/MLB/product_ads/campaigns/77'],
   ['mercado_libre_search_product_ads', { site_id: 'MLB', advertiser_id: '99' }, 'GET', '/advertising/MLB/advertisers/99/product_ads/ads/search'],
   ['mercado_libre_search_ad_groups', { site_id: 'MLB', advertiser_id: '99' }, 'GET', '/advertising/MLB/advertisers/99/product_ads/ad_groups/search'],
+  ['mercado_libre_list_claims', { player_user_id: '123', player_role: 'respondent', status: 'opened' }, 'GET', '/post-purchase/v1/claims/search'],
+  ['mercado_libre_read_claim', { claim_id: '5204934310' }, 'GET', '/post-purchase/v1/claims/5204934310'],
+  ['mercado_libre_read_claim_summary', { claim_id: '5204934310' }, 'GET', '/post-purchase/v1/claims/5204934310/detail'],
+  ['mercado_libre_list_claim_messages', { claim_id: '5204934310' }, 'GET', '/post-purchase/v1/claims/5204934310/messages'],
+  ['mercado_libre_explain_claim_reason', { reason_id: 'PDD9939' }, 'GET', '/post-purchase/v1/claims/reasons/PDD9939'],
+  ['mercado_libre_check_claim_reputation', { claim_id: '5204934310' }, 'GET', '/post-purchase/v1/claims/5204934310/affects-reputation'],
+  ['mercado_libre_list_claim_returns', { claim_id: '5204934310' }, 'GET', '/post-purchase/v2/claims/5204934310/returns'],
+  ['mercado_libre_list_return_reviews', { return_id: '57341011' }, 'GET', '/post-purchase/v1/returns/57341011/reviews'],
+  ['mercado_libre_list_return_reasons', { claim_id: '5204934310' }, 'GET', '/post-purchase/v1/returns/reasons'],
+  ['mercado_libre_answer_claim', { claim_id: '5204934310', receiver_role: 'complainant', message: 'Oi' }, 'POST', '/post-purchase/v1/claims/5204934310/actions/send-message'],
+  ['mercado_libre_open_claim_dispute', { claim_id: '5204934310' }, 'POST', '/post-purchase/v1/claims/5204934310/actions/open-dispute'],
+  ['mercado_libre_list_unread_messages', { role: 'seller' }, 'GET', '/messages/unread'],
+  ['mercado_libre_read_pack_messages', { pack_id: '2000000089077943', seller_id: '123' }, 'GET', '/messages/packs/2000000089077943/sellers/123'],
+  ['mercado_libre_send_pack_message', { pack_id: '2000000089077943', seller_id: '123', buyer_id: '456', text: 'Oi' }, 'POST', '/messages/packs/2000000089077943/sellers/123'],
+  ['mercado_libre_get_pack', { pack_id: '2000006181551917' }, 'GET', '/packs/2000006181551917'],
+  ['mercado_libre_get_shipment', { shipment_id: '43308302844' }, 'GET', '/shipments/43308302844'],
+  ['mercado_libre_download_shipment_label', { shipment_ids: '43308302844', response_type: 'pdf' }, 'GET', '/shipment_labels'],
+  ['mercado_libre_get_order_billing_info', { site_id: 'MLB', billing_info_id: '677', order_id: '2000001' }, 'GET', '/orders/billing-info/MLB/677'],
+  ['mercado_libre_read_full_stock', { inventory_id: 'LCQI05831' }, 'GET', '/inventories/LCQI05831/stock/fulfillment'],
+  ['mercado_libre_list_full_stock_operations', { seller_id: '123', date_from: '2026-06-01', date_to: '2026-06-30' }, 'GET', '/stock/fulfillment/operations/search'],
+  ['mercado_libre_list_best_sellers', { site_id: 'MLB', category_id: 'MLB432825' }, 'GET', '/highlights/MLB/category/MLB432825'],
 ];
 
 describe('mercado-libre adapter: orders, competition, questions, promotions and Product Ads', () => {
@@ -379,6 +407,85 @@ describe('mercado-libre adapter: orders, competition, questions, promotions and 
     mockedAxios.mockResolvedValue({ data: {} });
     await call('mercado_libre_list_advertisers', {});
     expect(sent().params).toEqual({ product_id: 'PADS' });
+  });
+
+  /**
+   * Orders, claims, messages, labels and Full stock follow the pages of
+   * developers.mercadolibre.com.ar: gestiona-ventas, que-es-un-reclamo,
+   * gestionar-devoluciones, mensajes-pendientes, mercadoenvios-modo-2,
+   * facturacion and fulfillment.
+   */
+  const paramsSent = async (name: string, params: Record<string, unknown>) => {
+    mockedAxios.mockReset();
+    mockedAxios.mockResolvedValue({ data: {} });
+    await call(name, params);
+    return sent().params;
+  };
+
+  it('filters orders by date and leaves the old request as it was', async () => {
+    expect(await paramsSent('mercado_libre_list_orders', { seller: '123', order_status: 'paid', limit: 50 })).toEqual({
+      seller: '123',
+      'order.status': 'paid',
+      limit: 50,
+    });
+    const from = '2026-03-01T00:00:00.000-03:00';
+    expect(
+      await paramsSent('mercado_libre_list_orders', { seller: '123', date_created_from: from, date_last_updated_to: from, tags_not: 'delivered' }),
+    ).toEqual({ seller: '123', 'order.date_created.from': from, 'order.date_last_updated.to': from, 'tags.not': 'delivered' });
+    expect(tool('mercado_libre_list_orders').parameters.required).toEqual(['seller']);
+  });
+
+  it('searches claims by party with the dotted filter names', async () => {
+    expect(
+      await paramsSent('mercado_libre_list_claims', { player_user_id: '123', player_role: 'respondent', status: 'opened', limit: 30 }),
+    ).toEqual({ 'players.user_id': '123', 'players.role': 'respondent', status: 'opened', limit: 30 });
+    expect(await paramsSent('mercado_libre_list_return_reasons', { claim_id: '5' })).toEqual({
+      flow: 'seller_return_failed',
+      claim_id: '5',
+    });
+  });
+
+  it('reads a conversation without marking it as read', async () => {
+    expect(await paramsSent('mercado_libre_read_pack_messages', { pack_id: '1', seller_id: '2' })).toEqual({
+      tag: 'post_sale',
+      mark_as_read: 'false',
+    });
+    expect(await paramsSent('mercado_libre_list_unread_messages', { role: 'seller' })).toEqual({ role: 'seller', tag: 'post_sale' });
+  });
+
+  it('sends a pack message from the seller to the buyer, and claim messages with their receiver', async () => {
+    expect(
+      await paramsSent('mercado_libre_send_pack_message', { pack_id: '1', seller_id: '2', buyer_id: '3', text: 'Oi' }),
+    ).toEqual({ tag: 'post_sale' });
+    expect(sent().data).toEqual({ from: { user_id: '2' }, to: { user_id: '3' }, text: 'Oi' });
+    expect(tool('mercado_libre_send_pack_message').parameters.properties!.text).toEqual(expect.objectContaining({ maxLength: 350 }));
+    await paramsSent('mercado_libre_answer_claim', { claim_id: '5', receiver_role: 'mediator', message: 'Segue' });
+    expect(sent().data).toEqual({ receiver_role: 'mediator', message: 'Segue' });
+  });
+
+  it('asks for the shipment in the new format, labels by file type and tax data with the order id', async () => {
+    await paramsSent('mercado_libre_get_shipment', { shipment_id: '1' });
+    expect(sent().headers).toEqual(expect.objectContaining({ 'X-Format-New': 'true' }));
+    expect(await paramsSent('mercado_libre_download_shipment_label', { shipment_ids: '1,2', response_type: 'zpl2' })).toEqual({
+      shipment_ids: '1,2',
+      response_type: 'zpl2',
+    });
+    expect(await paramsSent('mercado_libre_get_order_billing_info', { site_id: 'MLB', billing_info_id: '6', order_id: '9' })).toEqual({
+      'order.id': '9',
+    });
+  });
+
+  it('filters Full stock movements and best sellers only by what is given', async () => {
+    expect(
+      await paramsSent('mercado_libre_list_full_stock_operations', { seller_id: '1', date_from: '2026-06-01', date_to: '2026-06-30', shipment_id: '7' }),
+    ).toEqual({ seller_id: '1', date_from: '2026-06-01', date_to: '2026-06-30', 'external_references.shipment_id': '7' });
+    expect(
+      await paramsSent('mercado_libre_list_best_sellers', { site_id: 'MLA', category_id: 'MLA1055', attribute: 'BRAND', attribute_value: '59387' }),
+    ).toEqual({ attribute: 'BRAND', attributeValue: '59387' });
+  });
+
+  it('offers no tool that refunds a buyer', () => {
+    for (const t of a.tools) expect(`${t.name}:${/refund/.test(t.endpointMapping.path)}`).toBe(`${t.name}:false`);
   });
 
   it('reads questions in the api_version 4 format', async () => {

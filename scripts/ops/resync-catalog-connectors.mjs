@@ -4,7 +4,7 @@
  * current catalog, the way the connector page's "Update from catalog" button
  * does — for all of them at once, and dry-run unless told otherwise.
  *
- *   node resync.mjs <slug> [--base-url-from=<url>[,<url>…]] [--apply]
+ *   node resync.mjs <slug> [--base-url-from=<url>[,<url>…]] [--keep-edited-from=<old.json>] [--used-days=<n>] [--new-writes-off] [--apply]
  *
  * Why an ops step at all: tool definitions and the base URL are copied into
  * the connector row at install. The boot-time reconciler only applies the
@@ -47,6 +47,22 @@
  * pointed somewhere else on purpose (a proxy, a sandbox) is left alone and
  * listed.
  *
+ * A full update writes the catalog's endpointMapping over a catalog tool its
+ * owner has edited. --keep-edited-from takes the adapter file as it was BEFORE
+ * the release (`git show <old tag>:packages/backend/src/adapters/<region>/<slug>.json`):
+ * a tool whose stored mapping is neither that one nor the new one was edited,
+ * and keeps its description, parameters and mapping. Listed as "kept".
+ *
+ * --used-days=30 limits the run to connectors with a tool call in the last 30
+ * days. For an adapter with thousands of installs, most of them idle: every new
+ * tool is one more row per connector that each backend process keeps in memory.
+ * The others get the change with the "Update from catalog" button.
+ *
+ * --new-writes-off adds the new tools that change data switched off, so an
+ * update never gives a running assistant a new right to write; the owner turns
+ * them on per tool. A new tool counts as a write unless it is a GET, a static
+ * answer or marked readOnlyHint in the catalog.
+ *
  * Run it inside the backend container AFTER the release carrying the adapter
  * change is deployed — the diff is computed against the catalog compiled into
  * that container:
@@ -67,6 +83,7 @@
  * Prints connector ids and what changed; no credentials, no customer data.
  */
 import 'reflect-metadata';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { PrismaPg } from '@prisma/adapter-pg';
 
@@ -87,6 +104,16 @@ const baseUrlFrom = new Set(
     .filter(Boolean),
 );
 
+const oldFile = args.find((a) => a.startsWith('--keep-edited-from='))?.split('=')[1];
+// Key order is not kept by jsonb, so mappings are compared with sorted keys.
+const canon = (v) =>
+  Array.isArray(v)
+    ? v.map(canon)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]))
+      : v;
+const same = (a, b) => JSON.stringify(canon(a ?? {})) === JSON.stringify(canon(b ?? {}));
+
 if (!slug || !getAdapter(slug)) {
   console.error(`Usage: node resync.mjs <slug> [--base-url-from=<url>,…] [--apply]` +
     (slug ? `\nNo adapter "${slug}" in this build's catalog.` : ''));
@@ -102,8 +129,45 @@ const prisma = new PrismaClient({
 });
 const resync = new CatalogResyncService(prisma);
 
+const oldTools = oldFile
+  ? new Map(JSON.parse(readFileSync(oldFile, 'utf8')).tools.map((t) => [t.name, t]))
+  : null;
+const newTools = new Map(getAdapter(slug).tools.map((t) => [t.name, t]));
+/** Catalog tools of a connector whose endpoint mapping its owner changed. */
+async function editedTools(connectorId) {
+  if (!oldTools) return [];
+  const tools = await prisma.mcpTool.findMany({
+    where: { connectorId, deprecatedAt: null },
+    select: { id: true, name: true, description: true, parameters: true, endpointMapping: true },
+  });
+  return tools.filter(
+    (t) =>
+      newTools.has(t.name) &&
+      !same(t.endpointMapping, newTools.get(t.name).endpointMapping) &&
+      !(oldTools.has(t.name) && same(t.endpointMapping, oldTools.get(t.name).endpointMapping)),
+  );
+}
+
+const usedDays = Number(args.find((a) => a.startsWith('--used-days='))?.split('=')[1] ?? 0);
+if (!Number.isInteger(usedDays) || usedDays < 0) {
+  console.error('--used-days takes a whole number of days.');
+  process.exit(1);
+}
+const usedIds = usedDays
+  ? (
+      await prisma.$queryRaw`
+        SELECT c.id FROM connectors c
+        WHERE c.config->>'adapterSlug' = ${slug} AND EXISTS (
+          SELECT 1 FROM mcp_tools t JOIN tool_invocations i ON i.tool_id = t.id
+          WHERE t.connector_id = c.id
+            AND i.created_at > now() - make_interval(days => ${usedDays}::int))`
+    ).map((r) => r.id)
+  : null;
 const rows = await prisma.connector.findMany({
-  where: { config: { path: ['adapterSlug'], equals: slug } },
+  where: {
+    config: { path: ['adapterSlug'], equals: slug },
+    ...(usedIds ? { id: { in: usedIds } } : {}),
+  },
   select: { id: true },
   orderBy: { createdAt: 'asc' },
 });
@@ -120,6 +184,11 @@ const unmanaged = baseUrlFrom.size
     ).filter((c) => c.config?.adapterSlug !== slug)
   : [];
 
+const newWritesOff = args.includes('--new-writes-off');
+const isWrite = (t) =>
+  t?.annotations?.readOnlyHint !== true &&
+  !['GET', 'STATIC'].includes(String(t?.endpointMapping?.method).toUpperCase());
+
 const counts = { synced: 0, upToDate: 0, baseUrlKept: 0 };
 for (const { id } of rows) {
   const diff = await resync.computeDiff(id);
@@ -134,7 +203,9 @@ for (const { id } of rows) {
     diff.added.length === 0 &&
     diff.removed.length === 0 &&
     !diff.instructionsRefreshable;
+  const kept = await editedTools(id);
   const parts = [
+    kept.length && `kept ${kept.map((t) => t.name).join(', ')}`,
     diff.updated.length && `${diff.updated.length} updated`,
     diff.added.length && `added ${diff.added.join(', ')}`,
     diff.removed.length && `deprecated ${diff.removed.join(', ')}`,
@@ -154,6 +225,23 @@ for (const { id } of rows) {
 
   if (APPLY) {
     await resync.resync(id, 'full', { applyBaseUrl: moveBaseUrl });
+    const writes = newWritesOff ? diff.added.filter((n) => isWrite(newTools.get(n))) : [];
+    if (writes.length) {
+      await prisma.mcpTool.updateMany({
+        where: { connectorId: id, name: { in: writes } },
+        data: { isEnabled: false },
+      });
+    }
+    for (const t of kept) {
+      await prisma.mcpTool.update({
+        where: { id: t.id },
+        data: {
+          description: t.description,
+          parameters: t.parameters,
+          endpointMapping: t.endpointMapping,
+        },
+      });
+    }
   }
   console.log(`${APPLY ? '✓' : '→'} ${id}: ${parts.join('; ')}`);
   counts.synced++;

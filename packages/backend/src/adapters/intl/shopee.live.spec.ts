@@ -109,7 +109,12 @@ const execute = (name: string, params: Record<string, unknown>, env: Record<stri
 };
 const sent = () => mockedAxios.mock.calls[mockedAxios.mock.calls.length - 1][0];
 
-const WRITES = ['shopee_update_price', 'shopee_update_stock'];
+// Writes installed switched off, and the ones installed on.
+const OFF = ['shopee_remove_discount', 'shopee_remove_item_from_discount', 'shopee_stop_discount', 'shopee_update_price', 'shopee_update_stock'];
+const ON = ['shopee_add_items_to_discount', 'shopee_create_discount', 'shopee_create_item', 'shopee_edit_discount', 'shopee_edit_discount_items', 'shopee_edit_item'];
+const WRITES = [...OFF, ...ON].sort();
+// Writes that only add something.
+const ADDITIVE = ['shopee_add_items_to_discount', 'shopee_create_discount', 'shopee_create_item'];
 
 describe('shopee adapter: static spec conformance', () => {
   beforeEach(() => {
@@ -239,19 +244,19 @@ describe('shopee adapter: static spec conformance', () => {
     }
   });
 
-  it('reads are read-only; the two writes ask for confirmation and install switched off', () => {
+  it('reads are read-only; writes ask for confirmation; prices, stock and ending a promotion install switched off', () => {
     for (const t of a.tools) {
       const read = t.endpointMapping.method === 'GET';
       expect(`${t.name}:${annotationsOf(t).readOnlyHint === true}`).toBe(`${t.name}:${read}`);
     }
     expect(a.tools.filter((t) => t.endpointMapping.method !== 'GET').map((t) => t.name).sort()).toEqual(WRITES);
-    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name).sort()).toEqual(WRITES);
+    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name).sort()).toEqual(OFF);
     for (const name of WRITES) {
       expect(tool(name).description).toMatch(/confirm with the user first/i);
-      expect(annotationsOf(tool(name)).destructiveHint).toBe(true);
+      expect(`${name}:${annotationsOf(tool(name)).destructiveHint}`).toBe(`${name}:${!ADDITIVE.includes(name)}`);
     }
     // Nothing that ships, cancels, refunds, replies or pays.
-    const forbidden = /ship_order|cancel_order|handle_buyer_cancellation|accept_offer|confirm|refund|dispute|send_message|withdraw|delete|unlist_item|add_item/;
+    const forbidden = /ship_order|cancel_order|handle_buyer_cancellation|accept_offer|confirm|refund|dispute|send_message|withdraw|delete_item|delete_model|unlist_item/;
     for (const t of a.tools) expect(t.endpointMapping.path).not.toMatch(forbidden);
   });
 
@@ -294,6 +299,20 @@ describe('shopee adapter: static spec conformance', () => {
     ['shopee_get_return', { return_sn: 'R1' }, 'GET', '/api/v2/returns/get_return_detail'],
     ['shopee_get_order_income', { order_sn: 'A1' }, 'GET', '/api/v2/payment/get_escrow_detail'],
     ['shopee_list_discounts', {}, 'GET', '/api/v2/discount/get_discount_list'],
+    ['shopee_get_discount_items', { discount_id: 5 }, 'GET', '/api/v2/discount/get_discount'],
+    ['shopee_create_discount', { discount_name: 'Sale', start_time: 1, end_time: 2 }, 'POST', '/api/v2/discount/add_discount'],
+    ['shopee_edit_discount', { discount_id: 5, end_time: 3 }, 'POST', '/api/v2/discount/update_discount'],
+    ['shopee_add_items_to_discount', { discount_id: 5, item_list: [{ item_id: 1, item_promotion_price: 8 }] }, 'POST', '/api/v2/discount/add_discount_item'],
+    ['shopee_edit_discount_items', { discount_id: 5, item_list: [{ item_id: 1, item_promotion_price: 7 }] }, 'POST', '/api/v2/discount/update_discount_item'],
+    ['shopee_remove_item_from_discount', { discount_id: 5, item_id: 1 }, 'POST', '/api/v2/discount/delete_discount_item'],
+    ['shopee_stop_discount', { discount_id: 5 }, 'POST', '/api/v2/discount/end_discount'],
+    ['shopee_remove_discount', { discount_id: 5 }, 'POST', '/api/v2/discount/delete_discount'],
+    ['shopee_list_categories', {}, 'GET', '/api/v2/product/get_category'],
+    ['shopee_suggest_category', { item_name: 'mug' }, 'GET', '/api/v2/product/category_recommend'],
+    ['shopee_list_category_attributes', { category_id_list: [100] }, 'GET', '/api/v2/product/get_attribute_tree'],
+    ['shopee_list_brands', { category_id: 100 }, 'GET', '/api/v2/product/get_brand_list'],
+    ['shopee_create_item', { item_name: 'Mug' }, 'POST', '/api/v2/product/add_item'],
+    ['shopee_edit_item', { item_id: 1, item_name: 'Mug' }, 'POST', '/api/v2/product/update_item'],
     ['shopee_get_ads_balance', {}, 'GET', '/api/v2/ads/get_total_balance'],
     ['shopee_get_ads_daily_performance', { start_date: '01-10-2026', end_date: '15-10-2026' }, 'GET', '/api/v2/ads/get_all_cpc_ads_daily_performance'],
   ];
@@ -335,6 +354,16 @@ describe('shopee adapter: static spec conformance', () => {
     expect(sent().params).toMatchObject({ page_no: 1, page_size: 40 });
     await execute('shopee_list_discounts', {});
     expect(sent().params).toMatchObject({ discount_status: 'ongoing', page_no: 1, page_size: 50 });
+  });
+
+  it('creates listings unlisted by default and changes only the fields given', async () => {
+    await execute('shopee_create_item', { item_name: 'Mug', image: { image_id_list: ['abc'] } });
+    expect(sent().data).toEqual({ item_name: 'Mug', item_status: 'UNLIST', image: { image_id_list: ['abc'] } });
+    await execute('shopee_edit_item', { item_id: 1, description: 'New text' });
+    expect(sent().data).toEqual({ item_id: 1, description: 'New text' });
+    const item_list = [{ item_id: 1, purchase_limit: 0, model_list: [{ model_id: 2, model_promotion_price: 8 }] }];
+    await execute('shopee_add_items_to_discount', { discount_id: 5, item_list });
+    expect(sent().data).toEqual({ discount_id: 5, item_list });
   });
 
   it('sends stock and price updates as the documented JSON bodies', async () => {

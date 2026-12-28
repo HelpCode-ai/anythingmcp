@@ -1,8 +1,8 @@
 {
   "slug": "cin7-core",
   "name": "Cin7 Core",
-  "description": "Cin7 Core (formerly DEAR Inventory) through External API v2: products and stock availability per location, sales with orders, fulfilments, invoices and payments (read only), purchases, customers, suppliers, stock adjustments and transfers. Create sales, purchases, customers, suppliers and transfers. Account ID and Application Key.",
-  "instructions": "## Cin7 Core\nThis connector works with **Cin7 Core**, the inventory management system formerly called **DEAR Inventory** (signs in at `inventory.dearsystems.com`), through its External API v2 at `https://inventory.dearsystems.com/ExternalApi/v2`: products and stock availability, sales with their orders, fulfilments, invoices and payments (read only), purchases, customers, suppliers, stock adjustments and stock transfers.\n\n**Core or Omni?** Cin7 sells two different products. **Cin7 Core** (this connector, ex DEAR Systems) uses an Account ID and an Application Key. **Cin7 Omni** (the original Cin7, go.cin7.com) has a separate API v1 with an API username and key: use the `cin7-omni` connector for it. The credentials of one do not work on the other.\n\n**Setup (about 2 minutes)**\n1. In Cin7 Core open the API setup page, **Integrations, API** (https://inventory.dearsystems.com/ExternalAPI).\n2. Click **+** to add an API application and give it a name.\n3. Copy the **Account ID** into `CIN7_CORE_ACCOUNT_ID` and the **Application Key** into `CIN7_CORE_APPLICATION_KEY`.\n\nThe connector sends them in the `api-auth-accountid` and `api-auth-applicationkey` headers. Deleting the API application revokes the key.\n\n**Where to start**: `cin7_core_get_me` checks the connection and shows the base currency; `cin7_core_list_locations` gives location names; `cin7_core_list_sales` and `cin7_core_get_product_availability` answer most questions.\n\n**Reading**: `cin7_core_list_products`, `cin7_core_get_product_availability`, `cin7_core_list_sales`, `cin7_core_get_sale`, `cin7_core_get_sale_order`, `cin7_core_get_sale_fulfilments`, `cin7_core_get_sale_invoices`, `cin7_core_get_sale_payments`, `cin7_core_list_purchases`, `cin7_core_get_purchase`, `cin7_core_get_purchase_order`, `cin7_core_list_customers`, `cin7_core_list_suppliers`, `cin7_core_list_tax_rules`, `cin7_core_list_payment_terms`, `cin7_core_list_stock_adjustments`, `cin7_core_get_stock_adjustment`, `cin7_core_list_stock_transfers`, `cin7_core_get_stock_transfer`.\n\n**Creating a sale takes two calls**: `cin7_core_create_sale` makes the header (customer, location) and returns its `ID`; `cin7_core_create_sale_order` adds the lines. Lines need Name, Quantity, Price, Tax and TaxRule plus SKU or ProductID. Keep the order DRAFT unless the user wants it authorised: AUTHORISED allocates stock, backorders shortfalls silently and locks the order against further API edits. Purchases work the same way: `cin7_core_create_purchase`, then `cin7_core_create_purchase_order`.\n\n**Other writes**: `cin7_core_create_customer`, `cin7_core_update_customer`, `cin7_core_create_supplier` (they need payment term and tax rule names and account codes), `cin7_core_create_stock_transfer` (DRAFT by default). `cin7_core_create_stock_adjustment` is installed switched off: a COMPLETED adjustment posts stock movements and accounting entries at once, and its quantities are the new on-hand values, not differences. The connector never records, changes or deletes payments, invoices or credit notes, and has no delete or void tools.\n\n**Identifiers**: records use GUIDs (`ID`, `SaleID`, `TaskID`). Locations, tax rules, payment terms and price tiers are referenced by name.\n\n**Paging**: lists take `page` (from 1) and `limit` (default 100, at most 1000); the answer has `Total` and the records under a list key (Products, SaleList, PurchaseList, CustomerList...). Use `updated_since` or `modified_since` for incremental reads. Dates are UTC, `yyyy-MM-ddTHH:mm:ss`.\n\n**Rate limit**: **60 calls per minute** per API application; beyond that Cin7 Core answers 429 (older accounts 503). Use large pages and filters instead of many small calls.\n\n**Errors**: a refused call answers 400 with `[{\"ErrorCode\": 400, \"Exception\": \"...\"}]` naming the problem (unknown customer, location or tax rule, a document that is already authorised). 403 means a wrong Account ID or Application Key.",
+  "description": "Cin7 Core (formerly DEAR Inventory) through External API v2: products and stock availability per location, sales with orders, fulfilments, invoices and payments (read only), purchases, customers, suppliers, stock adjustments and transfers. Create sales, purchases, products, customers, suppliers and transfers, and update products and customers. Account ID and Application Key.",
+  "instructions": "## Cin7 Core\nThis connector works with **Cin7 Core**, the inventory management system formerly called **DEAR Inventory** (signs in at `inventory.dearsystems.com`), through its External API v2 at `https://inventory.dearsystems.com/ExternalApi/v2`: products and stock availability, sales with their orders, fulfilments, invoices and payments (read only), purchases, customers, suppliers, stock adjustments and stock transfers.\n\n**Core or Omni?** Cin7 sells two different products. **Cin7 Core** (this connector, ex DEAR Systems) uses an Account ID and an Application Key. **Cin7 Omni** (the original Cin7, go.cin7.com) has a separate API v1 with an API username and key: use the `cin7-omni` connector for it. The credentials of one do not work on the other.\n\n**Setup (about 2 minutes)**\n1. In Cin7 Core open the API setup page, **Integrations, API** (https://inventory.dearsystems.com/ExternalAPI).\n2. Click **+** to add an API application and give it a name.\n3. Copy the **Account ID** into `CIN7_CORE_ACCOUNT_ID` and the **Application Key** into `CIN7_CORE_APPLICATION_KEY`.\n\nThe connector sends them in the `api-auth-accountid` and `api-auth-applicationkey` headers. Deleting the API application revokes the key.\n\n**Where to start**: `cin7_core_get_me` checks the connection and shows the base currency; `cin7_core_list_locations` gives location names; `cin7_core_list_sales` and `cin7_core_get_product_availability` answer most questions.\n\n**Reading**: `cin7_core_list_products`, `cin7_core_get_product_availability`, `cin7_core_list_product_categories`, `cin7_core_list_units_of_measure`, `cin7_core_list_sales`, `cin7_core_get_sale`, `cin7_core_get_sale_order`, `cin7_core_get_sale_fulfilments`, `cin7_core_get_sale_invoices`, `cin7_core_get_sale_payments`, `cin7_core_list_purchases`, `cin7_core_get_purchase`, `cin7_core_get_purchase_order`, `cin7_core_list_customers`, `cin7_core_list_suppliers`, `cin7_core_list_tax_rules`, `cin7_core_list_payment_terms`, `cin7_core_list_stock_adjustments`, `cin7_core_get_stock_adjustment`, `cin7_core_list_stock_transfers`, `cin7_core_get_stock_transfer`.\n\n**Creating a sale takes two calls**: `cin7_core_create_sale` makes the header (customer, location) and returns its `ID`; `cin7_core_create_sale_order` adds the lines. Lines need Name, Quantity, Price, Tax and TaxRule plus SKU or ProductID. Keep the order DRAFT unless the user wants it authorised: AUTHORISED allocates stock, backorders shortfalls silently and locks the order against further API edits. Purchases work the same way: `cin7_core_create_purchase`, then `cin7_core_create_purchase_order`.\n\n**Products**: `cin7_core_add_product` creates a product (SKU, name, category, type, costing method, unit and status are required) and `cin7_core_edit_product` changes one; read the product first and send its required fields along. Neither changes stock quantities. Prices are per price tier name in `price_tiers`.\n\n**Other writes**: `cin7_core_create_customer`, `cin7_core_update_customer`, `cin7_core_create_supplier` (they need payment term and tax rule names and account codes), `cin7_core_create_stock_transfer` (DRAFT by default). `cin7_core_create_stock_adjustment` is installed switched off: a COMPLETED adjustment posts stock movements and accounting entries at once, and its quantities are the new on-hand values, not differences. The connector never records, changes or deletes payments, invoices or credit notes, and has no delete or void tools.\n\n**Identifiers**: records use GUIDs (`ID`, `SaleID`, `TaskID`). Locations, tax rules, payment terms and price tiers are referenced by name.\n\n**Paging**: lists take `page` (from 1) and `limit` (default 100, at most 1000); the answer has `Total` and the records under a list key (Products, SaleList, PurchaseList, CustomerList...). Use `updated_since` or `modified_since` for incremental reads. Dates are UTC, `yyyy-MM-ddTHH:mm:ss`.\n\n**Rate limit**: **60 calls per minute** per API application; beyond that Cin7 Core answers 429 (older accounts 503). Use large pages and filters instead of many small calls.\n\n**Errors**: a refused call answers 400 with `[{\"ErrorCode\": 400, \"Exception\": \"...\"}]` naming the problem (unknown customer, location or tax rule, a document that is already authorised). 403 means a wrong Account ID or Application Key.",
   "aliases": [
     "DEAR Inventory",
     "DEAR Systems",
@@ -243,6 +243,76 @@
           "Location": "$location",
           "Batch": "$batch",
           "Category": "$category",
+          "Page": "$page",
+          "Limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "cin7_core_list_product_categories",
+      "description": "List the product categories by name. Use the names as they are in cin7_core_add_product and cin7_core_edit_product. Read-only, paginated.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Only names that start with this text."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Records per page (default 100, at most 1000).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/ref/category",
+        "queryParams": {
+          "Name": "$name",
+          "Page": "$page",
+          "Limit": "$limit"
+        }
+      }
+    },
+    {
+      "name": "cin7_core_list_units_of_measure",
+      "description": "List the units of measure by name. Use the names as they are in cin7_core_add_product and cin7_core_edit_product. Read-only, paginated.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Only names that start with this text."
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1.",
+            "minimum": 1,
+            "default": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Records per page (default 100, at most 1000).",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 100
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/ref/unit",
+        "queryParams": {
+          "Name": "$name",
           "Page": "$page",
           "Limit": "$limit"
         }
@@ -1718,6 +1788,533 @@
           "Addresses": "$addresses",
           "Contacts": "$contacts",
           "AccountPayable": "$account_payable"
+        }
+      }
+    },
+    {
+      "name": "cin7_core_add_product",
+      "description": "Create a product. Cin7 Core requires SKU, name, category, type, costing method, unit of measure and status; category and unit must already exist (cin7_core_list_product_categories, cin7_core_list_units_of_measure). Type cannot be changed later. This creates the catalogue entry only, not stock. Show the user the product and confirm first. Returns the new record with its ID.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "SKU, unique, at most 50 characters.",
+            "maxLength": 50
+          },
+          "name": {
+            "type": "string",
+            "description": "Product name, at most 256 characters.",
+            "maxLength": 256
+          },
+          "category": {
+            "type": "string",
+            "description": "Category name, from cin7_core_list_product_categories."
+          },
+          "uom": {
+            "type": "string",
+            "description": "Unit of measure name, from cin7_core_list_units_of_measure, e.g. Item."
+          },
+          "costing_method": {
+            "type": "string",
+            "description": "Costing method. Batch and serial number methods make every stock movement ask for a batch or serial number.",
+            "enum": [
+              "FIFO",
+              "Special - Batch",
+              "Special - Serial Number",
+              "FIFO - Serial Number",
+              "FIFO - Batch",
+              "FEFO - Batch",
+              "FEFO - Serial Number"
+            ]
+          },
+          "brand": {
+            "type": "string",
+            "description": "Brand name."
+          },
+          "barcode": {
+            "type": "string",
+            "description": "Barcode."
+          },
+          "short_description": {
+            "type": "string",
+            "description": "Short description, at most 500 characters.",
+            "maxLength": 500
+          },
+          "description": {
+            "type": "string",
+            "description": "Long description."
+          },
+          "internal_note": {
+            "type": "string",
+            "description": "Internal note."
+          },
+          "price_tiers": {
+            "type": "object",
+            "description": "Sale prices by price tier name, e.g. `{\"Tier 1\": 8, \"Tier 2\": 7.5}`. The tier names are in PriceTiers of cin7_core_list_products. Cin7 Core does not accept this when two tiers have the same name."
+          },
+          "default_location": {
+            "type": "string",
+            "description": "Default location name, from cin7_core_list_locations."
+          },
+          "drop_ship_mode": {
+            "type": "string",
+            "description": "Drop shipping.",
+            "enum": [
+              "No Drop Ship",
+              "Optional Drop Ship",
+              "Always Drop Ship"
+            ]
+          },
+          "weight": {
+            "type": "number",
+            "description": "Weight, in weight_units.",
+            "minimum": 0
+          },
+          "weight_units": {
+            "type": "string",
+            "description": "Unit of the weight.",
+            "enum": [
+              "kg",
+              "g",
+              "mg",
+              "lb",
+              "oz"
+            ]
+          },
+          "length": {
+            "type": "number",
+            "description": "Length, in dimensions_units.",
+            "minimum": 0
+          },
+          "width": {
+            "type": "number",
+            "description": "Width.",
+            "minimum": 0
+          },
+          "height": {
+            "type": "number",
+            "description": "Height.",
+            "minimum": 0
+          },
+          "dimensions_units": {
+            "type": "string",
+            "description": "Unit of length, width and height.",
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "km",
+              "in",
+              "ft",
+              "yd",
+              "mi"
+            ]
+          },
+          "minimum_before_reorder": {
+            "type": "number",
+            "description": "Available quantity below which the product shows up on the reorder report.",
+            "minimum": 0
+          },
+          "reorder_quantity": {
+            "type": "number",
+            "description": "Default quantity to reorder.",
+            "minimum": 0
+          },
+          "suppliers": {
+            "type": "array",
+            "description": "Suppliers of the product.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "SupplierID": {
+                  "type": "string",
+                  "description": "Supplier ID (GUID) from cin7_core_list_suppliers."
+                },
+                "SupplierName": {
+                  "type": "string",
+                  "description": "Supplier name, instead of SupplierID."
+                },
+                "SupplierInventoryCode": {
+                  "type": "string",
+                  "description": "The supplier's own SKU."
+                },
+                "SupplierProductName": {
+                  "type": "string",
+                  "description": "The supplier's product name."
+                },
+                "FixedCost": {
+                  "type": "number",
+                  "description": "Agreed purchase cost."
+                },
+                "DropShip": {
+                  "type": "boolean",
+                  "description": "true to use this supplier for drop shipping."
+                }
+              }
+            }
+          },
+          "purchase_tax_rule": {
+            "type": "string",
+            "description": "Tax rule name for purchases, from cin7_core_list_tax_rules."
+          },
+          "sale_tax_rule": {
+            "type": "string",
+            "description": "Tax rule name for sales, from cin7_core_list_tax_rules."
+          },
+          "revenue_account": {
+            "type": "string",
+            "description": "Revenue account code."
+          },
+          "cogs_account": {
+            "type": "string",
+            "description": "Cost of goods sold account code (stock products)."
+          },
+          "inventory_account": {
+            "type": "string",
+            "description": "Inventory account code (stock products)."
+          },
+          "hs_code": {
+            "type": "string",
+            "description": "HS code for customs, at least 6 digits."
+          },
+          "country_of_origin": {
+            "type": "string",
+            "description": "Country of origin."
+          },
+          "tags": {
+            "type": "string",
+            "description": "Tags, comma-separated."
+          },
+          "sellable": {
+            "type": "boolean",
+            "description": "false when the product is not sold, only bought or used."
+          },
+          "type": {
+            "type": "string",
+            "description": "Stock (tracked in inventory) or Service. Fixed once created.",
+            "enum": [
+              "Stock",
+              "Service"
+            ],
+            "default": "Stock"
+          },
+          "status": {
+            "type": "string",
+            "description": "Active, Setup required or Deprecated (hidden).",
+            "enum": [
+              "Active",
+              "Setup required",
+              "Deprecated"
+            ],
+            "default": "Active"
+          }
+        },
+        "required": [
+          "sku",
+          "name",
+          "category",
+          "type",
+          "costing_method",
+          "uom",
+          "status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/product",
+        "bodyMapping": {
+          "SKU": "$sku",
+          "Name": "$name",
+          "Category": "$category",
+          "UOM": "$uom",
+          "CostingMethod": "$costing_method",
+          "Status": "$status",
+          "Brand": "$brand",
+          "Barcode": "$barcode",
+          "ShortDescription": "$short_description",
+          "Description": "$description",
+          "InternalNote": "$internal_note",
+          "PriceTiers": "$price_tiers",
+          "DefaultLocation": "$default_location",
+          "DropShipMode": "$drop_ship_mode",
+          "Weight": "$weight",
+          "WeightUnits": "$weight_units",
+          "Length": "$length",
+          "Width": "$width",
+          "Height": "$height",
+          "DimensionsUnits": "$dimensions_units",
+          "MinimumBeforeReorder": "$minimum_before_reorder",
+          "ReorderQuantity": "$reorder_quantity",
+          "Suppliers": "$suppliers",
+          "PurchaseTaxRule": "$purchase_tax_rule",
+          "SaleTaxRule": "$sale_tax_rule",
+          "RevenueAccount": "$revenue_account",
+          "COGSAccount": "$cogs_account",
+          "InventoryAccount": "$inventory_account",
+          "HSCode": "$hs_code",
+          "CountryOfOrigin": "$country_of_origin",
+          "Tags": "$tags",
+          "Sellable": "$sellable",
+          "Type": "$type"
+        }
+      }
+    },
+    {
+      "name": "cin7_core_edit_product",
+      "description": "Change a product by ID. Cin7 Core documents SKU, name, category, costing method, unit of measure and status as required on this call: read the product with cin7_core_list_products first and send those along with the fields to change. Lists such as suppliers should be sent complete. Status Deprecated hides the product. Show the user old and new values and confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "description": "Product ID (GUID) from cin7_core_list_products.",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "sku": {
+            "type": "string",
+            "description": "SKU, unique, at most 50 characters.",
+            "maxLength": 50
+          },
+          "name": {
+            "type": "string",
+            "description": "Product name, at most 256 characters.",
+            "maxLength": 256
+          },
+          "category": {
+            "type": "string",
+            "description": "Category name, from cin7_core_list_product_categories."
+          },
+          "uom": {
+            "type": "string",
+            "description": "Unit of measure name, from cin7_core_list_units_of_measure, e.g. Item."
+          },
+          "costing_method": {
+            "type": "string",
+            "description": "Costing method. Batch and serial number methods make every stock movement ask for a batch or serial number.",
+            "enum": [
+              "FIFO",
+              "Special - Batch",
+              "Special - Serial Number",
+              "FIFO - Serial Number",
+              "FIFO - Batch",
+              "FEFO - Batch",
+              "FEFO - Serial Number"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "Active, Setup required or Deprecated (hidden).",
+            "enum": [
+              "Active",
+              "Setup required",
+              "Deprecated"
+            ]
+          },
+          "brand": {
+            "type": "string",
+            "description": "Brand name."
+          },
+          "barcode": {
+            "type": "string",
+            "description": "Barcode."
+          },
+          "short_description": {
+            "type": "string",
+            "description": "Short description, at most 500 characters.",
+            "maxLength": 500
+          },
+          "description": {
+            "type": "string",
+            "description": "Long description."
+          },
+          "internal_note": {
+            "type": "string",
+            "description": "Internal note."
+          },
+          "price_tiers": {
+            "type": "object",
+            "description": "Sale prices by price tier name, e.g. `{\"Tier 1\": 8, \"Tier 2\": 7.5}`. The tier names are in PriceTiers of cin7_core_list_products. Cin7 Core does not accept this when two tiers have the same name."
+          },
+          "default_location": {
+            "type": "string",
+            "description": "Default location name, from cin7_core_list_locations."
+          },
+          "drop_ship_mode": {
+            "type": "string",
+            "description": "Drop shipping.",
+            "enum": [
+              "No Drop Ship",
+              "Optional Drop Ship",
+              "Always Drop Ship"
+            ]
+          },
+          "weight": {
+            "type": "number",
+            "description": "Weight, in weight_units.",
+            "minimum": 0
+          },
+          "weight_units": {
+            "type": "string",
+            "description": "Unit of the weight.",
+            "enum": [
+              "kg",
+              "g",
+              "mg",
+              "lb",
+              "oz"
+            ]
+          },
+          "length": {
+            "type": "number",
+            "description": "Length, in dimensions_units.",
+            "minimum": 0
+          },
+          "width": {
+            "type": "number",
+            "description": "Width.",
+            "minimum": 0
+          },
+          "height": {
+            "type": "number",
+            "description": "Height.",
+            "minimum": 0
+          },
+          "dimensions_units": {
+            "type": "string",
+            "description": "Unit of length, width and height.",
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "km",
+              "in",
+              "ft",
+              "yd",
+              "mi"
+            ]
+          },
+          "minimum_before_reorder": {
+            "type": "number",
+            "description": "Available quantity below which the product shows up on the reorder report.",
+            "minimum": 0
+          },
+          "reorder_quantity": {
+            "type": "number",
+            "description": "Default quantity to reorder.",
+            "minimum": 0
+          },
+          "suppliers": {
+            "type": "array",
+            "description": "Suppliers of the product.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "SupplierID": {
+                  "type": "string",
+                  "description": "Supplier ID (GUID) from cin7_core_list_suppliers."
+                },
+                "SupplierName": {
+                  "type": "string",
+                  "description": "Supplier name, instead of SupplierID."
+                },
+                "SupplierInventoryCode": {
+                  "type": "string",
+                  "description": "The supplier's own SKU."
+                },
+                "SupplierProductName": {
+                  "type": "string",
+                  "description": "The supplier's product name."
+                },
+                "FixedCost": {
+                  "type": "number",
+                  "description": "Agreed purchase cost."
+                },
+                "DropShip": {
+                  "type": "boolean",
+                  "description": "true to use this supplier for drop shipping."
+                }
+              }
+            }
+          },
+          "purchase_tax_rule": {
+            "type": "string",
+            "description": "Tax rule name for purchases, from cin7_core_list_tax_rules."
+          },
+          "sale_tax_rule": {
+            "type": "string",
+            "description": "Tax rule name for sales, from cin7_core_list_tax_rules."
+          },
+          "revenue_account": {
+            "type": "string",
+            "description": "Revenue account code."
+          },
+          "cogs_account": {
+            "type": "string",
+            "description": "Cost of goods sold account code (stock products)."
+          },
+          "inventory_account": {
+            "type": "string",
+            "description": "Inventory account code (stock products)."
+          },
+          "hs_code": {
+            "type": "string",
+            "description": "HS code for customs, at least 6 digits."
+          },
+          "country_of_origin": {
+            "type": "string",
+            "description": "Country of origin."
+          },
+          "tags": {
+            "type": "string",
+            "description": "Tags, comma-separated."
+          },
+          "sellable": {
+            "type": "boolean",
+            "description": "false when the product is not sold, only bought or used."
+          }
+        },
+        "required": [
+          "product_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/product",
+        "bodyMapping": {
+          "ID": "$product_id",
+          "SKU": "$sku",
+          "Name": "$name",
+          "Category": "$category",
+          "UOM": "$uom",
+          "CostingMethod": "$costing_method",
+          "Status": "$status",
+          "Brand": "$brand",
+          "Barcode": "$barcode",
+          "ShortDescription": "$short_description",
+          "Description": "$description",
+          "InternalNote": "$internal_note",
+          "PriceTiers": "$price_tiers",
+          "DefaultLocation": "$default_location",
+          "DropShipMode": "$drop_ship_mode",
+          "Weight": "$weight",
+          "WeightUnits": "$weight_units",
+          "Length": "$length",
+          "Width": "$width",
+          "Height": "$height",
+          "DimensionsUnits": "$dimensions_units",
+          "MinimumBeforeReorder": "$minimum_before_reorder",
+          "ReorderQuantity": "$reorder_quantity",
+          "Suppliers": "$suppliers",
+          "PurchaseTaxRule": "$purchase_tax_rule",
+          "SaleTaxRule": "$sale_tax_rule",
+          "RevenueAccount": "$revenue_account",
+          "COGSAccount": "$cogs_account",
+          "InventoryAccount": "$inventory_account",
+          "HSCode": "$hs_code",
+          "CountryOfOrigin": "$country_of_origin",
+          "Tags": "$tags",
+          "Sellable": "$sellable"
         }
       }
     },

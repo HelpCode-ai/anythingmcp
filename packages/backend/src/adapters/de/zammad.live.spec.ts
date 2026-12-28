@@ -76,3 +76,30 @@ describe('zammad adapter: ticket update and merge', () => {
     });
   });
 });
+
+describe('zammad adapter: customer and e-mail fields', () => {
+  const props = (name: string) => (byName(name).parameters as unknown as { properties: Record<string, { type: unknown; description: string }> }).properties;
+  const body = (name: string) => byName(name).endpointMapping.bodyMapping as Record<string, any>;
+
+  it('changes the customer of a ticket by id', () => {
+    expect(body('zammad_edit_ticket').customer_id).toBe('$customer_id');
+    expect(props('zammad_edit_ticket').customer_id.type).toBe('integer');
+  });
+
+  it('sends to and cc on the first article and on a reply', () => {
+    expect(body('zammad_create_ticket').article).toEqual({
+      subject: '$title', body: '$body', type: '$type', internal: '$internal', to: '$to', cc: '$cc',
+    });
+    expect(body('zammad_add_article')).toMatchObject({ to: '$to', cc: '$cc', subject: '$subject', type: '$type', internal: '$internal' });
+  });
+
+  it('takes `guess:` with an e-mail address on create only, and explains each 422', () => {
+    expect(props('zammad_create_ticket').customer_id.type).toEqual(['integer', 'string']);
+    expect(props('zammad_create_ticket').customer_id.description).toContain('`guess:ana@example.com`');
+    for (const name of ['zammad_create_ticket', 'zammad_add_article']) expect(props(name).to.description).toMatch(/Required when type is `email`/);
+    const { instructions } = adapter as unknown as { instructions: string };
+    for (const text of ["No lookup value found for 'customer'", "No lookup value found for 'group'", 'Sending an email without a valid recipient is not possible.', 'no email address configured for outgoing communication']) {
+      expect(instructions).toContain(text);
+    }
+  });
+});

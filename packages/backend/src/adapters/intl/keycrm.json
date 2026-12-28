@@ -1,8 +1,8 @@
 {
   "slug": "keycrm",
   "name": "KeyCRM",
-  "description": "KeyCRM (Ukraine) for online shops and sales teams: read orders, buyers, products, variants and stock, sales pipelines and their cards, order statuses and sources, and create orders through the KeyCRM OpenAPI.",
-  "instructions": "KeyCRM is a Ukrainian CRM for online shops. This adapter reads orders, buyers, the product catalogue with stock, and sales pipelines, and can create an order.\n\n**Getting credentials**\n1. In KeyCRM open Settings → General (Налаштування → Основні) and find the API key field.\n2. Click Generate API key (Згенерувати API ключ) if none exists yet, copy it and paste it into `KEYCRM_API_KEY`. Only the CRM owner can refresh the key; refreshing it stops the old key at once in every integration.\n\n**Workflow**: `keycrm_list_order_statuses` and `keycrm_list_order_sources` return the ids the order filters need. `keycrm_list_orders` lists orders, `keycrm_get_order` returns one with its buyer, products, payments and shipping. Find customers with `keycrm_list_buyers` (by phone or email). For stock use `keycrm_list_offers` (variants with quantity and reserve) or `keycrm_list_stocks` (per warehouse with details=true). Pipelines (Воронки) hold leads as cards: `keycrm_list_pipelines`, `keycrm_list_pipeline_statuses`, `keycrm_list_pipeline_cards`.\n\n**Formats and gotchas**: ids are integers. All times are UTC (GMT+0). Date-range filters take `YYYY-MM-DD HH:MM:SS, YYYY-MM-DD HH:MM:SS`. Several values for one filter are comma-separated, e.g. `status_id` = `1,4`. Without `include` an order or card comes back without its buyer, products or status; the tools send useful defaults. If pipelines are switched off in the CRM settings, pipeline tools answer 400 Leads are not enabled. Phone numbers work best in international format with `+`.\n\n**Writes**: `keycrm_create_order` creates a real order (and a new buyer if the contact is new). Show the user the source, buyer and products and wait for confirmation; never retry a successful call.\n\n**Pagination and rate limits**: list tools take `page` (from 1) and `limit` (max 50, default 50 here). The body carries `total`, `current_page` and `next_page_url`: call again with `page` + 1 until `next_page_url` is null. KeyCRM allows 20 requests per minute per API key, so prefer filters over paging through everything; on HTTP 429 wait a minute.\n\n**Cloud reachability**: `openapi.keycrm.app` is a public HTTPS API, reachable from AnythingMCP Cloud and from self-hosted installs.",
+  "description": "KeyCRM (Ukraine) for online shops and sales teams: read orders, buyers, products, variants and stock, sales pipelines and their cards, order statuses and sources, create orders, and update products, stock, orders and buyers through the KeyCRM OpenAPI.",
+  "instructions": "KeyCRM is a Ukrainian CRM for online shops. This adapter reads orders, buyers, the product catalogue with stock, and sales pipelines, can create an order, and can update products, variants, stock, orders and buyers.\n\n**Getting credentials**\n1. In KeyCRM open Settings → General (Налаштування → Основні) and find the API key field.\n2. Click Generate API key (Згенерувати API ключ) if none exists yet, copy it and paste it into `KEYCRM_API_KEY`. Only the CRM owner can refresh the key; refreshing it stops the old key at once in every integration.\n\n**Workflow**: `keycrm_list_order_statuses` and `keycrm_list_order_sources` return the ids the order filters need. `keycrm_list_orders` lists orders, `keycrm_get_order` returns one with its buyer, products, payments and shipping. Find customers with `keycrm_list_buyers` (by phone or email). For stock use `keycrm_list_offers` (variants with quantity and reserve) or `keycrm_list_stocks` (per warehouse with details=true). Pipelines (Воронки) hold leads as cards: `keycrm_list_pipelines`, `keycrm_list_pipeline_statuses`, `keycrm_list_pipeline_cards`.\n\n**Formats and gotchas**: ids are integers. All times are UTC (GMT+0). Date-range filters take `YYYY-MM-DD HH:MM:SS, YYYY-MM-DD HH:MM:SS`. Several values for one filter are comma-separated, e.g. `status_id` = `1,4`. Without `include` an order or card comes back without its buyer, products or status; the tools send useful defaults. If pipelines are switched off in the CRM settings, pipeline tools answer 400 Leads are not enabled. Phone numbers work best in international format with `+`.\n\n**Writes**: `keycrm_create_order` creates a real order (and a new buyer if the contact is new). Show the user the source, buyer and products and wait for confirmation; never retry a successful call. Updates send only the fields to change: `keycrm_edit_product` (categories from `keycrm_list_categories`), `keycrm_edit_offers` for variant prices, `keycrm_set_stock` (the new total per warehouse, not a difference), `keycrm_edit_order` for status, comments, lines and shipping, `keycrm_edit_buyer`. Read the record first, show old and new values and wait for confirmation.\n\n**Pagination and rate limits**: list tools take `page` (from 1) and `limit` (max 50, default 50 here). The body carries `total`, `current_page` and `next_page_url`: call again with `page` + 1 until `next_page_url` is null. KeyCRM allows 20 requests per minute per API key, so prefer filters over paging through everything; on HTTP 429 wait a minute.\n\n**Cloud reachability**: `openapi.keycrm.app` is a public HTTPS API, reachable from AnythingMCP Cloud and from self-hosted installs.",
   "region": "intl",
   "category": "crm",
   "icon": "keycrm",
@@ -366,6 +366,235 @@
           "shipping_price": "$shipping_price",
           "ordered_at": "$ordered_at"
         }
+      }
+    },
+    {
+      "name": "keycrm_list_categories",
+      "description": "List the product categories with id, name and parent_id. Use the id as category_id in keycrm_edit_product.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parent_id": { "type": "integer", "description": "Only subcategories of this category." },
+          "page": { "type": "integer", "description": "Page number, from 1.", "minimum": 1, "default": 1 },
+          "limit": { "type": "integer", "description": "Records per page (max 50).", "minimum": 1, "maximum": 50, "default": 50 }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/categories",
+        "queryParams": { "limit": "$limit", "page": "$page", "filter[parent_id]": "$parent_id" }
+      }
+    },
+    {
+      "name": "keycrm_edit_product",
+      "description": "Change a product: name, description, SKU, barcode, prices, category, weight and dimensions, pictures or custom fields. Send only the fields to change. Prices and stock of variants are changed with keycrm_edit_offers and keycrm_set_stock. Read the product first (keycrm_list_products), show the user old and new values and confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "product_id": { "type": "integer", "description": "Product id from keycrm_list_products." },
+          "name": { "type": "string", "description": "Product name." },
+          "description": { "type": "string", "description": "Product description." },
+          "sku": { "type": "string", "description": "Product SKU (article)." },
+          "barcode": { "type": "string", "description": "Barcode." },
+          "price": { "type": "number", "description": "Selling price.", "minimum": 0 },
+          "purchased_price": { "type": "number", "description": "Purchase cost.", "minimum": 0 },
+          "currency_code": { "type": "string", "description": "Currency code, e.g. UAH." },
+          "unit_type": { "type": "string", "description": "Unit of measure, e.g. pcs." },
+          "category_id": { "type": "integer", "description": "Category id from keycrm_list_categories." },
+          "weight": { "type": "number", "description": "Weight." },
+          "length": { "type": "number", "description": "Length." },
+          "width": { "type": "number", "description": "Width." },
+          "height": { "type": "number", "description": "Height." },
+          "pictures": { "type": "array", "description": "Public image URLs, at most 6.", "items": { "type": "string", "format": "uri" }, "maxItems": 6 },
+          "custom_fields": {
+            "type": "array",
+            "description": "Custom fields, each with its uuid and value.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uuid": { "type": "string", "description": "Custom field uuid." },
+                "value": { "description": "New value." }
+              },
+              "required": ["uuid", "value"]
+            }
+          }
+        },
+        "required": ["product_id"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/products/{product_id}",
+        "bodyMapping": { "name": "$name", "description": "$description", "sku": "$sku", "barcode": "$barcode", "price": "$price", "purchased_price": "$purchased_price", "currency_code": "$currency_code", "unit_type": "$unit_type", "category_id": "$category_id", "weight": "$weight", "length": "$length", "width": "$width", "height": "$height", "pictures": "$pictures", "custom_fields": "$custom_fields" }
+      }
+    },
+    {
+      "name": "keycrm_edit_offers",
+      "description": "Change prices, weight, dimensions or the image of one or more product variants (offers). Name each variant by id or sku. Read them first with keycrm_list_offers, show the user old and new prices and confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "offers": {
+            "type": "array",
+            "description": "Variants to change, each with id or sku and the fields to set.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "integer", "description": "Offer id from keycrm_list_offers." },
+                "sku": { "type": "string", "description": "Offer SKU, instead of id." },
+                "price": { "type": "number", "description": "Selling price.", "minimum": 0 },
+                "purchased_price": { "type": "number", "description": "Purchase cost.", "minimum": 0 },
+                "weight": { "type": "number", "description": "Weight." },
+                "length": { "type": "number", "description": "Length." },
+                "width": { "type": "number", "description": "Width." },
+                "height": { "type": "number", "description": "Height." },
+                "image_url": { "type": "string", "description": "Public image URL." }
+              }
+            },
+            "minItems": 1
+          }
+        },
+        "required": ["offers"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/offers",
+        "bodyMapping": { "offers": "$offers" }
+      }
+    },
+    {
+      "name": "keycrm_set_stock",
+      "description": "Set the stock of variants in one warehouse. quantity is the new total, not a difference: KeyCRM books a stock movement that brings the stock to it. Read the current figures with keycrm_list_stocks (details=true shows warehouse ids), show the user old and new stock and confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "warehouse_id": { "type": "integer", "description": "Warehouse id from keycrm_list_stocks with details=true." },
+          "stocks": {
+            "type": "array",
+            "description": "New stock per variant, named by id or sku.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "integer", "description": "Offer id from keycrm_list_offers." },
+                "sku": { "type": "string", "description": "Offer SKU, instead of id." },
+                "quantity": { "type": "number", "description": "New stock in this warehouse (absolute)." }
+              },
+              "required": ["quantity"]
+            },
+            "minItems": 1
+          }
+        },
+        "required": ["warehouse_id", "stocks"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/offers/stocks",
+        "bodyMapping": { "warehouse_id": "$warehouse_id", "stocks": "$stocks" }
+      }
+    },
+    {
+      "name": "keycrm_edit_order",
+      "description": "Change an order: status, comments, discount, product lines, shipping details or custom fields. Send only what should change. Read the order first with keycrm_get_order (include products and shipping), show the user the change and confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": { "type": "integer", "description": "Order id." },
+          "status_id": { "type": "integer", "description": "New status id from keycrm_list_order_statuses." },
+          "manager_comment": { "type": "string", "description": "Internal comment from the manager." },
+          "buyer_comment": { "type": "string", "description": "Comment from the buyer." },
+          "discount_percent": { "type": "number", "description": "Order discount in percent." },
+          "discount_amount": { "type": "number", "description": "Fixed order discount." },
+          "products": {
+            "type": "array",
+            "description": "Order lines to change. A line is found by its line id (products[].id of keycrm_get_order, not the catalogue id) or sku; a line that matches none is ADDED to the order.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "integer", "description": "Line id in this order." },
+                "sku": { "type": "string", "description": "SKU of the line." },
+                "name": { "type": "string", "description": "Name on the line." },
+                "price": { "type": "number", "description": "Unit price." },
+                "purchased_price": { "type": "number", "description": "Purchase cost." },
+                "quantity": { "type": "number", "description": "Quantity." },
+                "discount_percent": { "type": "number", "description": "Line discount in percent." },
+                "discount_amount": { "type": "number", "description": "Fixed line discount." },
+                "comment": { "type": "string", "description": "Comment on the line." },
+                "product_status_id": { "type": "integer", "description": "Product status id of the line." }
+              }
+            }
+          },
+          "shipping": {
+            "type": "object",
+            "description": "Shipping fields to change. Adding a tracking code to an order that already has one is refused.",
+            "properties": {
+              "delivery_service_id": { "type": "integer", "description": "Delivery service id." },
+              "tracking_code": { "type": "string", "description": "Tracking number." },
+              "shipping_address_city": { "type": "string", "description": "City." },
+              "shipping_address_country": { "type": "string", "description": "Country." },
+              "shipping_address_region": { "type": "string", "description": "Region." },
+              "shipping_address_zip": { "type": "string", "description": "Postal code." },
+              "shipping_receive_point": { "type": "string", "description": "Pick-up point or street address." },
+              "shipping_secondary_line": { "type": "string", "description": "Second address line." },
+              "recipient_full_name": { "type": "string", "description": "Recipient name." },
+              "recipient_phone": { "type": "string", "description": "Recipient phone." },
+              "warehouse_ref": { "type": "string", "description": "Nova Poshta branch reference." },
+              "shipping_date": { "type": "string", "description": "Shipping date." }
+            }
+          },
+          "custom_fields": {
+            "type": "array",
+            "description": "Custom fields, each with its uuid and value.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uuid": { "type": "string", "description": "Custom field uuid." },
+                "value": { "description": "New value." }
+              },
+              "required": ["uuid", "value"]
+            }
+          }
+        },
+        "required": ["order_id"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/order/{order_id}",
+        "bodyMapping": { "status_id": "$status_id", "manager_comment": "$manager_comment", "buyer_comment": "$buyer_comment", "discount_percent": "$discount_percent", "discount_amount": "$discount_amount", "products": "$products", "shipping": "$shipping", "custom_fields": "$custom_fields" }
+      }
+    },
+    {
+      "name": "keycrm_edit_buyer",
+      "description": "Change a customer (buyer): name, birthday, emails, phones, note, discount, responsible manager, company or custom fields. Send only what should change; email and phone take lists, so include the addresses and numbers to keep. Handles personal data. Read the buyer first with keycrm_get_buyer, show the user the change and confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "buyer_id": { "type": "integer", "description": "Buyer id from keycrm_list_buyers." },
+          "full_name": { "type": "string", "description": "Full name." },
+          "birthday": { "type": "string", "description": "Birthday, YYYY-MM-DD." },
+          "email": { "type": "array", "description": "All email addresses of the buyer.", "items": { "type": "string" } },
+          "phone": { "type": "array", "description": "All phone numbers, in international format with +.", "items": { "type": "string" } },
+          "note": { "type": "string", "description": "Note about the buyer." },
+          "discount": { "type": "number", "description": "Personal discount in percent." },
+          "manager_id": { "type": "integer", "description": "Responsible manager's user id." },
+          "company_id": { "type": "integer", "description": "Company id." },
+          "custom_fields": {
+            "type": "array",
+            "description": "Custom fields, each with its uuid and value.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uuid": { "type": "string", "description": "Custom field uuid." },
+                "value": { "description": "New value." }
+              },
+              "required": ["uuid", "value"]
+            }
+          }
+        },
+        "required": ["buyer_id"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/buyer/{buyer_id}",
+        "bodyMapping": { "full_name": "$full_name", "birthday": "$birthday", "email": "$email", "phone": "$phone", "note": "$note", "discount": "$discount", "manager_id": "$manager_id", "company_id": "$company_id", "custom_fields": "$custom_fields" }
       }
     }
   ]

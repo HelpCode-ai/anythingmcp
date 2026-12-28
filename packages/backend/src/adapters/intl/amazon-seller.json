@@ -1,8 +1,8 @@
 {
   "slug": "amazon-seller",
   "name": "Amazon Seller Central (SP-API)",
-  "description": "Query your Amazon Seller Central account through the official Selling Partner API: orders, order items, product catalog, FBA inventory, buy-box offers, fee estimates, financial events and reports, plus your own listings (search, create, patch, delete), listing restrictions, product type definitions and review requests. Works across all Amazon marketplaces (US, EU, FE).",
-  "instructions": "This connector wraps Amazon's **Selling Partner API (SP-API)** — the official successor of MWS — using Login-with-Amazon (LWA) OAuth2. No AWS keys or SigV4 signing are needed (Amazon removed that requirement).\n\n## Setup (one-time, ~15 min + Amazon approval)\n\n1. **Register as a developer**: Seller Central → Apps & Services → *Develop Apps* (you may first need to complete the developer profile in the Solution Provider Portal; Amazon reviews it manually, allow a few days).\n2. **Create a private app**: *Develop Apps* → **Add new app client** → type *Sellers* → select the roles you need (e.g. \"Inventory and Order Tracking\", \"Pricing\", \"Amazon Fulfillment\", \"Finance and Accounting\", \"Selling Partner Insights\"; \"Product Listing\" for the listings, restrictions and product type tools; \"Buyer Solicitation\" for review requests). PII roles (buyer names/addresses) are restricted and NOT required for this connector.\n3. **Get LWA credentials**: on the app row choose *View* → copy **Client ID** (`amzn1.application-oa2-client.…`) and **Client Secret** (`amzn1.oa2-cs.v1.…`).\n4. **Self-authorize**: on the app row choose **Authorize** → Amazon shows the **Refresh Token** (`Atzr|…`). This token is long-lived; the connector exchanges it automatically for 1-hour access tokens (sent in the `x-amz-access-token` header — handled for you).\n5. Fill the env vars:\n   - `SPAPI_CLIENT_ID`, `SPAPI_CLIENT_SECRET`, `SPAPI_REFRESH_TOKEN` — from steps 3-4.\n   - `SPAPI_ENDPOINT` — your region's API host:\n     - Europe (DE/UK/IT/FR/ES/NL/SE/PL/TR/AE/IN/…): `https://sellingpartnerapi-eu.amazon.com`\n     - North America (US/CA/MX/BR): `https://sellingpartnerapi-na.amazon.com`\n     - Far East (JP/AU/SG): `https://sellingpartnerapi-fe.amazon.com`\n   - `SPAPI_MARKETPLACE_ID` — the marketplace you sell in (call `amazon_marketplace_ids` for the full table; e.g. DE `A1PA6795UKMFR9`, US `ATVPDKIKX0DER`, IT `APJ6JRA9NG5V4`).\n   - `SPAPI_SELLER_ID` — your merchant token (Seller Central → Account Info → *Merchant Token*). Needed by the listings tools (`amazon_get_listings_item`, `amazon_seller_*_listings_item*`), `amazon_seller_get_listing_restrictions` and `amazon_seller_get_product_type_definition`; set any placeholder if you use none of them.\n\n**First call**: run `amazon_marketplace_participations` — it needs no parameters and confirms auth + region are correct.\n\n## Sandbox\n\nSet `SPAPI_ENDPOINT` to `https://sandbox.sellingpartnerapi-eu.amazon.com` (or `-na`/`-fe`) to hit the **static sandbox**: it returns canned responses when requests match predefined parameter patterns (e.g. Orders requires `CreatedAfter=TEST_CASE_200`). Same LWA credentials work; a draft app's refresh token may be sandbox-only (production returns 403 until the authorization is production-grade).\n\n## Marketplace scoping\n\nAll tools are pinned to `SPAPI_MARKETPLACE_ID`. To work across multiple marketplaces of the same region, create one connector per marketplace (cheap) — the underlying seller account and credentials can be identical.\n\n## Listings (Listings Items API 2021-08-01)\n\n- `amazon_seller_search_listings_items` pages through your listings or finds them by ASIN/EAN/SKU, status or issue severity; `amazon_get_listings_item` reads one SKU.\n- `amazon_seller_patch_listings_item` changes single attributes: price (`purchasable_offer`), merchant-fulfilled quantity (`fulfillment_availability`), title, bullet points. `amazon_seller_put_listings_item` creates a listing or **replaces** it completely; attributes you leave out are removed. Both need the listing's `productType` and accept `mode: VALIDATION_PREVIEW` to see the issues a change would cause without applying it.\n- Attribute names and value shapes depend on the product type: find it with `amazon_seller_search_product_types`, read its rules with `amazon_seller_get_product_type_definition` (its `schema.link.resource` is a short-lived URL to the full JSON Schema).\n- Writes answer `ACCEPTED` or `INVALID` with `issues`. ACCEPTED means queued: Amazon applies the change asynchronously, usually within minutes, and new issues show up later on `amazon_get_listings_item` with `includedData=issues`.\n- `amazon_seller_get_listing_restrictions` tells whether you may list an ASIN (and in which condition) before you try.\n- `amazon_seller_delete_listings_item` is installed switched off.\n\n## Review requests (Solicitations API)\n\n`amazon_seller_get_solicitation_actions` shows whether an order can get a review request now; `amazon_seller_request_product_review` sends Amazon's templated review and feedback email, once per order, 5-30 days after delivery. It is installed switched off because the email cannot be recalled: turn it on under the connector's tools.\n\n## What this connector does NOT do\n\n- **Buyer PII** (names, shipping addresses, phone numbers): requires a Restricted Data Token and an Amazon-approved restricted role. Order data returned here is the non-PII view (IDs, status, totals, SKUs, quantities).\n- **Feeds** (bulk uploads) and free-text buyer messages.\n\n## Pagination & rate limits\n\nList endpoints return a `NextToken`/`pageToken` — pass it back to fetch the next page. SP-API rate limits are per-endpoint (typically 0.0055–2 req/s with small bursts); on `429` the connector retries once (after `Retry-After` when it is short, otherwise after about a second); if it is throttled again, wait before calling again and space out heavy report loops.\n\n## Reports flow (3 steps)\n\n1. `amazon_create_report` (e.g. `reportType: \"GET_FLAT_FILE_OPEN_LISTINGS_DATA\"`) → returns `reportId`.\n2. Poll `amazon_get_report` until `processingStatus` = `DONE` → gives `reportDocumentId`.\n3. `amazon_seller_download_report_document` → reads the file on the server (gunzip included) and returns its rows, 50 per page by default, with optional column selection and a filter such as `filterColumn: \"sku\"`. `amazon_get_report_document` still returns the raw pre-signed `url` (valid ~5 min) if you need the file itself.\n\n## Finances\n\n- `amazon_list_financial_events`: all events in a date window, grouped by type. `amazon_seller_list_service_fee_events`: only the service fee events.\n- `amazon_seller_list_transactions`: single transactions with status and fee breakdowns, filtered by date, status, order or settlement.\n- `amazon_seller_get_finance_summary`: net proceeds and totals per charge type for a period or settlement.",
+  "description": "Query your Amazon Seller Central account through the official Selling Partner API: orders, order items, product catalog, FBA inventory, buy-box offers, fee estimates, financial events and reports, plus your own listings (search, create, patch, delete), listing restrictions, product type definitions and review requests, A+ Content, sales metrics and FBA inbound shipments. Works across all Amazon marketplaces (US, EU, FE).",
+  "instructions": "This connector wraps Amazon's **Selling Partner API (SP-API)** — the official successor of MWS — using Login-with-Amazon (LWA) OAuth2. No AWS keys or SigV4 signing are needed (Amazon removed that requirement).\n\n## Setup (one-time, ~15 min + Amazon approval)\n\n1. **Register as a developer**: Seller Central → Apps & Services → *Develop Apps* (you may first need to complete the developer profile in the Solution Provider Portal; Amazon reviews it manually, allow a few days).\n2. **Create a private app**: *Develop Apps* → **Add new app client** → type *Sellers* → select the roles you need (e.g. \"Inventory and Order Tracking\", \"Pricing\", \"Amazon Fulfillment\", \"Finance and Accounting\", \"Selling Partner Insights\"; \"Product Listing\" for the listings, restrictions, product type and A+ Content tools (A+ Content also works with \"Brand Analytics\"); \"Inventory and Order Tracking\" or \"Product Listing\" for the sales metrics; \"Amazon Fulfillment\" for the inbound shipment tools; \"Buyer Solicitation\" for review requests). PII roles (buyer names/addresses) are restricted and NOT required for this connector.\n3. **Get LWA credentials**: on the app row choose *View* → copy **Client ID** (`amzn1.application-oa2-client.…`) and **Client Secret** (`amzn1.oa2-cs.v1.…`).\n4. **Self-authorize**: on the app row choose **Authorize** → Amazon shows the **Refresh Token** (`Atzr|…`). This token is long-lived; the connector exchanges it automatically for 1-hour access tokens (sent in the `x-amz-access-token` header — handled for you).\n5. Fill the env vars:\n   - `SPAPI_CLIENT_ID`, `SPAPI_CLIENT_SECRET`, `SPAPI_REFRESH_TOKEN` — from steps 3-4.\n   - `SPAPI_ENDPOINT` — your region's API host:\n     - Europe (DE/UK/IT/FR/ES/NL/SE/PL/TR/AE/IN/…): `https://sellingpartnerapi-eu.amazon.com`\n     - North America (US/CA/MX/BR): `https://sellingpartnerapi-na.amazon.com`\n     - Far East (JP/AU/SG): `https://sellingpartnerapi-fe.amazon.com`\n   - `SPAPI_MARKETPLACE_ID` — the marketplace you sell in (call `amazon_marketplace_ids` for the full table; e.g. DE `A1PA6795UKMFR9`, US `ATVPDKIKX0DER`, IT `APJ6JRA9NG5V4`).\n   - `SPAPI_SELLER_ID` — your merchant token (Seller Central → Account Info → *Merchant Token*). Needed by the listings tools (`amazon_get_listings_item`, `amazon_seller_*_listings_item*`), `amazon_seller_get_listing_restrictions` and `amazon_seller_get_product_type_definition`; set any placeholder if you use none of them.\n\n**First call**: run `amazon_marketplace_participations` — it needs no parameters and confirms auth + region are correct.\n\n## Sandbox\n\nSet `SPAPI_ENDPOINT` to `https://sandbox.sellingpartnerapi-eu.amazon.com` (or `-na`/`-fe`) to hit the **static sandbox**: it returns canned responses when requests match predefined parameter patterns (e.g. Orders requires `CreatedAfter=TEST_CASE_200`). Same LWA credentials work; a draft app's refresh token may be sandbox-only (production returns 403 until the authorization is production-grade).\n\n## Marketplace scoping\n\nTools use `SPAPI_MARKETPLACE_ID` unless the call names another marketplace: a tool with a `marketplaceId` parameter takes one id, a tool with `marketplaceIds` takes one or several, comma-separated. Ids are in `amazon_marketplace_ids`, the ones this account sells in come from `amazon_marketplace_participations`. The marketplace must belong to the region of `SPAPI_ENDPOINT`: a connector on the European endpoint reaches DE, FR, IT and the other European ones, never the US. Create one connector per region. If the tools show no such parameter, the connector was added before it existed: apply the update on the connector's page, or keep one connector per marketplace.\n\nBefore a listing change, say which marketplace it goes to, and use the same id in every `marketplace_id` inside the attributes.\n\n## Orders, catalog, stock and prices\n\n- Orders: `amazon_list_orders` by date, `amazon_get_order` one order, `amazon_get_order_items` its lines.\n- Catalog: `amazon_search_catalog` finds ASINs by keyword or EAN, `amazon_get_catalog_item` reads one ASIN.\n- Stock at Amazon: `amazon_fba_inventory`. Prices: `amazon_get_item_offers` shows the buy box and competing offers, `amazon_get_fees_estimate` the Amazon fees at a given price.\n\n## Listings (Listings Items API 2021-08-01)\n\n- `amazon_seller_search_listings_items` pages through your listings or finds them by ASIN/EAN/SKU, status or issue severity; `amazon_get_listings_item` reads one SKU.\n- `amazon_seller_patch_listings_item` changes single attributes: price (`purchasable_offer`), merchant-fulfilled quantity (`fulfillment_availability`), title, bullet points. `amazon_seller_put_listings_item` creates a listing or **replaces** it completely; attributes you leave out are removed. Both need the listing's `productType` and accept `mode: VALIDATION_PREVIEW` to see the issues a change would cause without applying it.\n- Attribute names and value shapes depend on the product type: find it with `amazon_seller_search_product_types`, read its rules with `amazon_seller_get_product_type_definition` (its `schema.link.resource` is a short-lived URL to the full JSON Schema).\n- Writes answer `ACCEPTED` or `INVALID` with `issues`. ACCEPTED means queued: Amazon applies the change asynchronously, usually within minutes, and new issues show up later on `amazon_get_listings_item` with `includedData=issues`.\n- `amazon_seller_get_listing_restrictions` tells whether you may list an ASIN (and in which condition) before you try.\n- `amazon_seller_delete_listings_item` is installed switched off.\n\n## A+ Content (A+ Content API 2020-11-01)\n\n- `amazon_seller_search_aplus_documents` lists the documents, `amazon_seller_get_aplus_document` reads one with its modules and approval status, `amazon_seller_list_aplus_asins` shows the ASINs it is assigned to, `amazon_seller_list_aplus_publish_records` what is live on an ASIN.\n- To write: `amazon_seller_validate_aplus_document` checks a document without saving it, `amazon_seller_create_aplus_document` saves a draft, `amazon_seller_update_aplus_document` replaces the content of a document. Then `amazon_seller_set_aplus_asins` assigns the ASINs (it replaces the whole list) and `amazon_seller_submit_aplus_document` sends it to Amazon's review. These last two are installed switched off, because they change what buyers see.\n- New images cannot be uploaded here: use text modules or images already used in another document.\n\n## Sales metrics (Sales API)\n\n`amazon_seller_get_sales_metrics` returns units, orders and sales per hour, day, week, month or year, or one total, for the account, an ASIN or a SKU. Prefer it to paging through orders for any \"how much did we sell\" question. For page views and conversion use the report GET_SALES_AND_TRAFFIC_REPORT.\n\n## Shipments to Amazon (Fulfillment Inbound API 2024-03-20)\n\n`amazon_seller_list_inbound_plans` lists the plans and `amazon_seller_get_inbound_plan` shows the shipments of one. `amazon_seller_list_inbound_plan_items` and `amazon_seller_list_inbound_plan_boxes` read the contents of the plan; `amazon_seller_get_inbound_shipment`, `amazon_seller_list_inbound_shipment_items` and `amazon_seller_list_inbound_shipment_boxes` those of a shipment. All of them only read: creating plans and choosing or paying transport is done in Seller Central.\n\n## Review requests (Solicitations API)\n\n`amazon_seller_get_solicitation_actions` shows whether an order can get a review request now; `amazon_seller_request_product_review` sends Amazon's templated review and feedback email, once per order, 5-30 days after delivery. It is installed switched off because the email cannot be recalled: turn it on under the connector's tools.\n\n## What this connector does NOT do\n\n- **Buyer PII** (names, shipping addresses, phone numbers): requires a Restricted Data Token and an Amazon-approved restricted role. Order data returned here is the non-PII view (IDs, status, totals, SKUs, quantities).\n- **Feeds** (bulk uploads) and free-text buyer messages.\n\n## Pagination & rate limits\n\nList endpoints return a `NextToken`/`pageToken` — pass it back to fetch the next page. SP-API rate limits are per-endpoint (typically 0.0055–2 req/s with small bursts); on `429` the connector retries once (after `Retry-After` when it is short, otherwise after about a second); if it is throttled again, wait before calling again and space out heavy report loops.\n\n## Reports flow (3 steps)\n\n1. `amazon_create_report` (e.g. `reportType: \"GET_FLAT_FILE_OPEN_LISTINGS_DATA\"`) → returns `reportId`. Some report types take `reportOptions`: GET_SALES_AND_TRAFFIC_REPORT a `dateGranularity` (DAY, WEEK, MONTH) and an `asinGranularity` (PARENT, CHILD, SKU), the Brand Analytics reports a required `reportPeriod`, with start and end dates that match the period.\n2. Poll `amazon_get_report` until `processingStatus` = `DONE` → gives `reportDocumentId`.\n3. `amazon_seller_download_report_document` → reads the file on the server (gunzip included) and returns its rows, 50 per page by default, with optional column selection and a filter such as `filterColumn: \"sku\"`. `amazon_get_report_document` still returns the raw pre-signed `url` (valid ~5 min) if you need the file itself.\n\n## Finances\n\n- `amazon_list_financial_events`: all events in a date window, grouped by type. `amazon_seller_list_service_fee_events`: only the service fee events.\n- `amazon_seller_list_transactions`: single transactions with status and fee breakdowns, filtered by date, status, order or settlement.\n- `amazon_seller_get_finance_summary`: net proceeds and totals per charge type for a period or settlement.",
   "region": "intl",
   "category": "e-commerce",
   "icon": "amazon-seller",
@@ -51,7 +51,7 @@
     },
     {
       "name": "amazon_list_orders",
-      "description": "List orders in the configured marketplace. Provide at least ONE of createdAfter / lastUpdatedAfter (ISO 8601, e.g. 2026-07-01T00:00:00Z). Returns non-PII order data: AmazonOrderId, status, purchase date, order totals, fulfillment channel. Paginate with nextToken.",
+      "description": "List orders in the configured marketplace, or in the ones given in marketplaceIds. Provide at least ONE of createdAfter / lastUpdatedAfter (ISO 8601, e.g. 2026-07-01T00:00:00Z). Returns non-PII order data: AmazonOrderId, status, purchase date, order totals, fulfillment channel. Paginate with nextToken.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -78,6 +78,10 @@
           "nextToken": {
             "type": "string",
             "description": "Pagination token from the previous response."
+          },
+          "marketplaceIds": {
+            "type": "string",
+            "description": "Marketplace id for this call, or several comma-separated (up to 50). Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`. Send the same value again with nextToken."
           }
         }
       },
@@ -85,13 +89,16 @@
         "method": "GET",
         "path": "/orders/v0/orders",
         "queryParams": {
-          "MarketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "MarketplaceIds": "$marketplaceIds",
           "CreatedAfter": "$createdAfter",
           "LastUpdatedAfter": "$lastUpdatedAfter",
           "OrderStatuses": "$orderStatuses",
           "FulfillmentChannels": "$fulfillmentChannels",
           "MaxResultsPerPage": "$maxResultsPerPage",
           "NextToken": "$nextToken"
+        },
+        "envDefaults": {
+          "marketplaceIds": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -140,7 +147,7 @@
     },
     {
       "name": "amazon_search_catalog",
-      "description": "Search the Amazon product catalog of the configured marketplace by keywords or identifiers (ASIN/EAN/GTIN/UPC/ISBN). Returns matching items with ASIN and summary data (title, brand, classification). Max 20 results per page; paginate with pageToken.",
+      "description": "Search the Amazon product catalog of the configured marketplace (or of marketplaceId) by keywords or identifiers (ASIN/EAN/GTIN/UPC/ISBN). Returns matching items with ASIN and summary data (title, brand, classification). Max 20 results per page; paginate with pageToken.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -167,6 +174,10 @@
           "pageToken": {
             "type": "string",
             "description": "Pagination token from the previous response."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         }
       },
@@ -174,13 +185,16 @@
         "method": "GET",
         "path": "/catalog/2022-04-01/items",
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceId",
           "keywords": "$keywords",
           "identifiers": "$identifiers",
           "identifiersType": "$identifiersType",
           "includedData": "$includedData",
           "pageSize": "$pageSize",
           "pageToken": "$pageToken"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -197,6 +211,10 @@
           "includedData": {
             "type": "string",
             "description": "Comma-separated data sets: summaries (default), attributes, classifications, dimensions, identifiers, images, productTypes, relationships, salesRanks."
+          },
+          "marketplaceIds": {
+            "type": "string",
+            "description": "Marketplace id for this call, or several comma-separated. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         },
         "required": ["asin"]
@@ -205,14 +223,17 @@
         "method": "GET",
         "path": "/catalog/2022-04-01/items/{asin}",
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceIds",
           "includedData": "$includedData"
+        },
+        "envDefaults": {
+          "marketplaceIds": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
     {
       "name": "amazon_fba_inventory",
-      "description": "FBA inventory summaries for the configured marketplace: fulfillable, inbound, reserved, unfulfillable and researching quantities per SKU/ASIN. Filter with sellerSkus or startDateTime; set details=true for the full quantity breakdown.",
+      "description": "FBA inventory summaries for the configured marketplace (or for marketplaceId): fulfillable, inbound, reserved, unfulfillable and researching quantities per SKU/ASIN. Filter with sellerSkus or startDateTime; set details=true for the full quantity breakdown.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -231,6 +252,10 @@
           "nextToken": {
             "type": "string",
             "description": "Pagination token from the previous response."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         }
       },
@@ -239,18 +264,21 @@
         "path": "/fba/inventory/v1/summaries",
         "queryParams": {
           "granularityType": "Marketplace",
-          "granularityId": "{{SPAPI_MARKETPLACE_ID}}",
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "granularityId": "$marketplaceId",
+          "marketplaceIds": "$marketplaceId",
           "details": "$details",
           "sellerSkus": "$sellerSkus",
           "startDateTime": "$startDateTime",
           "nextToken": "$nextToken"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
     {
       "name": "amazon_get_item_offers",
-      "description": "Current offers for an ASIN in the configured marketplace: buy-box winner, lowest prices by fulfillment channel, offer counts, shipping. Use it to check your buy-box position and price competitiveness.",
+      "description": "Current offers for an ASIN in the configured marketplace (or in marketplaceId): buy-box winner, lowest prices by fulfillment channel, offer counts, shipping. Use it to check your buy-box position and price competitiveness.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -263,6 +291,10 @@
             "enum": ["New", "Used", "Collectible", "Refurbished", "Club"],
             "default": "New",
             "description": "Condition filter. Amazon requires one; defaults to New."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         },
         "required": ["asin"]
@@ -271,8 +303,11 @@
         "method": "GET",
         "path": "/products/pricing/v0/items/{asin}/offers",
         "queryParams": {
-          "MarketplaceId": "{{SPAPI_MARKETPLACE_ID}}",
+          "MarketplaceId": "$marketplaceId",
           "ItemCondition": "$itemCondition"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -297,6 +332,10 @@
           "isAmazonFulfilled": {
             "type": "boolean",
             "description": "true to include FBA fulfillment fees, false for merchant-fulfilled. Default true."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`. currencyCode is the currency of this marketplace."
           }
         },
         "required": ["asin", "price", "currencyCode"]
@@ -306,7 +345,7 @@
         "path": "/products/fees/v0/items/{asin}/feesEstimate",
         "bodyMapping": {
           "FeesEstimateRequest": {
-            "MarketplaceId": "{{SPAPI_MARKETPLACE_ID}}",
+            "MarketplaceId": "$marketplaceId",
             "IsAmazonFulfilled": "$isAmazonFulfilled",
             "Identifier": "anythingmcp-fees-estimate",
             "PriceToEstimateFees": {
@@ -316,6 +355,9 @@
               }
             }
           }
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -368,6 +410,10 @@
           "includedData": {
             "type": "string",
             "description": "Comma-separated data sets: summaries (default), attributes, issues, offers, fulfillmentAvailability, procurement."
+          },
+          "marketplaceIds": {
+            "type": "string",
+            "description": "Marketplace id for this call, or several comma-separated. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         },
         "required": ["sku"]
@@ -376,8 +422,11 @@
         "method": "GET",
         "path": "/listings/2021-08-01/items/{{SPAPI_SELLER_ID}}/{sku}",
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceIds",
           "includedData": "$includedData"
+        },
+        "envDefaults": {
+          "marketplaceIds": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -398,6 +447,17 @@
           "dataEndTime": {
             "type": "string",
             "description": "Optional ISO 8601 end of the data window."
+          },
+          "reportOptions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Optional settings of the report type, as names with text values. GET_SALES_AND_TRAFFIC_REPORT takes `{\"dateGranularity\": \"DAY\", \"asinGranularity\": \"CHILD\"}` (dateGranularity DAY, WEEK or MONTH, default DAY; asinGranularity PARENT, CHILD or SKU, default PARENT). The Brand Analytics reports need `{\"reportPeriod\": \"WEEK\"}`. Other report types have their own options, listed on their page of the report type values."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         },
         "required": ["reportType"]
@@ -407,9 +467,13 @@
         "path": "/reports/2021-06-30/reports",
         "bodyMapping": {
           "reportType": "$reportType",
-          "marketplaceIds": ["{{SPAPI_MARKETPLACE_ID}}"],
+          "marketplaceIds": ["$marketplaceId"],
           "dataStartTime": "$dataStartTime",
-          "dataEndTime": "$dataEndTime"
+          "dataEndTime": "$dataEndTime",
+          "reportOptions": "$reportOptions"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -451,7 +515,7 @@
     },
     {
       "name": "amazon_seller_search_listings_items",
-      "description": "Search YOUR listings in the connector's marketplace (Listings Items API searchListingsItems): by product identifiers (ASIN, EAN, UPC, GTIN, ISBN, SKU), by variation parent SKU, by creation or update date, by status or by issue severity. Returns each listing's SKU with the data sets asked for (summaries by default: ASIN, product type, status, item name, condition) plus numberOfResults and a pagination.nextToken. Leave the filters out to page through all listings.",
+      "description": "Search YOUR listings in the connector's marketplace, or the one in marketplaceIds (Listings Items API searchListingsItems): by product identifiers (ASIN, EAN, UPC, GTIN, ISBN, SKU), by variation parent SKU, by creation or update date, by status or by issue severity. Returns each listing's SKU with the data sets asked for (summaries by default: ASIN, product type, status, item name, condition) plus numberOfResults and a pagination.nextToken. Leave the filters out to page through all listings.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -534,6 +598,10 @@
           "pageToken": {
             "type": "string",
             "description": "pagination.nextToken from the previous page."
+          },
+          "marketplaceIds": {
+            "type": "string",
+            "description": "Marketplace id for this call, or several comma-separated. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         }
       },
@@ -541,7 +609,7 @@
         "method": "GET",
         "path": "/listings/2021-08-01/items/{{SPAPI_SELLER_ID}}",
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceIds",
           "identifiers": "$identifiers",
           "identifiersType": "$identifiersType",
           "variationParentSku": "$variationParentSku",
@@ -557,6 +625,9 @@
           "sortOrder": "$sortOrder",
           "pageSize": "$pageSize",
           "pageToken": "$pageToken"
+        },
+        "envDefaults": {
+          "marketplaceIds": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -622,6 +693,10 @@
           "issueLocale": {
             "type": "string",
             "description": "Locale for issue messages, e.g. en_US, de_DE."
+          },
+          "marketplaceIds": {
+            "type": "string",
+            "description": "Marketplace id for this call, or several comma-separated. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`. A marketplace_id inside patches must name the same marketplace."
           }
         },
         "required": [
@@ -635,7 +710,7 @@
         "path": "/listings/2021-08-01/items/{{SPAPI_SELLER_ID}}/{sku}",
         "encodePathParams": true,
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceIds",
           "mode": "$mode",
           "includedData": "$includedData",
           "issueLocale": "$issueLocale"
@@ -643,6 +718,9 @@
         "bodyMapping": {
           "productType": "$productType",
           "patches": "$patches"
+        },
+        "envDefaults": {
+          "marketplaceIds": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -687,6 +765,10 @@
           "issueLocale": {
             "type": "string",
             "description": "Locale for issue messages, e.g. en_US, de_DE."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`. A marketplace_id inside attributes must name the same marketplace."
           }
         },
         "required": [
@@ -700,7 +782,7 @@
         "path": "/listings/2021-08-01/items/{{SPAPI_SELLER_ID}}/{sku}",
         "encodePathParams": true,
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceId",
           "mode": "$mode",
           "includedData": "$includedData",
           "issueLocale": "$issueLocale"
@@ -709,12 +791,15 @@
           "productType": "$productType",
           "requirements": "$requirements",
           "attributes": "$attributes"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
     {
       "name": "amazon_seller_delete_listings_item",
-      "description": "Delete one of YOUR listings by SKU in the connector's marketplace (Listings Items API deleteListingsItem). The offer disappears from Amazon; the catalog product (ASIN) stays. Answers ACCEPTED, processed asynchronously. Cannot be undone; recreate with amazon_seller_put_listings_item.",
+      "description": "Delete one of YOUR listings by SKU in the connector's marketplace, or in marketplaceId (Listings Items API deleteListingsItem). The offer disappears from Amazon; the catalog product (ASIN) stays. Answers ACCEPTED, processed asynchronously. Cannot be undone; recreate with amazon_seller_put_listings_item.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -725,6 +810,10 @@
           "issueLocale": {
             "type": "string",
             "description": "Locale for issue messages, e.g. en_US, de_DE."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`. The listing is deleted in this marketplace."
           }
         },
         "required": [
@@ -736,15 +825,18 @@
         "path": "/listings/2021-08-01/items/{{SPAPI_SELLER_ID}}/{sku}",
         "encodePathParams": true,
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceId",
           "issueLocale": "$issueLocale"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       },
       "enabled": false
     },
     {
       "name": "amazon_seller_get_listing_restrictions",
-      "description": "Check whether YOUR seller account may list an ASIN in the connector's marketplace, and in which conditions (Listings Restrictions API getListingsRestrictions). An empty restrictions array means you can list it; otherwise each restriction names the condition, the reason (e.g. APPROVAL_REQUIRED, NOT_ELIGIBLE, ASIN_NOT_FOUND) and a link to request approval.",
+      "description": "Check whether YOUR seller account may list an ASIN in the connector's marketplace, or the one in marketplaceIds, and in which conditions (Listings Restrictions API getListingsRestrictions). An empty restrictions array means you can list it; otherwise each restriction names the condition, the reason (e.g. APPROVAL_REQUIRED, NOT_ELIGIBLE, ASIN_NOT_FOUND) and a link to request approval.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -763,6 +855,10 @@
           "reasonLocale": {
             "type": "string",
             "description": "Locale for the reason text, e.g. en_US, de_DE."
+          },
+          "marketplaceIds": {
+            "type": "string",
+            "description": "Marketplace id for this call, or several comma-separated. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         },
         "required": [
@@ -775,10 +871,13 @@
         "queryParams": {
           "asin": "$asin",
           "sellerId": "{{SPAPI_SELLER_ID}}",
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceIds",
           "conditionType": "$conditionType",
           "productType": "$productType",
           "reasonLocale": "$reasonLocale"
+        },
+        "envDefaults": {
+          "marketplaceIds": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -791,6 +890,10 @@
           "amazonOrderId": {
             "type": "string",
             "description": "Amazon order id, e.g. 302-1234567-1234567."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`. Use the marketplace the order was placed in."
           }
         },
         "required": [
@@ -801,7 +904,10 @@
         "method": "GET",
         "path": "/solicitations/v1/orders/{amazonOrderId}",
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}"
+          "marketplaceIds": "$marketplaceId"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -814,6 +920,10 @@
           "amazonOrderId": {
             "type": "string",
             "description": "Amazon order id, e.g. 302-1234567-1234567."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`. Use the marketplace the order was placed in."
           }
         },
         "required": [
@@ -825,14 +935,17 @@
         "path": "/solicitations/v1/orders/{amazonOrderId}/solicitations/productReviewAndSellerFeedback",
         "bodyTemplate": "{}",
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}"
+          "marketplaceIds": "$marketplaceId"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       },
       "enabled": false
     },
     {
       "name": "amazon_seller_search_product_types",
-      "description": "Find the Amazon product types that fit a product in the connector's marketplace (Product Type Definitions API searchDefinitionsProductTypes), by keywords or by an item title. Returns product type names (e.g. SHIRT, KITCHEN, HOME) with display names. Use the name in amazon_seller_get_product_type_definition and as productType when listing.",
+      "description": "Find the Amazon product types that fit a product in the connector's marketplace, or the one in marketplaceIds (Product Type Definitions API searchDefinitionsProductTypes), by keywords or by an item title. Returns product type names (e.g. SHIRT, KITCHEN, HOME) with display names. Use the name in amazon_seller_get_product_type_definition and as productType when listing.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -851,6 +964,10 @@
           "searchLocale": {
             "type": "string",
             "description": "Language of keywords or itemName, e.g. en_US."
+          },
+          "marketplaceIds": {
+            "type": "string",
+            "description": "Marketplace id for this call, or several comma-separated. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         }
       },
@@ -858,17 +975,20 @@
         "method": "GET",
         "path": "/definitions/2020-09-01/productTypes",
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceIds",
           "keywords": "$keywords",
           "itemName": "$itemName",
           "locale": "$locale",
           "searchLocale": "$searchLocale"
+        },
+        "envDefaults": {
+          "marketplaceIds": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
     {
       "name": "amazon_seller_get_product_type_definition",
-      "description": "Get the definition of a product type for the connector's marketplace (Product Type Definitions API getDefinitionsProductType): the attribute groups, the required attributes for the chosen requirements, and schema.link.resource, a pre-signed URL (valid a few minutes) to the full JSON Schema of the attributes. Read it before building attributes for amazon_seller_put_listings_item or patches.",
+      "description": "Get the definition of a product type for the connector's marketplace, or the one in marketplaceId (Product Type Definitions API getDefinitionsProductType): the attribute groups, the required attributes for the chosen requirements, and schema.link.resource, a pre-signed URL (valid a few minutes) to the full JSON Schema of the attributes. Read it before building attributes for amazon_seller_put_listings_item or patches.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -900,6 +1020,10 @@
           "productTypeVersion": {
             "type": "string",
             "description": "LATEST (default), RELEASE_CANDIDATE or a version id."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         },
         "required": [
@@ -910,12 +1034,15 @@
         "method": "GET",
         "path": "/definitions/2020-09-01/productTypes/{productType}",
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceId",
           "sellerId": "{{SPAPI_SELLER_ID}}",
           "requirements": "$requirements",
           "requirementsEnforced": "$requirementsEnforced",
           "locale": "$locale",
           "productTypeVersion": "$productTypeVersion"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -1054,6 +1181,10 @@
           "nextToken": {
             "type": "string",
             "description": "Pagination token from the previous response."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
           }
         }
       },
@@ -1061,12 +1192,15 @@
         "method": "GET",
         "path": "/finances/2024-06-19/summary",
         "queryParams": {
-          "marketplaceIds": "{{SPAPI_MARKETPLACE_ID}}",
+          "marketplaceIds": "$marketplaceId",
           "periodStart": "$periodStart",
           "periodEnd": "$periodEnd",
           "relatedIdentifierName": "$relatedIdentifierName",
           "relatedIdentifierValue": "$relatedIdentifierValue",
           "nextToken": "$nextToken"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
         }
       }
     },
@@ -1107,6 +1241,801 @@
         "transform": {
           "mode": "jmespath",
           "expression": "{serviceFeeEvents: payload.FinancialEvents.ServiceFeeEventList, nextToken: payload.NextToken}"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_search_aplus_documents",
+      "description": "List the A+ Content documents of the account in one marketplace (A+ Content API searchContentDocuments). Each entry has its contentReferenceKey and metadata: name, status (DRAFT, SUBMITTED, APPROVED, REJECTED), badges and last update time. Read the modules with amazon_seller_get_aplus_document. Page with nextPageToken.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pageToken": {
+            "type": "string",
+            "description": "nextPageToken from the previous page."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/aplus/2020-11-01/contentDocuments",
+        "queryParams": {
+          "marketplaceId": "$marketplaceId",
+          "pageToken": "$pageToken"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_get_aplus_document",
+      "description": "Read one A+ Content document with its text and image modules and its metadata, including the approval status DRAFT, SUBMITTED, APPROVED or REJECTED (A+ Content API getContentDocument). Amazon asks to check the approval status of a document at most once an hour.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contentReferenceKey": {
+            "type": "string",
+            "description": "The contentReferenceKey of the document, from amazon_seller_search_aplus_documents. It can change over time: look it up again instead of storing it."
+          },
+          "includedDataSet": {
+            "type": "string",
+            "default": "CONTENTS,METADATA",
+            "description": "Comma-separated: CONTENTS (the modules), METADATA (name, status, update time). Default both."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        },
+        "required": [
+          "contentReferenceKey"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/aplus/2020-11-01/contentDocuments/{contentReferenceKey}",
+        "encodePathParams": true,
+        "queryParams": {
+          "marketplaceId": "$marketplaceId",
+          "includedDataSet": "$includedDataSet"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_list_aplus_asins",
+      "description": "List the ASINs an A+ Content document is assigned to (A+ Content API listContentDocumentAsinRelations). With includedDataSet METADATA each ASIN also carries its title, image, parent and badges. Page with nextPageToken.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contentReferenceKey": {
+            "type": "string",
+            "description": "The contentReferenceKey of the document, from amazon_seller_search_aplus_documents. It can change over time: look it up again instead of storing it."
+          },
+          "includedDataSet": {
+            "type": "string",
+            "enum": [
+              "METADATA"
+            ],
+            "description": "METADATA adds the product details. Leave out for the ASINs alone."
+          },
+          "asinSet": {
+            "type": "string",
+            "description": "Optional comma-separated ASINs to check. Leave out for all."
+          },
+          "pageToken": {
+            "type": "string",
+            "description": "nextPageToken from the previous page."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        },
+        "required": [
+          "contentReferenceKey"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/aplus/2020-11-01/contentDocuments/{contentReferenceKey}/asins",
+        "encodePathParams": true,
+        "queryParams": {
+          "marketplaceId": "$marketplaceId",
+          "includedDataSet": "$includedDataSet",
+          "asinSet": "$asinSet",
+          "pageToken": "$pageToken"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_list_aplus_publish_records",
+      "description": "Show which A+ Content is published on an ASIN (A+ Content API searchContentPublishRecords): one record per document with its contentReferenceKey, content type and locale. An empty list means no publishing record was found. Page with nextPageToken.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "asin": {
+            "type": "string",
+            "description": "The ASIN to look up."
+          },
+          "pageToken": {
+            "type": "string",
+            "description": "nextPageToken from the previous page."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        },
+        "required": [
+          "asin"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/aplus/2020-11-01/contentPublishRecords",
+        "queryParams": {
+          "marketplaceId": "$marketplaceId",
+          "asin": "$asin",
+          "pageToken": "$pageToken"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_validate_aplus_document",
+      "description": "Check an A+ Content document against Amazon's rules, and optionally for a set of ASINs, without saving anything (A+ Content API validateContentDocumentAsinRelations). The call succeeds even for a faulty document: read errors (these block a submission) and warnings in the answer.",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contentDocument": {
+            "type": "object",
+            "description": "The complete content document. Text module example: `{\"name\": \"Mug story\", \"contentType\": \"EBC\", \"locale\": \"en-US\", \"contentModuleList\": [{\"contentModuleType\": \"STANDARD_TEXT\", \"standardText\": {\"headline\": {\"value\": \"Made by hand\", \"decoratorSet\": []}, \"body\": {\"textList\": [{\"value\": \"Every mug is glazed twice.\", \"decoratorSet\": []}]}}}]}`. The shapes of the other modules are easiest to copy from an existing document read with amazon_seller_get_aplus_document.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Internal name of the document, 1-100 characters."
+              },
+              "contentType": {
+                "type": "string",
+                "enum": [
+                  "EBC",
+                  "EMC",
+                  "BrandStory"
+                ],
+                "description": "EBC is A+ content of a seller, EMC A+ content of a vendor, BrandStory the brand story."
+              },
+              "contentSubType": {
+                "type": "string",
+                "description": "Optional subtype, as an existing document shows it."
+              },
+              "locale": {
+                "type": "string",
+                "description": "Language of the content, e.g. en-US or de-DE."
+              },
+              "contentModuleList": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "description": "The modules in display order, up to 7 for a seller and 5 for a vendor. Each has a contentModuleType and the matching module object."
+              }
+            },
+            "required": [
+              "name",
+              "contentType",
+              "locale",
+              "contentModuleList"
+            ]
+          },
+          "asinSet": {
+            "type": "string",
+            "description": "Optional comma-separated ASINs the document is meant for."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        },
+        "required": [
+          "contentDocument"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/aplus/2020-11-01/contentAsinValidations",
+        "queryParams": {
+          "marketplaceId": "$marketplaceId",
+          "asinSet": "$asinSet"
+        },
+        "bodyMapping": {
+          "contentDocument": "$contentDocument"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_create_aplus_document",
+      "description": "Create an A+ Content document as a draft (A+ Content API createContentDocument) and return its contentReferenceKey. Nothing is shown to buyers until it is assigned to ASINs, submitted and approved. Validate it first with amazon_seller_validate_aplus_document. A new image needs an uploadDestinationId from Amazon's Uploads API, which this connector does not call: use text modules or images already used in another document.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contentDocument": {
+            "type": "object",
+            "description": "The complete content document. Text module example: `{\"name\": \"Mug story\", \"contentType\": \"EBC\", \"locale\": \"en-US\", \"contentModuleList\": [{\"contentModuleType\": \"STANDARD_TEXT\", \"standardText\": {\"headline\": {\"value\": \"Made by hand\", \"decoratorSet\": []}, \"body\": {\"textList\": [{\"value\": \"Every mug is glazed twice.\", \"decoratorSet\": []}]}}}]}`. The shapes of the other modules are easiest to copy from an existing document read with amazon_seller_get_aplus_document.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Internal name of the document, 1-100 characters."
+              },
+              "contentType": {
+                "type": "string",
+                "enum": [
+                  "EBC",
+                  "EMC",
+                  "BrandStory"
+                ],
+                "description": "EBC is A+ content of a seller, EMC A+ content of a vendor, BrandStory the brand story."
+              },
+              "contentSubType": {
+                "type": "string",
+                "description": "Optional subtype, as an existing document shows it."
+              },
+              "locale": {
+                "type": "string",
+                "description": "Language of the content, e.g. en-US or de-DE."
+              },
+              "contentModuleList": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "description": "The modules in display order, up to 7 for a seller and 5 for a vendor. Each has a contentModuleType and the matching module object."
+              }
+            },
+            "required": [
+              "name",
+              "contentType",
+              "locale",
+              "contentModuleList"
+            ]
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        },
+        "required": [
+          "contentDocument"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/aplus/2020-11-01/contentDocuments",
+        "queryParams": {
+          "marketplaceId": "$marketplaceId"
+        },
+        "bodyMapping": {
+          "contentDocument": "$contentDocument"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_update_aplus_document",
+      "description": "Update an A+ Content document (A+ Content API updateContentDocument). The document you send takes the place of the stored one, so read it with amazon_seller_get_aplus_document, change what you need and send all of it. Submit the changed document again to have it reviewed and published. Confirm it with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contentReferenceKey": {
+            "type": "string",
+            "description": "The contentReferenceKey of the document, from amazon_seller_search_aplus_documents. It can change over time: look it up again instead of storing it."
+          },
+          "contentDocument": {
+            "type": "object",
+            "description": "The complete content document. Text module example: `{\"name\": \"Mug story\", \"contentType\": \"EBC\", \"locale\": \"en-US\", \"contentModuleList\": [{\"contentModuleType\": \"STANDARD_TEXT\", \"standardText\": {\"headline\": {\"value\": \"Made by hand\", \"decoratorSet\": []}, \"body\": {\"textList\": [{\"value\": \"Every mug is glazed twice.\", \"decoratorSet\": []}]}}}]}`. The shapes of the other modules are easiest to copy from an existing document read with amazon_seller_get_aplus_document.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Internal name of the document, 1-100 characters."
+              },
+              "contentType": {
+                "type": "string",
+                "enum": [
+                  "EBC",
+                  "EMC",
+                  "BrandStory"
+                ],
+                "description": "EBC is A+ content of a seller, EMC A+ content of a vendor, BrandStory the brand story."
+              },
+              "contentSubType": {
+                "type": "string",
+                "description": "Optional subtype, as an existing document shows it."
+              },
+              "locale": {
+                "type": "string",
+                "description": "Language of the content, e.g. en-US or de-DE."
+              },
+              "contentModuleList": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "description": "The modules in display order, up to 7 for a seller and 5 for a vendor. Each has a contentModuleType and the matching module object."
+              }
+            },
+            "required": [
+              "name",
+              "contentType",
+              "locale",
+              "contentModuleList"
+            ]
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        },
+        "required": [
+          "contentReferenceKey",
+          "contentDocument"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/aplus/2020-11-01/contentDocuments/{contentReferenceKey}",
+        "encodePathParams": true,
+        "queryParams": {
+          "marketplaceId": "$marketplaceId"
+        },
+        "bodyMapping": {
+          "contentDocument": "$contentDocument"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_set_aplus_asins",
+      "description": "Replace the whole list of ASINs an A+ Content document is assigned to (A+ Content API postContentDocumentAsinRelations). An ASIN you leave out is removed and its A+ Content from this document is suspended, so read the current list with amazon_seller_list_aplus_asins and send it with your changes. Confirm it with the user first. Installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contentReferenceKey": {
+            "type": "string",
+            "description": "The contentReferenceKey of the document, from amazon_seller_search_aplus_documents. It can change over time: look it up again instead of storing it."
+          },
+          "asinSet": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All ASINs the document shall be assigned to, old and new."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        },
+        "required": [
+          "contentReferenceKey",
+          "asinSet"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/aplus/2020-11-01/contentDocuments/{contentReferenceKey}/asins",
+        "encodePathParams": true,
+        "queryParams": {
+          "marketplaceId": "$marketplaceId"
+        },
+        "bodyMapping": {
+          "asinSet": "$asinSet"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_submit_aplus_document",
+      "description": "Submit an A+ Content document to Amazon for review and publishing (A+ Content API postContentDocumentApprovalSubmission). Once approved it appears on the product pages of its ASINs. The review outcome shows up later as the status in amazon_seller_get_aplus_document. Confirm it with the user first. Installed switched off.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "contentReferenceKey": {
+            "type": "string",
+            "description": "The contentReferenceKey of the document, from amazon_seller_search_aplus_documents. It can change over time: look it up again instead of storing it."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        },
+        "required": [
+          "contentReferenceKey"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/aplus/2020-11-01/contentDocuments/{contentReferenceKey}/approvalSubmissions",
+        "encodePathParams": true,
+        "queryParams": {
+          "marketplaceId": "$marketplaceId"
+        },
+        "bodyTemplate": "{}",
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_get_sales_metrics",
+      "description": "Aggregated sales of one marketplace over a period (Sales API getOrderMetrics): per interval unitCount, orderItemCount, orderCount, averageUnitPrice and totalSales with currency. Much quicker than a report or adding up orders, for the whole account or one ASIN or SKU. Hourly figures reach back 30 days, all others 2 years.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "interval": {
+            "type": "string",
+            "description": "Start and end joined by two hyphens, ISO 8601 with offset, end exclusive: 2026-09-01T00:00:00-07:00--2026-10-01T00:00:00-07:00 is September in Pacific time."
+          },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "Hour",
+              "Day",
+              "Week",
+              "Month",
+              "Year",
+              "Total"
+            ],
+            "description": "Length of each interval in the answer. Total gives one figure for the whole period."
+          },
+          "granularityTimeZone": {
+            "type": "string",
+            "description": "IANA time zone of the day boundary, e.g. America/Los_Angeles or Europe/Berlin. Required for every granularity above Hour, and it must match the offset in interval (UTC when interval ends in Z)."
+          },
+          "buyerType": {
+            "type": "string",
+            "enum": [
+              "B2B",
+              "B2C",
+              "All"
+            ],
+            "description": "B2B or B2C buyers only. Default All."
+          },
+          "fulfillmentNetwork": {
+            "type": "string",
+            "enum": [
+              "AFN",
+              "MFN"
+            ],
+            "description": "AFN (shipped by Amazon) or MFN (shipped by the seller). Leave out for both."
+          },
+          "firstDayOfWeek": {
+            "type": "string",
+            "enum": [
+              "Monday",
+              "Sunday"
+            ],
+            "description": "First day of the week with granularity Week. Default Monday."
+          },
+          "asin": {
+            "type": "string",
+            "description": "Only this ASIN. Not together with sku."
+          },
+          "sku": {
+            "type": "string",
+            "description": "Only this seller SKU. Not together with asin."
+          },
+          "amazonProgram": {
+            "type": "string",
+            "enum": [
+              "AmazonHaul"
+            ],
+            "description": "Only orders of this Amazon program. Leave out for all."
+          },
+          "marketplaceId": {
+            "type": "string",
+            "description": "Marketplace id for this call, one only, e.g. A1PA6795UKMFR9. Default: the connector's SPAPI_MARKETPLACE_ID. Must belong to the same regional endpoint (`SPAPI_ENDPOINT`) and to a marketplace the account sells in; ids are in `amazon_marketplace_ids`."
+          }
+        },
+        "required": [
+          "interval",
+          "granularity"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/sales/v1/orderMetrics",
+        "queryParams": {
+          "marketplaceIds": "$marketplaceId",
+          "interval": "$interval",
+          "granularity": "$granularity",
+          "granularityTimeZone": "$granularityTimeZone",
+          "buyerType": "$buyerType",
+          "fulfillmentNetwork": "$fulfillmentNetwork",
+          "firstDayOfWeek": "$firstDayOfWeek",
+          "asin": "$asin",
+          "sku": "$sku",
+          "amazonProgram": "$amazonProgram"
+        },
+        "envDefaults": {
+          "marketplaceId": "SPAPI_MARKETPLACE_ID"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_list_inbound_plans",
+      "description": "List the plans for sending stock to Amazon (Fulfillment Inbound API 2024-03-20 listInboundPlans): inboundPlanId, name, status, destination marketplaces, ship-from address and dates. There is no marketplace filter: each plan names its marketplaces. Page with pagination.nextToken.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "VOIDED",
+              "SHIPPED"
+            ],
+            "description": "Only plans with this status. Leave out for all."
+          },
+          "sortBy": {
+            "type": "string",
+            "enum": [
+              "LAST_UPDATED_TIME",
+              "CREATION_TIME"
+            ],
+            "description": "Sort field."
+          },
+          "sortOrder": {
+            "type": "string",
+            "enum": [
+              "ASC",
+              "DESC"
+            ],
+            "description": "Sort direction."
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "description": "Plans per page, 1-30 (Amazon defaults to 10)."
+          },
+          "paginationToken": {
+            "type": "string",
+            "description": "pagination.nextToken from the previous page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inbound/fba/2024-03-20/inboundPlans",
+        "queryParams": {
+          "status": "$status",
+          "sortBy": "$sortBy",
+          "sortOrder": "$sortOrder",
+          "pageSize": "$pageSize",
+          "paginationToken": "$paginationToken"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_get_inbound_plan",
+      "description": "Read one inbound plan (Fulfillment Inbound API getInboundPlan): status, ship-from address, packing and placement options and the shipments of the plan with their shipmentId and status.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "inboundPlanId": {
+            "type": "string",
+            "description": "The inboundPlanId, from amazon_seller_list_inbound_plans."
+          }
+        },
+        "required": [
+          "inboundPlanId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inbound/fba/2024-03-20/inboundPlans/{inboundPlanId}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "amazon_seller_list_inbound_plan_items",
+      "description": "List the products of an inbound plan (Fulfillment Inbound API listInboundPlanItems): seller SKU (msku), ASIN, FNSKU, quantity, who labels, prep instructions, expiration date and lot code. Page with pagination.nextToken.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "inboundPlanId": {
+            "type": "string",
+            "description": "The inboundPlanId, from amazon_seller_list_inbound_plans."
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Results per page, 1-1000 (Amazon defaults to 10)."
+          },
+          "paginationToken": {
+            "type": "string",
+            "description": "pagination.nextToken from the previous page."
+          }
+        },
+        "required": [
+          "inboundPlanId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inbound/fba/2024-03-20/inboundPlans/{inboundPlanId}/items",
+        "encodePathParams": true,
+        "queryParams": {
+          "pageSize": "$pageSize",
+          "paginationToken": "$paginationToken"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_list_inbound_plan_boxes",
+      "description": "List the boxes of an inbound plan (Fulfillment Inbound API listInboundPlanBoxes): box id, number of identical boxes, dimensions, weight and the items inside. Page with pagination.nextToken.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "inboundPlanId": {
+            "type": "string",
+            "description": "The inboundPlanId, from amazon_seller_list_inbound_plans."
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Results per page, 1-1000 (Amazon defaults to 10)."
+          },
+          "paginationToken": {
+            "type": "string",
+            "description": "pagination.nextToken from the previous page."
+          }
+        },
+        "required": [
+          "inboundPlanId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inbound/fba/2024-03-20/inboundPlans/{inboundPlanId}/boxes",
+        "encodePathParams": true,
+        "queryParams": {
+          "pageSize": "$pageSize",
+          "paginationToken": "$paginationToken"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_get_inbound_shipment",
+      "description": "Read one shipment of an inbound plan (Fulfillment Inbound API getShipment): status, destination warehouse, shipmentConfirmationId (the FBA id shown in Seller Central), dates, selected delivery window, freight and tracking details.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "inboundPlanId": {
+            "type": "string",
+            "description": "The inboundPlanId, from amazon_seller_list_inbound_plans."
+          },
+          "shipmentId": {
+            "type": "string",
+            "description": "The shipmentId (starts with sh), from shipments in amazon_seller_get_inbound_plan. Not the FBA shipment confirmation id."
+          }
+        },
+        "required": [
+          "inboundPlanId",
+          "shipmentId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inbound/fba/2024-03-20/inboundPlans/{inboundPlanId}/shipments/{shipmentId}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "amazon_seller_list_inbound_shipment_items",
+      "description": "List the products of one inbound shipment (Fulfillment Inbound API listShipmentItems): seller SKU (msku), ASIN, FNSKU, quantity sent and prep instructions. It does not show how many units Amazon has received. Page with pagination.nextToken.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "inboundPlanId": {
+            "type": "string",
+            "description": "The inboundPlanId, from amazon_seller_list_inbound_plans."
+          },
+          "shipmentId": {
+            "type": "string",
+            "description": "The shipmentId (starts with sh), from shipments in amazon_seller_get_inbound_plan. Not the FBA shipment confirmation id."
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Results per page, 1-1000 (Amazon defaults to 10)."
+          },
+          "paginationToken": {
+            "type": "string",
+            "description": "pagination.nextToken from the previous page."
+          }
+        },
+        "required": [
+          "inboundPlanId",
+          "shipmentId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inbound/fba/2024-03-20/inboundPlans/{inboundPlanId}/shipments/{shipmentId}/items",
+        "encodePathParams": true,
+        "queryParams": {
+          "pageSize": "$pageSize",
+          "paginationToken": "$paginationToken"
+        }
+      }
+    },
+    {
+      "name": "amazon_seller_list_inbound_shipment_boxes",
+      "description": "List the boxes of one inbound shipment (Fulfillment Inbound API listShipmentBoxes): box id, dimensions, weight and the items inside. Page with pagination.nextToken.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "inboundPlanId": {
+            "type": "string",
+            "description": "The inboundPlanId, from amazon_seller_list_inbound_plans."
+          },
+          "shipmentId": {
+            "type": "string",
+            "description": "The shipmentId (starts with sh), from shipments in amazon_seller_get_inbound_plan. Not the FBA shipment confirmation id."
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Results per page, 1-1000 (Amazon defaults to 10)."
+          },
+          "paginationToken": {
+            "type": "string",
+            "description": "pagination.nextToken from the previous page."
+          }
+        },
+        "required": [
+          "inboundPlanId",
+          "shipmentId"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inbound/fba/2024-03-20/inboundPlans/{inboundPlanId}/shipments/{shipmentId}/boxes",
+        "encodePathParams": true,
+        "queryParams": {
+          "pageSize": "$pageSize",
+          "paginationToken": "$paginationToken"
         }
       }
     }
