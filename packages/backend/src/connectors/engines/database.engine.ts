@@ -10,7 +10,9 @@ import {
   SsrfBlockedError,
   assertSafeOutboundHost,
   outboundGuardEnabled,
+  resolveSafeOutboundHost,
 } from '../../common/ssrf.util';
+import { withGuardedSockets } from '../../common/guarded-sockets.util';
 import {
   HanaConnectOptions,
   HanaDriverName,
@@ -75,8 +77,19 @@ export class DatabaseEngine {
 
     // SSRF guard: a connector's connection string is user-supplied, so block it
     // from reaching internal/metadata hosts before any driver opens a socket.
-    await this.assertSafeDbHost(config.baseUrl);
+    const guardSockets = await this.assertSafeDbHost(config.baseUrl);
+    const call = () => this.executeOnHost(config, endpointMapping, params, readOnly, deniedTables);
+    return guardSockets ? withGuardedSockets(call) : call();
+  }
 
+  /** {@link execute}, once the connection string has passed the host checks. */
+  private async executeOnHost(
+    config: { baseUrl: string; authType: string; authConfig?: Record<string, unknown> },
+    endpointMapping: { method: string; path: string },
+    params: Record<string, unknown>,
+    readOnly: boolean,
+    deniedTables: ReturnType<typeof normalizeDeniedTables>,
+  ): Promise<unknown> {
     // MongoDB schema introspection
     if (endpointMapping.method === 'mongo_schema' && this.isMongodb(config.baseUrl)) {
       return this.getMongoSchema(config);
@@ -276,8 +289,17 @@ export class DatabaseEngine {
     authType: string;
     authConfig?: Record<string, unknown>;
   }): Promise<void> {
-    config = this.asDriverReads(config);
-    await this.assertSafeDbHost(config.baseUrl);
+    const checked = this.asDriverReads(config);
+    const guardSockets = await this.assertSafeDbHost(checked.baseUrl);
+    const call = () => this.testConnectionOnHost(checked);
+    return guardSockets ? withGuardedSockets(call) : call();
+  }
+
+  private async testConnectionOnHost(config: {
+    baseUrl: string;
+    authType: string;
+    authConfig?: Record<string, unknown>;
+  }): Promise<void> {
     if (this.isMongodb(config.baseUrl)) {
       const client = new MongoClient(this.mongoConnectionString(config), {
         serverSelectionTimeoutMS: 10000,
@@ -1009,15 +1031,21 @@ export class DatabaseEngine {
    * connector can't be pointed at cloud metadata, loopback, or internal-only
    * databases unless an operator allowlists them (SSRF_ALLOWED_HOSTS /
    * SSRF_ALLOW_PRIVATE).
+   *
+   * Returns whether the driver's sockets must be checked as well while they
+   * connect (guarded-sockets.util): on the multi-tenant cloud, unless the
+   * operator allowlisted every host. A self-hosted instance keeps the check
+   * above only: its replica set members, routed SQL Servers and RAC nodes are
+   * often internal hosts the operator never had to allowlist by name.
    */
-  private async assertSafeDbHost(baseUrl: string): Promise<void> {
+  private async assertSafeDbHost(baseUrl: string): Promise<boolean> {
     if (this.isSqlite(baseUrl)) {
       if (process.env.DEPLOYMENT_MODE === 'cloud') {
         throw new SsrfBlockedError(
           'SQLite connectors read files on the server and are not available on AnythingMCP Cloud. Use a network database (PostgreSQL, MySQL, SQL Server, Oracle, SAP HANA or MongoDB).',
         );
       }
-      return;
+      return false;
     }
     if (this.isMongodb(baseUrl) && /^[^/]*:\/\/[^/?]*#/.test(baseUrl)) {
       // For a URL parser the address ends at the `#`, but the MongoDB driver
@@ -1030,26 +1058,32 @@ export class DatabaseEngine {
     const hosts = this.extractHosts(baseUrl);
     if (process.env.DEPLOYMENT_MODE === 'cloud') {
       this.assertCloudConnectionString(baseUrl, hosts);
+      let guardSockets = false;
+      // Null means there is nothing to check: the host is allowlisted, or the
+      // outbound guard is off.
+      const check = async (host: string) => {
+        if (await resolveSafeOutboundHost(host)) guardSockets = true;
+      };
       if (baseUrl.startsWith('mongodb+srv://')) {
         // The driver never connects to the +srv name itself: it connects to
         // the targets of its DNS SRV record, so those are what is checked.
         await this.assertSafeSrvTargets(baseUrl, hosts[0]);
+        guardSockets = outboundGuardEnabled();
       } else {
-        for (const host of hosts) {
-          await assertSafeOutboundHost(host);
-        }
+        for (const host of hosts) await check(host);
       }
       // A SOCKS5 proxy is the first hop of every MongoDB connection.
       if (this.isMongodb(baseUrl)) {
         for (const { value } of findConnectionParams(baseUrl, ['proxyHost'], { caseInsensitive: true })) {
-          await assertSafeOutboundHost(value);
+          await check(value);
         }
       }
-      return;
+      return guardSockets;
     }
     for (const host of hosts) {
       await assertSafeOutboundHost(host);
     }
+    return false;
   }
 
   /**
