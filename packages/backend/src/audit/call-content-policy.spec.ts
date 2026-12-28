@@ -54,6 +54,14 @@ describe('errorWithoutContent', () => {
     ['GraphQL error', { status: 400, responseBody: { errors: [{ message: 'secret', extensions: { code: 1003, domain: 'secret' } }] } }, '400 Bad Request: eBay error 1003'],
     // Only eBay's own identifiers: neither another text nor a code from the listing itself.
     ['GraphQL free text', { status: 400, responseBody: { violationCode: 'LSTNG_secret', errorCode: 'SECRET', code: 12345 } }, '400 Bad Request'],
+    // Our own explanation, only when eBay names the API the number belongs to.
+    ['explained', { status: 400, responseBody: { errors: [{ errorId: 11501, domain: 'API_BROWSE', category: 'REQUEST', message: 'secret', parameters: [{ name: 'fieldgroups', value: 'secret' }] }] } }, '400 Bad Request: eBay error 11501 (a fieldgroups value this call does not accept): eBay names API_BROWSE, REQUEST'],
+    ['known number of another API', { status: 400, responseBody: { errors: [{ errorId: 11501, domain: 'API_INVENTORY', category: 'secret' }] } }, '400 Bad Request: eBay error 11501: eBay names API_INVENTORY'],
+    ['one known, one not', { status: 400, responseBody: { errors: [{ errorId: 25710, domain: 'API_INVENTORY' }, { errorId: 99999, domain: 'API_secret' }] } }, '400 Bad Request: eBay error 25710 (the SKU, offer or other resource was not found), 99999: eBay names API_INVENTORY'],
+    ['gateway', { status: 400, responseBody: { errors: [{ errorId: 1002, domain: 'OAuth', category: 'REQUEST', longMessage: 'secret' }] } }, '400 Bad Request: eBay error 1002 (the access token is missing): eBay names OAuth, REQUEST'],
+    ['GraphQL standard code', { status: 400, responseBody: { errors: [{ message: 'secret', extensions: { code: 'GRAPHQL_VALIDATION_FAILED' } }] } }, '400 Bad Request: GraphQL GRAPHQL_VALIDATION_FAILED'],
+    ['GraphQL classification', { status: 400, responseBody: { errors: [{ message: 'secret', extensions: { classification: 'ValidationError' } }] } }, '400 Bad Request: GraphQL ValidationError'],
+    ['GraphQL code outside the list', { status: 400, responseBody: { errors: [{ extensions: { code: 'SECRET_CODE', classification: 'Secret' } }] } }, '400 Bad Request'],
     ['OAuth', { status: 400, responseBody: { error: 'invalid_scope', error_description: 'secret' } }, '400 Bad Request: invalid_scope'],
     ['not authorized', { error: 'OAuth2: this connector has not been authorized yet. secret' }, 'The connector has not been authorized yet, no request was sent'],
     ['nothing known', { status: 'secret', code: 'secret', error: 'secret', statusText: 'secret' }, 'The call failed'],
