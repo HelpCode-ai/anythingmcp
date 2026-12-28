@@ -74,6 +74,12 @@ test.describe('ignored browser messages', () => {
     expect(ignored('Failed to fetch (www.google.com)')).toBe(true);
   });
 
+  test('drops a React Server Components stream cut by the network (minified #412)', () => {
+    expect(ignored('Minified React error #412; visit https://react.dev/errors/412 for the full message or use the non-minified dev environment for full errors and additional helpful warnings.')).toBe(true);
+    expect(ignored('Connection closed.')).toBe(true);
+    expect(ignored('Minified React error #418; visit https://react.dev/errors/418')).toBe(false);
+  });
+
   test('keeps a failed fetch to our own API', () => {
     expect(ignored('Failed to fetch (cloud.anythingmcp.com)')).toBe(false);
     expect(ignored('Failed to fetch')).toBe(false);
