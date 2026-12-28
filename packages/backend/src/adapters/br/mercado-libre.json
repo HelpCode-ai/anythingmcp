@@ -2,8 +2,8 @@
   "slug": "mercado-libre",
   "name": "Mercado Libre",
   "aliases": ["Mercado Livre", "MercadoLivre", "MELI"],
-  "description": "LATAM's largest marketplace: read items, catalog products and their competing listings, orders, shipping costs, fees, visits, trends and buyer questions, manage the seller's own listings (create, validate, change price, stock and description, pause or close) and promotions, and read Product Ads campaigns and metrics on Brasil (MLB), Argentina (MLA), Mexico (MLM), Chile (MLC), Colombia (MCO), Peru (MPE) and Uruguay (MLU). Sign in with the seller's Mercado Libre account.",
-  "instructions": "This connector uses the Mercado Libre REST API (api.mercadolibre.com), one API for every country site. Every endpoint needs the seller's OAuth2 sign-in; unauthenticated calls get 401 or 403.\n\n**Setup**: in the developer center of your country (https://developers.mercadolibre.com/devcenter) create an application, register the redirect URI `<your AnythingMCP URL>/api/mcp-oauth/callback` (on AnythingMCP Cloud: `https://cloud.anythingmcp.com/api/mcp-oauth/callback`) and copy the App ID and the Secret Key into `MERCADO_LIBRE_CLIENT_ID` and `MERCADO_LIBRE_CLIENT_SECRET`. `MERCADO_LIBRE_SITE_DOMAIN` picks the sign-in page of the seller's country (mercadolivre.com.br, mercadolibre.com.ar, mercadolibre.com.mx, mercadolibre.cl, mercadolibre.com.co, mercadolibre.com.pe, mercadolibre.com.uy). Leave the application's notifications callback URL empty and select no topics. If the developer center requires one, enter the redirect URI above: AnythingMCP answers Mercado Libre's notifications and ignores them. Then authorize the connector with the seller account. The connector sends no scope: Mercado Libre grants the permissions the application has in the developer center, so give the application offline access and write access there (the listing tools need write).\n\n**403 PA_UNAUTHORIZED_RESULT_FROM_POLICIES**: when items, orders or promotions answer 403 with this code while `mercado_libre_get_user` with user_id `me` works, the token carries fewer permissions than the application has. Earlier versions of this connector asked for the scopes `offline_access read write`, and Mercado Libre narrows the token of an application with functional permissions to exactly those. Ask the user to open the connector in AnythingMCP and click \"Authorize with Provider\" once: the new token is issued without a scope and carries all the application's permissions. If the 403 stays after that, the application lacks the permission in the developer center.\n\n**Site ids**: MLB = Brasil, MLA = Argentina, MLM = Mexico, MLC = Chile, MCO = Colombia, MPE = Peru, MLU = Uruguay. Item ids carry the site prefix (`MLB1234567890`), and so do category ids (`MLB1055`).\n\n**Your seller id**: `mercado_libre_get_user` with user_id `me` returns the signed-in account; its `id` is the seller id for `mercado_libre_list_seller_items` and `mercado_libre_list_orders`. Seller endpoints only answer for the signed-in seller.\n\n**No marketplace search**: Mercado Libre refuses its public listing search (`/sites/{site_id}/search`) to third-party applications with 403, so this connector has none. `mercado_libre_list_seller_items` lists the signed-in seller's own listings (by status or SKU), and `mercado_libre_get_item` reads any listing by id.\n\n**Creating a listing** (there is no sandbox, so whatever is created is live):\n1. `mercado_libre_predict_category` with the product title gives the category_id.\n2. `mercado_libre_get_category_attributes` lists the attributes; send every one tagged required (often BRAND, MODEL, GTIN). `mercado_libre_get_category_sale_terms` gives the warranty fields and `mercado_libre_list_listing_types` the listing types (gold_special = classic, gold_pro = premium). `mercado_libre_get_category` has the limits: max_title_length, max_pictures_per_item, minimum_price.\n3. `mercado_libre_validate_listing` with the full listing; an empty answer means it would be accepted. A 400 whose causes are all `type: warning` also means it would be accepted; only causes of `type: error` block it.\n4. `mercado_libre_create_listing`, then `mercado_libre_add_listing_description` with the text.\n\n**Title or family_name**: sellers on the User Products model (most sellers since 2025) send `family_name`, a generic product name such as 'Apple iPhone 15 128GB', and no `title`: Mercado Libre writes the title itself. Sellers still on the old model send `title`. The error 'The fields [title] are invalid' means: send family_name instead. A listing that has a family_name does not accept title changes.\n\n**Changing listings**: `mercado_libre_update_listing` changes price, stock, pictures, attributes and sale terms (send only what changes; pictures and attributes replace the whole list). Stock 0 pauses the listing until stock comes back. `mercado_libre_set_listing_status` pauses or reactivates, `mercado_libre_update_listing_description` replaces the text. Title, condition and buying mode are locked once a listing has sales. `mercado_libre_close_listing` ends a listing for good and is installed switched off. Every write acts on the live shop: confirm each one with the user.\n\n**Orders and costs**: `mercado_libre_get_order` reads one order, `mercado_libre_get_shipment_costs` the shipping cost of its shipment, `mercado_libre_get_listing_prices` the selling fee for a price and `mercado_libre_get_free_shipping_cost` what free shipping would cost the seller. `mercado_libre_get_items` reads up to 20 listings at once.\n\n**Performance and competition**: `mercado_libre_get_item_visits` (totals between two dates) and `mercado_libre_get_item_visits_by_day` (daily series, up to 150 days). For catalog listings `mercado_libre_list_product_items` shows the other sellers on the same product page, `mercado_libre_get_product` the product and its current winner, and `mercado_libre_get_item_price_to_win` the price that would win. `mercado_libre_get_category_trends` lists the most searched keywords of a category.\n\n**Questions**: `mercado_libre_search_questions` with the seller id and status UNANSWERED lists open questions; `mercado_libre_post_answer` publishes an answer and is installed switched off, because an answer is public and cannot be edited.\n\n**Promotions** (seller-promotions API, `app_version=v2` is sent for you): `mercado_libre_list_seller_promotions` lists the invitations and campaigns, `mercado_libre_get_promotion` and `mercado_libre_list_promotion_items` read one, `mercado_libre_get_item_promotions` shows the promotions of one listing. `mercado_libre_add_item_to_promotion` joins a promotion; for DEAL, SELLER_CAMPAIGN, DOD and LIGHTNING you set deal_price, for co-funded ones (MARKETPLACE_CAMPAIGN, SMART, PRICE_MATCHING) the price comes with the invitation. Every call needs the promotion type as well as the id. `mercado_libre_remove_item_from_promotion` is installed switched off.\n\n**Product Ads**: `mercado_libre_list_advertisers` gives the advertiser_id and site_id; then `mercado_libre_search_ad_campaigns`, `mercado_libre_get_ad_campaign`, `mercado_libre_search_product_ads` and `mercado_libre_search_ad_groups` read campaigns, ads and their metrics (pass date_from, date_to and metrics; at most 90 days back, refreshed daily). These tools only read; the seller needs Product Ads enabled in Mercado Ads, otherwise the advertiser list is empty.\n\n**Rate limits**: Mercado Libre answers 429 when an application sends too many requests. Wait before retrying and do not fire many listing changes in parallel.",
+  "description": "LATAM's largest marketplace: read items, catalog products and their competing listings, orders, shipping costs and labels, fees, visits, trends, best sellers, buyer questions, claims, returns, messages and Full stock, manage the seller's own listings (create, validate, change price, stock and description, pause or close) and promotions, and read Product Ads campaigns and metrics on Brasil (MLB), Argentina (MLA), Mexico (MLM), Chile (MLC), Colombia (MCO), Peru (MPE) and Uruguay (MLU). Sign in with the seller's Mercado Libre account.",
+  "instructions": "This connector uses the Mercado Libre REST API (api.mercadolibre.com), one API for every country site. Every endpoint needs the seller's OAuth2 sign-in; unauthenticated calls get 401 or 403.\n\n**Setup**: in the developer center of your country (https://developers.mercadolibre.com/devcenter) create an application, register the redirect URI `<your AnythingMCP URL>/api/mcp-oauth/callback` (on AnythingMCP Cloud: `https://cloud.anythingmcp.com/api/mcp-oauth/callback`) and copy the App ID and the Secret Key into `MERCADO_LIBRE_CLIENT_ID` and `MERCADO_LIBRE_CLIENT_SECRET`. `MERCADO_LIBRE_SITE_DOMAIN` picks the sign-in page of the seller's country (mercadolivre.com.br, mercadolibre.com.ar, mercadolibre.com.mx, mercadolibre.cl, mercadolibre.com.co, mercadolibre.com.pe, mercadolibre.com.uy). Leave the application's notifications callback URL empty and select no topics. If the developer center requires one, enter the redirect URI above: AnythingMCP answers Mercado Libre's notifications and ignores them. Then authorize the connector with the seller account. The connector sends no scope: Mercado Libre grants the permissions the application has in the developer center, so give the application offline access and write access there (the listing tools need write).\n\n**403 PA_UNAUTHORIZED_RESULT_FROM_POLICIES**: when items, orders or promotions answer 403 with this code while `mercado_libre_get_user` with user_id `me` works, the token carries fewer permissions than the application has. Earlier versions of this connector asked for the scopes `offline_access read write`, and Mercado Libre narrows the token of an application with functional permissions to exactly those. Ask the user to open the connector in AnythingMCP and click \"Authorize with Provider\" once: the new token is issued without a scope and carries all the application's permissions. If the 403 stays after that, the application lacks the permission in the developer center.\n\n**Site ids**: MLB = Brasil, MLA = Argentina, MLM = Mexico, MLC = Chile, MCO = Colombia, MPE = Peru, MLU = Uruguay. Item ids carry the site prefix (`MLB1234567890`), and so do category ids (`MLB1055`).\n\n**Your seller id**: `mercado_libre_get_user` with user_id `me` returns the signed-in account; its `id` is the seller id for `mercado_libre_list_seller_items` and `mercado_libre_list_orders`. Seller endpoints only answer for the signed-in seller.\n\n**No marketplace search**: Mercado Libre refuses its public listing search (`/sites/{site_id}/search`) to third-party applications with 403, so this connector has none. `mercado_libre_list_seller_items` lists the signed-in seller's own listings (by status or SKU), and `mercado_libre_get_item` reads any listing by id.\n\n**Creating a listing** (there is no sandbox, so whatever is created is live):\n1. `mercado_libre_predict_category` with the product title gives the category_id.\n2. `mercado_libre_get_category_attributes` lists the attributes; send every one tagged required (often BRAND, MODEL, GTIN). `mercado_libre_get_category_sale_terms` gives the warranty fields and `mercado_libre_list_listing_types` the listing types (gold_special = classic, gold_pro = premium). `mercado_libre_get_category` has the limits: max_title_length, max_pictures_per_item, minimum_price.\n3. `mercado_libre_validate_listing` with the full listing; an empty answer means it would be accepted. A 400 whose causes are all `type: warning` also means it would be accepted; only causes of `type: error` block it.\n4. `mercado_libre_create_listing`, then `mercado_libre_add_listing_description` with the text.\n\n**Title or family_name**: sellers on the User Products model (most sellers since 2025) send `family_name`, a generic product name such as 'Apple iPhone 15 128GB', and no `title`: Mercado Libre writes the title itself. Sellers still on the old model send `title`. The error 'The fields [title] are invalid' means: send family_name instead. A listing that has a family_name does not accept title changes.\n\n**Changing listings**: `mercado_libre_update_listing` changes price, stock, pictures, attributes and sale terms (send only what changes; pictures and attributes replace the whole list). Stock 0 pauses the listing until stock comes back. `mercado_libre_set_listing_status` pauses or reactivates, `mercado_libre_get_listing_description` reads the description text and `mercado_libre_update_listing_description` replaces it. Title, condition and buying mode are locked once a listing has sales. `mercado_libre_close_listing` ends a listing for good and is installed switched off. Every write acts on the live shop: confirm each one with the user.\n\n**Orders and costs**: `mercado_libre_get_order` reads one order, `mercado_libre_get_shipment_costs` the shipping cost of its shipment, `mercado_libre_get_listing_prices` the selling fee for a price and `mercado_libre_get_free_shipping_cost` what free shipping would cost the seller. `mercado_libre_get_items` reads up to 20 listings at once.\n\n`mercado_libre_list_orders` filters by date (`date_created_from`, `date_closed_from`, `date_last_updated_from` and their `_to`). A cart of several orders shares one `pack_id`: `mercado_libre_get_pack` lists its orders. `mercado_libre_get_shipment` shows the status and logistic type of a shipment, `mercado_libre_download_shipment_label` its label (PDF or ZPL) and `mercado_libre_get_order_billing_info` the buyer's tax data for the invoice.\n\n**Performance and competition**: `mercado_libre_get_item_visits` (totals between two dates) and `mercado_libre_get_item_visits_by_day` (daily series, up to 150 days). For catalog listings `mercado_libre_list_product_items` shows the other sellers on the same product page, `mercado_libre_get_product` the product and its current winner, and `mercado_libre_get_item_price_to_win` the price that would win. `mercado_libre_get_category_trends` lists the most searched keywords of a category, `mercado_libre_list_best_sellers` its 20 best sellers.\n\n**Questions**: `mercado_libre_search_questions` with the seller id and status UNANSWERED lists open questions; `mercado_libre_post_answer` publishes an answer and is installed switched off, because an answer is public and cannot be edited.\n\n**Messages after a sale**: `mercado_libre_list_unread_messages` lists the packs with unread messages, `mercado_libre_read_pack_messages` reads a conversation without marking it as read, and `mercado_libre_send_pack_message` answers the buyer (at most 350 characters; confirm the text first). A question on a listing is not a message: see Questions.\n\n**Claims and returns**: `mercado_libre_list_claims` with the seller id as `player_user_id` and `player_role` respondent lists the seller's claims. `mercado_libre_read_claim` shows the actions open to the seller and their deadlines, `mercado_libre_read_claim_summary` the state in words, `mercado_libre_list_claim_messages` the messages, `mercado_libre_explain_claim_reason` the reason and `mercado_libre_check_claim_reputation` whether it hurts the reputation. When related_entities contains return, `mercado_libre_list_claim_returns` shows the return, `mercado_libre_list_return_reviews` its inspection and `mercado_libre_list_return_reasons` the reason codes. `mercado_libre_answer_claim` and `mercado_libre_open_claim_dispute` are installed switched off. Refunds are not here: the seller decides them on Mercado Libre.\n\n**Full stock** (Mercado Libre's own warehouses): take `inventory_id` from `mercado_libre_get_item`, then `mercado_libre_read_full_stock` for the units on hand and `mercado_libre_list_full_stock_operations` for the movements of up to 60 days.\n\n**Promotions** (seller-promotions API, `app_version=v2` is sent for you): `mercado_libre_list_seller_promotions` lists the invitations and campaigns, `mercado_libre_get_promotion` and `mercado_libre_list_promotion_items` read one, `mercado_libre_get_item_promotions` shows the promotions of one listing. `mercado_libre_add_item_to_promotion` joins a promotion; for DEAL, SELLER_CAMPAIGN, DOD and LIGHTNING you set deal_price, for co-funded ones (MARKETPLACE_CAMPAIGN, SMART, PRICE_MATCHING) the price comes with the invitation. Every call needs the promotion type as well as the id. `mercado_libre_remove_item_from_promotion` is installed switched off.\n\n**Product Ads**: `mercado_libre_list_advertisers` gives the advertiser_id and site_id; then `mercado_libre_search_ad_campaigns`, `mercado_libre_get_ad_campaign`, `mercado_libre_search_product_ads` and `mercado_libre_search_ad_groups` read campaigns, ads and their metrics (pass date_from, date_to and metrics; at most 90 days back, refreshed daily). These tools only read; the seller needs Product Ads enabled in Mercado Ads, otherwise the advertiser list is empty.\n\n**Rate limits**: Mercado Libre answers 429 when an application sends too many requests. Wait before retrying and do not fire many listing changes in parallel.",
   "region": "br",
   "category": "e-commerce",
   "icon": "mercado-libre",
@@ -98,7 +98,7 @@
     },
     {
       "name": "mercado_libre_list_orders",
-      "description": "List orders for an authenticated seller. Requires an OAuth2 token belonging to the seller. Returns order id, status (paid/cancelled/confirmed), date_created, total amount, buyer summary, order items, and shipping details.",
+      "description": "List orders for an authenticated seller. Requires an OAuth2 token belonging to the seller. Returns order id, status (paid/cancelled/confirmed), date_created, total amount, buyer summary, order items, and shipping details. Filter by creation, closing or update date, by text, listing or tags. Mercado Libre keeps orders for 12 months, and a seller's search leaves out cancelled ones. The logistic type is not a filter: read it per shipment with mercado_libre_get_shipment.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -112,7 +112,7 @@
           },
           "sort": {
             "type": "string",
-            "description": "Sort order: 'date_asc' or 'date_desc' (default)."
+            "description": "Sort order: 'date_asc' (Mercado Libre's default) or 'date_desc', by closing date."
           },
           "limit": {
             "type": "number",
@@ -121,6 +121,46 @@
           "offset": {
             "type": "number",
             "description": "Offset for pagination."
+          },
+          "date_created_from": {
+            "type": "string",
+            "description": "Only orders created from this time on. ISO 8601 with time zone, e.g. '2026-03-01T00:00:00.000-03:00'."
+          },
+          "date_created_to": {
+            "type": "string",
+            "description": "Only orders created up to this time. Same format."
+          },
+          "date_closed_from": {
+            "type": "string",
+            "description": "Only orders confirmed (closed) from this time on. Same format."
+          },
+          "date_closed_to": {
+            "type": "string",
+            "description": "Only orders confirmed (closed) up to this time. Same format."
+          },
+          "date_last_updated_from": {
+            "type": "string",
+            "description": "Only orders changed from this time on. Same format."
+          },
+          "date_last_updated_to": {
+            "type": "string",
+            "description": "Only orders changed up to this time. Same format."
+          },
+          "q": {
+            "type": "string",
+            "description": "Free text: order id, listing id, listing title or the buyer's nickname. Names and e-mail addresses are not searched."
+          },
+          "item": {
+            "type": "string",
+            "description": "Only orders of this listing: its id or title."
+          },
+          "tags": {
+            "type": "string",
+            "description": "Only orders with these tags, comma-separated, e.g. 'not_delivered' or 'pack_order'."
+          },
+          "tags_not": {
+            "type": "string",
+            "description": "Leave out orders with these tags, comma-separated."
           }
         },
         "required": [
@@ -135,7 +175,17 @@
           "order.status": "$order_status",
           "sort": "$sort",
           "limit": "$limit",
-          "offset": "$offset"
+          "offset": "$offset",
+          "order.date_created.from": "$date_created_from",
+          "order.date_created.to": "$date_created_to",
+          "order.date_closed.from": "$date_closed_from",
+          "order.date_closed.to": "$date_closed_to",
+          "order.date_last_updated.from": "$date_last_updated_from",
+          "order.date_last_updated.to": "$date_last_updated_to",
+          "q": "$q",
+          "item": "$item",
+          "tags": "$tags",
+          "tags.not": "$tags_not"
         }
       }
     },
@@ -1931,6 +1981,703 @@
           "filters[campaign_id]": "$campaign_id",
           "limit": "$limit",
           "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_list_claims",
+      "description": "Search claims (buyer complaints, mediations, returns, cancellations). For the seller's own claims pass player_user_id with the seller id and player_role respondent, then narrow by status, type, stage or date. Returns paging and data: claim id, status, type, stage, reason_id, the order or shipment concerned and the actions open to each side with their deadline. At least one filter besides paging is required, and status alone is too broad.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "player_user_id": {
+            "type": "string",
+            "description": "User id of a party of the claim; the seller id for your own claims. Needs player_role."
+          },
+          "player_role": {
+            "type": "string",
+            "enum": [
+              "respondent",
+              "complainant"
+            ],
+            "description": "Role of that user: respondent is the seller side, complainant the buyer side."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "opened",
+              "closed"
+            ],
+            "description": "Only open or only closed claims."
+          },
+          "type": {
+            "type": "string",
+            "description": "Claim type: mediations (buyer against seller), return, fulfillment (Full purchase), ml_case, cancel_sale, cancel_purchase, change or service."
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "claim",
+              "dispute",
+              "recontact",
+              "stale",
+              "none"
+            ],
+            "description": "Stage: claim (buyer and seller), dispute (Mercado Libre mediates), recontact, stale or none."
+          },
+          "order_id": {
+            "type": "string",
+            "description": "Claims of one order. Not together with pack_id."
+          },
+          "pack_id": {
+            "type": "string",
+            "description": "Claims of one pack (cart). Not together with order_id."
+          },
+          "payment_id": {
+            "type": "string",
+            "description": "Claims of one payment."
+          },
+          "resource": {
+            "type": "string",
+            "enum": [
+              "order",
+              "shipment",
+              "payment",
+              "purchase"
+            ],
+            "description": "Kind of record in resource_id. Needs resource_id or the player filters."
+          },
+          "resource_id": {
+            "type": "string",
+            "description": "Id of that record. Needs resource."
+          },
+          "reason_id": {
+            "type": "string",
+            "description": "Claim reason, e.g. 'PDD9549'."
+          },
+          "range": {
+            "type": "string",
+            "description": "Date window on date_created or last_updated, with milliseconds, e.g. 'date_created:after:2026-03-01T00:00:00.000-03:00,before:2026-03-31T23:59:59.000-03:00'."
+          },
+          "sort": {
+            "type": "string",
+            "description": "Sort field and direction, e.g. 'last_updated:desc'."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Results per page, 1 to 100 (default 30)."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Results to skip. offset plus limit must stay below 10000."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/post-purchase/v1/claims/search",
+        "queryParams": {
+          "players.user_id": "$player_user_id",
+          "players.role": "$player_role",
+          "status": "$status",
+          "type": "$type",
+          "stage": "$stage",
+          "order_id": "$order_id",
+          "pack_id": "$pack_id",
+          "payment_id": "$payment_id",
+          "resource": "$resource",
+          "resource_id": "$resource_id",
+          "reason_id": "$reason_id",
+          "range": "$range",
+          "sort": "$sort",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_read_claim",
+      "description": "Get one claim: status, type, stage, reason_id, claimed quantity, the parties with the actions each may take now (available_actions, with mandatory and due_date), the resolution once closed, and related_entities (contains return when there is a return).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "description": "Numeric claim id, from mercado_libre_list_claims."
+          }
+        },
+        "required": [
+          "claim_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/post-purchase/v1/claims/{claim_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "mercado_libre_read_claim_summary",
+      "description": "Get the plain-language state of a claim: title, description, the problem the buyer reported, who has to act (seller, buyer or mediator) and until when.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "description": "Numeric claim id, from mercado_libre_list_claims."
+          }
+        },
+        "required": [
+          "claim_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/post-purchase/v1/claims/{claim_id}/detail",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "mercado_libre_list_claim_messages",
+      "description": "List the messages of a claim: sender and receiver role, text, dates, attachments (file names), the stage they were sent in and the moderation status.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "description": "Numeric claim id, from mercado_libre_list_claims."
+          }
+        },
+        "required": [
+          "claim_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/post-purchase/v1/claims/{claim_id}/messages",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "mercado_libre_explain_claim_reason",
+      "description": "Explain a claim reason_id: its name, the buyer's wording, the flow it belongs to and the resolutions buyers may expect. Reasons starting with PNR mean not received, PDD different or defective.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reason_id": {
+            "type": "string",
+            "description": "Reason id of a claim, e.g. 'PDD9939'."
+          }
+        },
+        "required": [
+          "reason_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/post-purchase/v1/claims/reasons/{reason_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "mercado_libre_check_claim_reputation",
+      "description": "Check whether a claim counts against the seller's reputation: affected, not_affected or not_applies. has_incentive true means a satisfactory answer within the first 48 hours keeps the reputation safe; due_date is the deadline.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "description": "Numeric claim id, from mercado_libre_list_claims."
+          }
+        },
+        "required": [
+          "claim_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/post-purchase/v1/claims/{claim_id}/affects-reputation",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "mercado_libre_list_claim_returns",
+      "description": "Get the return of a claim: return id, status, what comes back (order, item, quantity), the return shipments with their status and destination (the seller or a Mercado Libre warehouse), when the buyer is refunded (refund_at) and whether the money is retained, refunded or available. related_entities contains reviews when mercado_libre_list_return_reviews has something to show.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "description": "Numeric claim id, from mercado_libre_list_claims."
+          }
+        },
+        "required": [
+          "claim_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/post-purchase/v2/claims/{claim_id}/returns",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "mercado_libre_list_return_reviews",
+      "description": "List the inspections of a returned product, by the Mercado Libre warehouse (method triage) or by the seller (method none): product condition, where it goes, who was favoured and the state of the seller review. A 404 means there is no review yet. The seller_reason codes are explained by mercado_libre_list_return_reasons.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "return_id": {
+            "type": "string",
+            "description": "Return id: the id field from mercado_libre_list_claim_returns."
+          }
+        },
+        "required": [
+          "return_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/post-purchase/v1/returns/{return_id}/reviews",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "mercado_libre_list_return_reasons",
+      "description": "List the reasons a seller can give when a returned product arrives in bad order, with their codes (SRF2 damaged, SRF3 incomplete and so on) and whether each applies to an order or to the whole package.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "description": "Numeric claim id, from mercado_libre_list_claims."
+          }
+        },
+        "required": [
+          "claim_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/post-purchase/v1/returns/reasons",
+        "queryParams": {
+          "flow": "seller_return_failed",
+          "claim_id": "$claim_id"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_answer_claim",
+      "description": "Send a message in a claim, to the buyer (complainant) while the claim is between buyer and seller, or to the mediator once Mercado Libre mediates. Allowed only while mercado_libre_read_claim lists the matching send_message action for the seller. The message cannot be taken back. Installed switched off; confirm the text with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "description": "Numeric claim id, from mercado_libre_list_claims."
+          },
+          "receiver_role": {
+            "type": "string",
+            "enum": [
+              "complainant",
+              "mediator"
+            ],
+            "description": "complainant (the buyer, stage claim) or mediator (stage dispute)."
+          },
+          "message": {
+            "type": "string",
+            "description": "Message text, in the site's language."
+          }
+        },
+        "required": [
+          "claim_id",
+          "receiver_role",
+          "message"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/post-purchase/v1/claims/{claim_id}/actions/send-message",
+        "encodePathParams": true,
+        "bodyMapping": {
+          "receiver_role": "$receiver_role",
+          "message": "$message"
+        }
+      },
+      "enabled": false
+    },
+    {
+      "name": "mercado_libre_open_claim_dispute",
+      "description": "Ask Mercado Libre to mediate a claim. It moves the claim to the dispute stage: from then on the seller writes to the mediator only, and Mercado Libre decides who gets the money. Allowed only while mercado_libre_read_claim lists open_dispute for the seller. Installed switched off; confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "description": "Numeric claim id, from mercado_libre_list_claims."
+          }
+        },
+        "required": [
+          "claim_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/post-purchase/v1/claims/{claim_id}/actions/open-dispute",
+        "encodePathParams": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "mercado_libre_list_unread_messages",
+      "description": "List the conversations with unread post-sale messages: one resource per pack, such as /packs/2000000089077943/sellers/415458330, with its count. Up to 500 conversations. Read one with mercado_libre_read_pack_messages.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "seller",
+              "buyer"
+            ],
+            "default": "seller",
+            "description": "Side of the signed-in user (default seller)."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/messages/unread",
+        "queryParams": {
+          "role": "$role",
+          "tag": "post_sale"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_read_pack_messages",
+      "description": "Read the post-sale conversation with the buyer of a pack: messages with sender, text, dates, attachments and moderation, plus conversation_status (active or blocked, and why). Contains buyer data. The messages stay marked as unread.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pack_id": {
+            "type": "string",
+            "description": "Pack id of the order (pack_id from mercado_libre_get_order). When it is null, pass the order id."
+          },
+          "seller_id": {
+            "type": "string",
+            "description": "Seller id (numeric), the signed-in account."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Messages per page."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Messages to skip, for paging."
+          }
+        },
+        "required": [
+          "pack_id",
+          "seller_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/messages/packs/{pack_id}/sellers/{seller_id}",
+        "encodePathParams": true,
+        "queryParams": {
+          "tag": "post_sale",
+          "mark_as_read": "false",
+          "limit": "$limit",
+          "offset": "$offset"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_send_pack_message",
+      "description": "Send a post-sale message to the buyer of a pack. It goes out at once and cannot be taken back, so confirm the text with the user first. At most 350 characters, no emoji or other characters outside Latin-1; contact details, social network and shortened links are moderated. A 403 means the conversation is blocked, for example because the order was cancelled, a mediation is running (Brazil) or a Full purchase is not delivered yet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pack_id": {
+            "type": "string",
+            "description": "Pack id of the order (pack_id from mercado_libre_get_order). When it is null, pass the order id."
+          },
+          "seller_id": {
+            "type": "string",
+            "description": "Seller id (numeric), the signed-in account that sends the message."
+          },
+          "buyer_id": {
+            "type": "string",
+            "description": "User id of the buyer: buyer.id of the order."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 350,
+            "description": "Message text, at most 350 characters, in the site's language."
+          }
+        },
+        "required": [
+          "pack_id",
+          "seller_id",
+          "buyer_id",
+          "text"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/messages/packs/{pack_id}/sellers/{seller_id}",
+        "encodePathParams": true,
+        "queryParams": {
+          "tag": "post_sale"
+        },
+        "bodyMapping": {
+          "from": {
+            "user_id": "$seller_id"
+          },
+          "to": {
+            "user_id": "$buyer_id"
+          },
+          "text": "$text"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_get_pack",
+      "description": "Get a pack (one checkout of a buyer, with one or more orders): its order ids, the shipment id, the buyer id, status and dates. Read the orders with mercado_libre_get_order. Orders of other sellers in the same pack are not shown.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pack_id": {
+            "type": "string",
+            "description": "Pack id (pack_id of an order)."
+          }
+        },
+        "required": [
+          "pack_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/packs/{pack_id}",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "mercado_libre_get_shipment",
+      "description": "Get one shipment: status and substatus (ready_to_ship with ready_to_print means the label can be printed), logistic mode and type (drop_off, xd_drop_off, cross_docking, self_service, fulfillment), dimensions, tracking and dates. Contains the buyer's delivery address.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment_id": {
+            "type": "string",
+            "description": "Numeric shipment id: shipping.id of an order or shipment.id of a pack."
+          }
+        },
+        "required": [
+          "shipment_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipments/{shipment_id}",
+        "encodePathParams": true,
+        "headers": {
+          "X-Format-New": "true"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_download_shipment_label",
+      "description": "Download the shipping labels of up to 50 shipments as one file: a PDF, or ZPL for Zebra label printers. Only for Mercado Envíos 2 shipments with status ready_to_ship and substatus ready_to_print or printed (check with mercado_libre_get_shipment); Full shipments have no seller label. The label shows the buyer's name and address.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shipment_ids": {
+            "type": "string",
+            "description": "Shipment ids, comma-separated, at most 50, e.g. '43308302844,43308302845'."
+          },
+          "response_type": {
+            "type": "string",
+            "enum": [
+              "pdf",
+              "zpl2"
+            ],
+            "default": "pdf",
+            "description": "File format: pdf (default) or zpl2."
+          }
+        },
+        "required": [
+          "shipment_ids"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/shipment_labels",
+        "queryParams": {
+          "shipment_ids": "$shipment_ids",
+          "response_type": "$response_type"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_get_order_billing_info",
+      "description": "Get the buyer's tax data for the invoice of an order: name or company name, document type and number (CPF, CNPJ, DNI, CUIT, RFC, RUT and so on), tax status and billing address. Personal data of the buyer: use it only to invoice this order.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "site_id": {
+            "type": "string",
+            "description": "Site of the order, e.g. 'MLB'."
+          },
+          "billing_info_id": {
+            "type": "string",
+            "description": "buyer.billing_info.id from mercado_libre_get_order."
+          },
+          "order_id": {
+            "type": "string",
+            "description": "Numeric order id."
+          }
+        },
+        "required": [
+          "site_id",
+          "billing_info_id",
+          "order_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/orders/billing-info/{site_id}/{billing_info_id}",
+        "encodePathParams": true,
+        "queryParams": {
+          "order.id": "$order_id"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_read_full_stock",
+      "description": "Get the stock of one product in Mercado Libre's Full warehouses: total, available_quantity, not_available_quantity and why units are not for sale (damaged, lost, withdrawal, internal_process, transfer, noFiscalCoverage). external_references names the listings it belongs to.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "inventory_id": {
+            "type": "string",
+            "description": "Inventory id, e.g. 'LCQI05831': inventory_id of the listing from mercado_libre_get_item, or of the variation when the listing has variations."
+          }
+        },
+        "required": [
+          "inventory_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/inventories/{inventory_id}/stock/fulfillment",
+        "encodePathParams": true
+      }
+    },
+    {
+      "name": "mercado_libre_list_full_stock_operations",
+      "description": "List the movements of Full stock (stock received, sales, cancellations, returns, withdrawals, transfers, adjustments), each with its date, the quantity moved, the stock after it and the shipment or inbound behind it. At most 60 days per call and 12 months back. Page with paging.scroll.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "seller_id": {
+            "type": "string",
+            "description": "Seller id (numeric), the signed-in account."
+          },
+          "inventory_id": {
+            "type": "string",
+            "description": "Only this product, e.g. LCQI05831 (inventory_id of a listing)."
+          },
+          "date_from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD."
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, at most 60 days after date_from."
+          },
+          "type": {
+            "type": "string",
+            "description": "Only one kind of movement, in capitals, e.g. 'SALE_CONFIRMATION', 'INBOUND_RECEPTION', 'SALE_RETURN' or 'WITHDRAWAL_DELIVERY'."
+          },
+          "shipment_id": {
+            "type": "string",
+            "description": "Only the movements of this shipment to a buyer."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Movements per page, 1 to 1000 (default 1000). Ask for fewer, e.g. 50."
+          },
+          "scroll": {
+            "type": "string",
+            "description": "paging.scroll of the previous page, valid for 5 minutes. Null there means the last page."
+          }
+        },
+        "required": [
+          "seller_id",
+          "date_from",
+          "date_to"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/stock/fulfillment/operations/search",
+        "queryParams": {
+          "seller_id": "$seller_id",
+          "inventory_id": "$inventory_id",
+          "date_from": "$date_from",
+          "date_to": "$date_to",
+          "type": "$type",
+          "external_references.shipment_id": "$shipment_id",
+          "limit": "$limit",
+          "scroll": "$scroll"
+        }
+      }
+    },
+    {
+      "name": "mercado_libre_list_best_sellers",
+      "description": "List the 20 best sellers of a category, optionally of one brand: content with position, id and type. PRODUCT ids go to mercado_libre_get_product and mercado_libre_list_product_items, ITEM ids to mercado_libre_get_item. Only leaf categories have a list, otherwise the answer is 404.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "site_id": {
+            "type": "string",
+            "description": "Site id, e.g. 'MLB'."
+          },
+          "category_id": {
+            "type": "string",
+            "description": "Leaf category id, e.g. 'MLB432825'."
+          },
+          "attribute": {
+            "type": "string",
+            "description": "Attribute to filter by, e.g. 'BRAND'. Needs attribute_value."
+          },
+          "attribute_value": {
+            "type": "string",
+            "description": "Value id of that attribute, e.g. '59387' (from mercado_libre_get_category_attributes). Needs attribute."
+          }
+        },
+        "required": [
+          "site_id",
+          "category_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/highlights/{site_id}/category/{category_id}",
+        "encodePathParams": true,
+        "queryParams": {
+          "attribute": "$attribute",
+          "attributeValue": "$attribute_value"
         }
       }
     }

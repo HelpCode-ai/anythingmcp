@@ -81,6 +81,40 @@ describe('billbee adapter — static spec conformance', () => {
   });
 });
 
+describe('billbee adapter: shop filter, new orders and new products', () => {
+  const t = adapter as unknown as {
+    instructions: string;
+    tools: Array<{ name: string; parameters: { required?: string[] }; endpointMapping: Record<string, any> }>;
+  };
+  const get = (name: string) => t.tools.find((x) => x.name === name)!;
+
+  it('filters orders by shopId, orderStateId and tag, as Swagger names them', () => {
+    expect(get('billbee_list_orders').endpointMapping.queryParams).toMatchObject({ shopId: '$shopId', orderStateId: '$orderStateId', tag: '$tag' });
+    expect(get('billbee_list_shop_accounts').endpointMapping).toMatchObject({ method: 'GET', path: '/shopaccounts' });
+  });
+
+  it('creates an order in a shop account with PascalCase fields', () => {
+    const add = get('billbee_add_order');
+    expect(add.endpointMapping).toMatchObject({
+      method: 'POST',
+      path: '/orders',
+      queryParams: { shopId: '$shopId' },
+      bodyMapping: { CreatedAt: '$createdAt', OrderItems: '$orderItems', InvoiceAddress: '$invoiceAddress', TotalCost: '$totalCost' },
+    });
+    expect(add.parameters.required).toEqual(['createdAt', 'orderItems']);
+  });
+
+  it('creates a product with every field Billbee requires', () => {
+    const add = get('billbee_add_product');
+    expect(add.endpointMapping).toMatchObject({ method: 'POST', path: '/products', bodyMapping: { SKU: '$sku', EAN: '$ean', Title: '$title' } });
+    for (const f of ['VatIndex', 'Price', 'Vat1Rate', 'Vat2Rate', 'Type', 'IsDigital', 'IsCustomizable']) {
+      const param = String(add.endpointMapping.bodyMapping[f]).slice(1);
+      expect(add.parameters.required).toContain(param);
+    }
+    for (const name of ['billbee_list_shop_accounts', 'billbee_add_order', 'billbee_add_product']) expect(t.instructions).toContain(name);
+  });
+});
+
 const maybe = process.env.RUN_BILLBEE_LIVE ? describe : describe.skip;
 
 maybe('billbee adapter — live edge reachability', () => {

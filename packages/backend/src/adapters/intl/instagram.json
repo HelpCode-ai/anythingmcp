@@ -425,13 +425,15 @@
           "cover_url": { "type": "string", "format": "uri", "description": "Reels only: public URL of a cover image." },
           "share_to_feed": { "type": "boolean", "description": "Reels only: also show the reel in the main feed (default true)." },
           "alt_text": { "type": "string", "description": "Image posts only: alternative text for screen readers, up to 1000 characters." },
-          "location_id": { "type": "string", "description": "Optional Facebook Page id of a place to tag as location." }
+          "location_id": { "type": "string", "description": "Optional Facebook Page id of a place to tag as location." },
+          "collaborators": { "type": "string", "pattern": "^\\[.*\\]$", "description": "Feed images, reels and carousels only, not stories: up to 3 Instagram usernames invited as collaborators, as a JSON list in text, e.g. [\"username1\",\"username2\"]." },
+          "trial_graduation_strategy": { "type": "string", "enum": ["MANUAL", "SS_PERFORMANCE"], "description": "Reels only: publish as a trial reel, shown to non-followers first (sent as trial_params). MANUAL: you share it with followers yourself in the Instagram app. SS_PERFORMANCE: Instagram shares it automatically if it performs well. Leave empty for a normal reel." }
         }
       },
       "endpointMapping": {
         "method": "POST",
         "path": "/{{INSTAGRAM_ACCOUNT_ID}}/media",
-        "queryParams": { "image_url": "$image_url", "video_url": "$video_url", "media_type": "$media_type", "caption": "$caption", "is_carousel_item": "$is_carousel_item", "children": "$children", "cover_url": "$cover_url", "share_to_feed": "$share_to_feed", "alt_text": "$alt_text", "location_id": "$location_id" }
+        "queryParams": { "image_url": "$image_url", "video_url": "$video_url", "media_type": "$media_type", "caption": "$caption", "is_carousel_item": "$is_carousel_item", "children": "$children", "cover_url": "$cover_url", "share_to_feed": "$share_to_feed", "alt_text": "$alt_text", "location_id": "$location_id", "collaborators": "$collaborators", "trial_params": "{\"graduation_strategy\":\"${trial_graduation_strategy}\"}" }
       }
     },
     {

@@ -121,6 +121,7 @@ const READ_PATHS = new Set([
   '/me', '/ref/location', '/product', '/ref/productavailability', '/saleList', '/sale', '/sale/order', '/sale/fulfilment',
   '/sale/invoice', '/sale/payment', '/purchaseList', '/advanced-purchase', '/purchase/order', '/customer', '/supplier',
   '/ref/tax', '/ref/paymentterm', '/stockadjustmentList', '/stockadjustment', '/stockTransferList', '/stockTransfer',
+  '/ref/category', '/ref/unit',
 ]);
 
 describe('cin7-core adapter: static contract', () => {
@@ -181,6 +182,18 @@ describe('cin7-core adapter: static contract', () => {
     for (const name of ['cin7_core_create_sale_order', 'cin7_core_create_purchase_order', 'cin7_core_create_stock_adjustment', 'cin7_core_create_stock_transfer']) {
       expect(tool(name).parameters.properties!.status.default).toBe('DRAFT');
     }
+  });
+
+  it('creates and updates products on /product with only the fields given', async () => {
+    const add = tool('cin7_core_add_product');
+    const edit = tool('cin7_core_edit_product');
+    expect(add.endpointMapping).toMatchObject({ method: 'POST', path: '/product' });
+    expect(edit.endpointMapping).toMatchObject({ method: 'PUT', path: '/product' });
+    ok();
+    await call('cin7_core_edit_product', { product_id: SALE, name: 'Baked Bread' });
+    expect(sent().url).toBe(`${BASE}/product`);
+    expect(String(sent().method).toUpperCase()).toBe('PUT');
+    expect(sent().data).toEqual({ ID: SALE, Name: 'Baked Bread' });
   });
 
   it('names every tool in the instructions', () => {

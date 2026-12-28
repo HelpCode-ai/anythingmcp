@@ -1,5 +1,5 @@
 import { Prisma } from '../generated/prisma/client';
-import { FileSearchQueryService, aggregateTree, parsePages, relPath, scopeSql } from './file-search-query.service';
+import { FileSearchQueryService, SEARCH_TIMEOUT_MESSAGE, aggregateTree, parsePages, relPath, scopeSql } from './file-search-query.service';
 
 describe('File Search query helpers', () => {
   it('parses page lists', () => {
@@ -51,5 +51,41 @@ describe('File Search query helpers', () => {
     expect(exact.match).toBeUndefined();
     expect(calls.filter((c) => c.includes('FROM file_chunks c') && !c.includes('ts_headline'))).toHaveLength(1);
   });
-});
 
+  describe('statement timeout', () => {
+    const scope = { organizationId: 'o', connectorId: 'c' };
+    const timeoutError = () =>
+      new Prisma.PrismaClientKnownRequestError(
+        'Invalid `prisma.$queryRaw()` invocation:\n\nRaw query failed. Code: `57014`. Message: `canceling statement due to statement timeout`',
+        {
+          code: 'P2010',
+          clientVersion: 'test',
+          meta: { driverAdapterError: { cause: { kind: 'postgres', originalCode: '57014', originalMessage: 'canceling statement due to statement timeout' } } },
+        },
+      );
+    const svcFailingWith = (err: unknown) => new FileSearchQueryService({ withTenant: async () => Promise.reject(err) } as any);
+
+    it('tells the model to narrow the search instead of returning the raw Prisma text', async () => {
+      const svc = svcFailingWith(timeoutError());
+      const err = await svc.search(scope, { query: 'Preisliste Brandschutztür' } as any).catch((e: Error) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toBe(SEARCH_TIMEOUT_MESSAGE);
+      expect((err as Error).message).not.toMatch(/prisma|57014/i);
+      await expect(svc.grep(scope, { pattern: 'T30' })).rejects.toThrow(SEARCH_TIMEOUT_MESSAGE);
+    });
+
+    it('recognises the timeout from the message alone', async () => {
+      const svc = svcFailingWith(new Error('Raw query failed. Code: `57014`. Message: `canceling statement due to statement timeout`'));
+      await expect(svc.search(scope, { query: 'x y' } as any)).rejects.toThrow(SEARCH_TIMEOUT_MESSAGE);
+    });
+
+    it('leaves other database errors unchanged', async () => {
+      const other = new Prisma.PrismaClientKnownRequestError('Raw query failed. Code: `42P01`. Message: `relation does not exist`', {
+        code: 'P2010',
+        clientVersion: 'test',
+        meta: { driverAdapterError: { cause: { kind: 'postgres', originalCode: '42P01' } } },
+      });
+      await expect(svcFailingWith(other).search(scope, { query: 'x' } as any)).rejects.toBe(other);
+    });
+  });
+});

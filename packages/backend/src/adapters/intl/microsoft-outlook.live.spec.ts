@@ -139,6 +139,9 @@ describe('microsoft-outlook adapter — static spec conformance', () => {
     ['outlook_list_messages', { folder_id: 'inbox' }, 'GET', '/me/mailFolders/inbox/messages'],
     ['outlook_search_messages', { search: '"invoice"' }, 'GET', '/me/messages'],
     ['outlook_get_message', { message_id: 'AAMkAD=' }, 'GET', '/me/messages/AAMkAD%3D'],
+    ['outlook_list_message_attachments', { message_id: 'AAMkAD=' }, 'GET', '/me/messages/AAMkAD%3D/attachments'],
+    ['outlook_read_attachment', { message_id: 'm1', attachment_id: 'AAMkAE=' }, 'GET', '/me/messages/m1/attachments/AAMkAE%3D/$value'],
+    ['outlook_attach_file_to_draft', { message_id: 'm1', name: 'a.csv', content_base64: 'YTti' }, 'POST', '/me/messages/m1/attachments'],
     ['outlook_send_draft', { message_id: 'AAMkAD=' }, 'POST', '/me/messages/AAMkAD%3D/send'],
     ['outlook_reply_to_message', { message_id: 'm1', comment: 'ok' }, 'POST', '/me/messages/m1/reply'],
     ['outlook_reply_all_to_message', { message_id: 'm1', comment: 'ok' }, 'POST', '/me/messages/m1/replyAll'],
@@ -246,6 +249,20 @@ describe('microsoft-outlook adapter — static spec conformance', () => {
     });
   });
 
+  it('attaches a file to a draft as a Graph fileAttachment and lists attachments without their content', async () => {
+    mockedAxios.mockResolvedValue({ data: {} });
+    await newEngine().execute(connectorConfig(), tool('outlook_attach_file_to_draft').endpointMapping, {
+      message_id: 'm1',
+      name: 'report.csv',
+      content_type: 'text/csv',
+      content_base64: 'YTti',
+    });
+    expect(sent().data).toEqual({ '@odata.type': '#microsoft.graph.fileAttachment', name: 'report.csv', contentType: 'text/csv', contentBytes: 'YTti' });
+    mockedAxios.mockClear();
+    await newEngine().execute(connectorConfig(), tool('outlook_list_message_attachments').endpointMapping, { message_id: 'm1' });
+    expect(sent().params.$select).not.toContain('contentBytes');
+  });
+
   it('updates an event with only the fields given', async () => {
     mockedAxios.mockResolvedValue({ data: {} });
     await newEngine().execute(connectorConfig(), tool('outlook_update_event').endpointMapping, {
@@ -287,7 +304,9 @@ describe('microsoft-outlook adapter — static spec conformance', () => {
       'outlook_list_child_folders',
       'outlook_list_events',
       'outlook_list_mail_folders',
+      'outlook_list_message_attachments',
       'outlook_list_messages',
+      'outlook_read_attachment',
       'outlook_search_messages',
     ]);
     expect(a.tools.some((t) => t.endpointMapping.method === 'DELETE')).toBe(false);

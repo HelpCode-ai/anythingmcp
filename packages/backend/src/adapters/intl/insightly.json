@@ -1,8 +1,8 @@
 {
   "slug": "insightly",
   "name": "Insightly",
-  "description": "Drive Insightly (CRM + project management) from any AI agent: contacts, organisations, leads, opportunities, projects, tasks. 12 tools, Basic auth.",
-  "instructions": "This connector uses the Insightly REST API v3.1 (api.insightly.com/v3.1).\n\n**Setup**:\n1. Sign in to Insightly → bottom-left avatar → **User Settings → API Key**.\n2. Copy the key. Set `INSIGHTLY_API_KEY`.\n3. Note the **API URL pod** — visible in the same screen as the API key (e.g. `api.na1.insightly.com` for North America #1). Set `INSIGHTLY_POD` (just the pod part, e.g. `na1`, `eu2`).\n\n**Authentication**: HTTP Basic with username=API_KEY, password=empty.\n\n**Pod-specific URL**: `https://api.{{INSIGHTLY_POD}}.insightly.com/v3.1`. Wrong pod → 404.\n\n**Lead vs Contact**: Insightly has both. Leads are unqualified (no opportunity yet); contacts are people in opportunities or just relationships.\n\n**Custom fields**: stored under `CUSTOMFIELDS` array of `{FIELD_NAME, FIELD_VALUE, CUSTOM_FIELD_ID}`.\n\n**Pipeline / Stage IDs**: opportunities live in pipelines with stages. Discover via `insightly_list_pipelines` + `insightly_list_pipeline_stages`.\n\n**Pagination**: `?skip=N&top=M` (max 500 per page).\n\n**Out of scope here**: emails CRUD, tasks recurrence, file attachments, custom-object schemas, project templates.",
+  "description": "Drive Insightly (CRM + project management) from any AI agent: contacts, organisations, leads, opportunities, projects, tasks, with search by field or last change. 17 tools, Basic auth.",
+  "instructions": "This connector uses the Insightly REST API v3.1 (api.insightly.com/v3.1).\n\n**Setup**:\n1. Sign in to Insightly → bottom-left avatar → **User Settings → API Key**.\n2. Copy the key. Set `INSIGHTLY_API_KEY`.\n3. Note the **API URL pod** — visible in the same screen as the API key (e.g. `api.na1.insightly.com` for North America #1). Set `INSIGHTLY_POD` (just the pod part, e.g. `na1`, `eu2`).\n\n**Authentication**: HTTP Basic with username=API_KEY, password=empty.\n\n**Pod-specific URL**: `https://api.{{INSIGHTLY_POD}}.insightly.com/v3.1`. Wrong pod → 404.\n\n**Lead vs Contact**: Insightly has both. Leads are unqualified (no opportunity yet); contacts are people in opportunities or just relationships.\n\n**Custom fields**: stored under `CUSTOMFIELDS` array of `{FIELD_NAME, FIELD_VALUE, CUSTOM_FIELD_ID}`.\n\n**Pipeline / Stage IDs**: opportunities live in pipelines with stages. Discover via `insightly_list_pipelines` + `insightly_list_pipeline_stages`.\n\n**Search**: to find a record, use `insightly_search_leads`, `insightly_search_contacts`, `insightly_search_opportunities` or `insightly_search_organisations` with `field_name` and `field_value` (both, one field per call, upper-case names such as `EMAIL` on leads or `EMAIL_ADDRESS` on contacts) or `updated_after_utc`. Insightly documents these filters on its search endpoints only; the `insightly_list_*` tools are for reading page by page.\n\n**Pagination**: `?skip=N&top=M` (max 500 per page).\n\n**Out of scope here**: emails CRUD, tasks recurrence, file attachments, custom-object schemas, project templates.",
   "region": "intl",
   "category": "crm",
   "icon": "insightly",
@@ -253,6 +253,31 @@
       }
     },
     {
+      "name": "insightly_list_pipeline_stages",
+      "description": "List the stages of all pipelines: STAGE_ID, STAGE_NAME, STAGE_ORDER and PIPELINE_ID, the pipeline a stage belongs to (names from insightly_list_pipelines).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "skip": {
+            "type": "integer",
+            "description": "Offset."
+          },
+          "top": {
+            "type": "integer",
+            "description": "Per page."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/PipelineStages",
+        "queryParams": {
+          "skip": "$skip",
+          "top": "$top"
+        }
+      }
+    },
+    {
       "name": "insightly_list_projects",
       "description": "List projects.",
       "parameters": {
@@ -288,6 +313,86 @@
           "field_name": "STATUS",
           "field_value": "$status"
         }
+      }
+    },
+    {
+      "name": "insightly_search_leads",
+      "description": "Search leads by one field, or list those changed since a time. Give field_name and field_value together (e.g. EMAIL = ana@example.com), or updated_after_utc, or all three. Returns personal data (names, emails, phones).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "field_name": { "type": "string", "description": "Field to match, in Insightly's upper-case names, e.g. EMAIL." },
+          "field_value": { "type": "string", "description": "Value to match. Needed together with field_name." },
+          "updated_after_utc": { "type": "string", "description": "Only records changed after this time in UTC, e.g. 2026-10-01T00:00:00Z." },
+          "brief": { "type": "boolean", "description": "true returns only the top-level fields, which is faster." },
+          "skip": { "type": "integer", "description": "Offset.", "minimum": 0 },
+          "top": { "type": "integer", "description": "Per page (max 500).", "minimum": 1, "maximum": 500 }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Leads/Search",
+        "queryParams": { "field_name": "$field_name", "field_value": "$field_value", "updated_after_utc": "$updated_after_utc", "brief": "$brief", "skip": "$skip", "top": "$top" }
+      }
+    },
+    {
+      "name": "insightly_search_contacts",
+      "description": "Search contacts by one field, or list those changed since a time. Give field_name and field_value together (e.g. EMAIL_ADDRESS = ana@example.com), or updated_after_utc, or all three. Returns personal data (names, emails, phones).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "field_name": { "type": "string", "description": "Field to match, in Insightly's upper-case names, e.g. EMAIL_ADDRESS." },
+          "field_value": { "type": "string", "description": "Value to match. Needed together with field_name." },
+          "updated_after_utc": { "type": "string", "description": "Only records changed after this time in UTC, e.g. 2026-10-01T00:00:00Z." },
+          "brief": { "type": "boolean", "description": "true returns only the top-level fields, which is faster." },
+          "skip": { "type": "integer", "description": "Offset.", "minimum": 0 },
+          "top": { "type": "integer", "description": "Per page (max 500).", "minimum": 1, "maximum": 500 }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Contacts/Search",
+        "queryParams": { "field_name": "$field_name", "field_value": "$field_value", "updated_after_utc": "$updated_after_utc", "brief": "$brief", "skip": "$skip", "top": "$top" }
+      }
+    },
+    {
+      "name": "insightly_search_opportunities",
+      "description": "Search opportunities by one field, or list those changed since a time. Give field_name and field_value together (e.g. OPPORTUNITY_STATE = OPEN), or updated_after_utc, or all three.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "field_name": { "type": "string", "description": "Field to match, in Insightly's upper-case names, e.g. OPPORTUNITY_STATE." },
+          "field_value": { "type": "string", "description": "Value to match. Needed together with field_name." },
+          "updated_after_utc": { "type": "string", "description": "Only records changed after this time in UTC, e.g. 2026-10-01T00:00:00Z." },
+          "brief": { "type": "boolean", "description": "true returns only the top-level fields, which is faster." },
+          "skip": { "type": "integer", "description": "Offset.", "minimum": 0 },
+          "top": { "type": "integer", "description": "Per page (max 500).", "minimum": 1, "maximum": 500 }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Opportunities/Search",
+        "queryParams": { "field_name": "$field_name", "field_value": "$field_value", "updated_after_utc": "$updated_after_utc", "brief": "$brief", "skip": "$skip", "top": "$top" }
+      }
+    },
+    {
+      "name": "insightly_search_organisations",
+      "description": "Search organisations by one field, or list those changed since a time. Give field_name and field_value together (e.g. ORGANISATION_NAME = Acme Ltd), or updated_after_utc, or all three.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "field_name": { "type": "string", "description": "Field to match, in Insightly's upper-case names, e.g. ORGANISATION_NAME." },
+          "field_value": { "type": "string", "description": "Value to match. Needed together with field_name." },
+          "updated_after_utc": { "type": "string", "description": "Only records changed after this time in UTC, e.g. 2026-10-01T00:00:00Z." },
+          "brief": { "type": "boolean", "description": "true returns only the top-level fields, which is faster." },
+          "skip": { "type": "integer", "description": "Offset.", "minimum": 0 },
+          "top": { "type": "integer", "description": "Per page (max 500).", "minimum": 1, "maximum": 500 }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/Organisations/Search",
+        "queryParams": { "field_name": "$field_name", "field_value": "$field_value", "updated_after_utc": "$updated_after_utc", "brief": "$brief", "skip": "$skip", "top": "$top" }
       }
     }
   ]

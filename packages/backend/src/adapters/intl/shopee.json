@@ -5,12 +5,12 @@
     "Shopee Open Platform",
     "Shopee Partner API"
   ],
-  "description": "Let your AI work with your Shopee shop: listings and variations, orders, shipping and tracking, returns, order income, discounts and Ads figures, with stock and price updates available on request.",
+  "description": "Let your AI work with your Shopee shop: listings and variations, orders, shipping and tracking, returns, order income, discounts and Ads figures, create listings and discount promotions, with stock and price updates available on request.",
   "region": "intl",
   "category": "e-commerce",
   "icon": "shopee",
   "docsUrl": "https://open.shopee.com/developer-guide/16",
-  "instructions": "## Shopee Seller\nThis connector calls the **Shopee Open Platform API v2** for one Shopee shop: shop details, listings and their variations, orders, shipping and tracking, returns, order income, discount promotions and Shopee Ads figures. Stock and price updates are included but installed switched off.\n\n**What you need**: a Shopee Open Platform developer account and an app of your own, with its **Partner ID** and **Partner Key**, and the seller account of the shop. About 15 minutes the first time, longer if Shopee still has to approve the app.\n\n**Setup**\n1. Sign in at https://open.shopee.com, complete the developer registration, then in the **Console** open **App List** and create an app for your own shop (for example the Seller In House System type). Shopee reviews new apps before they can go live.\n2. On the app's edit page, declare the **Test Redirect URL Domain** and the **Live Redirect URL Domain**: the address of your AnythingMCP backend, `https://cloud.anythingmcp.com` on AnythingMCP Cloud, or your own `SERVER_URL` when self-hosted. Shopee refuses an authorization whose redirect is on another domain. AnythingMCP sends Shopee back to `<that address>/api/shopee/callback/...`.\n3. Copy the app's **Partner ID** into `SHOPEE_PARTNER_ID` and its **Partner Key** into `SHOPEE_PARTNER_KEY`. Live and test keys are different: use the pair that matches `SHOPEE_HOST`.\n4. Set `SHOPEE_HOST`: `https://partner.shopeemobile.com` for live shops (Southeast Asia, Taiwan, Latin America and the other markets), `https://openplatform.shopee.com.br` if your app is served from Brazil, `https://openplatform.shopee.cn` for apps of developers in China mainland, and `https://openplatform.sandbox.test-stable.shopee.sg` (or `https://partner.test-stable.shopeemobile.com`) with the test keys and a sandbox test shop.\n5. Install the connector, open it in AnythingMCP and click **Authorize with Provider**. Shopee asks you to sign in: use the **shop account** (a main or merchant account is not supported), pick the shop and how long the authorization lasts (up to 365 days), and confirm. You come back to AnythingMCP and the connector is ready.\n\n**How it signs**: every call carries `partner_id`, `timestamp`, `access_token`, `shop_id` and `sign` in the query, where `sign` is an HMAC-SHA256 over the partner id, the API path, the timestamp, the access token and the shop id, keyed with the partner key. The partner key itself never leaves AnythingMCP. A signature is only valid for 5 minutes, so a host clock that is off gives `error_sign` or a timestamp error.\n\n**Tokens**: the access token lasts about 4 hours and is renewed automatically before it expires; the refresh token rotates on every renewal and is stored encrypted on the connector. If the connector is not used for 30 days, or the shop's authorization ends or is cancelled in Shopee Seller Centre, Shopee refuses the refresh token: the connector then shows that it needs a new authorization, its owner gets one email, and calls stop until someone clicks **Authorize with Provider** again. `shopee_get_shop_info` shows when the current authorization expires (`expire_time`).\n\n**Where to start**: `shopee_get_shop_info` checks everything at once. Listings: `shopee_list_items` or `shopee_search_items` give item ids, `shopee_get_items` the details, `shopee_get_item_models` the variations with their own price and stock, `shopee_get_items_extra_info` sales and views. Orders: `shopee_list_orders` (a window of at most 15 days, Unix seconds), then `shopee_get_order_details` for up to 50 order numbers; `shopee_list_orders_to_ship` lists what still has to go out. Shipping: `shopee_get_shipping_parameter`, `shopee_get_tracking_number`, `shopee_get_tracking_info`, `shopee_list_logistics_channels`. After-sales: `shopee_list_returns` and `shopee_get_return`. Money in: `shopee_get_order_income`. Marketing: `shopee_list_discounts`, `shopee_get_ads_balance`, `shopee_get_ads_daily_performance`.\n\n**Times and paging**: times are Unix seconds and windows are limited (15 days for orders and returns). Lists page with `offset`/`next_offset`, `cursor`/`next_cursor` or `page_no`, each tool says which; keep going while `has_next_page` or `more` is true.\n\n**Errors**: Shopee answers with an `error` code and a `message`. `error_sign` or `invalid_partner_id`: the partner id, key or host do not belong together (live keys on the sandbox host, or the reverse). `error_permission`: the app lacks the permission for that API (Ads, for example). `error_param`: a parameter is wrong or a time window is too long. `error_rate_limit` or HTTP 429: wait and try again. If your app declares an IP allowlist in the Console, calls from AnythingMCP's address fail with `source_ip_undeclared`.\n\n**Writes**: `shopee_update_stock` and `shopee_update_price` change the live shop and are installed switched off; turn them on per connector if you want the AI to make such changes, and confirm every change with the user first. Nothing here moves money, ships, cancels or answers buyers.",
+  "instructions": "## Shopee Seller\nThis connector calls the **Shopee Open Platform API v2** for one Shopee shop: shop details, listings and their variations, orders, shipping and tracking, returns, order income, discount promotions and Shopee Ads figures. It can also create and change listings and discount promotions; stock and price updates and ending a promotion are included but installed switched off.\n\n**What you need**: a Shopee Open Platform developer account and an app of your own, with its **Partner ID** and **Partner Key**, and the seller account of the shop. About 15 minutes the first time, longer if Shopee still has to approve the app.\n\n**Setup**\n1. Sign in at https://open.shopee.com, complete the developer registration, then in the **Console** open **App List** and create an app for your own shop (for example the Seller In House System type). Shopee reviews new apps before they can go live.\n2. On the app's edit page, declare the **Test Redirect URL Domain** and the **Live Redirect URL Domain**: the address of your AnythingMCP backend, `https://cloud.anythingmcp.com` on AnythingMCP Cloud, or your own `SERVER_URL` when self-hosted. Shopee refuses an authorization whose redirect is on another domain. AnythingMCP sends Shopee back to `<that address>/api/shopee/callback/...`.\n3. Copy the app's **Partner ID** into `SHOPEE_PARTNER_ID` and its **Partner Key** into `SHOPEE_PARTNER_KEY`. Live and test keys are different: use the pair that matches `SHOPEE_HOST`.\n4. Set `SHOPEE_HOST`: `https://partner.shopeemobile.com` for live shops (Southeast Asia, Taiwan, Latin America and the other markets), `https://openplatform.shopee.com.br` if your app is served from Brazil, `https://openplatform.shopee.cn` for apps of developers in China mainland, and `https://openplatform.sandbox.test-stable.shopee.sg` (or `https://partner.test-stable.shopeemobile.com`) with the test keys and a sandbox test shop.\n5. Install the connector, open it in AnythingMCP and click **Authorize with Provider**. Shopee asks you to sign in: use the **shop account** (a main or merchant account is not supported), pick the shop and how long the authorization lasts (up to 365 days), and confirm. You come back to AnythingMCP and the connector is ready.\n\n**How it signs**: every call carries `partner_id`, `timestamp`, `access_token`, `shop_id` and `sign` in the query, where `sign` is an HMAC-SHA256 over the partner id, the API path, the timestamp, the access token and the shop id, keyed with the partner key. The partner key itself never leaves AnythingMCP. A signature is only valid for 5 minutes, so a host clock that is off gives `error_sign` or a timestamp error.\n\n**Tokens**: the access token lasts about 4 hours and is renewed automatically before it expires; the refresh token rotates on every renewal and is stored encrypted on the connector. If the connector is not used for 30 days, or the shop's authorization ends or is cancelled in Shopee Seller Centre, Shopee refuses the refresh token: the connector then shows that it needs a new authorization, its owner gets one email, and calls stop until someone clicks **Authorize with Provider** again. `shopee_get_shop_info` shows when the current authorization expires (`expire_time`).\n\n**Where to start**: `shopee_get_shop_info` checks everything at once. Listings: `shopee_list_items` or `shopee_search_items` give item ids, `shopee_get_items` the details, `shopee_get_item_models` the variations with their own price and stock, `shopee_get_items_extra_info` sales and views. New listing: `shopee_suggest_category` or `shopee_list_categories`, then `shopee_list_category_attributes`, `shopee_list_brands` and `shopee_list_logistics_channels`, then `shopee_create_item`; pictures must already be on Shopee, because this connector cannot upload any. Orders: `shopee_list_orders` (a window of at most 15 days, Unix seconds), then `shopee_get_order_details` for up to 50 order numbers; `shopee_list_orders_to_ship` lists what still has to go out. Shipping: `shopee_get_shipping_parameter`, `shopee_get_tracking_number`, `shopee_get_tracking_info`, `shopee_list_logistics_channels`. After-sales: `shopee_list_returns` and `shopee_get_return`. Money in: `shopee_get_order_income`. Marketing: `shopee_list_discounts`, `shopee_get_discount_items`, `shopee_get_ads_balance`, `shopee_get_ads_daily_performance`.\n\n**Times and paging**: times are Unix seconds and windows are limited (15 days for orders and returns). Lists page with `offset`/`next_offset`, `cursor`/`next_cursor` or `page_no`, each tool says which; keep going while `has_next_page` or `more` is true.\n\n**Errors**: Shopee answers with an `error` code and a `message`. `error_sign` or `invalid_partner_id`: the partner id, key or host do not belong together (live keys on the sandbox host, or the reverse). `error_permission`: the app lacks the permission for that API (Ads, for example). `error_param`: a parameter is wrong or a time window is too long. `error_rate_limit` or HTTP 429: wait and try again. If your app declares an IP allowlist in the Console, calls from AnythingMCP's address fail with `source_ip_undeclared`.\n\n**Writes**: every write changes the live shop, so confirm it with the user first. On at install: `shopee_create_item`, `shopee_edit_item`, `shopee_create_discount`, `shopee_edit_discount`, `shopee_add_items_to_discount` and `shopee_edit_discount_items`. Installed switched off: `shopee_update_stock`, `shopee_update_price`, `shopee_remove_item_from_discount`, `shopee_stop_discount` and `shopee_remove_discount`; turn them on per connector if you want the AI to make such changes. Nothing here moves money, ships, cancels or answers buyers.",
   "prerequisites": "A Shopee Open Platform app of your own (Partner ID and Partner Key) whose Redirect URL Domain is your AnythingMCP address, and the seller account of the shop to authorize. About 15 minutes, plus Shopee's review of a new app.",
   "requiresIpAllowlist": true,
   "appRegistrationUrl": "https://open.shopee.com/console",
@@ -370,6 +370,693 @@
         "queryParams": {
           "item_id": "$item_id"
         }
+      }
+    },
+    {
+      "name": "shopee_list_categories",
+      "description": "List the category tree of the market: category_id, parent, name and whether it has children. New listings go into a category without children.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "Language of the names, e.g. en; which ones work depends on the market."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/v2/product/get_category",
+        "queryParams": {
+          "language": "$language"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "expression": "@",
+          "maxBytes": 200000
+        }
+      }
+    },
+    {
+      "name": "shopee_suggest_category",
+      "description": "Let Shopee recommend categories for a product name. Returns category ids to check with shopee_list_categories.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "item_name": {
+            "type": "string",
+            "description": "Product name."
+          },
+          "product_cover_image": {
+            "type": "string",
+            "description": "Shopee image id of the main picture (optional)."
+          }
+        },
+        "required": [
+          "item_name"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/v2/product/category_recommend",
+        "queryParams": {
+          "item_name": "$item_name",
+          "product_cover_image": "$product_cover_image"
+        }
+      }
+    },
+    {
+      "name": "shopee_list_category_attributes",
+      "description": "List the attributes of categories, which of them are mandatory, and the values they accept. Read this before shopee_create_item.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category_id_list": {
+            "type": "array",
+            "description": "Category ids, up to 20.",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the names, e.g. en; which ones work depends on the market."
+          }
+        },
+        "required": [
+          "category_id_list"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/v2/product/get_attribute_tree",
+        "queryParams": {
+          "category_id_list": "$category_id_list",
+          "language": "$language"
+        }
+      },
+      "responseMapping": {
+        "transform": {
+          "expression": "@",
+          "maxBytes": 200000
+        }
+      }
+    },
+    {
+      "name": "shopee_list_brands",
+      "description": "List the brands of a category. Page with offset, taking next_offset from the answer.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category_id": {
+            "type": "integer",
+            "description": "Category id without children."
+          },
+          "status": {
+            "type": "integer",
+            "description": "1 normal brands, 2 pending brands.",
+            "enum": [
+              1,
+              2
+            ],
+            "default": 1
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Start of the page.",
+            "default": 0,
+            "minimum": 0
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Brands per page, up to 100.",
+            "default": 100,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "language": {
+            "type": "string",
+            "description": "Language of the names, e.g. en; which ones work depends on the market."
+          }
+        },
+        "required": [
+          "category_id",
+          "status",
+          "offset",
+          "page_size"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/v2/product/get_brand_list",
+        "queryParams": {
+          "category_id": "$category_id",
+          "status": "$status",
+          "offset": "$offset",
+          "page_size": "$page_size",
+          "language": "$language"
+        }
+      }
+    },
+    {
+      "name": "shopee_create_item",
+      "description": "Create a listing without variations. Look up the category, its mandatory attributes, the brand and the logistics channels first. It is created unlisted (item_status UNLIST) unless NORMAL is passed, which puts it on sale at once. Confirm with the user first, showing name, category, price, stock and status.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "item_name": {
+            "type": "string",
+            "description": "Listing name."
+          },
+          "description": {
+            "type": "string",
+            "description": "Listing description."
+          },
+          "category_id": {
+            "type": "integer",
+            "description": "Category id without children."
+          },
+          "original_price": {
+            "type": "number",
+            "description": "Price in the shop's currency.",
+            "exclusiveMinimum": 0
+          },
+          "seller_stock": {
+            "type": "array",
+            "description": "Stock; one entry, or one per warehouse location.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "location_id": {
+                  "type": "string",
+                  "description": "Warehouse location id; leave out when the seller has no warehouses."
+                },
+                "stock": {
+                  "type": "integer",
+                  "description": "Quantity.",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "stock"
+              ]
+            },
+            "minItems": 1
+          },
+          "weight": {
+            "type": "number",
+            "description": "Weight in kg.",
+            "exclusiveMinimum": 0
+          },
+          "logistic_info": {
+            "type": "array",
+            "description": "Logistics channels, from shopee_list_logistics_channels.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "logistic_id": {
+                  "type": "integer",
+                  "description": "Channel id."
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "true to offer this channel."
+                },
+                "size_id": {
+                  "type": "integer",
+                  "description": "Size id, for channels priced by size."
+                },
+                "shipping_fee": {
+                  "type": "number",
+                  "description": "Shipping fee, for channels with a fee of your own."
+                },
+                "is_free": {
+                  "type": "boolean",
+                  "description": "true when the seller pays the shipping."
+                }
+              },
+              "required": [
+                "logistic_id",
+                "enabled"
+              ]
+            },
+            "minItems": 1
+          },
+          "item_status": {
+            "type": "string",
+            "description": "UNLIST keeps it hidden, NORMAL puts it on sale.",
+            "enum": [
+              "UNLIST",
+              "NORMAL"
+            ],
+            "default": "UNLIST"
+          },
+          "attribute_list": {
+            "type": "array",
+            "description": "Attributes of the category, from shopee_list_category_attributes.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "attribute_id": {
+                  "type": "integer",
+                  "description": "Attribute id."
+                },
+                "attribute_value_list": {
+                  "type": "array",
+                  "description": "Values.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value_id": {
+                        "type": "integer",
+                        "description": "Value id, or 0 for a value of your own."
+                      },
+                      "original_value_name": {
+                        "type": "string",
+                        "description": "Value text; required when value_id is 0."
+                      },
+                      "value_unit": {
+                        "type": "string",
+                        "description": "Unit, for attributes with a quantity."
+                      }
+                    },
+                    "required": [
+                      "value_id"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "attribute_id"
+              ]
+            }
+          },
+          "image": {
+            "type": "object",
+            "description": "Pictures, as Shopee image ids. This connector cannot upload pictures: use ids of pictures already on Shopee, e.g. from another listing (shopee_get_items).",
+            "properties": {
+              "image_id_list": {
+                "type": "array",
+                "description": "Image ids in display order.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "image_ratio": {
+                "type": "string",
+                "description": "Ratio of the pictures.",
+                "enum": [
+                  "1:1",
+                  "3:4"
+                ]
+              }
+            },
+            "required": [
+              "image_id_list"
+            ]
+          },
+          "brand": {
+            "type": "object",
+            "description": "Brand, from shopee_list_brands.",
+            "properties": {
+              "brand_id": {
+                "type": "integer",
+                "description": "Brand id."
+              },
+              "original_brand_name": {
+                "type": "string",
+                "description": "Brand name."
+              }
+            },
+            "required": [
+              "brand_id"
+            ]
+          },
+          "dimension": {
+            "type": "object",
+            "description": "Package size in whole centimetres.",
+            "properties": {
+              "package_height": {
+                "type": "integer",
+                "description": "Height in cm."
+              },
+              "package_length": {
+                "type": "integer",
+                "description": "Length in cm."
+              },
+              "package_width": {
+                "type": "integer",
+                "description": "Width in cm."
+              }
+            },
+            "required": [
+              "package_height",
+              "package_length",
+              "package_width"
+            ]
+          },
+          "pre_order": {
+            "type": "object",
+            "description": "Pre-order setting.",
+            "properties": {
+              "is_pre_order": {
+                "type": "boolean",
+                "description": "true for a pre-order listing."
+              },
+              "days_to_ship": {
+                "type": "integer",
+                "description": "Days to ship."
+              }
+            },
+            "required": [
+              "is_pre_order"
+            ]
+          },
+          "condition": {
+            "type": "string",
+            "description": "Condition.",
+            "enum": [
+              "NEW",
+              "USED"
+            ]
+          },
+          "item_sku": {
+            "type": "string",
+            "description": "SKU of the listing."
+          },
+          "gtin_code": {
+            "type": "string",
+            "description": "GTIN (EAN, UPC, ISBN), 8 to 14 digits."
+          },
+          "wholesale": {
+            "type": "array",
+            "description": "Quantity price tiers.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "min_count": {
+                  "type": "integer",
+                  "description": "From this quantity."
+                },
+                "max_count": {
+                  "type": "integer",
+                  "description": "Up to this quantity."
+                },
+                "unit_price": {
+                  "type": "number",
+                  "description": "Price per unit."
+                }
+              },
+              "required": [
+                "min_count",
+                "max_count",
+                "unit_price"
+              ]
+            }
+          },
+          "tax_info": {
+            "type": "object",
+            "description": "Tax fields some markets ask for (BR, PL, IN, TW, AR), with Shopee's names, e.g. ncm, origin, invoice_option, vat_rate, hs_code."
+          }
+        },
+        "required": [
+          "item_name",
+          "description",
+          "category_id",
+          "original_price",
+          "seller_stock",
+          "weight",
+          "logistic_info",
+          "image",
+          "item_status"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/product/add_item",
+        "bodyMapping": {
+          "item_name": "$item_name",
+          "description": "$description",
+          "category_id": "$category_id",
+          "original_price": "$original_price",
+          "seller_stock": "$seller_stock",
+          "weight": "$weight",
+          "logistic_info": "$logistic_info",
+          "item_status": "$item_status",
+          "attribute_list": "$attribute_list",
+          "image": "$image",
+          "brand": "$brand",
+          "dimension": "$dimension",
+          "pre_order": "$pre_order",
+          "condition": "$condition",
+          "item_sku": "$item_sku",
+          "gtin_code": "$gtin_code",
+          "wholesale": "$wholesale",
+          "tax_info": "$tax_info"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "shopee_edit_item",
+      "description": "Change a listing: name, description, category, attributes, pictures, brand, weight, size, condition, SKU or status. Only the fields passed change, but a list (attributes, pictures, wholesale tiers) is replaced as a whole. Weight and size overwrite those of all models. Price and stock have their own tools (shopee_update_price, shopee_update_stock). Confirm with the user first, showing old and new values.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "description": "Item id."
+          },
+          "item_name": {
+            "type": "string",
+            "description": "New name."
+          },
+          "description": {
+            "type": "string",
+            "description": "New description."
+          },
+          "category_id": {
+            "type": "integer",
+            "description": "New category id."
+          },
+          "weight": {
+            "type": "number",
+            "description": "Weight in kg.",
+            "exclusiveMinimum": 0
+          },
+          "item_status": {
+            "type": "string",
+            "description": "UNLIST takes it off sale, NORMAL puts it on sale.",
+            "enum": [
+              "UNLIST",
+              "NORMAL"
+            ]
+          },
+          "attribute_list": {
+            "type": "array",
+            "description": "Attributes of the category, from shopee_list_category_attributes.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "attribute_id": {
+                  "type": "integer",
+                  "description": "Attribute id."
+                },
+                "attribute_value_list": {
+                  "type": "array",
+                  "description": "Values.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value_id": {
+                        "type": "integer",
+                        "description": "Value id, or 0 for a value of your own."
+                      },
+                      "original_value_name": {
+                        "type": "string",
+                        "description": "Value text; required when value_id is 0."
+                      },
+                      "value_unit": {
+                        "type": "string",
+                        "description": "Unit, for attributes with a quantity."
+                      }
+                    },
+                    "required": [
+                      "value_id"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "attribute_id"
+              ]
+            }
+          },
+          "image": {
+            "type": "object",
+            "description": "Pictures, as Shopee image ids. This connector cannot upload pictures: use ids of pictures already on Shopee, e.g. from another listing (shopee_get_items).",
+            "properties": {
+              "image_id_list": {
+                "type": "array",
+                "description": "Image ids in display order.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "image_ratio": {
+                "type": "string",
+                "description": "Ratio of the pictures.",
+                "enum": [
+                  "1:1",
+                  "3:4"
+                ]
+              }
+            },
+            "required": [
+              "image_id_list"
+            ]
+          },
+          "brand": {
+            "type": "object",
+            "description": "Brand, from shopee_list_brands.",
+            "properties": {
+              "brand_id": {
+                "type": "integer",
+                "description": "Brand id."
+              },
+              "original_brand_name": {
+                "type": "string",
+                "description": "Brand name."
+              }
+            },
+            "required": [
+              "brand_id"
+            ]
+          },
+          "dimension": {
+            "type": "object",
+            "description": "Package size in whole centimetres.",
+            "properties": {
+              "package_height": {
+                "type": "integer",
+                "description": "Height in cm."
+              },
+              "package_length": {
+                "type": "integer",
+                "description": "Length in cm."
+              },
+              "package_width": {
+                "type": "integer",
+                "description": "Width in cm."
+              }
+            },
+            "required": [
+              "package_height",
+              "package_length",
+              "package_width"
+            ]
+          },
+          "pre_order": {
+            "type": "object",
+            "description": "Pre-order setting.",
+            "properties": {
+              "is_pre_order": {
+                "type": "boolean",
+                "description": "true for a pre-order listing."
+              },
+              "days_to_ship": {
+                "type": "integer",
+                "description": "Days to ship."
+              }
+            },
+            "required": [
+              "is_pre_order"
+            ]
+          },
+          "condition": {
+            "type": "string",
+            "description": "Condition.",
+            "enum": [
+              "NEW",
+              "USED"
+            ]
+          },
+          "item_sku": {
+            "type": "string",
+            "description": "SKU of the listing."
+          },
+          "gtin_code": {
+            "type": "string",
+            "description": "GTIN (EAN, UPC, ISBN), 8 to 14 digits."
+          },
+          "wholesale": {
+            "type": "array",
+            "description": "Quantity price tiers.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "min_count": {
+                  "type": "integer",
+                  "description": "From this quantity."
+                },
+                "max_count": {
+                  "type": "integer",
+                  "description": "Up to this quantity."
+                },
+                "unit_price": {
+                  "type": "number",
+                  "description": "Price per unit."
+                }
+              },
+              "required": [
+                "min_count",
+                "max_count",
+                "unit_price"
+              ]
+            }
+          },
+          "tax_info": {
+            "type": "object",
+            "description": "Tax fields some markets ask for (BR, PL, IN, TW, AR), with Shopee's names, e.g. ncm, origin, invoice_option, vat_rate, hs_code."
+          }
+        },
+        "required": [
+          "item_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/product/update_item",
+        "bodyMapping": {
+          "item_id": "$item_id",
+          "item_name": "$item_name",
+          "description": "$description",
+          "category_id": "$category_id",
+          "weight": "$weight",
+          "item_status": "$item_status",
+          "attribute_list": "$attribute_list",
+          "image": "$image",
+          "brand": "$brand",
+          "dimension": "$dimension",
+          "pre_order": "$pre_order",
+          "condition": "$condition",
+          "item_sku": "$item_sku",
+          "gtin_code": "$gtin_code",
+          "wholesale": "$wholesale",
+          "tax_info": "$tax_info"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
       }
     },
     {
@@ -916,6 +1603,395 @@
           "page_size": "$page_size"
         }
       }
+    },
+    {
+      "name": "shopee_get_discount_items",
+      "description": "Read one discount promotion with its listings: status, start and end time, and per item and model the original price, the promotion price and the purchase limit. Page with page_no (from 1) while more is true.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "discount_id": {
+            "type": "integer",
+            "description": "Promotion id from shopee_list_discounts."
+          },
+          "page_no": {
+            "type": "integer",
+            "description": "Page number, from 1.",
+            "default": 1,
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "description": "Items per page, up to 100.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "discount_id",
+          "page_no",
+          "page_size"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/v2/discount/get_discount",
+        "queryParams": {
+          "discount_id": "$discount_id",
+          "page_no": "$page_no",
+          "page_size": "$page_size"
+        }
+      }
+    },
+    {
+      "name": "shopee_create_discount",
+      "description": "Create a discount promotion with a name, a start and an end. It has no listings yet: add them with shopee_add_items_to_discount. Confirm with the user first, showing name and dates.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "discount_name": {
+            "type": "string",
+            "description": "Name of the promotion."
+          },
+          "start_time": {
+            "type": "integer",
+            "description": "Start, Unix seconds; at least 1 hour from now."
+          },
+          "end_time": {
+            "type": "integer",
+            "description": "End, Unix seconds; at least 1 hour after the start and less than 180 days later."
+          }
+        },
+        "required": [
+          "discount_name",
+          "start_time",
+          "end_time"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/discount/add_discount",
+        "bodyMapping": {
+          "discount_name": "$discount_name",
+          "start_time": "$start_time",
+          "end_time": "$end_time"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "shopee_edit_discount",
+      "description": "Change the name, start or end of a discount promotion. Confirm with the user first, showing old and new values.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "discount_id": {
+            "type": "integer",
+            "description": "Promotion id from shopee_list_discounts."
+          },
+          "discount_name": {
+            "type": "string",
+            "description": "New name."
+          },
+          "start_time": {
+            "type": "integer",
+            "description": "New start, Unix seconds."
+          },
+          "end_time": {
+            "type": "integer",
+            "description": "New end, Unix seconds."
+          }
+        },
+        "required": [
+          "discount_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/discount/update_discount",
+        "bodyMapping": {
+          "discount_id": "$discount_id",
+          "discount_name": "$discount_name",
+          "start_time": "$start_time",
+          "end_time": "$end_time"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "shopee_add_items_to_discount",
+      "description": "Add listings to a discount promotion with their promotion prices. The lower price is shown to buyers while the promotion runs. Confirm with the user first, showing item, model, original and promotion price.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "discount_id": {
+            "type": "integer",
+            "description": "Promotion id from shopee_list_discounts."
+          },
+          "item_list": {
+            "type": "array",
+            "description": "Listings in the promotion, up to 50 per call.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "integer",
+                  "description": "Item id."
+                },
+                "item_promotion_price": {
+                  "type": "number",
+                  "description": "Promotion price of a listing without variations.",
+                  "exclusiveMinimum": 0
+                },
+                "item_promotion_stock": {
+                  "type": "integer",
+                  "description": "Stock reserved for the promotion, for a listing without variations."
+                },
+                "purchase_limit": {
+                  "type": "integer",
+                  "description": "Most units a buyer may buy at the promotion price; 0 for no limit.",
+                  "minimum": 0
+                },
+                "model_list": {
+                  "type": "array",
+                  "description": "For a listing with variations: one entry per model.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "model_id": {
+                        "type": "integer",
+                        "description": "Model id from shopee_get_item_models."
+                      },
+                      "model_promotion_price": {
+                        "type": "number",
+                        "description": "Promotion price of the model.",
+                        "exclusiveMinimum": 0
+                      },
+                      "model_promotion_stock": {
+                        "type": "integer",
+                        "description": "Stock reserved for the promotion."
+                      }
+                    },
+                    "required": [
+                      "model_id",
+                      "model_promotion_price"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "item_id"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "discount_id",
+          "item_list"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/discount/add_discount_item",
+        "bodyMapping": {
+          "discount_id": "$discount_id",
+          "item_list": "$item_list"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "shopee_edit_discount_items",
+      "description": "Change promotion prices or purchase limits of listings already in a discount promotion. Buyers see the new price at once when it is running. Confirm with the user first, showing old and new prices.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "discount_id": {
+            "type": "integer",
+            "description": "Promotion id from shopee_list_discounts."
+          },
+          "item_list": {
+            "type": "array",
+            "description": "Listings in the promotion, up to 50 per call.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item_id": {
+                  "type": "integer",
+                  "description": "Item id."
+                },
+                "item_promotion_price": {
+                  "type": "number",
+                  "description": "Promotion price of a listing without variations.",
+                  "exclusiveMinimum": 0
+                },
+                "purchase_limit": {
+                  "type": "integer",
+                  "description": "Most units a buyer may buy at the promotion price; 0 for no limit.",
+                  "minimum": 0
+                },
+                "model_list": {
+                  "type": "array",
+                  "description": "For a listing with variations: one entry per model.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "model_id": {
+                        "type": "integer",
+                        "description": "Model id from shopee_get_item_models."
+                      },
+                      "model_promotion_price": {
+                        "type": "number",
+                        "description": "Promotion price of the model.",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "model_id",
+                      "model_promotion_price"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "item_id"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "discount_id",
+          "item_list"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/discount/update_discount_item",
+        "bodyMapping": {
+          "discount_id": "$discount_id",
+          "item_list": "$item_list"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "shopee_remove_item_from_discount",
+      "description": "Take a listing, or one model of it, out of a discount promotion. Installed switched off. Confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "discount_id": {
+            "type": "integer",
+            "description": "Promotion id from shopee_list_discounts."
+          },
+          "item_id": {
+            "type": "integer",
+            "description": "Item id."
+          },
+          "model_id": {
+            "type": "integer",
+            "description": "Model id, for a listing with variations."
+          }
+        },
+        "required": [
+          "discount_id",
+          "item_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/discount/delete_discount_item",
+        "bodyMapping": {
+          "discount_id": "$discount_id",
+          "item_id": "$item_id",
+          "model_id": "$model_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "shopee_stop_discount",
+      "description": "End a running discount promotion now: its listings go back to their original price. Installed switched off. Confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "discount_id": {
+            "type": "integer",
+            "description": "Promotion id from shopee_list_discounts."
+          }
+        },
+        "required": [
+          "discount_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/discount/end_discount",
+        "bodyMapping": {
+          "discount_id": "$discount_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      },
+      "enabled": false
+    },
+    {
+      "name": "shopee_remove_discount",
+      "description": "Delete a discount promotion. Installed switched off. Confirm with the user first.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "discount_id": {
+            "type": "integer",
+            "description": "Promotion id from shopee_list_discounts."
+          }
+        },
+        "required": [
+          "discount_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/api/v2/discount/delete_discount",
+        "bodyMapping": {
+          "discount_id": "$discount_id"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      },
+      "enabled": false
     },
     {
       "name": "shopee_get_ads_balance",
