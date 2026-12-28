@@ -1554,7 +1554,8 @@ export class ConnectorsController {
     summary: 'Test connectivity of all active connectors',
     description:
       'Runs a health check against all active connectors and returns their status. Each check is a real request to the ' +
-      'provider (the connector\'s `healthcheckPath`, or its type\'s test). A connector whose credential the provider ' +
+      'provider, the one `POST /api/connectors/:id/test` makes, except that a catalog adapter\'s own check call that ' +
+      'passed is not repeated for 12 hours; `message` then says when it ran. A connector whose credential the provider ' +
       'refused for good is reported as `needs_reauth` without being called again. In a workspace with restricted ' +
       'member visibility, a member who is not an admin gets only the connectors they can see in the list; for one ' +
       'they do not own, `message` is a fixed sentence per status instead of the provider\'s answer, which can name ' +
@@ -1598,7 +1599,7 @@ export class ConnectorsController {
           };
         }
         try {
-          const result = await this.connectorsService.testConnection(c.id);
+          const result = await this.connectorsService.testConnection(c.id, { sweep: true });
           return {
             id: c.id,
             name: c.name,

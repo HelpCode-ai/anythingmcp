@@ -13,6 +13,7 @@ import { LoginTokenService } from '../../connectors/engines/login-token.service'
 import { AxiosResponse } from 'axios';
 import { AdaptersService } from '../adapters.service';
 import { ConnectorsService } from '../../connectors/connectors.service';
+import { PassedChecks } from '../../connectors/health-sweep.util';
 import { McpOAuthCallbackController } from '../../connectors/mcp-oauth-callback.controller';
 import { decrypt } from '../../common/crypto/encryption.util';
 import { computeSetupState } from '../../connectors/connector-setup-status.util';
@@ -208,7 +209,7 @@ describe('Xero adapter: REST request mapping', () => {
     const registry = { reloadConnectorTools: jest.fn().mockResolvedValue(undefined) };
     engine = new RestEngine(new OAuth2TokenService(prisma as any, settings as any), {} as LoginTokenService);
     const connectors = Object.assign(Object.create(ConnectorsService.prototype), {
-      encryptionKey, prisma, restEngine: engine,
+      encryptionKey, prisma, restEngine: engine, passedChecks: new PassedChecks(),
       findById: jest.fn(async () => row), findByIdInternal: jest.fn(async () => row),
     }) as ConnectorsService;
     const service = new AdaptersService(prisma as any, registry as any, settings as any, connectors);
