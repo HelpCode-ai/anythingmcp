@@ -488,9 +488,9 @@ describe('CatalogResyncService — the user\'s own tools are never touched', () 
     expect(diff!.removed).toEqual(['weclapp_dropped_upstream']);
   });
 
-  function applySetup(mutate: (tools: any[]) => void) {
+  function applySetup(mutate: (tools: any[]) => void, slug = SLUG) {
     const connector: any = connectorFromCatalog(mutate);
-    connector.config = { ...connector.config, adapterVersion: 'old-version' };
+    connector.config = { ...connector.config, adapterSlug: slug, adapterVersion: 'old-version' };
     const tx = {
       connector: { findUnique: jest.fn().mockResolvedValue(connector), update: jest.fn().mockResolvedValue({}) },
       mcpTool: { update: jest.fn().mockResolvedValue({}), create: jest.fn().mockResolvedValue({}) },
@@ -549,6 +549,25 @@ describe('CatalogResyncService — the user\'s own tools are never touched', () 
     expect(created.filter((d: any) => d.isEnabled === false).map((d: any) => d.name).sort()).toEqual(
       getAdapter(SLUG)!.tools.filter((t) => t.enabled === false).map((t) => t.name).sort(),
     );
+  });
+
+  it('repairs one query without switching the tools the owner turned on or off', async () => {
+    // ebay-sell: an update fixed the query of ebay_sell_get_listing, for
+    // owners who had switched the listing write tools on by hand.
+    const adapter = getAdapter('ebay-sell')!;
+    const on = ['ebay_sell_get_listing', 'ebay_sell_update_listing', 'ebay_sell_update_listing_price_quantity'];
+    const { service, tx } = applySetup((tools) => {
+      tools.length = 0;
+      adapter.tools.forEach((t: any) => tools.push({ ...t, id: t.name, isEnabled: on.includes(t.name), deprecatedAt: null }));
+      const broken = tools.find((t) => t.name === 'ebay_sell_get_listing');
+      broken.endpointMapping = { ...broken.endpointMapping, bodyMapping: { query: 'old' } };
+    }, 'ebay-sell');
+    const { diff } = await service.resync('c1', 'full');
+    expect(diff).toMatchObject({ updated: [{ name: 'ebay_sell_get_listing', kind: 'structural' }], added: [], removed: [] });
+    expect(tx.mcpTool.create).not.toHaveBeenCalled();
+    const after = tx.mcpTool.update.mock.calls.map((c: any) => [c[0].where.id, c[0].data.isEnabled]);
+    expect(after).toHaveLength(adapter.tools.length);
+    expect(after.filter(([, enabled]: any) => enabled).map(([id]: any) => id).sort()).toEqual([...on].sort());
   });
 
   it('safe mode applies description fixes even when a new tool is also pending', async () => {
