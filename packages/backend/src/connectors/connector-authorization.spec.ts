@@ -156,9 +156,9 @@ describe('startConnectorAuthorization redirect_uri', () => {
     const catalog = getAdapter('ebay-sell')!.connector.authConfig as Record<string, string>;
     expect(url.origin + url.pathname).toBe('https://auth.ebay.com/oauth2/authorize');
     expect(url.searchParams.get('redirect_uri')).toBe('Jane_Doe-JaneDoe-MyApp-abcdef');
-    // The catalog's scopes without the opt-in Finances scope, whose variable
+    // The catalog's scopes without the opt-in ones, whose variables
     // this connector does not set: no placeholder reaches eBay.
-    const defaultScopes = catalog.scopes.replace(' {{EBAY_FINANCES_SCOPE}}', '');
+    const defaultScopes = catalog.scopes.replace(' {{EBAY_FINANCES_SCOPE}} {{EBAY_LISTING_SCOPE}}', '');
     expect(defaultScopes).not.toContain('{{');
     expect(url.searchParams.get('scope')).toBe(defaultScopes);
     expect(url.searchParams.get('code_challenge')).toBeNull();

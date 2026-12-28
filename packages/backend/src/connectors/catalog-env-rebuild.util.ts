@@ -2,6 +2,7 @@ import { interpolateString } from '../common/env-interpolation.util';
 import { CALLER_CONTEXT_PREFIX } from '../common/caller-context.util';
 import { isSecretName } from './connector-secrets.util';
 import { envVarDefaults } from '../adapters/env-var-meta';
+import { resolveScopeList } from './oauth-authorize-settings';
 
 /**
  * Re-resolve a catalog connector's credentials after its environment variables
@@ -43,6 +44,10 @@ import { envVarDefaults } from '../adapters/env-var-meta';
  * `{{VAR}}` into the credentials of a connector that works, which would
  * report it as "Still empty" and take its tools off MCP. The tokens of an
  * OAuth connector are left out: their placeholder means "not authorized yet".
+ * Its scope list is not: the sign-in leaves an unset optional scope out
+ * (resolveScopeList), and with two of them (eBay's Finances and listing
+ * scopes) the one never saved must not keep the other from being switched on
+ * or off.
  */
 
 const VAR_PATTERN = /\{\{([^{}]+)\}\}/g;
@@ -177,10 +182,10 @@ export function rebuildCatalogCredentials(input: RebuildInput): RebuildResult {
   const missing: MissingVariable[] = [];
   const authFieldVariables: Record<string, string[]> = {};
 
-  const neverSaved =
-    input.adapter.connector.authType === 'OAUTH2'
-      ? []
-      : (input.adapter.optionalEnvVars ?? []).filter((name) => next[name] === undefined && !perUserNames.has(name));
+  const unsavedOptional = (input.adapter.optionalEnvVars ?? []).filter(
+    (name) => next[name] === undefined && !perUserNames.has(name),
+  );
+  const neverSaved = input.adapter.connector.authType === 'OAUTH2' ? [] : unsavedOptional;
 
   /** Decide one templated string field. */
   const resolveField = (
@@ -207,7 +212,16 @@ export function rebuildCatalogCredentials(input: RebuildInput): RebuildResult {
     if (field.startsWith('authConfig.') && (!stored || stored === template)) {
       for (const name of neverSaved) values[name] = '';
     }
-    const resolved = interpolateString(template, values);
+    const isScopeList = field === 'authConfig.scopes';
+    if (isScopeList) {
+      for (const name of unsavedOptional) values[name] = '';
+    }
+    const interpolated = interpolateString(template, values);
+    // The gap an empty scope variable leaves is closed, as in the sign-in.
+    const resolved =
+      isScopeList && placeholders(interpolated).length === 0
+        ? (resolveScopeList(interpolated, {}) ?? interpolated)
+        : interpolated;
     // A secret resolved into the stored value by an older install: the
     // reference form sends the same request, so it replaces it. A value that
     // differs (a base URL pointed elsewhere by hand) is left alone.

@@ -1,12 +1,12 @@
 {
   "slug": "ebay-sell",
   "name": "eBay Sell",
-  "description": "eBay's Sell APIs for merchants: inventory items, item groups and offers (create, publish, withdraw), orders and fulfilment, payment disputes, account policies, Promoted Listings campaigns and performance reports (ad spend, impressions, clicks, sales), payouts, transactions and fees through the Finances API (opt-in), category suggestions and item specifics, and live listing lookups through the Browse API. OAuth 2.0 user token against the production marketplace.",
+  "description": "eBay's Sell APIs for merchants: inventory items, item groups and offers (create, publish, withdraw), orders and fulfilment, payment disputes, account policies, editing live listings by item number (opt-in), Promoted Listings campaigns (ad rates, pause and resume) and performance reports (ad spend, impressions, clicks, sales), payouts, transactions and fees through the Finances API (opt-in), category suggestions and item specifics, and live listing lookups through the Browse API. OAuth 2.0 user token against the production marketplace.",
   "region": "intl",
   "category": "e-commerce",
   "icon": "ebay-sell",
   "docsUrl": "https://developer.ebay.com/api-docs/sell/static/overview.html",
-  "instructions": "This connector uses eBay's Sell APIs (production) with a **User access token** for the seller's own account. You sign in to eBay once, in AnythingMCP; from then on the access token (2 hours) is renewed automatically from the refresh token eBay issues with it (valid about 18 months).\n\n**Setup**:\n1. At https://developer.ebay.com/my/keys (Application Keys) create a **Production** keyset. Before a new production keyset works, eBay asks you to subscribe to or opt out of marketplace account deletion notifications: if the keyset says *Your Keyset is currently disabled*, click the link in that message. What AnythingMCP stores is described below.\n2. Next to the production App ID, click **User Tokens**, open **Get a Token from eBay via Your Application** and create an **RuName** (eBay's name for a redirect address). Set its **Auth Accepted URL** (and **Auth Declined URL**) to `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself (eBay requires https), and save.\n3. Enter the **App ID (Client ID)** as `EBAY_CLIENT_ID`, the **Cert ID (Client Secret)** as `EBAY_CLIENT_SECRET`, the RuName as `EBAY_RUNAME` and your marketplace as `EBAY_MARKETPLACE_ID`; leave `EBAY_REFRESH_TOKEN` empty.\n4. Click **Authorize with Provider** (the setup page does it for you): sign in with your eBay **seller** account and agree. eBay sends you back to AnythingMCP with the tools ready. eBay's `redirect_uri` is the RuName, not a URL: AnythingMCP sends it in the sign-in and in the code exchange, and the RuName's accepted URL brings the browser back.\n\n**Stored data**: the AnythingMCP log of an eBay call keeps the tool, time, status, duration, HTTP status and eBay's error number, never the arguments or the response, and no setting changes that. Keys and eBay's sign-in tokens are stored with the connector. Calls made before AnythingMCP worked this way stay in the log with their content: up to 90 days on AnythingMCP Cloud plus about 14 days in backups, on a self-hosted server until you delete them. Whether to subscribe to eBay's account deletion notifications or opt out is the account owner's decision and covers every tool that uses the keyset.\n\n**Scopes**: the sign-in asks for the base scope `api_scope` (Browse and Taxonomy: public listings, categories and item specifics), `sell.inventory` (inventory items, item groups, offers, locations), `sell.fulfillment` (orders), `sell.account` (policies), `sell.payment.dispute` (disputes), and `sell.marketing` (Promoted Listings campaigns, ads and performance reports); `sell.finances` only when you opt in (see **Finances API** below). A connector authorized before the base and marketing scopes were added holds a token without them, and the campaign, Browse and Taxonomy tools answer 403 or *insufficient permissions* there: click **Authorize with Provider** again and the sign-in asks for the current list.\n\n**Already have a refresh token?** Connectors set up earlier with a refresh token pasted into `EBAY_REFRESH_TOKEN` keep working as they are. To switch to the sign-in, add `EBAY_RUNAME` under Environment Variables and click **Authorize with Provider**: the new token replaces the old one.\n\n**Marketplace**: set `EBAY_MARKETPLACE_ID` to the marketplace the seller trades on, e.g. `EBAY_DE`, `EBAY_US`, `EBAY_GB`. eBay reads it from the `X-EBAY-C-MARKETPLACE-ID` header and answers differently per marketplace.\n\n**Sandbox is a separate host.** This adapter points at `api.ebay.com` (production). The sandbox lives at `api.sandbox.ebay.com` with its own keyset, RuName and tokens; sandbox values fail here with a confusing 401.\n\n**Inventory vs Trading.** The Sell Inventory API only sees listings created through it or migrated into it. A long-established seller whose listings were created with the legacy Trading API may find `ebay_sell_list_inventory_items` almost empty while their eBay shop is full — that is expected, and the migration is a one-time API call eBay documents.\n\n**Business Policies.** `ebay_sell_list_fulfillment_policies` and `ebay_sell_list_return_policies` only work for sellers who use eBay Business Policies. For other accounts eBay answers error 20403 *User is not eligible for Business Policy*: the connection is fine, and orders, inventory, offers and disputes keep working. To use the policy tools, opt in to Business Policies in My eBay under Account.\n\n**Limits**: most Sell endpoints allow a few thousand calls a day per application. Pace bulk work.\n\n**Payment disputes live on another host.** eBay serves them from `apiz.ebay.com`, not `api.ebay.com`; `ebay_sell_list_payment_disputes` calls that host directly (the same token works).\n\n**Paging differs per API.** In the Fulfillment API (`ebay_sell_list_orders`) `offset` is the number of orders to skip. In the Inventory API (`ebay_sell_list_inventory_items`, `ebay_sell_list_offers`) `offset` is the 0-based *page* number.\n\n**Writes and Content-Language.** `ebay_sell_upsert_inventory_item`, `ebay_sell_upsert_inventory_item_group`, `ebay_sell_create_offer`, `ebay_sell_update_offer` and the bulk create tools take a `content_language` (e.g. `de-DE`): eBay requires the language of the listing text in a header. The upsert and update tools **replace** the whole record: read it first and send it back complete, or the fields you leave out are cleared. The usual order for a new listing: inventory item(s), then an item group for variations, then offer(s), then publish (`ebay_sell_publish_offer`, or `ebay_sell_publish_offers_by_item_group` for a multi-variation listing). Deleting items, groups or offers, migrating listings, ending a campaign and sending a message are installed switched off; turn them on under the connector's tools when you want them.\n\n**Browse API**: `ebay_sell_search_items`, `ebay_sell_get_item`, `ebay_sell_get_item_by_legacy_id` and `ebay_sell_get_items_by_item_group` read the public view of live listings on the connector's marketplace, other sellers' listings included (e.g. to compare prices).\n\n**Price-only updates**: `ebay_sell_update_offer_price` changes a live listing's price, which buyers see immediately. It uses eBay's `bulk_update_price_quantity` call, which answers 200 or 207 Multi-Status: a success code does not mean the offer changed, so read the per-offer `statusCode` and `errors` in the response. eBay allows 250 revisions per listing per calendar day.\n\n**Finances API (opt-in)**: `ebay_sell_list_transactions`, `ebay_sell_get_transaction_summary`, `ebay_sell_list_payouts`, `ebay_sell_get_payout`, `ebay_sell_get_payout_summary` and `ebay_sell_get_seller_funds_summary` read the seller's money: sales, refunds, fees, payouts and funds on hold. They need the `sell.finances` scope, which eBay restricts: it is granted per keyset after you request the Finances API through eBay's **Application Growth Check** (https://developer.ebay.com/grow/application-growth-check). Asking for a scope the keyset is not granted makes eBay refuse the whole sign-in, so the connector does not ask for it by default. Once eBay has granted it, set `EBAY_FINANCES_SCOPE` to `https://api.ebay.com/oauth/api_scope/sell.finances` (under the connector's environment variables) and click **Authorize with Provider** again; until then these six tools answer 403 / insufficient permissions and every other tool keeps working. eBay serves the Finances API from `apiz.ebay.com`; the tools call that host directly.\n- **Fees**: every transaction carries its fees. Final value fees are in the `orderLineItems[].marketplaceFees` of a `SALE`, or, when eBay bills them to the account instead of deducting them from the payout, in separate `NON_SALE_CHARGE` transactions with a `feeType` such as `FINAL_VALUE_FEE`. Promoted Listings ad fees are `NON_SALE_CHARGE` transactions too (fee type `AD_FEE`). To see every charge of one order, filter on `orderId:{...}` without a type.\n- **Filters** use eBay's syntax: `transactionDate:[2026-12-01T00:00:00.000Z..2026-12-12T00:00:00.000Z]` (UTC, at most 36 months, at most five years back), `transactionType:{SALE}` (also `REFUND`, `CREDIT`, `DISPUTE`, `NON_SALE_CHARGE`, `SHIPPING_LABEL`, `TRANSFER`, `ADJUSTMENT`, `WITHDRAWAL`, `LOAN_REPAYMENT`, `PURCHASE`), `transactionStatus:{PAYOUT}`, `orderId:{...}`, `payoutId:{...}`, `buyerUsername:{...}`; combine several with commas. `ebay_sell_get_transaction_summary` requires a `transactionStatus` filter.\n- **EU and UK sellers**: eBay requires a digital signature (an HTTP message signature made with a signing key from eBay's Key Management API) on every Finances API call made for a seller registered in the EU or the UK. AnythingMCP does not sign eBay requests yet, so for those sellers the Finances tools are refused by eBay; sellers elsewhere (for example on EBAY_US) are not affected. The Promoted Listings report tools need no signature.\n- The Finances API does not support eBay Team Access: it only returns the money of the account that signed in.\n\n**Promoted Listings performance reports** (scope `sell.marketing`, already part of the sign-in): eBay builds these reports in the background.\n1. `ebay_sell_get_ad_report_metadata` (or `ebay_sell_get_ad_report_metadata_for_type` with a report type) lists the dimensions and metrics each report type accepts, per funding model (`COST_PER_SALE`, `COST_PER_CLICK`).\n2. `ebay_sell_create_ad_report_task` starts a report: a `report_type` such as `CAMPAIGN_PERFORMANCE_REPORT` or `LISTING_PERFORMANCE_REPORT`, `date_from` / `date_to`, the `dimensions` and `metric_keys` from step 1, and the campaigns or listings to include. eBay answers 202 with the task's address in the `location` header (returned under `_headers`); the last part of it is the report task id.\n3. Poll `ebay_sell_get_ad_report_task` about once a minute until `reportTaskStatus` is `SUCCESS` (or `FAILED`). It then carries `reportId` and `reportHref`.\n4. `ebay_sell_read_ad_report` with that `reportId` downloads the report (a gzipped tab-separated file) on the server and returns it as rows, 50 per call by default and at most 500, with `nextOffset` for the next page; `columns` and `filter_column` / `filter_value` cut it down.\nMetrics include ad fees / ad spend, impressions, clicks, click-through rate, sold quantity and sales, per campaign or listing, depending on the report type and dimensions. Sales and ad fees can still change for up to 72 hours (eBay's reconciliation period). eBay allows 200 report calls per hour per seller, reports stay downloadable for 30 days, and `ebay_sell_list_ad_report_tasks` lists earlier ones. `ebay_sell_create_ad_report_task` only starts a report; it changes no campaign or listing.\n\n**Listing videos** (Media API, scope `sell.inventory`, already part of the sign-in): 1. `ebay_sell_create_video` with a title and the exact file size in bytes; the video id is the last part of the `location` header under `_headers`. 2. `ebay_sell_upload_video` sends the file. 3. `ebay_sell_get_video` shows the status until it is `LIVE` (or `BLOCKED` / `PROCESSING_FAILED`). Then attach the id to the listing: read the item with `ebay_sell_get_inventory_item`, add `videoIds: [\"VIDEO_ID\"]` inside `product` and send the whole item back with `ebay_sell_upsert_inventory_item`; for a multi-variation listing put `videoIds` at the top level of the group in `ebay_sell_upsert_inventory_item_group`. One video per listing. The id may be attached before the video is live; it appears once eBay has checked it. A video that no active listing uses expires after 30 days.",
+  "instructions": "This connector uses eBay's Sell APIs (production) with a **User access token** for the seller's own account. You sign in to eBay once, in AnythingMCP; from then on the access token (2 hours) is renewed automatically from the refresh token eBay issues with it (valid about 18 months).\n\n**Setup**:\n1. At https://developer.ebay.com/my/keys (Application Keys) create a **Production** keyset. Before a new production keyset works, eBay asks you to subscribe to or opt out of marketplace account deletion notifications: if the keyset says *Your Keyset is currently disabled*, click the link in that message. What AnythingMCP stores is described below.\n2. Next to the production App ID, click **User Tokens**, open **Get a Token from eBay via Your Application** and create an **RuName** (eBay's name for a redirect address). Set its **Auth Accepted URL** (and **Auth Declined URL**) to `https://cloud.anythingmcp.com/api/mcp-oauth/callback` on AnythingMCP Cloud, or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself (eBay requires https), and save.\n3. Enter the **App ID (Client ID)** as `EBAY_CLIENT_ID`, the **Cert ID (Client Secret)** as `EBAY_CLIENT_SECRET`, the RuName as `EBAY_RUNAME` and your marketplace as `EBAY_MARKETPLACE_ID`; leave `EBAY_REFRESH_TOKEN` empty.\n4. Click **Authorize with Provider** (the setup page does it for you): sign in with your eBay **seller** account and agree. eBay sends you back to AnythingMCP with the tools ready. eBay's `redirect_uri` is the RuName, not a URL: AnythingMCP sends it in the sign-in and in the code exchange, and the RuName's accepted URL brings the browser back.\n\n**Stored data**: the AnythingMCP log of an eBay call keeps the tool, time, status, duration, HTTP status and eBay's error number or code, never the arguments or the response, and no setting changes that. Keys and eBay's sign-in tokens are stored with the connector. Calls made before AnythingMCP worked this way stay in the log with their content: up to 90 days on AnythingMCP Cloud plus about 14 days in backups, on a self-hosted server until you delete them. Whether to subscribe to eBay's account deletion notifications or opt out is the account owner's decision and covers every tool that uses the keyset.\n\n**Scopes**: the sign-in asks for the base scope `api_scope` (Browse and Taxonomy: public listings, categories and item specifics), `sell.inventory` (inventory items, item groups, offers, locations), `sell.fulfillment` (orders), `sell.account` (policies), `sell.payment.dispute` (disputes), and `sell.marketing` (Promoted Listings campaigns, ads and performance reports); `sell.finances` (see **Finances API**) and `sell.listing` (see **Editing live listings**) only when you opt in. A connector authorized before the base and marketing scopes were added holds a token without them, and the campaign, Browse and Taxonomy tools answer 403 or *insufficient permissions* there: click **Authorize with Provider** again and the sign-in asks for the current list.\n\n**Already have a refresh token?** Connectors set up earlier with a refresh token pasted into `EBAY_REFRESH_TOKEN` keep working as they are. To switch to the sign-in, add `EBAY_RUNAME` under Environment Variables and click **Authorize with Provider**: the new token replaces the old one.\n\n**Marketplace**: set `EBAY_MARKETPLACE_ID` to the marketplace the seller trades on, e.g. `EBAY_DE`, `EBAY_US`, `EBAY_GB`. eBay reads it from the `X-EBAY-C-MARKETPLACE-ID` header and answers differently per marketplace.\n\n**Sandbox is a separate host.** This adapter points at `api.ebay.com` (production). The sandbox lives at `api.sandbox.ebay.com` with its own keyset, RuName and tokens; sandbox values fail here with a confusing 401.\n\n**Inventory vs Trading.** The Sell Inventory API only sees listings created through it or migrated into it. A long-established seller whose listings were created with the legacy Trading API may find `ebay_sell_list_inventory_items` almost empty while their eBay shop is full — that is expected, and the migration is a one-time API call eBay documents. To edit such listings without migrating them, use the tools under **Editing live listings**.\n\n**Business Policies.** `ebay_sell_list_fulfillment_policies` and `ebay_sell_list_return_policies` only work for sellers who use eBay Business Policies. For other accounts eBay answers error 20403 *User is not eligible for Business Policy*: the connection is fine, and orders, inventory, offers and disputes keep working. To use the policy tools, opt in to Business Policies in My eBay under Account.\n\n**Limits**: most Sell endpoints allow a few thousand calls a day per application. Pace bulk work.\n\n**Payment disputes live on another host.** eBay serves them from `apiz.ebay.com`, not `api.ebay.com`; `ebay_sell_list_payment_disputes` calls that host directly (the same token works).\n\n**Paging differs per API.** In the Fulfillment API (`ebay_sell_list_orders`) `offset` is the number of orders to skip. In the Inventory API (`ebay_sell_list_inventory_items`, `ebay_sell_list_offers`) `offset` is the 0-based *page* number.\n\n**Writes and Content-Language.** `ebay_sell_upsert_inventory_item`, `ebay_sell_upsert_inventory_item_group`, `ebay_sell_create_offer`, `ebay_sell_update_offer` and the bulk create tools take a `content_language` (e.g. `de-DE`): eBay requires the language of the listing text in a header. The upsert and update tools **replace** the whole record: read it first and send it back complete, or the fields you leave out are cleared. The usual order for a new listing: inventory item(s), then an item group for variations, then offer(s), then publish (`ebay_sell_publish_offer`, or `ebay_sell_publish_offers_by_item_group` for a multi-variation listing). Deleting items, groups or offers, migrating listings and ending a campaign are installed switched off; turn them on under the connector's tools when you want them.\n\n**Browse API**: `ebay_sell_search_items`, `ebay_sell_get_item`, `ebay_sell_get_item_by_legacy_id` and `ebay_sell_get_items_by_item_group` read the public view of live listings on the connector's marketplace, other sellers' listings included (e.g. to compare prices).\n\n**Price-only updates**: `ebay_sell_update_offer_price` changes a live listing's price, which buyers see immediately. It uses eBay's `bulk_update_price_quantity` call, which answers 200 or 207 Multi-Status: a success code does not mean the offer changed, so read the per-offer `statusCode` and `errors` in the response. eBay allows 250 revisions per listing per calendar day.\n\n**Editing live listings (opt-in)**: `ebay_sell_get_listing`, `ebay_sell_update_listing` and `ebay_sell_update_listing_price_quantity` read and change the seller's own listings by item number, also those made in Seller Hub. They use eBay's Listing API (GraphQL, `graphqlapi.ebay.com`), the replacement for the Trading API's ReviseFixedPriceItem, which eBay switches off on June 30, 2027. They need the `sell.listing` scope. eBay opened this API to all developer accounts in October 2026, but a scope the keyset does not have makes eBay refuse the whole sign-in, so the connector asks for it only on request: check on eBay's Application Keys page that your Production keyset has `sell.listing`, set `EBAY_LISTING_SCOPE` to `https://api.ebay.com/oauth/api_scope/sell.listing` (under the connector's environment variables) and click **Authorize with Provider** again. Until then these three tools are refused by eBay and every other tool keeps working.\n- **What changes**: buyers see an edit at once, and eBay keeps no earlier version to go back to. Only the fields passed are sent. Item specifics, pictures and the description are replaced as a whole: read the listing first and send the complete list back. `operation_mode` `VALIDATE` checks an edit without applying it.\n- **Pictures**: a listing holds either pictures on eBay's servers or pictures from other addresses, not both. To add one to a listing from Seller Hub, upload it with `ebay_sell_upload_image_from_url` first (no extra scope) and send its address together with the existing `ebayImageUrl` values.\n- **Variations**: title, description, item specifics and pictures are shared by all variations; pass `listing_variations` as read (it can also carry the pictures per value, e.g. per colour). Price and quantity are set per variation, by SKU.\n- **Limits**: listings made with the Inventory API are refused (`LSTNG_INVENTORY_LISTINGS_NOT_EDITABLE`; use the inventory item and offer tools), the listing must be on the connector's marketplace, and eBay does not allow every change once an item has sold.\n- **Refused edits**: eBay answers them with HTTP 200; AnythingMCP reports them as errors with eBay's reasons.\n\n**Promoted Listings campaigns** (scope `sell.marketing`, already part of the sign-in): `ebay_sell_pause_campaign` and `ebay_sell_resume_campaign` stop and restart a campaign, `ebay_sell_update_ad_rates` changes the ad rate of listings in it. Ad rates exist only in general (cost per sale) campaigns, and a listing's own rate can be changed only when the campaign's ad rate strategy is `FIXED` and its listings were added one by one. With a `DYNAMIC` rate eBay sets the rate itself; cost-per-click campaigns use bids, which these tools do not change.\n\n**Finances API (opt-in)**: `ebay_sell_list_transactions`, `ebay_sell_get_transaction_summary`, `ebay_sell_list_payouts`, `ebay_sell_get_payout`, `ebay_sell_get_payout_summary` and `ebay_sell_get_seller_funds_summary` read the seller's money: sales, refunds, fees, payouts and funds on hold. They need the `sell.finances` scope, which eBay restricts: it is granted per keyset after you request the Finances API through eBay's **Application Growth Check** (https://developer.ebay.com/grow/application-growth-check). Asking for a scope the keyset is not granted makes eBay refuse the whole sign-in, so the connector does not ask for it by default. Once eBay has granted it, set `EBAY_FINANCES_SCOPE` to `https://api.ebay.com/oauth/api_scope/sell.finances` (under the connector's environment variables) and click **Authorize with Provider** again; until then these six tools answer 403 / insufficient permissions and every other tool keeps working. eBay serves the Finances API from `apiz.ebay.com`; the tools call that host directly.\n- **Fees**: every transaction carries its fees. Final value fees are in the `orderLineItems[].marketplaceFees` of a `SALE`, or, when eBay bills them to the account instead of deducting them from the payout, in separate `NON_SALE_CHARGE` transactions with a `feeType` such as `FINAL_VALUE_FEE`. Promoted Listings ad fees are `NON_SALE_CHARGE` transactions too (fee type `AD_FEE`). To see every charge of one order, filter on `orderId:{...}` without a type.\n- **Filters** use eBay's syntax: `transactionDate:[2026-12-01T00:00:00.000Z..2026-12-12T00:00:00.000Z]` (UTC, at most 36 months, at most five years back), `transactionType:{SALE}` (also `REFUND`, `CREDIT`, `DISPUTE`, `NON_SALE_CHARGE`, `SHIPPING_LABEL`, `TRANSFER`, `ADJUSTMENT`, `WITHDRAWAL`, `LOAN_REPAYMENT`, `PURCHASE`), `transactionStatus:{PAYOUT}`, `orderId:{...}`, `payoutId:{...}`, `buyerUsername:{...}`; combine several with commas. `ebay_sell_get_transaction_summary` requires a `transactionStatus` filter.\n- **EU and UK sellers**: eBay requires a digital signature (an HTTP message signature made with a signing key from eBay's Key Management API) on every Finances API call made for a seller registered in the EU or the UK. AnythingMCP does not sign eBay requests yet, so for those sellers the Finances tools are refused by eBay; sellers elsewhere (for example on EBAY_US) are not affected. The Promoted Listings report tools need no signature.\n- The Finances API does not support eBay Team Access: it only returns the money of the account that signed in.\n\n**Promoted Listings performance reports** (scope `sell.marketing`, already part of the sign-in): eBay builds these reports in the background.\n1. `ebay_sell_get_ad_report_metadata` (or `ebay_sell_get_ad_report_metadata_for_type` with a report type) lists the dimensions and metrics each report type accepts, per funding model (`COST_PER_SALE`, `COST_PER_CLICK`).\n2. `ebay_sell_create_ad_report_task` starts a report: a `report_type` such as `CAMPAIGN_PERFORMANCE_REPORT` or `LISTING_PERFORMANCE_REPORT`, `date_from` / `date_to`, the `dimensions` and `metric_keys` from step 1, and the campaigns or listings to include. eBay answers 202 with the task's address in the `location` header (returned under `_headers`); the last part of it is the report task id.\n3. Poll `ebay_sell_get_ad_report_task` about once a minute until `reportTaskStatus` is `SUCCESS` (or `FAILED`). It then carries `reportId` and `reportHref`.\n4. `ebay_sell_read_ad_report` with that `reportId` downloads the report (a gzipped tab-separated file) on the server and returns it as rows, 50 per call by default and at most 500, with `nextOffset` for the next page; `columns` and `filter_column` / `filter_value` cut it down.\nMetrics include ad fees / ad spend, impressions, clicks, click-through rate, sold quantity and sales, per campaign or listing, depending on the report type and dimensions. Sales and ad fees can still change for up to 72 hours (eBay's reconciliation period). eBay allows 200 report calls per hour per seller, reports stay downloadable for 30 days, and `ebay_sell_list_ad_report_tasks` lists earlier ones. `ebay_sell_create_ad_report_task` only starts a report; it changes no campaign or listing.\n\n**Listing videos** (Media API, scope `sell.inventory`, already part of the sign-in): 1. `ebay_sell_create_video` with a title and the exact file size in bytes; the video id is the last part of the `location` header under `_headers`. 2. `ebay_sell_upload_video` sends the file. 3. `ebay_sell_get_video` shows the status until it is `LIVE` (or `BLOCKED` / `PROCESSING_FAILED`). Then attach the id to the listing: read the item with `ebay_sell_get_inventory_item`, add `videoIds: [\"VIDEO_ID\"]` inside `product` and send the whole item back with `ebay_sell_upsert_inventory_item`; for a multi-variation listing put `videoIds` at the top level of the group in `ebay_sell_upsert_inventory_item_group`. One video per listing. The id may be attached before the video is live; it appears once eBay has checked it. A video that no active listing uses expires after 30 days.",
   "requiredEnvVars": [
     "EBAY_CLIENT_ID",
     "EBAY_CLIENT_SECRET",
@@ -15,11 +15,13 @@
   ],
   "optionalEnvVars": [
     "EBAY_REFRESH_TOKEN",
-    "EBAY_FINANCES_SCOPE"
+    "EBAY_FINANCES_SCOPE",
+    "EBAY_LISTING_SCOPE"
   ],
   "previousOAuthScopes": [
     "https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute",
-    "https://api.ebay.com/oauth/api_scope https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute https://api.ebay.com/oauth/api_scope/sell.marketing"
+    "https://api.ebay.com/oauth/api_scope https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute https://api.ebay.com/oauth/api_scope/sell.marketing",
+    "https://api.ebay.com/oauth/api_scope https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute https://api.ebay.com/oauth/api_scope/sell.marketing https://api.ebay.com/oauth/api_scope/sell.finances"
   ],
   "appRegistrationUrl": "https://developer.ebay.com/my/keys",
   "envVarMeta": {
@@ -65,12 +67,22 @@
       "patternMessage": "Enter https://api.ebay.com/oauth/api_scope/sell.finances exactly, or leave it empty.",
       "link": "https://developer.ebay.com/grow/application-growth-check",
       "advanced": true
+    },
+    "EBAY_LISTING_SCOPE": {
+      "label": "Listing editing (title, item specifics, pictures, price)",
+      "kind": "setting",
+      "help": "Lets the AI read and edit your live listings by item number, also those made in Seller Hub. Enter https://api.ebay.com/oauth/api_scope/sell.listing and click Authorize with Provider again. First check on eBay's Application Keys page that sell.listing is among the OAuth scopes of your Production keyset: asking for a scope the keyset does not have makes eBay refuse the whole sign-in (invalid_scope).",
+      "example": "https://api.ebay.com/oauth/api_scope/sell.listing",
+      "pattern": "^https://api\\.ebay\\.com/oauth/api_scope/sell\\.listing$",
+      "patternMessage": "Enter https://api.ebay.com/oauth/api_scope/sell.listing exactly, or leave it empty.",
+      "link": "https://developer.ebay.com/my/keys",
+      "advanced": true
     }
   },
   "prerequisites": "A Production keyset of your own at the eBay Developers Program ([Application Keys](https://developer.ebay.com/my/keys)), and an **RuName** for it whose **Auth Accepted URL** is `https://cloud.anythingmcp.com/api/mcp-oauth/callback` (or `<your AnythingMCP server URL>/api/mcp-oauth/callback` when you host AnythingMCP yourself). Then sign in with your eBay seller account: no token to copy.",
   "verifyHints": {
     "auth_failed": "eBay refused this connector's access. If you just entered them, copy the App ID and the Cert ID again from the same Production keyset. Otherwise the sign-in has ended (after about 18 months, or when the seller changes their eBay password or user name): click Authorize with Provider and sign in to eBay again.",
-    "invalid_scope": "eBay refused a scope your keyset is not granted. If you set EBAY_FINANCES_SCOPE, eBay has not granted it to this keyset yet: request it through eBay's Application Growth Check, or clear EBAY_FINANCES_SCOPE, and click Authorize with Provider again."
+    "invalid_scope": "eBay refused a scope your keyset is not granted. If you set EBAY_FINANCES_SCOPE, eBay has not granted it to this keyset yet: request it through eBay's Application Growth Check, or clear EBAY_FINANCES_SCOPE. If you set EBAY_LISTING_SCOPE, check on eBay's Application Keys page that the keyset has sell.listing, or clear EBAY_LISTING_SCOPE. Then click Authorize with Provider again."
   },
   "setupGuide": {
     "effort": "own_app",
@@ -116,7 +128,7 @@
           },
           {
             "q": "What does AnythingMCP store of my eBay data?",
-            "a": "The log of an eBay call keeps the tool, the time, the status, the duration and eBay's error number. It does **not** keep what was asked or what eBay answered, and nobody can switch that on. Your keys and eBay's sign-in tokens are stored with the connector.\n\nWhat you or your AI assistant save elsewhere (a file, a skill, a memory, another connector) is stored there."
+            "a": "The log of an eBay call keeps the tool, the time, the status, the duration and eBay's error number or code. It does **not** keep what was asked or what eBay answered, and nobody can switch that on. Your keys and eBay's sign-in tokens are stored with the connector.\n\nWhat you or your AI assistant save elsewhere (a file, a skill, a memory, another connector) is stored there."
           },
           {
             "q": "I already used this eBay account through AnythingMCP",
@@ -211,7 +223,7 @@
       "tokenUrl": "https://api.ebay.com/identity/v1/oauth2/token",
       "tokenAuthMethod": "basic",
       "pkce": false,
-      "scopes": "https://api.ebay.com/oauth/api_scope https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute https://api.ebay.com/oauth/api_scope/sell.marketing {{EBAY_FINANCES_SCOPE}}",
+      "scopes": "https://api.ebay.com/oauth/api_scope https://api.ebay.com/oauth/api_scope/sell.inventory https://api.ebay.com/oauth/api_scope/sell.fulfillment https://api.ebay.com/oauth/api_scope/sell.account https://api.ebay.com/oauth/api_scope/sell.payment.dispute https://api.ebay.com/oauth/api_scope/sell.marketing {{EBAY_FINANCES_SCOPE}} {{EBAY_LISTING_SCOPE}}",
       "providerRedirectUri": "{{EBAY_RUNAME}}",
       "clientId": "{{EBAY_CLIENT_ID}}",
       "clientSecret": "{{EBAY_CLIENT_SECRET}}",
@@ -221,7 +233,81 @@
       "X-EBAY-C-MARKETPLACE-ID": "{{EBAY_MARKETPLACE_ID}}",
       "Content-Type": "application/json"
     },
-    "healthcheckPath": "/sell/account/v1/privilege"
+    "healthcheckPath": "/sell/account/v1/privilege",
+    "config": {
+      "errorWhen": [
+        {
+          "path": "data.updateListing.__typename",
+          "equals": "UpdateListingValidationError",
+          "messagePath": [
+            "data.updateListing.errorCode",
+            "data.updateListing.errorMessage",
+            "data.updateListing.violations[0].violationCode",
+            "data.updateListing.violations[0].violationDescription",
+            "data.updateListing.violations[1].violationCode",
+            "data.updateListing.violations[1].violationDescription",
+            "data.updateListing.violations[2].violationCode",
+            "data.updateListing.violations[2].violationDescription"
+          ],
+          "status": 400
+        },
+        {
+          "path": "data.bulkUpdateInventory.__typename",
+          "in": [
+            "BulkUpdateInventoryFailure",
+            "BulkUpdateInventoryPartialFailure"
+          ],
+          "messagePath": [
+            "data.bulkUpdateInventory.errorCode",
+            "data.bulkUpdateInventory.errorMessage",
+            "data.bulkUpdateInventory.failures[0].violations[0].violationCode",
+            "data.bulkUpdateInventory.failures[0].violations[0].violationDescription"
+          ],
+          "status": 400
+        },
+        {
+          "path": "data.sellerListings.__typename",
+          "equals": "ListingIdsMaxLimitError",
+          "messagePath": [
+            "data.sellerListings.errorCode",
+            "data.sellerListings.errorMessage"
+          ],
+          "status": 400
+        },
+        {
+          "path": "errors[0].message",
+          "messagePath": [
+            "errors[0].message",
+            "errors[1].message"
+          ],
+          "status": 400
+        },
+        {
+          "path": "data.sellerListings.listings[0].listing",
+          "equals": null,
+          "messagePath": [
+            "data.sellerListings.listings[0].errors[0].errorCode",
+            "data.sellerListings.listings[0].errors[0].errorMessage"
+          ],
+          "status": 404
+        },
+        {
+          "path": "data.updateListing",
+          "equals": null,
+          "status": 502
+        },
+        {
+          "path": "data.bulkUpdateInventory",
+          "equals": null,
+          "status": 502
+        },
+        {
+          "path": "data.sellerListings",
+          "equals": null,
+          "status": 502
+        }
+      ]
+    }
   },
   "probe": {
     "tool": "ebay_sell_get_privileges"
@@ -983,7 +1069,7 @@
     },
     {
       "name": "ebay_sell_migrate_listings",
-      "description": "Move up to 5 listings created with the legacy Trading API or Seller Hub into the Inventory API model (Inventory API bulkMigrateListing). Afterwards the listing is managed through inventory items and offers, and the response names the new SKUs, offer ids and inventory item group key. One-way: a migrated listing cannot go back. Every listing needs a SKU and Business Policies.",
+      "description": "Move up to 5 listings created with the legacy Trading API or Seller Hub into the Inventory API model (Inventory API bulkMigrateListing). Afterwards the listing is managed through inventory items and offers, and the response names the new SKUs, offer ids and inventory item group key. One-way: a migrated listing cannot go back. Every listing needs a SKU and Business Policies. Not needed just to edit a listing made in Seller Hub: ebay_sell_update_listing does that without moving it.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1016,6 +1102,321 @@
         }
       },
       "enabled": false
+    },
+    {
+      "name": "ebay_sell_get_listing",
+      "description": "Read one of the seller's own listings by item number, as the seller maintains it (Listing API sellerListings): title, item specifics (aspects), pictures in order, price, available and sold quantity, status and, for a listing with variations, every variation with its SKU, traits, price and quantity. Works for listings made in Seller Hub, unlike the inventory item tools. Read a listing with this before ebay_sell_update_listing. The description can be long HTML and is only returned with include_description true. Needs the sell.listing scope: set EBAY_LISTING_SCOPE and authorize again.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "pattern": "^\\d{9,19}$",
+            "description": "eBay item number, as in the listing's address, e.g. 123456789012."
+          },
+          "include_description": {
+            "type": "boolean",
+            "default": false,
+            "description": "true also returns the full description (HTML, up to 500,000 characters). Default false."
+          }
+        },
+        "required": [
+          "listing_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://graphqlapi.ebay.com/graphql",
+        "bodyMapping": {
+          "query": "query SellerListing($input: SellerListingsInput!, $includeDescription: Boolean = false) { sellerListings(input: $input) { __typename ... on ListingsSuccess { listings { __typename ... on ListingSuccess { listingId listing { ...ListingFields } } ... on ListingPartialSuccess { listingId errors { errorCode errorMessage } listing { ...ListingFields } } } } ... on ListingIdsMaxLimitError { errorCode errorMessage } } } fragment ListingFields on ListingV2 { listingId marketplace inventoryTrackingBySku listingOnHoldPolicies { listingId } listingTerms { listingFormat lifecycleTerms { listingStatus startAt scheduledEndAt } } sellerProduct { title description @include(if: $includeDescription) aspects { name values } images { order ebayImageUrl externalImageUrl } } items { itemId sku itemSellerProduct { traits { name value } } itemTerms { availability { quantityAvailable quantitySold } pricingTerms { fixedPrice { original { value currency } } } } } ... on VariationListing { sku listingVariations { variationTraits { name values } imagesVaryByTrait { traitName traitValueImages { traitValue traitImages { order ebayImageUrl externalImageUrl } } } } } }",
+          "variables": {
+            "input": {
+              "listings": [
+                {
+                  "listingId": "$listing_id"
+                }
+              ]
+            },
+            "includeDescription": "$include_description"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "ebay_sell_update_listing",
+      "description": "Change the title, description, item specifics or pictures of a live or scheduled listing by item number (Listing API updateListing), also when it was made in Seller Hub. Buyers see the change at once and there is no undo. Only the fields you pass are sent; the others stay as they are. But each field you pass REPLACES the current one completely: item specifics or pictures you leave out of aspects or image_urls are removed from the listing, and description replaces the whole text. So read the listing with ebay_sell_get_listing first, send the full list back with your change, and show the user what will change. operation_mode VALIDATE lets eBay check the change without applying it. For a listing with variations, title, description, aspects and image_urls are shared by all variations and eBay expects listing_variations with the complete current list. Price and quantity: ebay_sell_update_listing_price_quantity. Not for listings made with the Inventory API (eBay answers LSTNG_INVENTORY_LISTINGS_NOT_EDITABLE): use the inventory item and offer tools. eBay refuses some changes, such as the title, once an item has sold. The change was applied only when the result is UpdateListingSuccess. Needs the sell.listing scope: set EBAY_LISTING_SCOPE and authorize again.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "pattern": "^\\d{9,19}$",
+            "description": "eBay item number, as in the listing's address, e.g. 123456789012."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "New title, at most 80 characters."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500000,
+            "description": "New description, text or HTML without active content. Replaces the whole current description."
+          },
+          "aspects": {
+            "type": "array",
+            "description": "Item specifics, the COMPLETE list: every one the listing should have afterwards, e.g. [{\"name\": \"Brand\", \"values\": [\"Acme\"]}]. Any left out are removed. Without the traits that differ between variations.",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Name, in the language of the listing's marketplace."
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "description": "One or more values."
+                }
+              },
+              "required": [
+                "name",
+                "values"
+              ]
+            }
+          },
+          "image_urls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 24,
+            "items": {
+              "type": "string",
+              "pattern": "^https://"
+            },
+            "description": "Pictures, the COMPLETE list in the order to show them (https, at most 24). Any left out are removed. eBay does not accept a mix of its own picture addresses and others: keep pictures by sending their ebayImageUrl from ebay_sell_get_listing, and first upload a new one with ebay_sell_upload_image_from_url."
+          },
+          "listing_variations": {
+            "type": "object",
+            "description": "Only for a listing with variations: {\"variationTraits\": [...]} exactly as ebay_sell_get_listing returns it, with every trait and value. Add imagesVaryByTrait only to change the pictures per value, e.g. per colour.",
+            "properties": {
+              "variationTraits": {
+                "type": "array",
+                "description": "Every trait that differs between variations, with ALL its values.",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Name, in the language of the listing's marketplace."
+                    },
+                    "values": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "description": "One or more values."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "values"
+                  ]
+                }
+              },
+              "imagesVaryByTrait": {
+                "type": "object",
+                "description": "Pictures per value of one trait, the COMPLETE set: values and pictures left out are removed.",
+                "properties": {
+                  "traitName": {
+                    "type": "string",
+                    "description": "The trait the pictures differ by, e.g. Color."
+                  },
+                  "traitValueImages": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "traitValue": {
+                          "type": "string"
+                        },
+                        "traitImageUrls": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 12,
+                          "items": {
+                            "type": "string",
+                            "pattern": "^https://"
+                          }
+                        }
+                      },
+                      "required": [
+                        "traitValue",
+                        "traitImageUrls"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "traitName",
+                  "traitValueImages"
+                ]
+              }
+            },
+            "required": [
+              "variationTraits"
+            ]
+          },
+          "operation_mode": {
+            "type": "string",
+            "enum": [
+              "EXECUTE",
+              "VALIDATE"
+            ],
+            "default": "EXECUTE",
+            "description": "EXECUTE (default) changes the live listing. VALIDATE only checks the request and changes nothing."
+          }
+        },
+        "required": [
+          "listing_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://graphqlapi.ebay.com/graphql",
+        "bodyMapping": {
+          "query": "mutation UpdateListing($input: UpdateListingInput!) { updateListing(input: $input) { __typename ... on UpdateListingSuccess { listing { listingId } warnings { warningCode warningMessage additionalInformation { name value } } } ... on UpdateListingValidationSuccess { listing { listingId } warnings { warningCode warningMessage additionalInformation { name value } } } ... on UpdateListingValidationError { errorCode errorMessage violations { violationCode violationDescription inputPath additionalInformation { name value } } warnings { warningCode warningMessage additionalInformation { name value } } } } }",
+          "variables": {
+            "input": {
+              "listingIdentifier": {
+                "listingId": "$listing_id"
+              },
+              "marketplace": "{{EBAY_MARKETPLACE_ID}}",
+              "product": {
+                "title": "$title",
+                "description": "$description",
+                "aspects": "$aspects",
+                "imageUrls": "$image_urls"
+              },
+              "listingVariations": "$listing_variations",
+              "options": {
+                "operationMode": "$operation_mode"
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "ebay_sell_update_listing_price_quantity",
+      "description": "Set the price, the available quantity or both for 1 to 4 items of live fixed-price listings (Listing API bulkUpdateInventory), also for listings made in Seller Hub. Buyers see the change at once. Identify a listing without variations by its item number (listingId) and one variation by its SKU, never both; read them with ebay_sell_get_listing. Only the value you pass changes. availableQuantity is the new available number, not a difference. Not for auctions or listings made with the Inventory API (use ebay_sell_update_offer_price). eBay can update some items and refuse others: that is reported as an error that lists successes and failures, so send only the failed ones again. Needs the sell.listing scope: set EBAY_LISTING_SCOPE and authorize again.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "1 to 4 entries, e.g. {\"listingItemIdentifier\": {\"listingId\": \"123456789012\"}, \"fixedPrice\": \"24.90\", \"availableQuantity\": 5}.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "listingItemIdentifier": {
+                  "type": "object",
+                  "description": "Either listingId (a listing without variations) or sku (one variation), not both.",
+                  "properties": {
+                    "listingId": {
+                      "type": "string",
+                      "description": "eBay item number."
+                    },
+                    "sku": {
+                      "type": "string",
+                      "description": "Seller SKU of the variation."
+                    }
+                  }
+                },
+                "fixedPrice": {
+                  "type": "string",
+                  "pattern": "^\\d+(\\.\\d{1,2})?$",
+                  "description": "New price in the listing's currency, e.g. 24.90. Leave out to keep the price."
+                },
+                "availableQuantity": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "New available quantity. Leave out to keep it."
+                }
+              },
+              "required": [
+                "listingItemIdentifier"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "https://graphqlapi.ebay.com/graphql",
+        "bodyMapping": {
+          "query": "mutation BulkUpdateInventory($input: BulkUpdateInventoryInput!) { bulkUpdateInventory(input: $input) { __typename ... on BulkUpdateInventorySuccess { successes { listingItemIdentifier { listingId sku } warnings { warningCode warningMessage additionalInformation { name value } } } } ... on BulkUpdateInventoryPartialFailure { errorCode errorMessage successes { listingItemIdentifier { listingId sku } warnings { warningCode warningMessage additionalInformation { name value } } } failures { listingItemIdentifier { listingId sku } violations { violationCode violationDescription inputPath additionalInformation { name value } } warnings { warningCode warningMessage additionalInformation { name value } } } } ... on BulkUpdateInventoryFailure { errorCode errorMessage failures { listingItemIdentifier { listingId sku } violations { violationCode violationDescription inputPath additionalInformation { name value } } warnings { warningCode warningMessage additionalInformation { name value } } } } } }",
+          "variables": {
+            "input": {
+              "inventory": "$items"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "ebay_sell_upload_image_from_url",
+      "description": "Copy a picture from a public https address to eBay Picture Services (Media API createImageFromUrl) and get its eBay address (imageUrl), to use in image_urls of ebay_sell_update_listing next to pictures the listing already has. Changes no listing. JPG, PNG, GIF, BMP, TIFF, AVIF, HEIC or WEBP. eBay deletes a picture that no listing uses at expirationDate.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "image_url": {
+            "type": "string",
+            "pattern": "^https://",
+            "description": "Public https address of the picture."
+          }
+        },
+        "required": [
+          "image_url"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/commerce/media/v1_beta/image/create_image_from_url",
+        "bodyMapping": {
+          "imageUrl": "$image_url"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
     },
     {
       "name": "ebay_sell_list_inventory_locations",
@@ -1494,8 +1895,111 @@
       }
     },
     {
+      "name": "ebay_sell_update_ad_rates",
+      "description": "Change the ad rate (bidPercentage) of up to 500 listings that are already in a Promoted Listings campaign (Marketing API bulkUpdateAdsBidByListingId). Only for general (COST_PER_SALE) campaigns with a FIXED ad rate whose listings were added one by one: eBay refuses it for a DYNAMIC ad rate (error 35113), for cost-per-click campaigns (36101) and for campaigns that pick listings by rules (35064). Check fundingStrategy with ebay_sell_get_campaign and the current rates with ebay_sell_list_campaign_ads. The rate is the share of the sale price eBay charges when the item sells through the ad, so a higher rate costs more. eBay answers 200 or 207 Multi-Status: read statusCode and errors of every listing, a success code does not mean every rate changed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "description": "eBay campaign id, from ebay_sell_list_campaigns."
+          },
+          "requests": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "description": "1 to 500 entries such as {\"listingId\": \"123456789012\", \"bidPercentage\": \"5.5\"}, each listing once.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "listingId": {
+                  "type": "string",
+                  "description": "eBay listing id (item number)."
+                },
+                "bidPercentage": {
+                  "type": "string",
+                  "pattern": "^(100(\\.0)?|[1-9]\\d(\\.\\d)?|[2-9](\\.\\d)?)$",
+                  "description": "New ad rate in percent, 2.0 to 100.0 with at most one decimal, e.g. 5.5."
+                }
+              },
+              "required": [
+                "listingId",
+                "bidPercentage"
+              ]
+            }
+          }
+        },
+        "required": [
+          "campaign_id",
+          "requests"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/sell/marketing/v1/ad_campaign/{campaign_id}/bulk_update_ads_bid_by_listing_id",
+        "bodyMapping": {
+          "requests": "$requests"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "ebay_sell_pause_campaign",
+      "description": "Pause a RUNNING Promoted Listings campaign (Marketing API pauseCampaign): its listings are no longer promoted until it is resumed with ebay_sell_resume_campaign, which works while the campaign's end date is in the future. Listings of a paused campaign cannot be added to another campaign. eBay refuses it when the campaign is in another state or cannot be changed through the API (409). Answers 204 without a body on success; check campaignStatus with ebay_sell_get_campaign.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "description": "Id of the campaign to pause, from ebay_sell_list_campaigns."
+          }
+        },
+        "required": [
+          "campaign_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/sell/marketing/v1/ad_campaign/{campaign_id}/pause"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "ebay_sell_resume_campaign",
+      "description": "Resume a PAUSED Promoted Listings campaign (Marketing API resumeCampaign), as long as its end date is in the future. Its listings are promoted again and ad fees apply again. An ended campaign cannot be resumed. Answers 204 without a body on success; check campaignStatus with ebay_sell_get_campaign.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "description": "Id of the paused campaign, from ebay_sell_list_campaigns with campaign_status PAUSED."
+          }
+        },
+        "required": [
+          "campaign_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/sell/marketing/v1/ad_campaign/{campaign_id}/resume"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
       "name": "ebay_sell_end_campaign",
-      "description": "End a running or paused Promoted Listings campaign (Marketing API endCampaign). Its ads stop at once. An ended campaign cannot be restarted; to stop it for a while pause it in Seller Hub instead. Answers 204 on success.",
+      "description": "End a running or paused Promoted Listings campaign (Marketing API endCampaign). Its ads stop at once. An ended campaign cannot be restarted; to stop it for a while use ebay_sell_pause_campaign instead. Answers 204 on success.",
       "parameters": {
         "type": "object",
         "properties": {

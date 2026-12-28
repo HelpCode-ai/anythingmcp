@@ -14,6 +14,7 @@ const DEFAULT_SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
 const FINANCES_SCOPE = 'https://api.ebay.com/oauth/api_scope/sell.finances';
+const LISTING_SCOPE = 'https://api.ebay.com/oauth/api_scope/sell.listing';
 
 const a = adapter as unknown as {
   slug: string;
@@ -33,7 +34,7 @@ const a = adapter as unknown as {
   tools: Array<{
     name: string;
     enabled?: boolean;
-    annotations?: { readOnlyHint?: boolean };
+    annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
     parameters: { required?: string[] };
     endpointMapping: Record<string, unknown>;
   }>;
@@ -58,8 +59,8 @@ describe('ebay-sell adapter — static spec conformance', () => {
     expect(auth.grant).toBe('refresh_token');
     expect(a.requiredEnvVars).toEqual(['EBAY_CLIENT_ID', 'EBAY_CLIENT_SECRET', 'EBAY_RUNAME', 'EBAY_MARKETPLACE_ID']);
     // Filled in by the sign-in; a token pasted earlier still works. The
-    // Finances scope is opt-in.
-    expect(a.optionalEnvVars).toEqual(['EBAY_REFRESH_TOKEN', 'EBAY_FINANCES_SCOPE']);
+    // Finances and listing scopes are opt-in.
+    expect(a.optionalEnvVars).toEqual(['EBAY_REFRESH_TOKEN', 'EBAY_FINANCES_SCOPE', 'EBAY_LISTING_SCOPE']);
   });
 
   it('asks for the scopes every tool needs, as full eBay scope URLs', () => {
@@ -88,9 +89,11 @@ describe('ebay-sell adapter — static spec conformance', () => {
         'https://api.ebay.com/oauth/api_scope/sell.account',
         'https://api.ebay.com/oauth/api_scope/sell.payment.dispute',
       ].join(' '),
-      // Today's default list: a connector holding it asks for the Finances
-      // scope too once EBAY_FINANCES_SCOPE is set, and for the same list otherwise.
+      // Today's default list: a connector holding it asks for an opt-in scope
+      // too once its variable is set, and for the same list otherwise.
       DEFAULT_SCOPES,
+      // The same with the Finances scope, from before the listing scope existed.
+      `${DEFAULT_SCOPES} ${FINANCES_SCOPE}`,
     ]);
   });
 
@@ -298,7 +301,7 @@ describe('ebay-sell adapter — opt-in Finances scope', () => {
     resolveRestAuthorizeSettings(row, vars, catalogAuth, previous);
 
   it('appends the optional variable to the scope list and describes it as an advanced setting', () => {
-    expect(catalogAuth.scopes).toBe(`${DEFAULT_SCOPES} {{EBAY_FINANCES_SCOPE}}`);
+    expect(catalogAuth.scopes).toBe(`${DEFAULT_SCOPES} {{EBAY_FINANCES_SCOPE}} {{EBAY_LISTING_SCOPE}}`);
     const meta = (adapter as unknown as { envVarMeta: Record<string, Record<string, unknown>> }).envVarMeta
       .EBAY_FINANCES_SCOPE;
     expect(meta.advanced).toBe(true);
@@ -338,6 +341,26 @@ describe('ebay-sell adapter — opt-in Finances scope', () => {
     expect(authorize(row, env()).adopted).toEqual({ scopes: DEFAULT_SCOPES });
     const vars = env({ EBAY_FINANCES_SCOPE: FINANCES_SCOPE });
     expect(authorize(row, vars).adopted).toEqual({ scopes: `${DEFAULT_SCOPES} ${FINANCES_SCOPE}` });
+  });
+
+  it('adds sell.listing the same way, next to Finances when both are set', () => {
+    const listing = env({ EBAY_LISTING_SCOPE: LISTING_SCOPE });
+    expect(authorize(installed(listing), listing).scope).toBe(`${DEFAULT_SCOPES} ${LISTING_SCOPE}`);
+    // Installed before the option existed.
+    expect(authorize({ ...installed(env()), scopes: DEFAULT_SCOPES }, listing).adopted).toEqual({
+      scopes: `${DEFAULT_SCOPES} ${LISTING_SCOPE}`,
+    });
+    // Installed with Finances before the listing option existed.
+    const finances = { ...installed(env()), scopes: `${DEFAULT_SCOPES} ${FINANCES_SCOPE}` };
+    const both = env({ EBAY_FINANCES_SCOPE: FINANCES_SCOPE, EBAY_LISTING_SCOPE: LISTING_SCOPE });
+    expect(authorize(finances, both).adopted).toEqual({ scopes: `${DEFAULT_SCOPES} ${FINANCES_SCOPE} ${LISTING_SCOPE}` });
+    // Without the listing option nothing changes for it.
+    const onlyFinances = env({ EBAY_FINANCES_SCOPE: FINANCES_SCOPE });
+    expect(authorize(finances, onlyFinances).scope).toBe(`${DEFAULT_SCOPES} ${FINANCES_SCOPE}`);
+    const meta = (adapter as unknown as { envVarMeta: Record<string, Record<string, unknown>> }).envVarMeta.EBAY_LISTING_SCOPE;
+    expect(meta.advanced).toBe(true);
+    expect(new RegExp(String(meta.pattern)).test(LISTING_SCOPE)).toBe(true);
+    expect(new RegExp(String(meta.pattern)).test(`${LISTING_SCOPE}.read`)).toBe(false);
   });
 
   it('leaves a list narrowed by hand alone', () => {
@@ -384,6 +407,35 @@ describe('ebay-sell adapter — opt-in Finances scope', () => {
     const vars = env({ EBAY_FINANCES_SCOPE: '' });
     expect(authorize(off.authConfig!, vars).scope).toBe(DEFAULT_SCOPES);
   });
+
+  it('switches the listing scope on and off while Finances was never saved', () => {
+    const base = {
+      adapter: adapter as unknown as Parameters<typeof rebuildCatalogCredentials>[0]['adapter'],
+      connectorAuthType: 'OAUTH2',
+      storedBaseUrl: a.connector.baseUrl,
+      storedHeaders: { 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_DE', 'Content-Type': 'application/json' },
+    };
+    const listing = env({ EBAY_LISTING_SCOPE: LISTING_SCOPE });
+    const on = rebuildCatalogCredentials({
+      ...base,
+      storedAuthConfig: { ...installed({ ...env(), EBAY_REFRESH_TOKEN: 'v^1.1#i^1#r^1' }), scopes: DEFAULT_SCOPES },
+      previousEnvVars: env(),
+      nextEnvVars: listing,
+    });
+    expect(on.authConfig?.scopes).toBe(`${DEFAULT_SCOPES} ${LISTING_SCOPE}`);
+    // No warning about the other option, which nobody asked for.
+    expect(on.missing.filter((m) => m.field === 'authConfig.scopes')).toEqual([]);
+
+    const cleared = env({ EBAY_LISTING_SCOPE: '' });
+    const off = rebuildCatalogCredentials({
+      ...base,
+      storedAuthConfig: on.authConfig!,
+      previousEnvVars: listing,
+      nextEnvVars: cleared,
+    });
+    expect(off.authConfig?.scopes).toBe(DEFAULT_SCOPES);
+    expect(authorize(off.authConfig!, cleared).scope).toBe(DEFAULT_SCOPES);
+  });
 });
 
 describe('ebay-sell adapter — Finances API and Promoted Listings reports', () => {
@@ -412,8 +464,8 @@ describe('ebay-sell adapter — Finances API and Promoted Listings reports', () 
     'ebay_sell_read_ad_report',
   ];
 
-  it('has 63 tools, the twelve new ones included', () => {
-    expect(a.tools).toHaveLength(63);
+  it('has 70 tools, the Finances, report and video ones included', () => {
+    expect(a.tools).toHaveLength(70);
     for (const name of [...finances, ...reports]) expect(toolNames).toContain(name);
   });
 
@@ -561,5 +613,55 @@ const live = process.env.RUN_EBAY_SELL_LIVE === '1';
     // ebay-sell answers. Asserting an HTTP shape here would only restate
     // the static expectations above against a credential CI does not have.
     expect(a.probe?.tool ?? toolNames[0]).toBeTruthy();
+  });
+});
+
+describe('ebay-sell adapter — editing live listings and campaigns', () => {
+  const tool = (name: string) => {
+    const t = a.tools.find((x) => x.name === name);
+    if (!t) throw new Error(`missing tool ${name}`);
+    return t as typeof t & { description: string };
+  };
+  const instructions = (adapter as unknown as { instructions: string }).instructions;
+  const listingTools = ['ebay_sell_get_listing', 'ebay_sell_update_listing', 'ebay_sell_update_listing_price_quantity'];
+  const edits = ['ebay_sell_update_listing', 'ebay_sell_update_listing_price_quantity', 'ebay_sell_update_ad_rates'];
+
+  it('uses the Listing API, not the Trading API that eBay retires in 2027', () => {
+    for (const name of listingTools) {
+      const { method, path, bodyMapping } = tool(name).endpointMapping as Record<string, any>;
+      expect(`${method} ${path}`).toBe('POST https://graphqlapi.ebay.com/graphql');
+      // eBay takes arguments only as variables, never inline in the query.
+      expect(bodyMapping.query).toMatch(/^(query|mutation) \w+\(\$input: \w+Input!/);
+      expect(bodyMapping.query).toContain('(input: $input)');
+      expect(tool(name).description).toContain('EBAY_LISTING_SCOPE');
+    }
+    expect(a.tools.some((t) => /ws\/api\.dll/i.test(String(t.endpointMapping.path)))).toBe(false);
+    expect(instructions).toContain('June 30, 2027');
+  });
+
+  it('installs them switched on, with writes marked as writes', () => {
+    for (const name of [...listingTools, ...edits, 'ebay_sell_pause_campaign', 'ebay_sell_resume_campaign', 'ebay_sell_upload_image_from_url']) {
+      expect(tool(name).enabled).not.toBe(false);
+    }
+    expect(tool('ebay_sell_get_listing').annotations?.readOnlyHint).toBe(true);
+    for (const name of edits) {
+      expect(tool(name).annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    }
+  });
+
+  it('says what an edit replaces, what buyers see and how variations behave', () => {
+    const { description } = tool('ebay_sell_update_listing');
+    for (const text of ['REPLACES', 'Buyers see the change at once', 'VALIDATE', 'variations', 'ebay_sell_get_listing', 'LSTNG_INVENTORY_LISTINGS_NOT_EDITABLE']) {
+      expect(description).toContain(text);
+    }
+    expect(tool('ebay_sell_update_listing_price_quantity').description).toContain('SKU');
+  });
+
+  it('says which campaigns take an ad rate per listing', () => {
+    const { description } = tool('ebay_sell_update_ad_rates');
+    for (const text of ['COST_PER_SALE', 'FIXED', 'DYNAMIC', 'cost-per-click', '207']) expect(description).toContain(text);
+    const rate = new RegExp((tool('ebay_sell_update_ad_rates').parameters as any).properties.requests.items.properties.bidPercentage.pattern);
+    for (const good of ['2', '2.0', '5.5', '10.7', '100', '100.0']) expect(rate.test(good)).toBe(true);
+    for (const bad of ['1.9', '0', '10.75', '100.1', '101', '5%']) expect(rate.test(bad)).toBe(false);
   });
 });
