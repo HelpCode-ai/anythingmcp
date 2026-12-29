@@ -280,8 +280,8 @@ export class FileShareService {
   }
 
   /**
-   * A 60-second download URL. Internal links need a signed-in member of the
-   * link's workspace.
+   * A 60-second download URL. Internal links need a signed-in, active member of
+   * the link's workspace.
    */
   async issueDownload(token: string, user?: { sub: string; organizationId: string } | null) {
     const row = await this.byToken(token);
@@ -289,7 +289,10 @@ export class FileShareService {
     if (state !== 'active') throw new GoneException(state === 'revoked' ? 'This link was revoked.' : 'This link has expired.');
     if (row.access === 'internal') {
       if (!user) throw new ForbiddenException({ statusCode: 403, code: 'sign_in_required', message: 'Sign in to open this link.' });
-      const member = await this.prisma.organizationMember.findFirst({ where: { organizationId: row.organizationId, userId: user.sub } });
+      // An active membership, as the other membership checks ask for.
+      const member = await this.prisma.organizationMember.findFirst({
+        where: { organizationId: row.organizationId, userId: user.sub, deactivatedAt: null },
+      });
       if (!member && user.organizationId !== row.organizationId) {
         throw new ForbiddenException('This link is for members of another workspace.');
       }
