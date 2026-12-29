@@ -293,7 +293,7 @@
             "type": "number",
             "minimum": 0.5,
             "maximum": 2,
-            "description": "Speaking rate, 0.5 to 2, default 1. The model s2.1-pro-free refuses it (400): leave speed out with that model."
+            "description": "Speaking rate, 0.5 to 2, default 1. With the model s2.1-pro-free only the default works: any other value is refused (400), so leave speed out with that model, or use s2.1-pro."
           },
           "volume": {
             "type": "number",

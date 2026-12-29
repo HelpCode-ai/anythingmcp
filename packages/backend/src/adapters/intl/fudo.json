@@ -331,7 +331,7 @@
           },
           "include": {
             "type": "string",
-            "description": "Comma-separated relations to embed, e.g. items.product, payments.paymentMethod, customer, discounts, tips, table.room, waiter, commercialDocuments, shippingCosts."
+            "description": "Comma-separated relations to embed. Fudo accepts only its fixed list, for example items, items.product, items.product.productCategory, items.subitems.product, payments, payments.paymentMethod, customer, discounts, discounts.discountTemplate, tips, table, table.room, waiter, cashRegister, closedBy, orders, commercialDocuments, shippingCosts. Anything else is refused (400), e.g. tips.paymentMethod or items.product.recipeCard."
           },
           "sort": {
             "type": "string",
@@ -377,7 +377,7 @@
           },
           "include": {
             "type": "string",
-            "description": "Comma-separated relations to embed, e.g. items.product, payments.paymentMethod, customer, discounts, tips, table.room, waiter, commercialDocuments, shippingCosts."
+            "description": "Comma-separated relations to embed. Fudo accepts only its fixed list, for example items, items.product, items.product.productCategory, items.subitems.product, payments, payments.paymentMethod, customer, discounts, discounts.discountTemplate, tips, table, table.room, waiter, cashRegister, closedBy, orders, commercialDocuments, shippingCosts. Anything else is refused (400), e.g. tips.paymentMethod or items.product.recipeCard."
           }
         },
         "required": [
@@ -404,7 +404,7 @@
           },
           "paid_at": {
             "type": "string",
-            "description": "Payment time. Operator expression: gte.<time>, lte.<time> or and(gte.<time>,lte.<time>), times as 2026-10-01T00:00:00Z."
+            "description": "Payment time. Operator expression: gte.<time>, lte.<time> or and(gte.<time>,lte.<time>), times as 2026-10-01T00:00:00Z. Only gte and lte: lt is refused (400)."
           },
           "amount": {
             "type": "string",

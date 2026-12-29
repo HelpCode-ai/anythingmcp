@@ -68,6 +68,7 @@ import { recordToolCall } from '../common/metrics';
 import { annotateToolCallSpan, withToolCallSpan } from './tool-call-span';
 import { applyEnvDefaults, applySchemaDefaults } from '../common/schema-defaults.util';
 import { applyEnvAllowlist, applyEnvAllowlistResponse } from '../common/env-allowlist.util';
+import { tabularShare } from '../common/result-shape';
 import { renderStaticResponse } from '../connectors/static-response.util';
 import { ODataEngine, isODataBuiltinMethod } from '../connectors/engines/odata.engine';
 import { EmailEngine } from '../connectors/engines/email.engine';
@@ -343,6 +344,12 @@ export class DynamicMcpTools {
    *
    * WARN above 20 s or 1 MB so the outliers are greppable without a threshold
    * in someone's head.
+   *
+   * A successful call also says what its result would weigh in another form:
+   * `resultChars` is the text as sent, `compactChars` the same text without
+   * indentation, `tabularShare` how much of it is tables (result-shape.ts).
+   * Sizes and a ratio only, so the choice of a result format can rest on the
+   * real traffic without anyone reading a result.
    */
   private logToolCall(
     tool: RegisteredTool,
@@ -351,6 +358,7 @@ export class DynamicMcpTools {
     status: 'SUCCESS' | 'ERROR',
     renderedText?: string,
     upstreamStatus?: number,
+    shape?: { compactChars: number; tabularShare?: number },
   ): void {
     const resultBytes = renderedText ? Buffer.byteLength(renderedText) : 0;
     // The OpenTelemetry span of this call (tool-call-span.ts): ids and the
@@ -381,6 +389,13 @@ export class DynamicMcpTools {
       ...(context?.supportKeyId ? { supportKeyId: context.supportKeyId } : {}),
       durationMs,
       resultBytes,
+      ...(shape && renderedText !== undefined
+        ? {
+            resultChars: renderedText.length,
+            compactChars: shape.compactChars,
+            ...(shape.tabularShare === undefined ? {} : { tabularShare: shape.tabularShare }),
+          }
+        : {}),
       status,
       upstreamStatus,
     };
@@ -1115,7 +1130,7 @@ export class DynamicMcpTools {
 
       // Rendered before the log row, so a result over the size limit is
       // logged as the error the client gets.
-      const { result: rendered, tooLarge } = this.renderResult(
+      const { result: rendered, tooLarge, sizes } = this.renderResult(
         visible,
         responseMapping,
         toolName,
@@ -1184,7 +1199,18 @@ export class DynamicMcpTools {
         }
       }
 
-      this.logToolCall(tool, context, durationMs, 'SUCCESS', textOf(rendered.content));
+      this.logToolCall(
+        tool,
+        context,
+        durationMs,
+        'SUCCESS',
+        textOf(rendered.content),
+        undefined,
+        sizes && {
+          compactChars: sizes.compactChars,
+          tabularShare: tabularShare(rendered.structured, sizes.dataChars),
+        },
+      );
       return rendered;
     } catch (error: any) {
       const durationMs = Date.now() - startTime;
@@ -1522,6 +1548,8 @@ export class DynamicMcpTools {
       structured?: unknown;
     };
     tooLarge?: ResponseTooLargeError;
+    /** Length of the result as compact JSON, without and with the hint. Set on success. */
+    sizes?: { dataChars: number; compactChars: number };
   } {
     // A file (image, PDF, …): described in the text and attached after it.
     // A response mapping has nothing to shape in raw bytes, so it is skipped.
@@ -1638,6 +1666,7 @@ export class DynamicMcpTools {
         content: [{ type: 'text' as const, text: resultText }, ...images, ...binaryContent],
         structured: value,
       },
+      sizes: { dataChars: compact.length, compactChars: compact.length + hint.length },
     };
   }
 
