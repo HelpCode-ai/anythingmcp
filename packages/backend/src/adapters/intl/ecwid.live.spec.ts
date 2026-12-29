@@ -1,8 +1,59 @@
 import * as adapter from './ecwid.json';
-const a = adapter as unknown as { connector: { baseUrl: string; authType: string } };
+const a = adapter as unknown as {
+  instructions: string;
+  connector: { baseUrl: string; authType: string };
+  tools: Array<{
+    name: string;
+    description: string;
+    parameters: { properties: Record<string, { pattern?: string }>; required?: string[] };
+    endpointMapping: { method: string; path: string; queryParams?: Record<string, string>; bodyMapping?: Record<string, string> };
+    annotations?: Record<string, boolean>;
+  }>;
+};
+const tool = (name: string) => a.tools.find((t) => t.name === name)!;
+
 describe('ecwid adapter — static spec conformance', () => {
   it('store-templated base URL', () => {
     expect(a.connector.baseUrl).toBe('https://app.ecwid.com/api/v3/{{ECWID_STORE_ID}}');
   });
   it('Bearer auth', () => expect(a.connector.authType).toBe('BEARER_TOKEN'));
+
+  // docs.ecwid.com → Products → Product images and videos
+  describe('product images', () => {
+    it('uploads by externalUrl to the documented endpoints', () => {
+      expect(tool('ecwid_set_main_product_image').endpointMapping).toMatchObject({
+        method: 'POST',
+        path: '/products/{productId}/image',
+        queryParams: { externalUrl: '$imageUrl' },
+      });
+      expect(tool('ecwid_add_product_gallery_image').endpointMapping).toMatchObject({
+        method: 'POST',
+        path: '/products/{productId}/gallery',
+        queryParams: { externalUrl: '$imageUrl', fileName: '$fileName' },
+      });
+    });
+
+    it.each(['ecwid_set_main_product_image', 'ecwid_add_product_gallery_image'])('%s takes HTTPS image URLs only', (name) => {
+      const { properties, required } = tool(name).parameters;
+      expect(required).toEqual(['productId', 'imageUrl']);
+      const pattern = new RegExp(properties.imageUrl.pattern!);
+      expect(pattern.test('https://cdn.example.com/a.jpg')).toBe(true);
+      expect(pattern.test('http://cdn.example.com/a.jpg')).toBe(false);
+    });
+
+    it('says what happens to existing images, and marks only the replacing tool destructive', () => {
+      expect(tool('ecwid_set_main_product_image').description).toContain('REPLACES');
+      expect(tool('ecwid_set_main_product_image').annotations?.destructiveHint).toBe(true);
+      expect(tool('ecwid_add_product_gallery_image').description).toContain('nothing is replaced');
+      expect(tool('ecwid_add_product_gallery_image').annotations?.destructiveHint).toBe(false);
+    });
+
+    it('names the scope the uploads need', () => expect(a.instructions).toContain('update_catalog'));
+
+    // Ecwid documents no `media` field for the create call.
+    it('does not offer images on create', () => {
+      expect(tool('ecwid_create_product').parameters.properties).not.toHaveProperty('media');
+      expect(tool('ecwid_create_product').endpointMapping.bodyMapping).not.toHaveProperty('media');
+    });
+  });
 });

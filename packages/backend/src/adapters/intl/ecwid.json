@@ -1,8 +1,8 @@
 {
   "slug": "ecwid",
   "name": "Ecwid",
-  "description": "Drive Ecwid (Lightspeed-owned e-commerce platform) from any AI agent: products, categories, orders, customers. 10 tools, OAuth2 Bearer auth, store-scoped URL.",
-  "instructions": "This connector uses the Ecwid REST API v3 (api-docs.ecwid.com).\n\n**Setup**:\n1. Sign in to Ecwid → **My Profile → My Apps → Create App** (or use a personal Storefront API token from your Ecwid control panel).\n2. Note your **Store ID** (numeric) — visible in your Ecwid control panel URL.\n3. Set:\n   - `ECWID_STORE_ID` = numeric store ID\n   - `ECWID_TOKEN` = your access token (private personal token or OAuth2 access token)\n\n**Authentication**: `Authorization: Bearer ${ECWID_TOKEN}`.\n\n**Store-scoped URL**: `https://app.ecwid.com/api/v3/{{ECWID_STORE_ID}}`.\n\n**Product model**: products have id, sku, name, price, originalPrice, costPrice, weight, quantity, unlimited (track stock?), enabled, inStock, categoryIds[], options[], variants[].\n\n**Order statuses (paymentStatus)**: AWAITING_PAYMENT, PAID, CANCELLED, REFUNDED, PARTIALLY_REFUNDED, INCOMPLETE.\n**fulfillmentStatus**: AWAITING_PROCESSING, PROCESSING, SHIPPED, DELIVERED, WILL_NOT_DELIVER, RETURNED, READY_FOR_PICKUP, OUT_FOR_DELIVERY.\n\n**Pagination**: `?offset=N&limit=M` (max 100).\n\n**Out of scope here**: subscription billing, ApplePay/GooglePay setup, payment gateway management, themes/storefront customization.",
+  "description": "Drive Ecwid (Lightspeed-owned e-commerce platform) from any AI agent: products, categories, orders, customers. 12 tools, OAuth2 Bearer auth, store-scoped URL.",
+  "instructions": "This connector uses the Ecwid REST API v3 (api-docs.ecwid.com).\n\n**Setup**:\n1. Sign in to Ecwid → **My Profile → My Apps → Create App** (or use a personal Storefront API token from your Ecwid control panel).\n2. Note your **Store ID** (numeric) — visible in your Ecwid control panel URL.\n3. Give the app the **access scopes** of the tools you want to use (see below).\n4. Set:\n   - `ECWID_STORE_ID` = numeric store ID\n   - `ECWID_TOKEN` = your access token (private personal token or OAuth2 access token)\n\n**Authentication**: `Authorization: Bearer ${ECWID_TOKEN}`.\n\n**Access scopes**: the token only reaches what its app was granted. `read_store_profile` for the profile, `read_catalog` for reading products and categories, `create_catalog` for `ecwid_create_product`, `update_catalog` for `ecwid_update_product` and for both image tools (`ecwid_set_main_product_image`, `ecwid_add_product_gallery_image`), `read_orders` / `update_orders` for orders, `read_customers` for customers. A 403 means the scope is missing. To add one to a custom app, open `#develop-apps` in the Ecwid admin → **Manage App** → **Access Scopes**, save, then uninstall the app and install it again: Ecwid issues new tokens and the old ones stop working, so put the new token into `ECWID_TOKEN`.\n\n**Store-scoped URL**: `https://app.ecwid.com/api/v3/{{ECWID_STORE_ID}}`.\n\n**Product model**: products have id, sku, name, price, originalPrice, costPrice, weight, quantity, unlimited (track stock?), enabled, inStock, categoryIds[], options[], variants[].\n\n**Product images**: images are uploaded to a product that already exists, one per call, from a public HTTPS URL that Ecwid downloads itself (JPG, PNG or GIF, at most 20 MB). `ecwid_set_main_product_image` replaces the current main image and leaves the gallery alone; `ecwid_add_product_gallery_image` adds to the gallery and never replaces anything, so calling it twice adds the image twice. For a new product, call `ecwid_create_product` first and use the returned `id`. Check the result with `ecwid_get_product` (`media.images`, where `isMain` marks the main image); Ecwid may need a moment to fetch the file. There is no tool to delete an image: do that in the Ecwid admin. If the two image tools are missing, the connector was installed before they existed: an admin opens the connector's page and clicks **Apply update**.\n\n**Order statuses (paymentStatus)**: AWAITING_PAYMENT, PAID, CANCELLED, REFUNDED, PARTIALLY_REFUNDED, INCOMPLETE.\n**fulfillmentStatus**: AWAITING_PROCESSING, PROCESSING, SHIPPED, DELIVERED, WILL_NOT_DELIVER, RETURNED, READY_FOR_PICKUP, OUT_FOR_DELIVERY.\n\n**Pagination**: `?offset=N&limit=M` (max 100).\n\n**Out of scope here**: subscription billing, ApplePay/GooglePay setup, payment gateway management, themes/storefront customization.",
   "region": "intl",
   "category": "e-commerce",
   "icon": "ecwid",
@@ -71,7 +71,7 @@
     },
     {
       "name": "ecwid_create_product",
-      "description": "Create a product. Required: name + price.",
+      "description": "Create a product. Required: name + price. Images are added afterwards with ecwid_set_main_product_image and ecwid_add_product_gallery_image, using the returned id.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -86,8 +86,7 @@
           "unlimited": { "type": "boolean", "description": "If true, don't track stock." },
           "enabled": { "type": "boolean", "description": "Visible on storefront." },
           "categoryIds": { "type": "array", "description": "Array of category IDs." },
-          "tax": { "type": "object", "description": "{enabledManualTaxes:[ids]}." },
-          "media": { "type": "object", "description": "{images:[{url, alt?}], videos:[{providerId, videoUrl}]}." }
+          "tax": { "type": "object", "description": "{enabledManualTaxes:[ids]}." }
         },
         "required": ["name", "price"]
       },
@@ -106,8 +105,7 @@
           "unlimited": "$unlimited",
           "enabled": "$enabled",
           "categoryIds": "$categoryIds",
-          "tax": "$tax",
-          "media": "$media"
+          "tax": "$tax"
         }
       }
     },
@@ -139,6 +137,47 @@
           "categoryIds": "$categoryIds"
         }
       }
+    },
+    {
+      "name": "ecwid_set_main_product_image",
+      "description": "Set the main image of an existing product from a public HTTPS image URL; Ecwid downloads the file into the store. If the product already has a main image, the new one REPLACES it and the old one cannot be restored from here. Gallery images are not touched. Returns the id of the uploaded image. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "imageUrl": { "type": "string", "format": "uri", "pattern": "^https://", "description": "Public HTTPS URL of the image file itself (not a web page), reachable without a login. JPG, PNG or GIF, at most 20 MB." }
+        },
+        "required": ["productId", "imageUrl"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products/{productId}/image",
+        "queryParams": { "externalUrl": "$imageUrl" },
+        "headers": { "Content-Type": "application/octet-stream" },
+        "timeoutMs": 60000
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false }
+    },
+    {
+      "name": "ecwid_add_product_gallery_image",
+      "description": "Add one image to the gallery of an existing product from a public HTTPS image URL; Ecwid downloads the file into the store. The main image and the images already in the gallery stay as they are: nothing is replaced, so the same call twice adds the image twice. Returns the id of the uploaded image. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "imageUrl": { "type": "string", "format": "uri", "pattern": "^https://", "description": "Public HTTPS URL of the image file itself (not a web page), reachable without a login. JPG, PNG or GIF, at most 20 MB." },
+          "fileName": { "type": "string", "description": "Optional title for the image." }
+        },
+        "required": ["productId", "imageUrl"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products/{productId}/gallery",
+        "queryParams": { "externalUrl": "$imageUrl", "fileName": "$fileName" },
+        "headers": { "Content-Type": "application/octet-stream" },
+        "timeoutMs": 60000
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false }
     },
     {
       "name": "ecwid_list_categories",

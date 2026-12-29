@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHmac, randomBytes } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import type { AdapterDefinition } from '../adapters/catalog';
 
@@ -24,6 +24,13 @@ export const SWEEP_PASS_REUSE_MS = 12 * 60 * 60 * 1000;
 
 /** Connectors remembered at most; the oldest go first. */
 export const MAX_REMEMBERED = 10_000;
+
+/**
+ * Key of the settings fingerprint below. Random per process, like the cache it
+ * serves: the fingerprint covers credentials, so it is keyed (HMAC) and means
+ * nothing outside this process.
+ */
+const SETTINGS_KEY = randomBytes(32);
 
 /** What a token renewal rewrites in authConfig; it changes no credential. */
 const RENEWED_AUTH_FIELDS = new Set(['accessToken', 'refreshToken', 'expiresAt', 'expiresIn', 'obtainedAt']);
@@ -61,7 +68,7 @@ export function checkedSettings(
 ): string {
   const auth = Object.entries(authConfig ?? {}).filter(([name]) => !RENEWED_AUTH_FIELDS.has(name));
   const { baseUrl, authType, headers, envVars, config } = connector;
-  return createHash('sha256')
+  return createHmac('sha256', SETTINGS_KEY)
     .update(JSON.stringify([baseUrl, authType, headers, envVars, config, auth, endpointMapping]))
     .digest('hex');
 }
