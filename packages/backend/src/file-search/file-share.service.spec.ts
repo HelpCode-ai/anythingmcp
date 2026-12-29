@@ -85,6 +85,24 @@ describe('FileShareService', () => {
     await expect(svc.issueDownload(token, { sub: 'u2', organizationId: 'other' })).rejects.toThrow(/another workspace/);
   });
 
+  it.each([
+    ['an active membership', { deactivatedAt: null }, true],
+    ['an inactive membership', { deactivatedAt: new Date() }, false],
+    ['no membership', null, false],
+  ])('internal links check the membership of their workspace: %s', async (_name, membership, allowed) => {
+    const { svc, rows, prisma } = make(STARTER);
+    const members = membership ? [{ organizationId: 'o', userId: 'u', ...membership }] : [];
+    // Applies every field of the `where`, as Prisma does.
+    prisma.organizationMember.findFirst = jest.fn(async ({ where }: any) =>
+      members.find((m: any) => Object.entries(where).every(([k, v]) => m[k] === v)) ?? null,
+    );
+    const link = await svc.create({ organizationId: 'o', source: 'upload', filename: 'a.csv', bytes: Buffer.from('a'), access: 'internal' });
+    const download = svc.issueDownload(link.url.split('/f/')[1], { sub: 'u', organizationId: 'other' });
+    if (allowed) await expect(download).resolves.toMatchObject({ expiresInSeconds: 60 });
+    else await expect(download).rejects.toMatchObject({ status: 403 });
+    expect(rows[0].downloadCount).toBe(allowed ? 1 : 0);
+  });
+
   it('lists links a page at a time with the filters in the query', async () => {
     const { svc } = make(STARTER);
     const findMany = jest.fn(async () => []);
