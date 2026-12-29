@@ -1,6 +1,7 @@
 import { ConnectorsController } from './connectors.controller';
 import { ConnectorsService } from './connectors.service';
-import { MAX_REMEMBERED, PassedChecks, SWEEP_PASS_REUSE_MS, passedEarlierMessage } from './health-sweep.util';
+import { createHash } from 'crypto';
+import { MAX_REMEMBERED, PassedChecks, SWEEP_PASS_REUSE_MS, checkedSettings, passedEarlierMessage } from './health-sweep.util';
 import { encrypt } from '../common/crypto/encryption.util';
 import { getAdapter, listAdapters } from '../adapters/catalog';
 
@@ -267,5 +268,26 @@ describe('the health check sweep of a connector without a test path', () => {
 
   it('words the age of a check', () => {
     expect(passedEarlierMessage(0, 5 * 60_000)).toContain('checked 5 min ago');
+  });
+});
+
+describe('the settings fingerprint of a passed check', () => {
+  const connector = { baseUrl: 'https://api.example.com', authType: 'API_KEY', headers: {}, envVars: {}, config: {} };
+  const mapping = { method: 'GET', path: '/me' };
+
+  it('stays the same for the same settings and ignores a renewed access token', () => {
+    const a = checkedSettings(connector, { apiKey: 'k1', accessToken: 't1' }, mapping);
+    expect(checkedSettings(connector, { apiKey: 'k1', accessToken: 't2' }, mapping)).toBe(a);
+  });
+
+  it('changes when a credential changes', () => {
+    expect(checkedSettings(connector, { apiKey: 'k2' }, mapping)).not.toBe(checkedSettings(connector, { apiKey: 'k1' }, mapping));
+  });
+
+  it('is keyed, so it is not a plain hash of the credentials', () => {
+    const plain = createHash('sha256')
+      .update(JSON.stringify([connector.baseUrl, connector.authType, {}, {}, {}, [['apiKey', 'k1']], mapping]))
+      .digest('hex');
+    expect(checkedSettings(connector, { apiKey: 'k1' }, mapping)).not.toBe(plain);
   });
 });
