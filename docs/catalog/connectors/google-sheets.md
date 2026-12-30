@@ -6,7 +6,7 @@ Let your AI work with Google Sheets: read any range or several at once, see a sp
 
 [![Open Google Sheets in AnythingMCP Cloud](https://img.shields.io/badge/Open%20in-AnythingMCP%20Cloud-1f6feb?style=for-the-badge)](https://cloud.anythingmcp.com/login?mode=register&redirect=%2Fconnectors%2Fstore%3Finstall%3Dgoogle-sheets&utm_source=github&utm_medium=catalog&utm_campaign=google-sheets)
 
-**Category:** [Productivity](../productivity.md) · **Tools:** 11 · **Setup guide:** [anythingmcp.com](https://anythingmcp.com/guides/google-sheets-to-mcp) · [Deutsch](https://anythingmcp.com/de/guides/google-sheets-to-mcp) · [Italiano](https://anythingmcp.com/it/guides/google-sheets-to-mcp) · [Español](https://anythingmcp.com/es/guides/google-sheets-to-mcp) · [日本語](https://anythingmcp.com/ja/guides/google-sheets-to-mcp) · [Русский](https://anythingmcp.com/ru/guides/google-sheets-to-mcp) · [中文](https://anythingmcp.com/zh/guides/google-sheets-to-mcp)
+**Category:** [Productivity](../productivity.md) · **Tools:** 12 · **Setup guide:** [anythingmcp.com](https://anythingmcp.com/guides/google-sheets-to-mcp) · [Deutsch](https://anythingmcp.com/de/guides/google-sheets-to-mcp) · [Italiano](https://anythingmcp.com/it/guides/google-sheets-to-mcp) · [Español](https://anythingmcp.com/es/guides/google-sheets-to-mcp) · [日本語](https://anythingmcp.com/ja/guides/google-sheets-to-mcp) · [Русский](https://anythingmcp.com/ru/guides/google-sheets-to-mcp) · [中文](https://anythingmcp.com/zh/guides/google-sheets-to-mcp)
 
 ## Start without code
 
@@ -42,6 +42,7 @@ flowchart LR
 | [`gsheets_get_spreadsheet`](#gsheets_get_spreadsheet) | Get a spreadsheet's structure without cell data: title, locale, time zone, URL, and every sheet (tab) with its sheetId, title, position, hidden flag and… | read |
 | [`gsheets_read_range`](#gsheets_read_range) | Read the cell values of one range in A1 notation (e.g. "Sheet1!A1:D50"). | read |
 | [`gsheets_batch_read`](#gsheets_batch_read) | Read several ranges of one spreadsheet in a single call, e.g. ["Summary!A1:B10", "Data!A1:F100"]. | read |
+| [`gsheets_read_cell_colors`](#gsheets_read_cell_colors) | Read the shown text and the background colour of each cell in one or more ranges, for sheets where colour carries meaning (e.g. | read |
 | [`gsheets_append_rows`](#gsheets_append_rows) | Append rows after the last row of the table found in range (e.g. "Sheet1!A:E" or just "Sheet1"), inserting new rows so nothing is overwritten. | write |
 | [`gsheets_update_range`](#gsheets_update_range) | Write values into a range, overwriting what is there (e.g. range "Sheet1!B2:C3" with [[1, 2], [3, 4]]). | write |
 | [`gsheets_batch_update_values`](#gsheets_batch_update_values) | Write several ranges of one spreadsheet in a single call, overwriting them: data is a list of {"range": "Sheet1!A1:B2", "values": [[...], [...]]}. | write |
@@ -92,6 +93,17 @@ Read several ranges of one spreadsheet in a single call, e.g. ["Summary!A1:B10",
 | `major_dimension` | `ROWS` \| `COLUMNS` | no | "ROWS" (default) returns a list of rows, "COLUMNS" a list of columns. |
 | `value_render_option` | `FORMATTED_VALUE` \| `UNFORMATTED_VALUE` \| `FORMULA` | no | "FORMATTED_VALUE" (default, as shown in the UI), "UNFORMATTED_VALUE" (raw numbers; dates as serial numbers) or "FORMULA" (formulas instead of results). |
 | `date_time_render_option` | `SERIAL_NUMBER` \| `FORMATTED_STRING` | no | With UNFORMATTED_VALUE or FORMULA: "SERIAL_NUMBER" (default) or "FORMATTED_STRING" for dates and times. |
+
+### `gsheets_read_cell_colors`
+
+Read the shown text and the background colour of each cell in one or more ranges, for sheets where colour carries meaning (e.g. green = new, white = returning). Returns sheets[].data[] with startRow and startColumn (0-based) and rowData[].values[] holding formattedValue and effectiveFormat.backgroundColor (red, green, blue from 0 to 1; a missing channel means 0, so {} is black and red, green and blue all 1 is white). Keep ranges small; values only: use gsheets_read_range.
+
+**Access:** read · **Call:** `GET /spreadsheets/{spreadsheet_id}`
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `spreadsheet_id` | string | yes | Spreadsheet id, the long string in its link: https://docs.google.com/spreadsheets/d/<id>/edit. |
+| `ranges` | string[] | yes | Ranges in A1 notation, e.g. ["Sheet1!B2:B16"]. Each cell comes back with its formatting, so keep them small (a few hundred cells). |
 
 ### `gsheets_append_rows`
 
