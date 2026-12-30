@@ -42,6 +42,9 @@ async function fakeSession(page: Page, opts: Options = {}) {
       reports.push(query);
       if (opts.reportFails) return json({ message: opts.reportFails }, 500);
       if (!names && query.has('people')) return json({ message: 'User names are switched off in this workspace, so a report cannot be limited to people.' }, 400);
+      if (!names && query.get('view') === 'person' && (query.has('connectors') || !query.get('from')!.endsWith('-01'))) {
+        return json({ message: 'While user names are switched off, the list of people covers complete calendar months only.' }, 400);
+      }
       const severalUnnamed = !names && (query.get('connectors') ?? '').includes(',');
       const view = query.get('view')!;
       const offset = Number(query.get('offset'));
@@ -227,6 +230,17 @@ test('names switched off while the page is open: the chosen people are cleared a
   await expect(page.getByText('User names are switched off')).toBeVisible();
 });
 
+test('names switched off on the second page of the table: the report starts at the first page again', async ({ page }) => {
+  const { last, switchNamesOff } = await fakeSession(page);
+  await page.goto('/analytics/report');
+  await expect(page.getByText('1 to 50 of 60')).toBeVisible();
+  switchNamesOff();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect.poll(last).toMatchObject({ view: 'connector', offset: '0' });
+  await expect(table(page).getByRole('row')).toHaveCount(3);
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
+});
+
 test('fits a phone', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await fakeSession(page);
@@ -242,6 +256,14 @@ test('switched off: no request for figures, and the way to the switch', async ({
   await page.goto('/analytics/report');
   await expect(page.getByText('Usage reports are switched off in this workspace.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Switch them on in Analytics' })).toHaveAttribute('href', /^\/analytics#/);
+  // The panels above the card load last and push it down.
+  await page.route('**/api/audit/**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await route.fallback();
+  });
+  await page.getByRole('link', { name: 'Switch them on in Analytics' }).click();
+  await expect(page.getByText('Top tools', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Usage reports' }).getByRole('heading')).toBeInViewport();
   expect(reports).toHaveLength(0);
 });
 

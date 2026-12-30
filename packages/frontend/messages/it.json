@@ -524,7 +524,7 @@
       "allPeople": "Tutte le persone",
       "connectors": "Connettori",
       "allConnectors": "Tutti i connettori",
-      "namesOff": "I nomi degli utenti sono disattivati: il report non mostra nomi e non si può limitare a singole persone. L'elenco delle persone copre solo mesi di calendario completi, per esempio con \"Mese scorso\".",
+      "namesOff": "I nomi degli utenti sono disattivati: il report non mostra i nomi degli utenti e non si può limitare a singole persone. L'elenco delle persone copre solo mesi di calendario completi, per esempio con \"Mese scorso\".",
       "calls": "Chiamate",
       "errors": "Chiamate fallite",
       "activeUsers": "Utenti attivi",
@@ -538,7 +538,7 @@
         "connector": "Per connettore",
         "detail": "In dettaglio"
       },
-      "personNeedsNames": "Finché i nomi sono disattivati, l'elenco delle persone copre solo mesi di calendario completi e non si può limitare ai connettori.",
+      "personNeedsNames": "Finché i nomi sono disattivati, l'elenco delle persone copre solo mesi di calendario completi e non si può limitare a singoli connettori.",
       "columns": {
         "day": "Giorno",
         "person": "Persona",
@@ -562,7 +562,7 @@
     "usageConnector": {
       "cardTitle": "Report di utilizzo",
       "enabledLabel": "Report di utilizzo",
-      "enabledHint": "Chiamate, errori e utenti attivi per connettore, ruolo, persona e periodo. Solo numeri, mai il contenuto di una chiamata. Finché è disattivato, gli strumenti di Usage Analytics sono nascosti e non funzionano. Il registro delle chiamate e gli altri riquadri di questa pagina non dipendono da questa opzione.",
+      "enabledHint": "Chiamate, errori e utenti attivi per connettore, ruolo, persona e periodo. Solo numeri, mai il contenuto di una chiamata. Finché è disattivato, la pagina del report e la sua esportazione sono chiuse e gli strumenti di Usage Analytics sono nascosti e non funzionano. Il registro delle chiamate e gli altri riquadri di questa pagina non dipendono da questa opzione.",
       "offNote": "I report di utilizzo sono disattivati in questo workspace. Attivandoli, incarichi AnythingMCP di calcolare dei numeri dal registro delle chiamate di questo workspace: chiamate, errori e utenti attivi. Possono vederli gli admin e i membri il cui ruolo MCP elenca gli strumenti dei report. I nomi degli utenti restano disattivati finché non li attivi a parte. Fino ad allora i dati per persona compaiono senza nome, per esempio come Person 1. Puoi disattivare di nuovo i report in qualsiasi momento.",
       "namesLabel": "Nomi degli utenti",
       "namesHint": "Mostra nomi e indirizzi e-mail degli utenti nei report. Finché è disattivato, gli utenti non vengono nominati e i ruoli con pochi utenti attivi sono raggruppati. I nomi di connettori, strumenti e ruoli compaiono sempre come li hai scritti; viene nascosto solo un eventuale indirizzo e-mail al loro interno. Disattivato per impostazione predefinita.",

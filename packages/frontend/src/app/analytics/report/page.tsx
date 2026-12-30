@@ -79,10 +79,9 @@ function Report({ token, namesOn, onSettings }: {
   const t = useTranslations('analytics.usageReport');
   const format = useFormatter();
   const [preset, setPreset] = useState<PeriodPreset | 'custom'>(namesOn ? '30' : 'lastMonth');
-  const [filter, setFilter] = useState<UsageReportFilter>(() => ({
-    ...presetPeriod(namesOn ? '30' : 'lastMonth'), view: 'person', people: [], connectors: [],
+  const [filter, setFilter] = useState<UsageReportFilter & { offset: number }>(() => ({
+    ...presetPeriod(namesOn ? '30' : 'lastMonth'), view: 'person', people: [], connectors: [], offset: 0,
   }));
-  const [offset, setOffset] = useState(0);
   const [options, setOptions] = useState<UsageReportOptions | null>(null);
   const [report, setReport] = useState<UsageReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -90,12 +89,11 @@ function Report({ token, namesOn, onSettings }: {
   const [error, setError] = useState<string | null>(null);
 
   const [names, setNames] = useState(namesOn);
-  const { from, to } = filter;
+  const { from, to, offset } = filter;
   const valid = isValidPeriod(filter);
   const change = (next: Partial<UsageReportFilter>) => {
-    setOffset(0);
     setFilter((f) => {
-      const changed = { ...f, ...next };
+      const changed = { ...f, ...next, offset: 0 };
       return changed.view === 'person' && !listsPeople(changed, names) ? { ...changed, view: 'connector' } : changed;
     });
   };
@@ -106,7 +104,7 @@ function Report({ token, namesOn, onSettings }: {
     if (on) return;
     setFilter((f) => {
       const view = f.view === 'person' && !listsPeople(f, false) ? 'connector' : f.view;
-      return f.people.length || view !== f.view ? { ...f, people: [], view } : f;
+      return f.people.length || view !== f.view ? { ...f, people: [], view, offset: 0 } : f;
     });
   }, []);
 
@@ -129,7 +127,7 @@ function Report({ token, namesOn, onSettings }: {
     let cancelled = false;
     setLoading(true);
     usageAnalytics
-      .report(token, filter, { limit: PAGE_ROWS, offset })
+      .report(token, filter, { limit: PAGE_ROWS, offset: filter.offset })
       .then((r) => {
         if (cancelled) return;
         setReport(r);
@@ -149,7 +147,7 @@ function Report({ token, namesOn, onSettings }: {
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [token, filter, offset, t, learnNames, onSettings]);
+  }, [token, filter, t, learnNames, onSettings]);
 
   const download = async (separator: 'comma' | 'semicolon') => {
     setExporting(true);
@@ -309,8 +307,8 @@ function Report({ token, namesOn, onSettings }: {
                   })}
                 </span>
                 <div className="flex gap-2">
-                  <Button variant="secondary" disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_ROWS))}>{t('previous')}</Button>
-                  <Button variant="secondary" disabled={loading || offset + PAGE_ROWS >= report.totalRows} onClick={() => setOffset(offset + PAGE_ROWS)}>{t('next')}</Button>
+                  <Button variant="secondary" disabled={loading || offset === 0} onClick={() => setFilter((f) => ({ ...f, offset: Math.max(0, offset - PAGE_ROWS) }))}>{t('previous')}</Button>
+                  <Button variant="secondary" disabled={loading || offset + PAGE_ROWS >= report.totalRows} onClick={() => setFilter((f) => ({ ...f, offset: offset + PAGE_ROWS }))}>{t('next')}</Button>
                 </div>
               </div>
             )}
