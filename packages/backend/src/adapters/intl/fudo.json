@@ -175,7 +175,7 @@
           },
           "include": {
             "type": "string",
-            "description": "Comma-separated relations to embed, e.g. productCategory, productModifiersGroups.productModifiers, proportions.ingredient, unit, menuItems.menu."
+            "description": "Comma-separated relations to embed. Fudo accepts only its fixed list: invoiceInformation, menuItems, menuItems.menu, productCategory, productModifiersGroups, productModifiersGroups.productModifiers, productModifiersGroups.productModifiers.product, productProportions, proportions, proportions.ingredient, proportions.ingredient.unit, recipeCard, unit. Anything else is refused (400), e.g. kitchen or productProportions.product."
           },
           "sort": {
             "type": "string",
@@ -218,7 +218,7 @@
           },
           "include": {
             "type": "string",
-            "description": "Comma-separated relations to embed, e.g. productCategory, productModifiersGroups.productModifiers, proportions.ingredient, unit, menuItems.menu."
+            "description": "Comma-separated relations to embed. Fudo accepts only its fixed list: invoiceInformation, menuItems, menuItems.menu, productCategory, productModifiersGroups, productModifiersGroups.productModifiers, productModifiersGroups.productModifiers.product, productProportions, proportions, proportions.ingredient, proportions.ingredient.unit, recipeCard, unit. Anything else is refused (400), e.g. kitchen or productProportions.product."
           }
         },
         "required": [

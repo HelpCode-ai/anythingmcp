@@ -118,7 +118,7 @@ List products on the menu with name, code, price, cost, stock, stock control, ac
 | `product_category_id` | string | no | Only products of this category id. |
 | `active` | boolean | no | true for active products, false for inactive ones. |
 | `ids` | string | no | Comma-separated product ids, e.g. 12,15,20. |
-| `include` | string | no | Comma-separated relations to embed, e.g. productCategory, productModifiersGroups.productModifiers, proportions.ingredient, unit, menuItems.menu. |
+| `include` | string | no | Comma-separated relations to embed. Fudo accepts only its fixed list: invoiceInformation, menuItems, menuItems.menu, productCategory, productModifiersGroups, productModifiersGroups.productModifiers, productModifiersGroups.productModifiers.product, productProportions, proportions, proportions.ingredient, proportions.ingredient.unit, recipeCard, unit. Anything else is refused (400), e.g. kitchen or productProportions.product. |
 | `sort` | string | no | Comma-separated: id, name, position; prefix - for descending. |
 | `page_size` | integer | no | Items per page, up to 500 (default 250). The last page has fewer items than this. |
 | `page_number` | integer | no | Page number, starting at 1. |
@@ -132,7 +132,7 @@ Get one product by id with price, cost, stock, description and flags; embed cate
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `product_id` | string | yes | Numeric product id. |
-| `include` | string | no | Comma-separated relations to embed, e.g. productCategory, productModifiersGroups.productModifiers, proportions.ingredient, unit, menuItems.menu. |
+| `include` | string | no | Comma-separated relations to embed. Fudo accepts only its fixed list: invoiceInformation, menuItems, menuItems.menu, productCategory, productModifiersGroups, productModifiersGroups.productModifiers, productModifiersGroups.productModifiers.product, productProportions, proportions, proportions.ingredient, proportions.ingredient.unit, recipeCard, unit. Anything else is refused (400), e.g. kitchen or productProportions.product. |
 
 ### `fudo_list_product_categories`
 

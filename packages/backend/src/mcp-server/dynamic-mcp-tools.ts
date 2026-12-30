@@ -1880,9 +1880,11 @@ export class DynamicMcpTools {
     }
 
     // A 200 whose body the connector's errorWhen rules read as an error: the
-    // body is what the model needs, as with an HTTP error.
+    // body is what the model needs, as with an HTTP error, and the rule's
+    // status classifies it (without it a call recorded without content was
+    // stored as a bare "The call failed").
     if (error instanceof ResponseBodyError) {
-      return { error: error.message, responseBody: error.responseBody };
+      return { error: error.message, status: error.status, responseBody: error.responseBody };
     }
 
     // Generic errors (database, etc.)
