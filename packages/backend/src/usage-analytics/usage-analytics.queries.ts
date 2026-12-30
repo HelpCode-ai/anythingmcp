@@ -1,4 +1,5 @@
 import { Prisma } from '../generated/prisma/client';
+import { USAGE_BULK_CALLS } from './usage-analytics-builtins';
 import type { UsagePeriod } from './usage-period';
 
 /**
@@ -11,13 +12,15 @@ import type { UsagePeriod } from './usage-period';
  * `::date` is a comparison in UTC whatever the session time zone is. A stored
  * row stands for `repeat_count` calls.
  */
-function scope(organizationId: string, period: UsagePeriod, connectorId?: string): Prisma.Sql {
-  const connector = connectorId === undefined ? Prisma.empty : Prisma.sql`AND ti.connector_id = ${connectorId}`;
+function scope(organizationId: string, period: UsagePeriod, only: { connectorId?: string; userId?: string } = {}): Prisma.Sql {
+  const connector = only.connectorId === undefined ? Prisma.empty : Prisma.sql`AND ti.connector_id = ${only.connectorId}`;
+  const user = only.userId === undefined ? Prisma.empty : Prisma.sql`AND ti.user_id = ${only.userId}`;
   return Prisma.sql`
     ti.organization_id = ${organizationId}
     AND ti.created_at >= ${period.from}::date
     AND ti.created_at < (${period.to}::date + 1)
-    ${connector}`;
+    ${connector}
+    ${user}`;
 }
 
 const CALLS = Prisma.sql`COALESCE(SUM(ti.repeat_count), 0)::int AS calls`;
@@ -29,17 +32,26 @@ export interface UserUsageRow {
   errors: number;
   days: number;
   last_day: string;
+  /** Days with more than USAGE_BULK_CALLS calls, and the calls of those days. */
+  bulk_days: number;
+  bulk_calls: number;
 }
 
 /** One row per person; `user_id` null holds the calls made without a user. */
 export function usageByUserQuery(organizationId: string, period: UsagePeriod): Prisma.Sql {
   return Prisma.sql`
-    SELECT ti.user_id, ${CALLS}, ${ERRORS},
-      COUNT(DISTINCT ti.created_at::date)::int AS days,
-      to_char(MAX(ti.created_at), 'YYYY-MM-DD') AS last_day
-    FROM tool_invocations ti
-    WHERE ${scope(organizationId, period)}
-    GROUP BY ti.user_id`;
+    SELECT d.user_id, SUM(d.calls)::int AS calls, SUM(d.errors)::int AS errors,
+      COUNT(*)::int AS days,
+      to_char(MAX(d.day), 'YYYY-MM-DD') AS last_day,
+      COUNT(*) FILTER (WHERE d.calls > ${USAGE_BULK_CALLS}::int)::int AS bulk_days,
+      COALESCE(SUM(d.calls) FILTER (WHERE d.calls > ${USAGE_BULK_CALLS}::int), 0)::int AS bulk_calls
+    FROM (
+      SELECT ti.user_id, ti.created_at::date AS day, ${CALLS}, ${ERRORS}
+      FROM tool_invocations ti
+      WHERE ${scope(organizationId, period)}
+      GROUP BY 1, 2
+    ) d
+    GROUP BY d.user_id`;
 }
 
 export interface UserConnectorUsageRow {
@@ -84,7 +96,7 @@ export function usageByConnectorQuery(
     FROM (
       SELECT ti.connector_id ${tool}, ${CALLS}, ${ERRORS}, COUNT(DISTINCT ti.user_id)::int AS active_users
       FROM tool_invocations ti
-      WHERE ${scope(organizationId, period, opts.connectorId)}
+      WHERE ${scope(organizationId, period, opts)}
       GROUP BY ti.connector_id ${tool}
     ) u
     LEFT JOIN connectors c ON c.id = u.connector_id AND c.organization_id = ${organizationId}
@@ -107,7 +119,7 @@ export function usageTrendQuery(
   organizationId: string,
   period: UsagePeriod,
   interval: UsageInterval,
-  connectorId?: string,
+  only: { connectorId?: string; userId?: string } = {},
 ): Prisma.Sql {
   return Prisma.sql`
     SELECT to_char(b.bucket, 'YYYY-MM-DD') AS start, b.calls, b.errors, b.active_users
@@ -115,7 +127,7 @@ export function usageTrendQuery(
       SELECT date_trunc(${interval}::text, ti.created_at) AS bucket, ${CALLS}, ${ERRORS},
         COUNT(DISTINCT ti.user_id)::int AS active_users
       FROM tool_invocations ti
-      WHERE ${scope(organizationId, period, connectorId)}
+      WHERE ${scope(organizationId, period, only)}
       GROUP BY 1
     ) b
     ORDER BY b.bucket`;

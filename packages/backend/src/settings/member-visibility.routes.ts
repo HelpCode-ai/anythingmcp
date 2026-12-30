@@ -295,6 +295,8 @@ export const MEMBER_VISIBILITY_ROUTES: Readonly<Record<string, RouteVisibility>>
   'FileShareController.limits': config('limits and aggregate usage'),
   'UsageAnalyticsController.get': admin('checked in the handler'),
   'UsageAnalyticsController.ensure': admin('checked in the handler'),
+  'UsageAnalyticsController.getSettings': admin('checked in the handler'),
+  'UsageAnalyticsController.setSettings': admin('checked in the handler'),
   'FileUploadController.status': noSession('upload token'),
   'FileUploadController.put': noSession('upload token'),
   'FileUploadController.post': noSession('upload token'),

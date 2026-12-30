@@ -15,7 +15,7 @@ describe('Usage Analytics queries', () => {
     ['by user and connector', usageByUserAndConnectorQuery('org', period)],
     ['by connector', usageByConnectorQuery('org', period, { byTool: false, limit: 50 })],
     ['by tool', usageByConnectorQuery('org', period, { byTool: true, connectorId: 'c', limit: 50 })],
-    ['trend', usageTrendQuery('org', period, 'day', 'c')],
+    ['trend', usageTrendQuery('org', period, 'day', { connectorId: 'c', userId: 'u' })],
     ['oldest call', oldestCallQuery('org')],
   ])('%s reads no call content and stays in the workspace', (_name, query) => {
     expect(query.sql).not.toMatch(/\b(input|output|error|intent)\b|ti\.\*/i);

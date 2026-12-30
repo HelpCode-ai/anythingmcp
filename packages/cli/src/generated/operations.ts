@@ -2496,7 +2496,7 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "hasBody": true
   },
   {
-    "resource": "usage-analytics/connector",
+    "resource": "usage-analytics",
     "action": "get",
     "method": "GET",
     "path": "/api/usage-analytics/connector",
@@ -2506,7 +2506,7 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "hasBody": false
   },
   {
-    "resource": "usage-analytics/connector",
+    "resource": "usage-analytics",
     "action": "ensure",
     "method": "POST",
     "path": "/api/usage-analytics/connector",
@@ -2514,6 +2514,26 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "admin": false,
     "pathParams": [],
     "hasBody": false
+  },
+  {
+    "resource": "usage-analytics",
+    "action": "getSettings",
+    "method": "GET",
+    "path": "/api/usage-analytics/settings",
+    "summary": "Get the usage report switches of the workspace (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics",
+    "action": "setSettings",
+    "method": "PUT",
+    "path": "/api/usage-analytics/settings",
+    "summary": "Switch usage reports, and user names in them, on or off (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": true
   },
   {
     "resource": "users",

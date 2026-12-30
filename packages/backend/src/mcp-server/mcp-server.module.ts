@@ -36,6 +36,7 @@ import { SharedSetupRegistry } from './shared-setup';
 import { McpClientSeenRegistry } from './mcp-client-seen';
 import { FileSearchCoreModule } from '../file-search/file-search-core.module';
 import { UsageAnalyticsEngine } from '../usage-analytics/usage-analytics.engine';
+import { UsageAnalyticsSettingsService } from '../usage-analytics/usage-analytics-settings';
 
 const ENGINES = [
   RestEngine,
@@ -47,6 +48,7 @@ const ENGINES = [
   ODataEngine,
   EmailEngine,
   UsageAnalyticsEngine,
+  UsageAnalyticsSettingsService,
 ];
 
 @Module({

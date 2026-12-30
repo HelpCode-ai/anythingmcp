@@ -39,6 +39,14 @@ export class UsageAnalyticsConnectorService {
     };
   }
 
+  /** Hides the tools while the feature is off, and brings them back. The engine refuses them in any case. */
+  async setActive(organizationId: string, isActive: boolean): Promise<void> {
+    const connector = await this.find(organizationId);
+    if (!connector || connector.isActive === isActive) return;
+    await this.prisma.connector.update({ where: { id: connector.id }, data: { isActive } });
+    await this.mcpServer.reloadConnectorTools(connector.id);
+  }
+
   /**
    * Creates the connector, or returns the existing one. When its owner is no
    * longer an administrator, the caller becomes the owner and the tools are

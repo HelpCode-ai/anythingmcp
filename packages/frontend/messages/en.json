@@ -495,9 +495,16 @@
   },
   "analytics": {
     "usageConnector": {
+      "cardTitle": "Usage reports",
+      "enabledLabel": "Usage reports",
+      "enabledHint": "Calls, errors and active users by connector, role, person and period. Only numbers, never what a call contained. While this is off, nobody can get a report.",
+      "namesLabel": "User names",
+      "namesHint": "Show names and e-mail addresses in the reports. While this is off, reports have no names, and small roles are shown together.",
+      "privacy": "A report about people is employee data. Check with your data protection officer, and the works council if you have one, before you switch names on. Every change is recorded in the security log.",
+      "saveFailed": "Could not save the change.",
       "title": "Usage reports in your AI client",
       "body": "The Usage Analytics connector lets Claude, ChatGPT and other clients read these numbers, so you can ask for a report by role, connector, period or person.",
-      "access": "Administrators can use it at once. For anyone else, allow its tools in an MCP role. The tool usage_by_person shows names and e-mail addresses; the others only show totals. A member with a role can use only the tools their roles list, so add these tools to a role the member already has.",
+      "access": "Administrators can use it at once. For anyone else, allow its tools in an MCP role. With user names switched on, usage_by_person shows names and e-mail addresses, and whoever may use it can also ask for the trend of one person. A member with a role can use only the tools their roles list, so add these tools to a role the member already has.",
       "add": "Add connector",
       "adding": "Adding…",
       "added": "The connector is in this workspace.",

@@ -495,9 +495,16 @@
   },
   "analytics": {
     "usageConnector": {
+      "cardTitle": "Report di utilizzo",
+      "enabledLabel": "Report di utilizzo",
+      "enabledHint": "Chiamate, errori e utenti attivi per connettore, ruolo, persona e periodo. Solo numeri, mai il contenuto di una chiamata. Finché è disattivato, nessuno può ottenere un report.",
+      "namesLabel": "Nomi degli utenti",
+      "namesHint": "Mostra nomi e indirizzi e-mail nei report. Finché è disattivato, i report non contengono nomi e i ruoli piccoli sono raggruppati.",
+      "privacy": "Un report sulle persone contiene dati dei dipendenti. Prima di attivare i nomi, verifica con il responsabile della protezione dei dati e, se presente, con la rappresentanza dei lavoratori. Ogni modifica viene registrata nel log di sicurezza.",
+      "saveFailed": "Impossibile salvare la modifica.",
       "title": "Report di utilizzo nel tuo client AI",
       "body": "Con il connettore Usage Analytics, Claude, ChatGPT e altri client leggono questi numeri: puoi chiedere un report per ruolo, connettore, periodo o persona.",
-      "access": "Gli admin possono usarlo subito. Per tutti gli altri, abilita i suoi strumenti in un ruolo MCP. Lo strumento usage_by_person mostra nomi e indirizzi e-mail, gli altri solo i totali. Un membro con un ruolo può usare solo gli strumenti elencati nei suoi ruoli: aggiungi quindi questi strumenti a un ruolo che ha già.",
+      "access": "Gli admin possono usarlo subito. Per tutti gli altri, abilita i suoi strumenti in un ruolo MCP. Con i nomi attivati, usage_by_person mostra nomi e indirizzi e-mail, e chi può usarlo può chiedere anche l'andamento di una singola persona. Un membro con un ruolo può usare solo gli strumenti elencati nei suoi ruoli: aggiungi quindi questi strumenti a un ruolo che ha già.",
       "add": "Aggiungi connettore",
       "adding": "Aggiunta in corso…",
       "added": "Il connettore è presente in questo workspace.",

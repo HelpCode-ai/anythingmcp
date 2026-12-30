@@ -18,7 +18,7 @@ export const USAGE_ANALYTICS_METHODS = [
 ] as const;
 export type UsageAnalyticsMethod = (typeof USAGE_ANALYTICS_METHODS)[number];
 
-/** The one tool that returns names and e-mail addresses. */
+/** The tool that lists people. Who may not use it cannot ask the other tools about one person either. */
 export const USAGE_PERSON_METHOD: UsageAnalyticsMethod = 'usage_by_person';
 
 /**
@@ -45,6 +45,8 @@ export const USAGE_MAX_DAYS = 366;
 export const USAGE_DEFAULT_DAYS = 30;
 /** Roles with fewer people are merged for a caller who may not see people. */
 export const USAGE_MIN_GROUP = 5;
+/** More calls by one person on one day are bulk use: usually an automated job, not work by hand. */
+export const USAGE_BULK_CALLS = 300;
 
 export interface UsageAnalyticsBuiltinTool {
   name: UsageAnalyticsMethod;
@@ -83,7 +85,8 @@ export function buildUsageAnalyticsTools(): UsageAnalyticsBuiltinTool[] {
     tool(
       'usage_overview',
       'Usage of this AnythingMCP workspace in a period, compared with a second one: calls, errors, set-up and active ' +
-        `users, calls per active user, people active on 15 or more days. Start here for a usage report. ${COUNTS}`,
+        'users, calls per active user, people active on 15 or more days, and how many calls come from bulk days (more than ' +
+        `${USAGE_BULK_CALLS} calls by one person on one day). Start here for a usage report. ${COUNTS}`,
       {
         ...PERIOD,
         compare_from: {
@@ -116,11 +119,18 @@ export function buildUsageAnalyticsTools(): UsageAnalyticsBuiltinTool[] {
       ...PERIOD,
       interval: { type: 'string', enum: ['day', 'week', 'month'], description: 'Default day.' },
       connector: CONNECTOR,
+      person: {
+        type: 'string',
+        description:
+          'Only this person: e-mail address, or exact name. Refused where user names are switched off, and for a ' +
+          'caller who may not use usage_by_person.',
+      },
     }),
     tool(
       'usage_by_person',
-      'Usage per person: name, e-mail, roles, calls, errors, active days, last active day and, optionally, the ' +
-        'connectors used. Use it to group people by department with an org chart the user provides. This is personal ' +
+      'Usage per person: name, e-mail, roles, calls, errors, active days, last active day, bulk days and, optionally, ' +
+        'the connectors used. Where user names are switched off, it returns the figures without any of the identifying ' +
+        'fields. Use it to group people by department with an org chart the user provides. This is personal ' +
         `data: put names in a report only when the user asks for them. ${COUNTS}`,
       {
         ...PERIOD,
@@ -137,4 +147,5 @@ export const USAGE_ANALYTICS_INSTRUCTIONS =
   'Usage Analytics reports how this AnythingMCP workspace is used: calls, errors and active users per connector, role, ' +
   'day and person. Start with usage_overview. It counts tool calls made through AnythingMCP only, not chats or seats of ' +
   'the AI client. AnythingMCP does not know departments: to report by department, take usage_by_person and group the ' +
-  'people with the org chart the user provides. If a period starts before calls_stored_since, say that its earlier days have no figures.';
+  'people with the org chart the user provides. If a period starts before calls_stored_since, say that its earlier days have no figures. Never try to find out who an ' +
+  'unnamed person is.';

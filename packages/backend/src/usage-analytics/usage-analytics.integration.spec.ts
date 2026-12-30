@@ -3,7 +3,9 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type UserRole } from '../generated/prisma/client';
 import { RolesService } from '../roles/roles.service';
 import { UsageAnalyticsConnectorService } from './usage-analytics-connector.service';
+import { OrgSettingsService } from '../settings/org-settings.service';
 import { UsageAnalyticsEngine } from './usage-analytics.engine';
+import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
 import type { UsageAnalyticsMethod } from './usage-analytics-builtins';
 
 /**
@@ -21,6 +23,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
   let roles: RolesService;
   let engine: UsageAnalyticsEngine;
   let connectors: UsageAnalyticsConnectorService;
+  let settings: UsageAnalyticsSettingsService;
   let org: string;
   let otherOrg: string;
   let usageConnector: string;
@@ -58,7 +61,8 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
   beforeAll(async () => {
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     roles = new RolesService(prisma as never);
-    engine = new UsageAnalyticsEngine(prisma as never, roles);
+    settings = new UsageAnalyticsSettingsService(new OrgSettingsService(prisma as never, {} as never));
+    engine = new UsageAnalyticsEngine(prisma as never, roles, settings);
     connectors = new UsageAnalyticsConnectorService(prisma as never, mcpServer as never, mcpServers as never);
 
     org = (await prisma.organization.create({ data: { name: `usage-${run}` } })).id;
@@ -119,6 +123,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
 
     usageConnector = (await connectors.ensure({ sub: users.admin, organizationId: org })).id;
     await loadTools();
+    await settings.set(org, { enabled: true, names: true });
   });
 
   afterAll(async () => {
@@ -201,6 +206,86 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       expect(row('(administrators without a role)')).toMatchObject({ people: 1, calls: 0 });
       expect(row('Sales').connectors[0]).toEqual({ connector: 'CRM', calls: 17, errors: 5, active_users: 2 });
       expect(r.total).toEqual({ calls: 30, errors: 5 });
+    });
+  });
+
+  it('bulk days: more than 300 calls by one person on one day', async () => {
+    const december = { from: '2026-12-01', to: '2026-12-02' };
+    const r = await call('admin', 'usage_overview', december);
+    expect(r.current.bulk_use).toEqual({ people: 1, days: 1, calls: 1000, share_of_calls_percent: 100 });
+    expect((await call('admin', 'usage_by_person', december)).people[0]).toMatchObject({ name: 'sales2', bulk_days: 1, bulk_calls: 1000 });
+    expect((await call('admin', 'usage_overview')).current.bulk_use).toMatchObject({ people: 0, calls: 0 });
+  });
+
+  describe('trend of one person', () => {
+    it('by e-mail address or name, also with a connector, also for someone who left', async () => {
+      const r = await call('admin', 'usage_trend', { ...PERIOD, person: `SALES1-${run}@example.invalid` });
+      expect(r.person).toEqual({ name: 'sales1', email: `sales1-${run}@example.invalid` });
+      expect(r.rows).toHaveLength(30);
+      expect(r.rows[0]).toEqual({ start: '2026-11-01', calls: 10, errors: 0, error_rate_percent: 0 });
+      expect(r.rows.reduce((n: number, x: any) => n + x.calls, 0)).toBe(18);
+      const crm = await call('admin', 'usage_trend', { ...PERIOD, person: 'sales1', connector: 'CRM', interval: 'month' });
+      expect(crm.rows).toEqual([expect.objectContaining({ calls: 15, errors: 5 })]);
+      expect((await call('admin', 'usage_trend', { ...PERIOD, person: 'left', interval: 'month' })).rows[0].calls).toBe(4);
+    });
+
+    it('never answers for the whole workspace, or for someone of another one', async () => {
+      for (const person of ['nobody', 'stranger', `stranger-${run}@example.invalid`, '%', ' ', 5, ['sales1']]) {
+        await expect(call('admin', 'usage_trend', { ...PERIOD, person })).rejects.toThrow(/Nobody with this|must be an e-mail/);
+      }
+    });
+
+    it('is refused to someone who may not use usage_by_person', async () => {
+      await setTools(roleIds.Report, [usageTools.get('usage_trend')!]);
+      expect((await call('reporter', 'usage_trend')).rows).toHaveLength(30);
+      await expect(call('reporter', 'usage_trend', { ...PERIOD, person: 'sales1' })).rejects.toThrow(/only for people who may use usage_by_person/);
+      await setTools(roleIds.Report, []);
+    });
+  });
+
+  describe('switches', () => {
+    afterEach(() => settings.set(org, { enabled: true, names: true }));
+
+    it('names off: no answer to anybody identifies a person', async () => {
+      await settings.set(org, { enabled: true, names: false });
+      const answers = [
+        await call('admin', 'usage_overview'),
+        await call('admin', 'usage_by_connector', { ...PERIOD, group_by: 'tool' }),
+        await call('admin', 'usage_by_role', { ...PERIOD, by_connector: true }),
+        await call('admin', 'usage_trend'),
+        await call('admin', 'usage_by_person', { ...PERIOD, by_connector: true, include_inactive: true }),
+      ];
+      const text = JSON.stringify(answers);
+      expect(text).not.toMatch(/example\.invalid|sales\d|reporter|manager|"left"/);
+      for (const id of Object.values(users)) expect(text).not.toContain(id);
+      expect(answers[2].rows.map((x: any) => x.role)).toEqual(['(small roles, together)', 'Sales']);
+      expect(answers[4]).toMatchObject({ names_switched_off: true, total_people: 3, calls_without_user: 6 });
+      expect(answers[4].people[0]).toEqual({
+        person: 'Person 1', calls: 18, errors: 5, error_rate_percent: 27.8, active_days: 3, bulk_days: 0, bulk_calls: 0,
+      });
+      expect((await call('admin', 'usage_by_person', { ...PERIOD, limit: 1, offset: 1 })).people).toEqual([
+        expect.objectContaining({ person: 'Person 2', calls: 4 }),
+      ]);
+      // The same refusal for someone who exists and someone who does not.
+      for (const person of ['sales1', 'nobody']) {
+        await expect(call('admin', 'usage_trend', { ...PERIOD, person })).rejects.toThrow(/names are switched off/);
+      }
+    });
+
+    it('off: no tool answers, and the connector is hidden until it is on again', async () => {
+      await settings.set(org, { enabled: false, names: true });
+      for (const method of usageTools.keys()) {
+        await expect(call('admin', method as UsageAnalyticsMethod)).rejects.toThrow(/switched off/);
+      }
+      await connectors.setActive(org, false);
+      expect(await connectors.find(org)).toMatchObject({ isActive: false });
+      expect(mcpServer.reloadConnectorTools).toHaveBeenLastCalledWith(usageConnector);
+      await connectors.setActive(org, true);
+      expect(await connectors.find(org)).toMatchObject({ isActive: true });
+    });
+
+    it('belong to one workspace', async () => {
+      expect(await settings.get(otherOrg)).toEqual({ enabled: false, names: false });
     });
   });
 

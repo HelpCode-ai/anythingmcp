@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+type Settings = { enabled: boolean; names: boolean };
 type Connector = { id: string; name: string; isActive: boolean; needsOwner: boolean };
 
 const ADDED: Connector = { id: 'u1', name: 'Usage Analytics', isActive: true, needsOwner: false };
@@ -14,12 +15,14 @@ const CONNECTOR = {
   }],
 };
 
-async function fakeSession(page: Page, opts: { role?: string; connector?: Connector | null; addFails?: string } = {}) {
+async function fakeSession(page: Page, opts: { role?: string; connector?: Connector | null; addFails?: string; settings?: Settings; saveFails?: string } = {}) {
   const user = {
     id: 'u1', email: 'test@example.com', name: 'Test User', role: opts.role ?? 'ADMIN',
     organizationId: 'o1', emailVerified: true,
   };
   const calls: string[] = [];
+  const saved: Settings[] = [];
+  let settings = opts.settings ?? { enabled: true, names: false };
   await page.context().addCookies([{ name: 'amcp_token', value: 'test-token', url: 'http://localhost:3100' }]);
   await page.addInitScript((u) => {
     localStorage.setItem('amcp_token', 'test-token');
@@ -28,9 +31,20 @@ async function fakeSession(page: Page, opts: { role?: string; connector?: Connec
   await page.route(/\/(api|health)\//, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (path === '/api/usage-analytics/settings') {
+      calls.push(`settings ${route.request().method()}`);
+      if (route.request().method() === 'PUT') {
+        if (opts.saveFails) return json({ message: opts.saveFails }, 500);
+        settings = route.request().postDataJSON() as Settings;
+        saved.push(settings);
+      }
+      return json(settings);
+    }
     if (path === '/api/usage-analytics/connector') {
       calls.push(route.request().method());
-      if (route.request().method() === 'GET') return json({ connector: opts.connector ?? null });
+      if (route.request().method() === 'GET') {
+        return json({ connector: opts.connector ? { ...opts.connector, isActive: settings.enabled } : null });
+      }
       return opts.addFails ? json({ message: opts.addFails }, 409) : json(ADDED);
     }
     if (path === '/health/server-info') return json({ deploymentMode: 'self-hosted', hasUsers: true, ssoProviders: [] });
@@ -51,13 +65,43 @@ async function fakeSession(page: Page, opts: { role?: string; connector?: Connec
     });
     return json({});
   });
-  return calls;
+  return { calls, saved };
 }
 
-const card = (page: Page) => page.getByRole('region', { name: 'Usage reports in your AI client' });
+const card = (page: Page) => page.getByRole('region', { name: 'Usage reports' });
+const reports = (page: Page) => card(page).getByRole('switch', { name: 'Usage reports' });
+const names = (page: Page) => card(page).getByRole('switch', { name: 'User names' });
+
+test('usage reports and user names are off until an administrator switches them on', async ({ page }, testInfo) => {
+  const { saved } = await fakeSession(page, { settings: { enabled: false, names: false } });
+  await page.goto('/analytics');
+  await expect(reports(page)).not.toBeChecked();
+  await expect(names(page)).toBeDisabled();
+  await expect(card(page).getByRole('button', { name: 'Add connector' })).toHaveCount(0);
+  await card(page).screenshot({ path: testInfo.outputPath('usage-off.png') });
+
+  await reports(page).click();
+  await expect(reports(page)).toBeChecked();
+  await expect(names(page)).not.toBeChecked();
+  await expect(card(page).getByRole('button', { name: 'Add connector' })).toBeVisible();
+  await names(page).click();
+  await expect(names(page)).toBeChecked();
+  await reports(page).click();
+  await expect(reports(page)).not.toBeChecked();
+  await expect(names(page)).not.toBeChecked();
+  expect(saved).toEqual([{ enabled: true, names: false }, { enabled: true, names: true }, { enabled: false, names: false }]);
+});
+
+test('a switch that could not be saved keeps its state and says why', async ({ page }) => {
+  await fakeSession(page, { saveFails: 'Try again later' });
+  await page.goto('/analytics');
+  await names(page).click();
+  await expect(card(page).getByRole('alert')).toContainText('Try again later');
+  await expect(names(page)).not.toBeChecked();
+});
 
 test('an administrator adds the connector from the Analytics page', async ({ page }, testInfo) => {
-  const calls = await fakeSession(page);
+  const { calls } = await fakeSession(page);
   await page.goto('/analytics');
   await card(page).getByRole('button', { name: 'Add connector' }).click();
   await expect(card(page).getByRole('status')).toContainText('Connector added to your default MCP server.');
@@ -92,7 +136,7 @@ test('shows why the connector could not be added', async ({ page }) => {
 });
 
 test('a member who is no administrator does not see the card', async ({ page }) => {
-  const calls = await fakeSession(page, { role: 'EDITOR' });
+  const { calls } = await fakeSession(page, { role: 'EDITOR' });
   await page.goto('/analytics');
   await expect(page.getByText('Top tools', { exact: true })).toBeVisible();
   await expect(card(page)).toHaveCount(0);

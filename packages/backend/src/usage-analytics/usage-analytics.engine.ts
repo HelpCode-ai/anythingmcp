@@ -2,9 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { RolesService } from '../roles/roles.service';
+import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
 import {
   USAGE_ANALYTICS_BASE_URL,
   USAGE_ANALYTICS_CONNECTOR_TYPE,
+  USAGE_BULK_CALLS,
   USAGE_MIN_GROUP,
   USAGE_PERSON_METHOD,
   isUsageAnalyticsMethod,
@@ -58,6 +60,9 @@ const INTENSIVE_DAYS = 15;
 /**
  * Runs the `usage_*` tools (#2249) on the workspace's own call log.
  *
+ * Nothing runs while an administrator has the feature switched off, and nothing
+ * names a person while user names are switched off (UsageAnalyticsSettings).
+ *
  * Who may call is decided here again, whatever the endpoint already filtered:
  * a workspace administrator, or a member whose MCP role lists the tool. The
  * connector must be the built-in one and belong to an administrator, because
@@ -68,13 +73,14 @@ export class UsageAnalyticsEngine {
   constructor(
     private readonly prisma: PrismaService,
     private readonly roles: RolesService,
+    private readonly settings: UsageAnalyticsSettingsService,
   ) {}
 
   async execute(method: unknown, params: Record<string, unknown>, ctx: UsageAnalyticsContext): Promise<unknown> {
     if (!isUsageAnalyticsMethod(method) || ctx.toolName !== method) {
       throw new Error('This Usage Analytics tool was changed. An administrator can delete the connector and add it again on the Analytics page.');
     }
-    const { seesPeople } = await this.authorize(ctx);
+    const { seesPeople, names } = await this.authorize(ctx);
     switch (method) {
       case 'usage_overview':
         return this.overview(ctx.organizationId, params);
@@ -83,15 +89,16 @@ export class UsageAnalyticsEngine {
       case 'usage_by_role':
         return this.byRole(ctx.organizationId, params, seesPeople);
       case 'usage_trend':
-        return this.trend(ctx.organizationId, params);
+        return this.trend(ctx.organizationId, params, { seesPeople, names });
       case 'usage_by_person':
-        return this.byPerson(ctx.organizationId, params);
+        return names ? this.byPerson(ctx.organizationId, params) : this.byUnnamedPerson(ctx.organizationId, params);
     }
   }
 
   // ── Access ────────────────────────────────────────────────────────────────
 
-  private async authorize(ctx: UsageAnalyticsContext): Promise<{ seesPeople: boolean }> {
+  /** `names`: the workspace shows user names. `seesPeople`: it does, and this caller may see figures per person. */
+  private async authorize(ctx: UsageAnalyticsContext): Promise<{ seesPeople: boolean; names: boolean }> {
     if (!ctx.userId) {
       throw new Error(
         'Usage Analytics needs a signed-in user. Connect with OAuth or a personal MCP API key instead of a shared token.',
@@ -127,6 +134,10 @@ export class UsageAnalyticsEngine {
         'The Usage Analytics connector must belong to a workspace administrator. An administrator can take it over on the Analytics page.',
       );
     }
+    const { enabled, names } = await this.settings.get(ctx.organizationId);
+    if (!enabled) {
+      throw new Error('Usage reports are switched off in this workspace. An administrator can switch them on on the Analytics page.');
+    }
     // null: administrator. A member without a role never gets null in a
     // workspace that has this connector (RolesService.getAllowedToolIds).
     const allowed = await this.roles.getAllowedToolIds(ctx.userId, ctx.organizationId);
@@ -135,7 +146,8 @@ export class UsageAnalyticsEngine {
         'Access denied: Usage Analytics is for workspace administrators and members whose role lists this tool.',
       );
     }
-    return { seesPeople: allowed === null || tool.connector.tools.some((t) => allowed.includes(t.id)) };
+    const personTool = tool.connector.tools.some((t) => allowed === null || allowed.includes(t.id));
+    return { names, seesPeople: names && personTool };
   }
 
   // ── Tools ─────────────────────────────────────────────────────────────────
@@ -152,6 +164,8 @@ export class UsageAnalyticsEngine {
       const rows = await this.query<UserUsageRow>(usageByUserQuery(organizationId, p));
       const people = rows.filter((r) => r.user_id !== null);
       const all = sum(rows);
+      const bulk = people.filter((r) => r.bulk_days > 0);
+      const bulkCalls = bulk.reduce((n, r) => n + r.bulk_calls, 0);
       return {
         period: p,
         ...figures(all, people.length),
@@ -162,6 +176,12 @@ export class UsageAnalyticsEngine {
         active_members: people.filter((r) => memberIds.has(r.user_id as string)).length,
         [`users_active_on_${INTENSIVE_DAYS}_or_more_days`]: people.filter((r) => r.days >= INTENSIVE_DAYS).length,
         average_active_days: people.length ? round1(people.reduce((n, r) => n + r.days, 0) / people.length) : 0,
+        bulk_use: {
+          people: bulk.length,
+          days: bulk.reduce((n, r) => n + r.bulk_days, 0),
+          calls: bulkCalls,
+          share_of_calls_percent: percent(bulkCalls, all.calls),
+        },
       };
     };
     const current = await summary(period);
@@ -178,6 +198,7 @@ export class UsageAnalyticsEngine {
         active_users: current.active_users - previous.active_users,
         calls_per_active_user_percent: change(current.calls_per_active_user, previous.calls_per_active_user),
       },
+      bulk_note: `Bulk use: more than ${USAGE_BULK_CALLS} calls by one person on one day, usually an automated job. "days" adds up the days of all people.`,
       ...stored,
       ...(shared > 0 ? { overlap_note: `The two periods share ${shared} days, so the change shows only part of the development.` } : {}),
     };
@@ -205,18 +226,22 @@ export class UsageAnalyticsEngine {
     };
   }
 
-  private async trend(organizationId: string, params: Record<string, unknown>) {
+  private async trend(organizationId: string, params: Record<string, unknown>, access: { seesPeople: boolean; names: boolean }) {
     const period = parsePeriod(params);
+    const person = await this.selectedPerson(organizationId, period, params.person, access);
     const interval: UsageInterval = params.interval === 'week' || params.interval === 'month' ? params.interval : 'day';
     const connectorId = await this.connectorId(organizationId, params.connector);
-    const rows = await this.query<TrendRow>(usageTrendQuery(organizationId, period, interval, connectorId));
+    const rows = await this.query<TrendRow>(usageTrendQuery(organizationId, period, interval, { connectorId, userId: person?.id }));
     const byStart = new Map(rows.map((r) => [r.start, r]));
     return {
       period,
       interval,
+      ...(person ? { person: { name: person.name, email: person.email } } : {}),
       rows: intervalStarts(period, interval).map((start) => {
         const r = byStart.get(start) ?? { calls: 0, errors: 0, active_users: 0 };
-        return { start, active_users: r.active_users, ...figures(r, r.active_users) };
+        return person
+          ? { start, calls: r.calls, errors: r.errors, error_rate_percent: percent(r.errors, r.calls) }
+          : { start, active_users: r.active_users, ...figures(r, r.active_users) };
       }),
       ...(interval === 'day' ? {} : { note: 'The first and the last interval count only the days inside the period.' }),
       ...(await this.storedSince(organizationId, period.from)),
@@ -274,7 +299,7 @@ export class UsageAnalyticsEngine {
       note:
         'A person with several roles counts in each of them. "people" is the current assignment, not the one at the time of the calls.' +
         (merged
-          ? ` Roles with fewer than ${USAGE_MIN_GROUP} people are shown together, because this user may not see usage per person.`
+          ? ` Roles with fewer than ${USAGE_MIN_GROUP} people are shown together, because usage per person is not available to this user.`
           : ''),
       ...(await this.storedSince(organizationId, period.from)),
     };
@@ -311,11 +336,48 @@ export class UsageAnalyticsEngine {
         error_rate_percent: percent(u?.errors ?? 0, u?.calls ?? 0),
         active_days: u?.days ?? 0,
         last_active_day: u?.last_day ?? null,
+        bulk_days: u?.bulk_days ?? 0,
+        bulk_calls: u?.bulk_calls ?? 0,
         ...(params.by_connector === true ? { connectors: connectorsOf(connectors.get(person.id) ?? []) } : {}),
       })),
       total_people: list.length,
       has_more: offset + limit < list.length,
       calls_without_user: byUser.get(null)?.calls ?? 0,
+      ...(await this.storedSince(organizationId, period.from)),
+    };
+  }
+
+  /**
+   * With user names switched off: how use is spread over the people, without
+   * anything that says who they are. Roles, status, last day and connectors
+   * are left out too, because each of them can point to one person.
+   */
+  private async byUnnamedPerson(organizationId: string, params: Record<string, unknown>) {
+    const period = parsePeriod(params);
+    const limit = clamp(params.limit, 200, 1, 500);
+    const offset = clamp(params.offset, 0, 0, 1_000_000);
+    const usage = await this.query<UserUsageRow>(usageByUserQuery(organizationId, period));
+    const list = usage
+      .filter((r) => r.user_id !== null)
+      .sort((a, b) => b.calls - a.calls || b.days - a.days || b.errors - a.errors || b.bulk_days - a.bulk_days || b.bulk_calls - a.bulk_calls);
+    return {
+      period,
+      names_switched_off: true,
+      people: list.slice(offset, offset + limit).map((u, i) => ({
+        person: `Person ${offset + i + 1}`,
+        calls: u.calls,
+        errors: u.errors,
+        error_rate_percent: percent(u.errors, u.calls),
+        active_days: u.days,
+        bulk_days: u.bulk_days,
+        bulk_calls: u.bulk_calls,
+      })),
+      total_people: list.length,
+      has_more: offset + limit < list.length,
+      calls_without_user: usage.find((r) => r.user_id === null)?.calls ?? 0,
+      note:
+        'User names are switched off in this workspace. The numbers of the people are their rank in this answer: ' +
+        '"Person 1" of another period can be someone else. Only people with a call in the period are listed.',
       ...(await this.storedSince(organizationId, period.from)),
     };
   }
@@ -364,6 +426,34 @@ export class UsageAnalyticsEngine {
       if (person && !person.roles.includes(a.role.name)) person.roles.push(a.role.name);
     }
     return people;
+  }
+
+  /** The person a trend is limited to, among the people usage_by_person lists for the same period. */
+  private async selectedPerson(
+    organizationId: string,
+    period: UsagePeriod,
+    value: unknown,
+    access: { seesPeople: boolean; names: boolean },
+  ): Promise<Person | undefined> {
+    if (value === undefined || value === null || value === '') return undefined;
+    if (!access.names) {
+      throw new UsageAnalyticsInputError('User names are switched off in this workspace, so "person" cannot be used.');
+    }
+    if (!access.seesPeople) {
+      throw new UsageAnalyticsInputError('"person" is only for people who may use usage_by_person.');
+    }
+    const wanted = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (!wanted) throw new UsageAnalyticsInputError('person must be an e-mail address or a name.');
+    const usage = await this.query<UserUsageRow>(usageByUserQuery(organizationId, period));
+    const people = [...(await this.people(organizationId, usage.map((r) => r.user_id))).values()];
+    const byEmail = people.filter((p) => p.email.toLowerCase() === wanted);
+    const found = byEmail.length ? byEmail : people.filter((p) => p.name?.trim().toLowerCase() === wanted);
+    if (found.length === 1) return found[0];
+    throw new UsageAnalyticsInputError(
+      found.length
+        ? `Several people have this name. Use the e-mail address: ${found.map((p) => p.email).join(', ')}.`
+        : 'Nobody with this e-mail address or name in this workspace. usage_by_person lists the people.',
+    );
   }
 
   private async connectorId(organizationId: string, value: unknown): Promise<string | undefined> {

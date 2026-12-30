@@ -132,6 +132,8 @@ export const SecurityEvents = {
   KNOWLEDGE_FOLDER_ACCESS_CHANGED: 'KNOWLEDGE_FOLDER_ACCESS_CHANGED',
   /** An admin switched the workspace's member visibility between open and restricted. */
   MEMBER_VISIBILITY_CHANGED: 'MEMBER_VISIBILITY_CHANGED',
+  /** An admin switched usage reports, or the user names in them, on or off. */
+  USAGE_ANALYTICS_SETTINGS_CHANGED: 'USAGE_ANALYTICS_SETTINGS_CHANGED',
   /** An admin changed a member's name or the admin-only description of a member. */
   MEMBER_PROFILE_CHANGED: 'MEMBER_PROFILE_CHANGED',
 

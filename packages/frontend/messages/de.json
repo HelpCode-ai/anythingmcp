@@ -495,9 +495,16 @@
   },
   "analytics": {
     "usageConnector": {
+      "cardTitle": "Nutzungsberichte",
+      "enabledLabel": "Nutzungsberichte",
+      "enabledHint": "Aufrufe, Fehler und aktive Benutzer nach Konnektor, Rolle, Person und Zeitraum. Nur Zahlen, nie der Inhalt eines Aufrufs. Solange dies ausgeschaltet ist, erhält niemand einen Bericht.",
+      "namesLabel": "Benutzernamen",
+      "namesHint": "Namen und E-Mail-Adressen in den Berichten zeigen. Solange dies ausgeschaltet ist, enthalten die Berichte keine Namen, und kleine Rollen werden zusammengefasst.",
+      "privacy": "Ein Bericht über Personen enthält Beschäftigtendaten. Klären Sie ihn mit Ihrem Datenschutzbeauftragten und, falls vorhanden, mit dem Betriebsrat, bevor Sie Namen einschalten. Jede Änderung wird im Sicherheitsprotokoll festgehalten.",
+      "saveFailed": "Die Änderung konnte nicht gespeichert werden.",
       "title": "Nutzungsberichte in Ihrem KI-Client",
       "body": "Mit dem Konnektor Usage Analytics lesen Claude, ChatGPT und andere Clients diese Zahlen. So können Sie einen Bericht nach Rolle, Konnektor, Zeitraum oder Person anfordern.",
-      "access": "Admins können ihn sofort nutzen. Für alle anderen erlauben Sie seine Tools in einer MCP-Rolle. Das Tool usage_by_person zeigt Namen und E-Mail-Adressen, die übrigen nur Summen. Ein Mitglied mit einer Rolle kann nur die Tools nutzen, die seine Rollen enthalten. Ergänzen Sie diese Tools daher in einer Rolle, die das Mitglied schon hat.",
+      "access": "Admins können ihn sofort nutzen. Für alle anderen erlauben Sie seine Tools in einer MCP-Rolle. Sind Benutzernamen eingeschaltet, zeigt usage_by_person Namen und E-Mail-Adressen, und wer es nutzen darf, kann auch den Verlauf einer einzelnen Person abfragen. Ein Mitglied mit einer Rolle kann nur die Tools nutzen, die seine Rollen enthalten. Ergänzen Sie diese Tools daher in einer Rolle, die das Mitglied schon hat.",
       "add": "Konnektor hinzufügen",
       "adding": "Wird hinzugefügt…",
       "added": "Der Konnektor ist in diesem Workspace vorhanden.",

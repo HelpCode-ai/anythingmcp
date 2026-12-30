@@ -3202,7 +3202,16 @@ export interface UsageAnalyticsConnector {
   needsOwner: boolean;
 }
 
+/** Both off until an administrator turns them on; `names` is always off while `enabled` is. */
+export interface UsageAnalyticsSettings {
+  enabled: boolean;
+  names: boolean;
+}
+
 export const usageAnalytics = {
+  settings: (token: string) => request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { token }),
+  saveSettings: (token: string, settings: UsageAnalyticsSettings) =>
+    request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { method: 'PUT', token, body: settings }),
   connector: (token: string) =>
     request<{ connector: UsageAnalyticsConnector | null }>('/api/usage-analytics/connector', { token }),
   addConnector: (token: string) =>
