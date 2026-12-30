@@ -8,6 +8,7 @@ const a = adapter as unknown as {
     parameters: { properties: Record<string, { pattern?: string }>; required?: string[] };
     endpointMapping: { method: string; path: string; queryParams?: Record<string, string>; bodyMapping?: Record<string, string> };
     annotations?: Record<string, boolean>;
+    enabled?: boolean;
   }>;
 };
 const tool = (name: string) => a.tools.find((t) => t.name === name)!;
@@ -66,6 +67,23 @@ describe('ecwid adapter — static spec conformance', () => {
       expect(tool(name).annotations?.destructiveHint).toBe(true);
     },
   );
+
+  it('installs exactly the delete tools switched off, and says how to switch them on', () => {
+    const deletes = a.tools.filter((t) => t.endpointMapping.method === 'DELETE').map((t) => t.name);
+    expect(deletes).toHaveLength(3);
+    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name)).toEqual(deletes);
+    const section = a.instructions.split('\n\n').find((p) => p.startsWith('**Delete tools**'))!;
+    for (const name of deletes) {
+      expect(section).toContain(name);
+      expect(tool(name).description).toContain('Installed switched off');
+    }
+    expect(section).toContain('**Enable**');
+  });
+
+  it('says what to do with the gallery copy while the delete tool is off', () => {
+    const steps = a.instructions.split('\n\n').find((p) => p.startsWith('**Make a gallery image the main image**'))!;
+    expect(steps).toContain('While that tool is switched off, stop after step 4');
+  });
 
   it('says that a list passed to the product update replaces the old one', () => {
     const update = tool('ecwid_update_product');
