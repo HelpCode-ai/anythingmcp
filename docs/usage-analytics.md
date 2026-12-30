@@ -10,7 +10,7 @@ An administrator can [switch both off](#the-two-switches), and decides whether
 they show user names.
 
 The connector lets an AI client read calls, errors and active users per
-connector, tool, MCP role, period and person. Ask Claude or ChatGPT for a monthly usage report and
+connector, tool, MCP role, group of people, period and person. Ask Claude or ChatGPT for a monthly usage report and
 it takes the numbers from here.
 
 The connector is built in. It needs no credentials, sends no request to any
@@ -42,7 +42,7 @@ an administrator switches it on again on the connector page.
 | Switch | While it is off |
 |---|---|
 | **Usage reports** | The report page and its export are closed, the tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
-| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](#roles-without-figures-per-person), `usage_trend` refuses `person`, the report page has no filter for people, and `usage_by_role` works [without figures per person](#roles-without-figures-per-person) for administrators too |
+| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](#roles-and-groups-without-figures-per-person), `usage_trend` refuses `person`, the report page has no filter for people or groups, and `usage_by_role` or `usage_by_group` works [without figures per person](#roles-and-groups-without-figures-per-person) for administrators too |
 
 "On" opens the report page for administrators and for nobody else. The connector
 exists only after an administrator [adds it](#add-the-connector), and other
@@ -52,12 +52,17 @@ name.
 
 If the stored setting cannot be read, both count as off.
 
+The card also has a choice, *Report without figures per person*: by MCP role
+(the default) or [by group of people](#groups-of-people). It says which of the
+two reports [readers without figures per person](#roles-and-groups-without-figures-per-person)
+get.
+
 A switch works at once. Switching usage reports off also switches user names
 off, so they do not come back unasked. Every change is written to the security
 log (`USAGE_ANALYTICS_SETTINGS_CHANGED`) with the old and the new state and the
-administrator who made it.
+administrator who made it, also a change of that choice.
 
-**Names of connectors, tools and roles are shown as you wrote them**, also with
+**Names of connectors, tools, roles and groups are shown as you wrote them**, also with
 user names off. Only an e-mail address in one is replaced by
 "(e-mail address)". A connector called "CRM Jane Doe" names Jane Doe.
 
@@ -66,17 +71,65 @@ the other panels of the Analytics page show calls by user name whatever the
 switches say; who can open them follows
 [member visibility](operations/member-visibility.md).
 
+## Groups of people
+
+A group is a label for usage reports, usually a department. It gives no access
+to anything: that is what [MCP roles](sso.md) are for. An administrator sets
+the groups up in **Settings → Users**, on the card *Groups for usage reports*,
+which is there while usage reports are on or groups exist:
+
+- add, rename and delete groups (at most 500, names of at most 80 characters);
+- choose the group of one person in the dialog that edits the member;
+- import groups for many people from a CSV file (UTF-8) with two columns, e-mail
+  address and group, separated by commas or semicolons:
+
+  ```csv
+  email,group
+  ada@example.com,Sales
+  ben@example.com,Purchasing
+  ```
+
+  The page first shows what the file would change. The import creates groups
+  that do not exist yet, but no accounts: an address of nobody in the workspace is skipped.
+  An empty group takes the person out of their group, and people who are not in
+  the file keep theirs. A file holds at most 5,000 rows. When a line is unclear,
+  nothing is imported and the message names the line.
+
+A person is in one group at a time, or in none.
+
+**A change counts from the current calendar month (UTC).** For each month a
+person counts in the group they had at its end. Reports on earlier months stay
+as they are, also when somebody leaves a group or the group is deleted. A new
+name applies to every report. Creating a group with the name of a deleted one
+brings that group back.
+
+While user names are on, a change can also apply to **all earlier months**, for
+example when you set up the groups for the first time. It then replaces the
+groups these people had before. While names are off this is refused: two reports
+on the same month, before and after, would show the figures of the person who
+moved.
+
+Every change is written to the security log (`USAGE_GROUPS_CHANGED`) with the
+administrator, the group and the number of people, without naming them.
+
+Deleting an account also deletes the record of which groups the person was in.
+Who leaves the workspace stays in the group of earlier months, so that those reports do not change.
+
 ## Report page
 
 **Analytics → Report**, for administrators of the workspace only. Choose a
-period (at most 366 days), people and connectors. The page shows the calls,
+period (at most 366 days), people, groups and connectors. The page shows the calls,
 failed calls and active users of that choice, a chart, and a table:
 
 | Rows | Columns |
 |---|---|
-| By person | Name, e-mail address, calls, failed calls, active days |
+| By person | Name, e-mail address, group at the end of the period, calls, failed calls, active days |
+| By group | Group, people, active users, calls, failed calls, average active days per active user |
 | By connector | Connector, calls, failed calls, active users |
 | In detail | Day, person, connector, calls, failed calls |
+
+Everything about groups appears once the workspace has one. A filter for a group
+counts the calls people made while they were in it.
 
 **Export** downloads every row of the chosen table as CSV, with commas or, for
 Excel where the decimal sign is a comma, with semicolons. An export holds at
@@ -85,13 +138,17 @@ would run as a formula gets an apostrophe before it, and a line break in a name
 becomes a space. Every export is written to the security log
 (`USAGE_REPORT_EXPORTED`) with the administrator, the period, the kind of table
 and the number of rows and filters; when that is not possible, there is no file.
+By group, the column `active_days` of the file is the sum over the people of the
+group; divide it by `active_users` for the average the page shows.
 Opening the page is written there as well (`USAGE_REPORT_VIEWED`), at most once
 an hour per administrator without names and once with names.
 
 While **User names** is off, the list of people shows "Person 1", "Person 2" and
-so on, covers [complete calendar months](#roles-without-figures-per-person) only
+so on, covers [complete calendar months](#roles-and-groups-without-figures-per-person) only
 and cannot be limited to connectors, and the detailed table has no person. The
-numbers are those of `usage_by_person`. For several connectors together, the
+table by group follows the same rules, and is there only when the workspace
+[reports by group](#the-two-switches). The numbers are those of
+`usage_by_person` and `usage_by_group`. For several connectors together, the
 page does not say how many people were active: compared with each connector
 alone, that would show which connectors belong to the same person.
 
@@ -113,7 +170,7 @@ Then ask your AI client, for example:
 
 - "Write a report on our AnythingMCP usage in November, compared with October."
 - "Which connectors does the Sales role use, and how intensively?"
-- "Group the usage by department with the org chart I attached."
+- "Compare the departments in November by calls per active user."
 
 ## Tools of the connector
 
@@ -122,8 +179,9 @@ Then ask your AI client, for example:
 | `usage_overview` | Calls, errors, set-up and active users, calls per active user, people active on 15 or more days and bulk use, compared with a second period (by default the one just before) |
 | `usage_by_connector` | Calls, errors and active users per connector or per tool |
 | `usage_by_role` | People, active users, calls and errors per MCP role, optionally split by connector |
+| `usage_by_group` | People, active users, calls, errors and average active days per [group of people](#groups-of-people), optionally split by connector |
 | `usage_trend` | Calls, errors and active users per day, week or month, optionally for one connector or one person (`person`: e-mail address or exact name) |
-| `usage_by_person` | **Personal data**: name, e-mail address, roles, calls, errors, active days, last active day and bulk days per person, optionally with the connectors used. Without names while **User names** is off |
+| `usage_by_person` | **Personal data**: name, e-mail address, roles, group, calls, errors, active days, last active day and bulk days per person, optionally with the connectors used. Without names while **User names** is off |
 
 Every tool takes `from` and `to` (`YYYY-MM-DD`, both included, UTC). The
 default is the last 30 days; one call covers at most 366 days and ends tomorrow
@@ -133,7 +191,7 @@ at the latest.
 
 | User | Access |
 |---|---|
-| Administrator of the workspace | All five tools |
+| Administrator of the workspace | All six tools |
 | Member whose MCP role lists a tool of this connector | Only the tools the role lists |
 | Any other member, also in a workspace without role limits | None |
 | A connection without a user (static token, client credentials) | None |
@@ -141,23 +199,31 @@ at the latest.
 This applies while usage reports are switched on. Choosing one `person` in
 `usage_trend` needs access to `usage_by_person` as well.
 
-To give one group the reports with names and another without, switch user names
-on and, for the second group, allow every tool except
-`usage_by_person` in **Settings → Roles**. For them, `usage_by_role` works
-without figures per person, as described next.
+A connector added before `usage_by_group` existed gets the tool with the update of
+AnythingMCP. Roles have to allow it like any other tool.
 
-### Roles without figures per person
+To give some readers the reports with names and others without, switch user names
+on and, for the second kind of reader, allow every tool except
+`usage_by_person` in **Settings → Roles**. For them, `usage_by_role` or
+`usage_by_group` works without figures per person, as described next.
+
+### Roles and groups without figures per person
 
 A caller who may not see figures per person, and everybody while user names are
-off, gets a coarser role report, so that a role does not stand for one person:
+off, gets a coarser report, so that a role or a group does not stand for one
+person:
 
-- Each person counts once, in the smallest of their roles.
+- They get one report, by role or by group, as chosen on the Analytics page. The
+  other one is refused. With both, a role and a group that share all people but
+  one could be subtracted down to that person.
+- Each person counts once: in the smallest of their roles, or in each month in
+  the group they had at its end.
 - It covers complete calendar months, by default the last one.
-- Roles with fewer than 5 **active** people in a month of the period are shown
-  together, with the next smallest role if they are still too few.
-- `by_connector` lists only connectors that at least 5 people of the role used,
-  with their share of the role's calls to the nearest 5 percent, and none for
-  the roles shown together.
+- Roles or groups with fewer than 5 **active** people in a month of the period
+  are shown together, with the next smallest one if they are still too few.
+- `by_connector` lists only connectors that at least 5 people of the role or
+  group used, with their share of its calls to the nearest 5 percent, and none
+  for those shown together.
 - Where calls are deleted, a month is refused from the day before the deletion
   reaches its first day, because it then loses a day of calls every day: on
   Cloud after 89 days by default. A self-hosted server deletes no calls by
@@ -180,6 +246,9 @@ anonymous:
   recognize them.
 - When someone changes role between two reports, their figures move with them.
   Leaving the workspace, being deactivated and deleting the account do the same.
+  In the report by group only a deleted account does this.
+- An administrator who changes the choice between role and group reads first one
+  report and then the other. The change is in the security log.
 - In a workspace with fewer than 5 active people, all of them are one group.
 
 Two things to know about roles:
@@ -212,10 +281,13 @@ numbers to its members in the *Restricted* mode too.
   automated job. Look at it before you call a rise in calls a rise in use.
 - **Roles are the ones assigned today**, not those at the time of the calls.
   Someone with several roles counts in each of them, except in the report
-  [without figures per person](#roles-without-figures-per-person).
+  [without figures per person](#roles-and-groups-without-figures-per-person).
+  Groups are the ones of each month. Someone who changed group in the period
+  counts as a person in both, and their calls in the group of the month.
 - **People who left** are listed as "Former member", without a name or address.
-- **AnythingMCP does not know departments.** To report by department, give the
-  AI client your org chart: it groups the people `usage_by_person` returns.
+- **To report by department, set up [groups](#groups-of-people).** Without them,
+  and with user names on, give the AI client your org chart: it groups the
+  people `usage_by_person` returns.
 - **Old calls are deleted** where a log retention applies: on Cloud after 90
   days. A self-hosted server deletes none by itself. Every answer has
   `calls_stored_since`, and says so when a period starts earlier.
@@ -232,7 +304,9 @@ answers, no error texts and no user requests.
 
 A report per person is employee data in most companies. Check with your data
 protection officer, and the works council where there is one, before you switch
-user names on. The reports are computed from the call log when someone asks for
+user names on. The group of a person is stored in AnythingMCP with the month it
+starts from, and administrators see it in **Settings → Users** also while user
+names are off. The reports are computed from the call log when someone asks for
 them; AnythingMCP stores no copy of them. An AI client that reads a report
 processes it under its own terms.
 
@@ -246,11 +320,16 @@ Administrators only:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/usage-analytics/settings` | The two switches: `{ "enabled": true, "names": false }` |
-| PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. |
-| GET | `/api/usage-analytics/report` | The report page. `from`, `to`, `view` (`person`, `connector`, `detail`), `people` and `connectors` (ids, comma-separated, at most 100), `limit` (at most 200), `offset`. `view=person` without user names takes complete calendar months only. 409 while usage reports are off. |
-| GET | `/api/usage-analytics/report/options` | The connectors and people to filter by |
+| GET | `/api/usage-analytics/settings` | The two switches and the choice: `{ "enabled": true, "names": false, "split": "role" }` |
+| PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. `split` (`role`, `group`) stays as it is when left out. |
+| GET | `/api/usage-analytics/report` | The report page. `from`, `to`, `view` (`person`, `connector`, `group`, `detail`), `people`, `connectors` and `groups` (ids, comma-separated, at most 100; `groups=none` for people without one), `limit` (at most 200), `offset`. Without user names, `view=person` and `view=group` take complete calendar months only, `view=group` needs `split: group`, and `people` and `groups` are refused. 409 while usage reports are off. |
+| GET | `/api/usage-analytics/report/options` | The connectors, people and groups to filter by |
 | GET | `/api/usage-analytics/report/export` | All rows as CSV. The filters above and `separator` (`comma`, `semicolon`) |
+| GET | `/api/usage-analytics/groups` | The groups, and the group of each member who is in one. Like the calls below, it also works while usage reports are off. |
+| POST | `/api/usage-analytics/groups` | Create one: `{ "name": "Sales" }` |
+| PATCH, DELETE | `/api/usage-analytics/groups/{id}` | Rename or delete it |
+| PUT | `/api/usage-analytics/groups/members` | `{ "userIds": ["…"], "groupId": "…", "earlierMonths": false }`; `groupId: null` for no group, at most 500 people. `earlierMonths: true` answers 409 while user names are off. |
+| POST | `/api/usage-analytics/groups/import` | `{ "csv": "email,group\n…", "apply": false, "earlierMonths": false }`. Without `apply: true` it only says what it would change. |
 | GET | `/api/usage-analytics/connector` | The connector of the workspace, or `null`. `needsOwner` is true when its owner is no administrator any more. |
 | POST | `/api/usage-analytics/connector` | Add it, or take it over when `needsOwner` is true. 409 while usage reports are off. |
 | PUT | `/api/connectors/{id}` | `isActive: true` for this connector answers 409 while usage reports are off. |

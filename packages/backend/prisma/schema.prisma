@@ -28,6 +28,8 @@ model Organization {
 
   users                User[]
   members              OrganizationMember[]
+  memberGroups         MemberGroup[]
+  memberGroupAssignments MemberGroupAssignment[]
   connectors           Connector[]
   connectorCredentials UserConnectorCredential[]
   mcpServers           McpServerConfig[]
@@ -120,6 +122,43 @@ model OrganizationMember {
   @@map("organization_members")
 }
 
+/// A label for usage reports (#2249), for example a department. Gives no
+/// access to anything: access comes from MCP roles.
+model MemberGroup {
+  id             String                  @id @default(cuid())
+  organizationId String                  @map("organization_id")
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  /// YYYY-MM: nobody is in the group from this month on. The row stays,
+  /// because reports on earlier months still show it. null = in use.
+  deletedFrom    String?                 @map("deleted_from")
+  createdAt      DateTime                @default(now()) @map("created_at")
+  assignments    MemberGroupAssignment[]
+
+  @@unique([organizationId, name])
+  @@map("member_groups")
+}
+
+/// The group of a person from a month on, until the next row. Refers to the
+/// account, not the membership: reports on the months of somebody who left keep
+/// their group. Deleted with the account and with the workspace.
+model MemberGroupAssignment {
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String       @map("user_id")
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// YYYY-MM, UTC, as the calls are counted.
+  startMonth     String       @map("start_month")
+  /// null: in no group from this month on.
+  groupId        String?      @map("group_id")
+  group          MemberGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, userId, startMonth])
+  @@index([userId])
+  @@index([groupId])
+  @@map("member_group_assignments")
+}
+
 // ── Per-Organization Settings (key-value store) ─────────────────────────────
 
 model OrgSettings {
@@ -210,6 +249,7 @@ model User {
   productEvents          ProductEvent[]
 
   memberships             OrganizationMember[]
+  memberGroupAssignments MemberGroupAssignment[]
   connectors              Connector[]
   connectorCredentials    UserConnectorCredential[]
   mcpServers              McpServerConfig[]

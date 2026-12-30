@@ -8,12 +8,20 @@ export const USAGE_ANALYTICS_SETTINGS_KEY = 'usage_analytics';
 /** Days after which the calls of this workspace are deleted, where that is sooner than on the whole server (#1971). */
 const WORKSPACE_RETENTION_KEY = 'invocation_retention_days';
 
-/** The two switches of Usage Analytics (#2249), per workspace. */
+/**
+ * The report a caller without figures per person gets. Only one of them: with
+ * both, a role and a group that differ in one person show that person's figures.
+ */
+export const USAGE_SPLITS = ['role', 'group'] as const;
+export type UsageSplit = (typeof USAGE_SPLITS)[number];
+
+/** The switches of Usage Analytics (#2249), per workspace. */
 export interface UsageAnalyticsSettings {
   /** Off: no tool, page, API route or export of the feature returns a figure. */
   enabled: boolean;
   /** Off: no name, e-mail address or other direct identifier is returned. */
   names: boolean;
+  split: UsageSplit;
 }
 
 /**
@@ -45,9 +53,9 @@ async function onByDefault(db: SettingsReader, organizationId: string): Promise<
  * off, so that switching it on again does not show them unasked.
  */
 export function parseUsageAnalyticsSettings(value: unknown): UsageAnalyticsSettings {
-  const v = (read(value) ?? {}) as { enabled?: unknown; names?: unknown };
+  const v = (read(value) ?? {}) as { enabled?: unknown; names?: unknown; split?: unknown };
   const enabled = v.enabled === true;
-  return { enabled, names: enabled && v.names === true };
+  return { enabled, names: enabled && v.names === true, split: v.split === 'group' ? 'group' : 'role' };
 }
 
 /** Also takes the value as the settings table stores it, as JSON text. */
@@ -71,7 +79,7 @@ type SettingsReader = Pick<Prisma.TransactionClient, 'orgSettings' | 'organizati
 export async function readUsageAnalyticsSettings(db: SettingsReader, organizationId: string): Promise<UsageAnalyticsSettings> {
   const stored = await readSetting(db, organizationId, USAGE_ANALYTICS_SETTINGS_KEY);
   if (stored !== null) return parseUsageAnalyticsSettings(stored);
-  return { enabled: await onByDefault(db, organizationId), names: false };
+  return { enabled: await onByDefault(db, organizationId), names: false, split: 'role' };
 }
 
 async function readSetting(db: Pick<Prisma.TransactionClient, 'orgSettings'>, organizationId: string, key: string) {
@@ -90,21 +98,22 @@ export class UsageAnalyticsSettingsService {
     return readUsageAnalyticsSettings(this.prisma, organizationId);
   }
 
-  /** `before` is what this call replaced, also when somebody else switches at the same moment. */
-  async set(organizationId: string, next: UsageAnalyticsSettings) {
-    const after = parseUsageAnalyticsSettings(next);
-    const before = await this.prisma.$transaction(async (tx) => {
+  /** `before` is what this call replaced, also when somebody else switches at the same moment. Without `split` it stays as it is. */
+  async set(organizationId: string, next: Omit<UsageAnalyticsSettings, 'split'> & { split?: UsageSplit }) {
+    const { before, after } = await this.prisma.$transaction(async (tx) => {
       await lockUsageAnalytics(tx, organizationId);
       const replaced = await readUsageAnalyticsSettings(tx, organizationId);
-      const value = JSON.stringify(after);
+      const stored = parseUsageAnalyticsSettings({ enabled: next.enabled, names: next.names, split: next.split ?? replaced.split });
+      const value = JSON.stringify(stored);
       await tx.orgSettings.upsert({
         where: { organizationId_key: { organizationId, key: USAGE_ANALYTICS_SETTINGS_KEY } },
         create: { organizationId, key: USAGE_ANALYTICS_SETTINGS_KEY, value },
         update: { value },
       });
-      return replaced;
+      return { before: replaced, after: stored };
     });
-    return { before, after, changed: before.enabled !== after.enabled || before.names !== after.names };
+    const changed = before.enabled !== after.enabled || before.names !== after.names || before.split !== after.split;
+    return { before, after, changed };
   }
 
   /**

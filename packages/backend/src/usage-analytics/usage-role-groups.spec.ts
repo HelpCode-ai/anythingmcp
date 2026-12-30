@@ -1,11 +1,11 @@
-import { anonymousRoleGroups, type AnonymousRoleGroup, type RolePerson } from './usage-role-groups';
+import { anonymousRoleGroups, type AnonymousGroup, type RolePerson } from './usage-role-groups';
 import type { UserConnectorMonthUsageRow } from './usage-analytics.queries';
 
 const person = (id: string, roles: string[], over: Partial<RolePerson> = {}): RolePerson => ({ id, roles, status: 'active', isAdmin: false, ...over });
 const team = (role: string, n: number) => Array.from({ length: n }, (_, i) => person(`${role}${i}`, [role]));
 const row = (user_id: string | null, calls: number, month = '2026-11', connector_id = 'crm'): UserConnectorMonthUsageRow =>
   ({ user_id, connector_id, connector_name: connector_id, month, calls, errors: 0 }) as UserConnectorMonthUsageRow;
-const show = (groups: AnonymousRoleGroup[]) =>
+const show = (groups: AnonymousGroup[]) =>
   Object.fromEntries(groups.map((g) => [g.name ?? 'together', { people: g.members.size, active: new Set(g.rows.map((r) => r.user_id)).size, calls: g.rows.reduce((n, r) => n + r.calls, 0) }]));
 const NOV = ['2026-11'];
 

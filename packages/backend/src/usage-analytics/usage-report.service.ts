@@ -8,10 +8,12 @@ import {
   usageTotalsQuery,
   usageTrendQuery,
   type TrendRow,
+  type UsageFilter,
   type UsageReportRow,
   type UserUsageRow,
 } from './usage-analytics.queries';
-import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
+import { UsageAnalyticsSettingsService, type UsageSplit } from './usage-analytics-settings';
+import { readGroupHistory } from './usage-groups';
 import { UsageAnalyticsInputError, UsageAnalyticsUnavailableError, parsePeriod, type UsagePeriod } from './usage-period';
 import { toCsv } from './usage-report.csv';
 import type { UsageReportExportDto, UsageReportFilterDto, UsageReportQueryDto, UsageReportView } from './usage-report.dto';
@@ -20,17 +22,25 @@ export const USAGE_REPORT_DEFAULT_ROWS = 50;
 /** A larger export is refused, never cut. */
 export const USAGE_REPORT_EXPORT_MAX_ROWS = 50_000;
 
+const NO_USER = 'no-user';
+
 /** The administrator who asks, as the controller let them in. */
 interface Reader {
   sub: string;
   organizationId: string;
 }
 
+/** The settings a report is computed with. */
+interface Shown {
+  names: boolean;
+  split: UsageSplit;
+}
+
 interface Prepared {
   names: boolean;
   period: UsagePeriod;
   view: UsageReportView;
-  only: { userIds?: string[]; connectorIds?: string[] };
+  only: UsageFilter;
 }
 
 export interface ReportRow {
@@ -38,11 +48,21 @@ export interface ReportRow {
   day?: string;
   /** Not while user names are off, except as a rank in the `person` view. `null`: calls made without a user. */
   person?: { id?: string; name: string; email?: string } | null;
+  /**
+   * The group of a `group` row: its id, `none` for people without one,
+   * `no-user` for calls made without a user, or `null` for the small groups
+   * shown together. In the `person` view the group
+   * at the end of the period; `null` without one, not set while names are off.
+   */
+  group?: { id: string | null; name: string } | null;
   connector?: { id: string | null; name: string };
   calls: number;
   errors: number;
+  /** In the `group` view added up over its people. */
   activeDays?: number;
   activeUsers?: number;
+  /** `group` only: how many people are in it. */
+  people?: number;
 }
 
 /**
@@ -61,15 +81,15 @@ export class UsageReportService {
 
   /** What the filters offer. No people while user names are off. */
   options(reader: Reader, query: { from?: string; to?: string }) {
-    return this.answer(reader, (names) => this.readOptions(reader.organizationId, query, names));
+    return this.answer(reader, (shown) => this.readOptions(reader.organizationId, query, shown));
   }
 
   report(reader: Reader, query: UsageReportQueryDto) {
-    return this.answer(reader, (names) => this.readReport(reader.organizationId, query, names));
+    return this.answer(reader, (shown) => this.readReport(reader.organizationId, query, shown));
   }
 
   export(reader: Reader, query: UsageReportExportDto) {
-    return this.answer(reader, (names) => this.readExport(reader.organizationId, query, names));
+    return this.answer(reader, (shown) => this.readExport(reader.organizationId, query, shown));
   }
 
   /**
@@ -79,13 +99,14 @@ export class UsageReportService {
    * themselves becomes an HTTP answer; anything else is logged by the engine
    * and not passed on.
    */
-  private async answer<T>({ sub, organizationId }: Reader, work: (names: boolean) => Promise<T>): Promise<T> {
+  private async answer<T>({ sub, organizationId }: Reader, work: (shown: Shown) => Promise<T>): Promise<T> {
     try {
       return await this.engine.guarded(async () => {
-        const names = await this.names(organizationId);
-        const result = await work(names);
-        if ((await this.names(organizationId)) !== names) {
-          throw new UsageAnalyticsUnavailableError('User names were switched on or off while the report was computed. Try again.');
+        const shown = await this.shown(organizationId);
+        const result = await work(shown);
+        const now = await this.shown(organizationId);
+        if (now.names !== shown.names || now.split !== shown.split) {
+          throw new UsageAnalyticsUnavailableError('The settings of usage reports were changed while the report was computed. Try again.');
         }
         if (!(await this.roles.isWorkspaceAdmin(sub, organizationId))) {
           throw new ForbiddenException('Only workspace administrators can see usage reports.');
@@ -99,7 +120,7 @@ export class UsageReportService {
     }
   }
 
-  private async readOptions(organizationId: string, query: { from?: string; to?: string }, names: boolean) {
+  private async readOptions(organizationId: string, query: { from?: string; to?: string }, { names, split }: Shown) {
     const period = parsePeriod({ from: query.from, to: query.to });
     const found = await this.prisma.connector.findMany({
       where: { organizationId },
@@ -108,18 +129,21 @@ export class UsageReportService {
     });
     const connectors = found.map((c) => ({ id: c.id, name: label(c.name, names) }));
     const { from, to } = period;
-    if (!names) return { names, period: { from, to }, connectors, people: [] };
+    // Which groups there are, not who is in them.
+    const groups = (await readGroupHistory(this.prisma, organizationId)).groups.map((g) => ({ id: g.id, name: label(g.name, names) }));
+    if (!names) return { names, split, period: { from, to }, connectors, groups, people: [] };
     const usage = await this.engine.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
     const people = [...(await this.engine.people(organizationId, usage.map((r) => r.user_id))).values()]
       // People who left have no name to choose them by. Their calls stay in the report.
       .filter((p) => p.status !== 'former')
       .map(({ id, name, email }) => ({ id, name: name?.trim() || email, email }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
-    return { names, period: { from, to }, connectors, people };
+    return { names, split, period: { from, to }, connectors, groups, people };
   }
 
-  private async readReport(organizationId: string, query: UsageReportQueryDto, names: boolean) {
-    const prepared = await this.prepare(organizationId, query, names);
+  private async readReport(organizationId: string, query: UsageReportQueryDto, shown: Shown) {
+    const { names, split } = shown;
+    const prepared = await this.prepare(organizationId, query, shown);
     const { period, view, only } = prepared;
     const limit = query.limit ?? USAGE_REPORT_DEFAULT_ROWS;
     const offset = query.offset ?? 0;
@@ -137,6 +161,7 @@ export class UsageReportService {
     return {
       period,
       names,
+      split,
       view,
       totals: { calls: totals.calls, errors: totals.errors, activeUsers: activeUsers(totals.active_users) },
       daily: days(period).map((day) => {
@@ -149,8 +174,9 @@ export class UsageReportService {
     };
   }
 
-  private async readExport(organizationId: string, query: UsageReportExportDto, names: boolean) {
-    const prepared = await this.prepare(organizationId, query, names);
+  private async readExport(organizationId: string, query: UsageReportExportDto, shown: Shown) {
+    const { names } = shown;
+    const prepared = await this.prepare(organizationId, query, shown);
     const { rows, total } = await this.rows(organizationId, prepared, USAGE_REPORT_EXPORT_MAX_ROWS, 0);
     if (total > USAGE_REPORT_EXPORT_MAX_ROWS) {
       throw new BadRequestException(
@@ -163,8 +189,12 @@ export class UsageReportService {
     const personHeader = names ? ['name', 'email'] : ['person'];
     const table: Record<UsageReportView, { header: string[]; row: (r: ReportRow) => Array<string | number | null> }> = {
       person: {
-        header: [...personHeader, 'calls', 'errors', 'active_days'],
-        row: (r) => [...person(r), r.calls, r.errors, r.activeDays ?? 0],
+        header: [...personHeader, ...(names ? ['group'] : []), 'calls', 'errors', 'active_days'],
+        row: (r) => [...person(r), ...(names ? [r.group?.name ?? null] : []), r.calls, r.errors, r.activeDays ?? 0],
+      },
+      group: {
+        header: ['group', 'people', 'active_users', 'calls', 'errors', 'active_days'],
+        row: (r) => [r.group!.name, r.people ?? 0, r.activeUsers ?? 0, r.calls, r.errors, r.activeDays ?? 0],
       },
       connector: {
         header: ['connector', 'calls', 'errors', 'active_users'],
@@ -182,37 +212,43 @@ export class UsageReportService {
     };
   }
 
-  /** Whether the workspace shows user names; refused while its usage reports are off. */
-  private async names(organizationId: string): Promise<boolean> {
-    const { enabled, names } = await this.settings.get(organizationId);
+  /** Refused while the usage reports of the workspace are off. */
+  private async shown(organizationId: string): Promise<Shown> {
+    const { enabled, names, split } = await this.settings.get(organizationId);
     if (!enabled) throw new ConflictException('Usage reports are switched off in this workspace.');
-    return names;
+    return { names, split };
   }
 
-  private async prepare(organizationId: string, query: UsageReportFilterDto, names: boolean): Promise<Prepared> {
+  private async prepare(organizationId: string, query: UsageReportFilterDto, { names, split }: Shown): Promise<Prepared> {
     const view = query.view ?? 'person';
-    if (!names && query.people?.length) {
-      throw new BadRequestException('User names are switched off in this workspace, so a report cannot be limited to people.');
+    if (!names && (query.people?.length || query.groups?.length)) {
+      throw new BadRequestException('User names are switched off in this workspace, so a report cannot be limited to people or groups.');
     }
-    // One connector at a time would show, rank by rank, what each unnamed person uses.
-    if (!names && view === 'person' && query.connectors?.length) {
-      throw new BadRequestException('While user names are switched off, the list of people cannot be limited to connectors.');
+    // As for usage_by_group: with the report by role as well, a role and a group could be subtracted down to one person.
+    if (!names && view === 'group' && split !== 'group') {
+      throw new BadRequestException('While user names are switched off, this workspace reports by role, not by group. The Analytics page has the setting.');
+    }
+    const months = !names && (view === 'person' || view === 'group');
+    // One connector at a time would show, rank by rank, what each unnamed person uses, and who the small groups are made of.
+    if (months && query.connectors?.length) {
+      throw new BadRequestException('While user names are switched off, the list of people or groups cannot be limited to connectors.');
     }
     const given = { from: query.from, to: query.to };
     return {
       names,
       view,
-      period: !names && view === 'person' ? await this.wholeMonths(organizationId, given) : parsePeriod(given),
+      period: months ? await this.wholeMonths(organizationId, given, view) : parsePeriod(given),
       only: {
         ...(query.people?.length ? { userIds: query.people } : {}),
         ...(query.connectors?.length ? { connectorIds: query.connectors } : {}),
+        ...(query.groups?.length ? { groups: (await readGroupHistory(this.prisma, organizationId)).filter(query.groups) } : {}),
       },
     };
   }
 
   /** As in usage_by_person: with free days, the figures of an unnamed person could be followed from day to day. */
-  private async wholeMonths(organizationId: string, given: { from?: string; to?: string }): Promise<UsagePeriod> {
-    const { from, to, days } = await this.engine.wholeMonths(organizationId, given, 'While user names are switched off, the list of people');
+  private async wholeMonths(organizationId: string, given: { from?: string; to?: string }, view: UsageReportView): Promise<UsagePeriod> {
+    const { from, to, days } = await this.engine.wholeMonths(organizationId, given, `While user names are switched off, the list of ${view === 'group' ? 'groups' : 'people'}`);
     return { from, to, days };
   }
 
@@ -231,6 +267,16 @@ export class UsageReportService {
       const all = await this.unnamedPeople(organizationId, p.period);
       return { rows: all.slice(offset, offset + limit), total: all.length };
     }
+    if (p.view === 'group') {
+      // Names are on for the administrators who read the page, or for nobody.
+      const { groups, withoutUser } = await this.engine.groupUsage(organizationId, p.period, { seesPeople: p.names, names: p.names, only: p.only });
+      const all = groups.map(({ id, name, people, activeUsers, activeDays, calls, errors }): ReportRow => ({
+        group: { id, name }, people, activeUsers, activeDays, calls, errors,
+      }));
+      // So that the rows add up to the total, as in the list of people.
+      if (withoutUser.calls) all.push({ group: { id: NO_USER, name: '(without a user)' }, people: 0, activeUsers: 0, activeDays: 0, ...withoutUser });
+      return { rows: all.slice(offset, offset + limit), total: all.length };
+    }
     const by = {
       day: p.view === 'detail',
       connector: p.view !== 'person',
@@ -238,6 +284,12 @@ export class UsageReportService {
     };
     const found = await this.engine.query<UsageReportRow>(organizationId, usageReportQuery(organizationId, p.period, { by, only: p.only, limit, offset }));
     const people = by.person ? await this.engine.people(organizationId, found.map((r) => r.user_id)) : null;
+    const history = p.view === 'person' ? await readGroupHistory(this.prisma, organizationId) : null;
+    const lastMonth = p.period.to.slice(0, 7);
+    const group = (userId: string | null): ReportRow['group'] => {
+      const id = userId === null ? null : history!.at(userId, lastMonth);
+      return id === null ? null : { id, name: history!.name(id) ?? '' };
+    };
     const rows = found.map((r): ReportRow => {
       const known = r.user_id === null ? undefined : people?.get(r.user_id);
       const person =
@@ -247,6 +299,7 @@ export class UsageReportService {
       return {
         ...(by.day ? { day: r.day! } : {}),
         ...(by.person ? { person } : {}),
+        ...(history ? { group: group(r.user_id) } : {}),
         ...(by.connector ? { connector: { id: r.connector_id, name: label(r.connector_name ?? '(deleted connector)', p.names) } } : {}),
         calls: r.calls,
         errors: r.errors,

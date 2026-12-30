@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-type Settings = { enabled: boolean; names: boolean };
+type Settings = { enabled: boolean; names: boolean; split?: 'role' | 'group' };
 type Connector = { id: string; name: string; isActive: boolean; needsOwner: boolean };
 
 const ADDED: Connector = { id: 'u1', name: 'Usage Analytics', isActive: true, needsOwner: false };
@@ -22,7 +22,7 @@ async function fakeSession(page: Page, opts: { role?: string; connector?: Connec
   };
   const calls: string[] = [];
   const saved: Settings[] = [];
-  let settings = opts.settings ?? { enabled: true, names: false };
+  let settings: Settings = { split: 'role', ...(opts.settings ?? { enabled: true, names: false }) };
   await page.context().addCookies([{ name: 'amcp_token', value: 'test-token', url: 'http://localhost:3100' }]);
   await page.addInitScript((u) => {
     localStorage.setItem('amcp_token', 'test-token');
@@ -35,8 +35,9 @@ async function fakeSession(page: Page, opts: { role?: string; connector?: Connec
       calls.push(`settings ${route.request().method()}`);
       if (route.request().method() === 'PUT') {
         if (opts.saveFails) return json({ message: opts.saveFails }, 500);
-        settings = route.request().postDataJSON() as Settings;
-        saved.push(settings);
+        const sent = route.request().postDataJSON() as Settings;
+        saved.push(sent);
+        settings = { ...settings, ...sent };
       }
       return json(settings);
     }
@@ -105,6 +106,23 @@ test('an administrator switches reports and user names on and off', async ({ pag
   await expect(reports(page)).not.toBeChecked();
   await expect(names(page)).not.toBeChecked();
   expect(saved).toEqual([{ enabled: true, names: false }, { enabled: true, names: true }, { enabled: false, names: false }]);
+});
+
+test('an administrator chooses the report for readers without figures per person', async ({ page }, testInfo) => {
+  const { saved } = await fakeSession(page);
+  await page.goto('/analytics');
+  const choice = card(page).getByRole('group', { name: 'Report without figures per person' });
+  await expect(choice.getByRole('radio', { name: 'By MCP role' })).toBeChecked();
+  await choice.getByRole('radio', { name: 'By group of people' }).click();
+  await expect(choice.getByRole('radio', { name: 'By group of people' })).toBeChecked();
+  expect(saved).toEqual([{ enabled: true, names: false, split: 'group' }]);
+  // The two switches leave the choice alone.
+  await names(page).click();
+  await expect(names(page)).toBeChecked();
+  expect(saved[1]).toEqual({ enabled: true, names: true });
+  await expect(choice.getByRole('radio', { name: 'By group of people' })).toBeChecked();
+  await expect(choice.getByRole('link', { name: 'Settings → Users' })).toHaveAttribute('href', '/settings/users#usage-groups-title');
+  await card(page).screenshot({ path: testInfo.outputPath('usage-split.png') });
 });
 
 test('a switch that could not be saved keeps its state and says why', async ({ page }) => {

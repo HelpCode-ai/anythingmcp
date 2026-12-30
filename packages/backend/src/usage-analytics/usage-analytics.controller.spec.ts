@@ -96,7 +96,7 @@ describe('UsageAnalyticsController', () => {
       process.env.USAGE_REPORTS_DEFAULT = 'off';
       await controller.setSettings(req('ADMIN'), { enabled: true, names: false });
       expect(await enabled()).toBe(true);
-      expect(events.log).toHaveBeenCalledWith(expect.objectContaining({ metadata: { from: { enabled: false, names: false }, to: { enabled: true, names: false } } }));
+      expect(events.log).toHaveBeenCalledWith(expect.objectContaining({ metadata: { from: { enabled: false, names: false, split: 'role' }, to: { enabled: true, names: false, split: 'role' } } }));
       expect(service.followSwitch).toHaveBeenLastCalledWith('org', true);
       delete process.env.USAGE_REPORTS_DEFAULT;
       createdAt = new Date('2028-01-01T00:00:00Z');
@@ -108,17 +108,17 @@ describe('UsageAnalyticsController', () => {
   });
 
   it('is on, without names, until an administrator changes it', async () => {
-    expect(await controller.getSettings(req('ADMIN'))).toEqual({ enabled: true, names: false });
+    expect(await controller.getSettings(req('ADMIN'))).toEqual({ enabled: true, names: false, split: 'role' });
     // On, but nothing is added by that.
     expect(service.ensure).not.toHaveBeenCalled();
   });
 
   it('records every change in the security log, and pauses or resumes the connector', async () => {
     stored = '{"enabled":false,"names":false}';
-    expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false });
+    expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false, split: 'role' });
     expect(events.log).toHaveBeenCalledWith(expect.objectContaining({
       event: 'USAGE_ANALYTICS_SETTINGS_CHANGED', organizationId: 'org', actorUserId: 'u1',
-      metadata: { from: { enabled: false, names: false }, to: { enabled: true, names: false } },
+      metadata: { from: { enabled: false, names: false, split: 'role' }, to: { enabled: true, names: false, split: 'role' } },
     }));
     expect(service.followSwitch).toHaveBeenLastCalledWith('org', true);
 
@@ -130,14 +130,23 @@ describe('UsageAnalyticsController', () => {
     expect(events.log).toHaveBeenCalledTimes(2);
 
     // Off takes the names with it, also when the request asks to keep them.
-    expect(await controller.setSettings(req('ADMIN'), { enabled: false, names: true })).toEqual({ enabled: false, names: false });
+    expect(await controller.setSettings(req('ADMIN'), { enabled: false, names: true })).toEqual({ enabled: false, names: false, split: 'role' });
     expect(service.followSwitch).toHaveBeenCalledTimes(4);
     expect(service.followSwitch).toHaveBeenLastCalledWith('org', false);
-    expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false });
+    expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false, split: 'role' });
   });
 
   it.each([null, undefined, 'null', '', 'on', '{"enabled":', {}, { enabled: 'true', names: true }, { enabled: 1 }, { names: true }])('reads a damaged value %j as off', (value) => {
-    expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: false, names: false });
+    expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: false, names: false, split: 'role' });
+  });
+
+  it('keeps the split unless the request names one, also while reports are off, and records a change of it', async () => {
+    const on = { enabled: true, names: false };
+    expect(await controller.setSettings(req('ADMIN'), { ...on, split: 'group' })).toEqual({ ...on, split: 'group' });
+    expect(events.log).toHaveBeenLastCalledWith(expect.objectContaining({ metadata: { from: { ...on, split: 'role' }, to: { ...on, split: 'group' } } }));
+    expect(await controller.setSettings(req('ADMIN'), { enabled: false, names: false })).toMatchObject({ split: 'group' });
+    expect(await controller.setSettings(req('ADMIN'), on)).toEqual({ ...on, split: 'group' });
+    expect(parseUsageAnalyticsSettings({ ...on, split: 'both' }).split).toBe('role');
   });
 
   it('serves an administrator, for their own workspace', async () => {
@@ -166,7 +175,7 @@ describe('at server start', () => {
 
   it('a workspace that fails does not keep the connectors of the others visible, or the server from starting', async () => {
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-    const findMany = jest.fn().mockResolvedValue([{ organizationId: 'broken' }, { organizationId: 'org' }]);
+    const findMany = jest.fn().mockResolvedValueOnce([{ organizationId: 'broken' }, { organizationId: 'org' }]).mockResolvedValue([]);
     const service = new UsageAnalyticsConnectorService({ connector: { findMany } } as never, {} as never, {} as never);
     const follow = jest.spyOn(service, 'followSwitch').mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(undefined);
     await service.onApplicationBootstrap();

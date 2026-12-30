@@ -371,10 +371,14 @@ See [Tool Definition Format](tool-definition.md) for the full schema.
 | GET | `/api/audit/invocations` | List invocations (with filters) |
 | GET | `/api/audit/stats` | Get invocation stats (24h, 7d, total) |
 | GET | `/api/audit/tool-performance` | Per-tool latency percentiles, failure rates and last recorded errors |
-| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](usage-analytics.md), and user names in them, on or off ([defaults](usage-analytics.md#the-two-switches)) |
-| GET | `/api/usage-analytics/report` | Admin: calls per day and a paged table by person, by connector or in detail (`from`, `to`, `view`, `people`, `connectors`, `limit`, `offset`); 409 while usage reports are off |
-| GET | `/api/usage-analytics/report/options` | Admin: the connectors and people the report can be limited to |
+| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](usage-analytics.md), and user names in them, on or off ([defaults](usage-analytics.md#the-two-switches)), and choose the report without figures per person (`split`: `role` or `group`) |
+| GET | `/api/usage-analytics/report` | Admin: calls per day and a paged table by person, by connector, by group or in detail (`from`, `to`, `view`, `people`, `connectors`, `groups`, `limit`, `offset`); 409 while usage reports are off |
+| GET | `/api/usage-analytics/report/options` | Admin: the connectors, people and groups the report can be limited to |
 | GET | `/api/usage-analytics/report/export` | Admin: that table as CSV (`separator`: `comma` or `semicolon`), at most 50,000 rows |
+| GET / POST | `/api/usage-analytics/groups` | Admin: list the [groups for usage reports](usage-analytics.md#groups-of-people) and who is in them, or create one. A group gives no access |
+| PATCH / DELETE | `/api/usage-analytics/groups/:id` | Admin: rename or delete a group |
+| PUT | `/api/usage-analytics/groups/members` | Admin: put members into a group, or into none, from the current calendar month on |
+| POST | `/api/usage-analytics/groups/import` | Admin: the same for many members from CSV text; only a preview without `apply` |
 | GET | `/api/usage-analytics/connector` | Admin: the built-in [Usage Analytics](usage-analytics.md) connector of the workspace, or `null` |
 | POST | `/api/usage-analytics/connector` | Admin: add that connector, or take it over when its owner is no administrator any more |
 

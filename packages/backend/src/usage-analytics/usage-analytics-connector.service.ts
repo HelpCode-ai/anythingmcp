@@ -7,9 +7,15 @@ import {
   USAGE_ANALYTICS_CONNECTOR,
   USAGE_ANALYTICS_INSTRUCTIONS,
   USAGE_ANALYTICS_METHODS,
+  USAGE_DEPARTMENTS,
+  USAGE_DEPARTMENTS_BEFORE,
   buildUsageAnalyticsTools,
 } from './usage-analytics-builtins';
 import { lockUsageAnalytics, readUsageAnalyticsSettings, usageReportsDefault } from './usage-analytics-settings';
+
+/** In the configuration of the connector: which tools it has been given. 2: with usage_by_group. */
+const TOOLS_VERSION = 2;
+const hasNewTools = (config: Prisma.JsonValue | null) => Number((config as { version?: unknown } | null)?.version ?? 1) >= TOOLS_VERSION;
 
 export interface UsageAnalyticsConnectorView {
   id: string;
@@ -40,7 +46,8 @@ export class UsageAnalyticsConnectorService implements OnApplicationBootstrap {
   /**
    * The default can change between two starts (USAGE_REPORTS_DEFAULT). Hides the
    * connectors of workspaces whose reports are off by it, as an administrator's
-   * "off" does. Never keeps the server from starting: the engine refuses anyway.
+   * "off" does. Also gives the connectors added by an earlier version the tool
+   * that came later. Never keeps the server from starting: the engine refuses anyway.
    */
   async onApplicationBootstrap(): Promise<void> {
     const value = process.env.USAGE_REPORTS_DEFAULT?.trim();
@@ -57,6 +64,10 @@ export class UsageAnalyticsConnectorService implements OnApplicationBootstrap {
       for (const { organizationId } of active) {
         await this.logged(`Could not check the Usage Analytics connector of workspace ${organizationId}`, () => this.followSwitch(organizationId, false));
       }
+      const all = await this.prisma.connector.findMany({ where: USAGE_ANALYTICS_CONNECTOR, select: { id: true, organizationId: true, config: true } });
+      for (const c of all.filter((x) => !hasNewTools(x.config))) {
+        await this.logged(`Could not update the Usage Analytics connector of workspace ${c.organizationId}`, () => this.addNewTool(c.id, c.organizationId));
+      }
     });
   }
 
@@ -66,6 +77,43 @@ export class UsageAnalyticsConnectorService implements OnApplicationBootstrap {
     } catch (e) {
       this.logger.error(`${failure}: ${(e as Error)?.message ?? e}`);
     }
+  }
+
+  /**
+   * Adds usage_by_group once: an administrator who deletes it keeps it deleted.
+   * No role lists the new tool, so at first only administrators can use it.
+   */
+  private async addNewTool(connectorId: string, organizationId: string): Promise<void> {
+    const added = await this.prisma.$transaction(async (tx) => {
+      await lockUsageAnalytics(tx, organizationId);
+      const c = await tx.connector.findFirst({
+        where: { id: connectorId, organizationId, ...USAGE_ANALYTICS_CONNECTOR },
+        select: { config: true, instructions: true },
+      });
+      // Another server process was first, or the connector is gone.
+      if (!c || hasNewTools(c.config)) return false;
+      const { name, ...rest } = buildUsageAnalyticsTools().find((t) => t.name === 'usage_by_group')!;
+      const taken = await tx.mcpTool.findFirst({ where: { name, connector: { organizationId, id: { not: connectorId } } }, select: { id: true } });
+      if (taken) {
+        this.logger.warn(`Workspace ${organizationId} has another tool named ${name}, so its Usage Analytics connector does not get it.`);
+        return false;
+      }
+      const definition = { ...rest, parameters: rest.parameters as Prisma.InputJsonObject };
+      await tx.mcpTool.upsert({
+        where: { connectorId_name: { connectorId, name } },
+        create: { ...definition, connectorId, name },
+        update: definition,
+      });
+      await tx.connector.update({
+        where: { id: connectorId },
+        data: {
+          config: { ...(c.config as Prisma.JsonObject | null), version: TOOLS_VERSION },
+          instructions: c.instructions?.replace(USAGE_DEPARTMENTS_BEFORE, USAGE_DEPARTMENTS),
+        },
+      });
+      return true;
+    });
+    if (added) await this.mcpServer.reloadConnectorTools(connectorId);
   }
 
   async find(organizationId: string): Promise<UsageAnalyticsConnectorView | null> {
@@ -129,7 +177,7 @@ export class UsageAnalyticsConnectorService implements OnApplicationBootstrap {
       const shipped = {
         userId,
         authType: 'NONE' as const,
-        config: { usageAnalytics: true },
+        config: { usageAnalytics: true, version: TOOLS_VERSION },
         instructions: USAGE_ANALYTICS_INSTRUCTIONS,
       };
       const row = existing

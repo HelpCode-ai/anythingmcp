@@ -1,10 +1,10 @@
 import { Body, Controller, ForbiddenException, Get, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { IsBoolean } from 'class-validator';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { IsBoolean, IsIn, IsOptional } from 'class-validator';
 import { SecurityEvents, SecurityEventService } from '../audit/security-event.service';
 import { JwtOrManagementKeyGuard } from '../auth/jwt-or-management-key.guard';
 import { UsageAnalyticsConnectorService } from './usage-analytics-connector.service';
-import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
+import { USAGE_SPLITS, UsageAnalyticsSettingsService, type UsageSplit } from './usage-analytics-settings';
 
 interface AuthedRequest {
   user: { sub: string; role: string; organizationId: string };
@@ -23,6 +23,16 @@ export class UsageAnalyticsSettingsDto {
   })
   @IsBoolean()
   names: boolean;
+
+  @ApiPropertyOptional({
+    enum: USAGE_SPLITS,
+    description:
+      'The report for people who get no figures per person, and for everybody while `names` is off: by MCP role or by ' +
+      'group. The other one is refused to them. Left out: not changed.',
+  })
+  @IsOptional()
+  @IsIn(USAGE_SPLITS as unknown as string[])
+  split?: UsageSplit;
 }
 
 @ApiTags('Audit')

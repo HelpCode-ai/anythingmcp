@@ -5,6 +5,7 @@ import { RolesService } from '../roles/roles.service';
 import { UsageAnalyticsConnectorService } from './usage-analytics-connector.service';
 import { UsageAnalyticsEngine } from './usage-analytics.engine';
 import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
+import { UsageGroupsService } from './usage-groups.service';
 import { UsageReportService, type ReportRow } from './usage-report.service';
 import type { UsageAnalyticsMethod } from './usage-analytics-builtins';
 
@@ -139,7 +140,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     await prisma.organizationMember.deleteMany({ where: { userId: users.left } });
 
     // A workspace without a stored setting: reports on, names off, and no connector by itself.
-    expect(await settings.get(org)).toEqual({ enabled: true, names: false });
+    expect(await settings.get(org)).toEqual({ enabled: true, names: false, split: 'role' });
     expect(await connectors.find(org)).toBeNull();
     await settings.set(org, { enabled: false, names: false });
     await expect(connectors.ensure({ sub: users.admin, organizationId: org })).rejects.toThrow(/switched off in this workspace/);
@@ -156,7 +157,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
 
   it('is created once, with its tools, on the default server of the administrator', async () => {
     expect([...usageTools.keys()].sort()).toEqual(
-      ['usage_by_connector', 'usage_by_person', 'usage_by_role', 'usage_overview', 'usage_trend'],
+      ['usage_by_connector', 'usage_by_group', 'usage_by_person', 'usage_by_role', 'usage_overview', 'usage_trend'],
     );
     expect(mcpServer.reloadConnectorTools).toHaveBeenCalledWith(usageConnector);
     expect(mcpServers.attachToDefaultServer).toHaveBeenCalledWith(users.admin, org, usageConnector);
@@ -243,7 +244,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     });
     // Read before the lock, this was "off" already: no security event for it.
     if (off) expect(off.result).toMatchObject({ before: { enabled: true }, after: { enabled: false }, changed: true });
-    expect(await settings.get(otherOrg)).toEqual({ enabled: false, names: false });
+    expect(await settings.get(otherOrg)).toEqual({ enabled: false, names: false, split: 'role' });
   });
 
   it('off by the default of the server is an "off" like any other: hidden, refused, and one click brings it back', async () => {
@@ -280,8 +281,8 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     const mode = process.env.DEPLOYMENT_MODE;
     process.env.DEPLOYMENT_MODE = 'cloud';
     try {
-      expect(await settings.get(older.id)).toEqual({ enabled: false, names: false });
-      expect(await settings.get(newer.id)).toEqual({ enabled: true, names: false });
+      expect(await settings.get(older.id)).toEqual({ enabled: false, names: false, split: 'role' });
+      expect(await settings.get(newer.id)).toEqual({ enabled: true, names: false, split: 'role' });
       await expect(connectors.ensure({ sub: users.admin, organizationId: older.id })).rejects.toThrow(/switched off/);
       await settings.set(older.id, { enabled: true, names: false });
       expect((await settings.get(older.id)).enabled).toBe(true);
@@ -464,7 +465,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     });
 
     it('belong to one workspace', async () => {
-      expect(await settings.get(otherOrg)).toEqual({ enabled: false, names: false });
+      expect(await settings.get(otherOrg)).toEqual({ enabled: false, names: false, split: 'role' });
     });
   });
 
@@ -484,8 +485,8 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       );
       expect(r).toMatchObject({ view: 'person', names: true, totalRows: 4, callsStoredSince: '2026-10-31' });
       expect(r.rows).toEqual([
-        { person: { id: users.sales1, name: 'sales1', email: `sales1-${run}@example.invalid` }, calls: 18, errors: 5, activeDays: 3 },
-        { person: null, calls: 6, errors: 0, activeDays: 1 },
+        { person: { id: users.sales1, name: 'sales1', email: `sales1-${run}@example.invalid` }, group: null, calls: 18, errors: 5, activeDays: 3 },
+        { person: null, group: null, calls: 6, errors: 0, activeDays: 1 },
         expect.objectContaining({ person: expect.objectContaining({ name: 'Former member', email: '' }), calls: 4 }),
         expect.objectContaining({ person: expect.objectContaining({ name: 'sales2' }), calls: 2 }),
       ]);
@@ -597,6 +598,270 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       for (const read of [page.options(org, PERIOD), page.report(org, PERIOD), page.export(org, PERIOD)]) {
         await expect(read).rejects.toMatchObject({ status: 409 });
       }
+    });
+  });
+
+  describe('groups', () => {
+    let groups: UsageGroupsService;
+    const ids: Record<string, string> = {};
+    const team: string[] = [];
+    const month = new Date().toISOString().slice(0, 7);
+    const start = (userId: string, group: string | null, startMonth: string) =>
+      prisma.memberGroupAssignment.create({ data: { organizationId: org, userId, startMonth, groupId: group === null ? null : ids[group] } });
+    const rowsOf = (userId: string) =>
+      prisma.memberGroupAssignment.findMany({ where: { organizationId: org, userId }, orderBy: { startMonth: 'asc' }, select: { startMonth: true, groupId: true } });
+    const add = (userId: string, day: string, calls: number, connectorId = crmId) =>
+      prisma.mcpTool.findFirstOrThrow({ where: { connectorId } }).then((t) =>
+        prisma.toolInvocation.create({
+          data: { toolId: t.id, connectorId, organizationId: org, userId, status: 'SUCCESS', input: {}, repeatCount: calls, createdAt: new Date(`${day}T12:00:00Z`) },
+        }),
+      );
+    const JULY = { from: '2026-07-01', to: '2026-07-31' };
+    const AUGUST = { from: '2026-08-01', to: '2026-08-31' };
+    const by = (r: any, group: string) => r.rows.find((x: any) => x.group === group);
+
+    beforeAll(async () => {
+      groups = new UsageGroupsService(prisma as never);
+      for (const name of ['North', 'South']) ids[name] = (await groups.create(org, name)).id;
+      // Six people in North and five in South in July; the sixth of North is in South from August on.
+      for (let n = 1; n <= 11; n++) team.push(await user(`team${n}`, 'VIEWER'));
+      await prisma.organizationMember.updateMany({ where: { organizationId: org }, data: { joinedAt: new Date('2026-01-01T00:00:00Z') } });
+      for (const [i, id] of team.entries()) await start(id, i < 6 ? 'North' : 'South', '2000-01');
+      await start(team[5], 'South', '2026-08');
+      for (const [i, id] of team.entries()) {
+        await add(id, '2026-07-10', 10 + i);
+        await add(id, '2026-07-11', 1);
+        await add(id, '2026-08-10', 20 + i);
+      }
+      await add(team[0], '2026-07-12', 100, shopId);
+      await setTools(roleIds.Report, ['usage_overview', 'usage_by_role', 'usage_by_group'].map((t) => usageTools.get(t)!));
+    });
+    afterAll(async () => {
+      await prisma.toolInvocation.deleteMany({ where: { organizationId: org, userId: { in: team } } });
+      await prisma.user.deleteMany({ where: { id: { in: team } } });
+      await prisma.memberGroup.deleteMany({ where: { organizationId: org } });
+      await setTools(roleIds.Report, [usageTools.get('usage_overview')!, usageTools.get('usage_by_role')!]);
+    });
+    afterEach(() => settings.set(org, { enabled: true, names: true, split: 'role' }));
+
+    it('count a person in the group they had in each month', async () => {
+      const july = await call('admin', 'usage_by_group', { ...JULY, by_connector: true });
+      expect(by(july, 'North')).toMatchObject({ people: 6, active_users: 6, calls: 10 + 11 + 12 + 13 + 14 + 15 + 6 + 100, average_active_days: 2.2 });
+      expect(by(july, 'North').connectors.map((c: any) => [c.connector, c.active_users])).toEqual([['Shop', 1], ['CRM', 6]]);
+      expect(by(july, 'South')).toMatchObject({ people: 5, active_users: 5, calls: 16 + 17 + 18 + 19 + 20 + 5 });
+      const august = await call('admin', 'usage_by_group', AUGUST);
+      expect(by(august, 'North')).toMatchObject({ people: 5, active_users: 5, calls: 110 });
+      expect(by(august, 'South')).toMatchObject({ people: 6, active_users: 6 });
+      const both = await call('admin', 'usage_by_group', { from: '2026-07-01', to: '2026-08-31' });
+      // The one who moved is in both, their calls are not.
+      expect([by(both, 'North').people, by(both, 'South').people]).toEqual([6, 6]);
+      expect(both.rows.reduce((n: number, x: any) => n + x.calls, 0)).toBe(both.total.calls);
+      expect(by(both, 'North').calls).toBe(by(july, 'North').calls + by(august, 'North').calls);
+      // Everybody else has no group.
+      expect(by(july, '(no group)')).toMatchObject({ active_users: 0, calls: 0 });
+      expect((await call('admin', 'usage_by_person', { ...JULY, limit: 500 })).people.find((p: any) => p.name === 'team6').group).toBe('North');
+      expect((await call('admin', 'usage_by_person', AUGUST)).people.find((p: any) => p.name === 'team6').group).toBe('South');
+      expect((await call('admin', 'usage_by_person', AUGUST)).people.find((p: any) => p.name === 'sales1').group).toBeNull();
+    });
+
+    it('an old report stays the same when somebody leaves, or a group is deleted, brought back or renamed', async () => {
+      const before = await call('admin', 'usage_by_group', JULY);
+      const member = { userId_organizationId: { userId: team[1], organizationId: org } };
+      await prisma.organizationMember.update({ where: member, data: { deactivatedAt: new Date() } });
+      expect(await call('admin', 'usage_by_group', JULY)).toEqual(before);
+      await prisma.organizationMember.update({ where: member, data: { deactivatedAt: null } });
+
+      expect(await groups.remove(org, ids.South)).toEqual({ name: 'South', people: 6 });
+      expect(await call('admin', 'usage_by_group', JULY)).toEqual(before);
+      expect((await groups.list(org)).groups.map((g) => g.name)).toEqual(['North']);
+      await expect(groups.assign(org, { userIds: [team[1]], groupId: ids.South, earlierMonths: false })).rejects.toMatchObject({ status: 404 });
+      await expect(groups.rename(org, ids.North, 'south')).rejects.toThrow(/deleted group had this name/);
+      // Its people do not come back with it.
+      expect((await groups.create(org, 'SOUTH')).id).toBe(ids.South);
+      expect((await groups.list(org)).members.filter((m) => m.groupId === ids.South)).toEqual([]);
+      await groups.rename(org, ids.South, 'South');
+      expect(await call('admin', 'usage_by_group', JULY)).toEqual(before);
+      await groups.assign(org, { userIds: team.slice(5), groupId: ids.South, earlierMonths: false });
+      expect(await rowsOf(team[6])).toEqual([{ startMonth: '2000-01', groupId: ids.South }]);
+    });
+
+    it('give one split to whoever gets no figures per person, and record nothing about a small group', async () => {
+      await expect(call('reporter', 'usage_by_group', JULY)).rejects.toThrow(/reports by role only: use usage_by_role/);
+      await expect(call('reporter', 'usage_by_role', JULY)).resolves.toBeDefined();
+      await settings.set(org, { enabled: true, names: true, split: 'group' });
+      await expect(call('reporter', 'usage_by_role', JULY)).rejects.toThrow(/reports by group only: use usage_by_group/);
+      // Somebody who sees people gets both.
+      await expect(call('admin', 'usage_by_role', JULY)).resolves.toBeDefined();
+
+      const july = await call('reporter', 'usage_by_group', { ...JULY, by_connector: true });
+      // Nobody without a group was active: together with the next smallest one, South.
+      expect(july.rows.map((r: any) => r.group)).toEqual(['North', '(small groups, together)']);
+      // The connector only one of them used is not named.
+      expect(by(july, 'North')).toMatchObject({ people: 6, active_users: 6, calls: 181, connectors: [{ connector: 'CRM', share_of_calls_percent_about: 45 }] });
+      expect(july.rows[1]).toMatchObject({ active_users: 5 });
+      expect(july.rows[1]).not.toHaveProperty('connectors');
+      expect(JSON.stringify(july)).not.toMatch(/Shop|team\d|example\.invalid/);
+      expect(july.rows.reduce((n: number, x: any) => n + x.calls, 0)).toBe(july.total.calls);
+      await expect(call('reporter', 'usage_by_group', { from: '2026-07-02', to: '2026-07-31' })).rejects.toThrow(/complete calendar months only/);
+
+      // The same for administrators while names are off, in the tools and on the page.
+      await settings.set(org, { enabled: true, names: false });
+      expect((await call('admin', 'usage_by_group', JULY)).rows).toEqual((await call('reporter', 'usage_by_group', JULY)).rows);
+      await expect(call('admin', 'usage_by_role', JULY)).rejects.toThrow(/by group only/);
+      const file = await page.report(org, { ...JULY, view: 'group' });
+      expect(file.rows.map((r: ReportRow) => [r.group!.name, r.calls])).toEqual((await call('admin', 'usage_by_group', JULY)).rows.map((r: any) => [r.group, r.calls]));
+      expect(file.rows.map((r: ReportRow) => r.group!.id)).toContain(null);
+      await expect(page.report(org, { from: '2026-07-02', to: '2026-07-31', view: 'group' })).rejects.toMatchObject({ status: 400 });
+      await expect(page.report(org, { ...JULY, view: 'group', connectors: [crmId] })).rejects.toMatchObject({ status: 400 });
+      await expect(page.report(org, { ...JULY, view: 'connector', groups: [ids.South] })).rejects.toMatchObject({ status: 400 });
+      expect((await page.export(org, { ...JULY, view: 'person' })).csv.split('\r\n')[0]).toBe('\uFEFFperson,calls,errors,active_days');
+      await settings.set(org, { enabled: true, names: false, split: 'role' });
+      await expect(page.export(org, { ...JULY, view: 'group' })).rejects.toThrow(/reports by role, not by group/);
+    });
+
+    it('filter and export the report page', async () => {
+      const south = await page.report(org, { ...AUGUST, view: 'person', groups: [ids.South] });
+      expect(south.rows.map((r: ReportRow) => r.person!.name).sort()).toEqual(['team10', 'team11', 'team6', 'team7', 'team8', 'team9']);
+      expect(south.rows.every((r: ReportRow) => r.group!.name === 'South')).toBe(true);
+      expect(south.totals).toMatchObject({ activeUsers: 6, calls: 25 + 26 + 27 + 28 + 29 + 30 });
+      expect(south.daily.reduce((n, d) => n + d.calls, 0)).toBe(south.totals.calls);
+      expect((await page.report(org, { ...JULY, view: 'connector', groups: [ids.South] })).totals.activeUsers).toBe(5);
+      // Without a group: known users only, not the calls made without a user.
+      const none = await page.report(org, { ...PERIOD, view: 'person', groups: ['none'] });
+      expect(none.totals.calls).toBe(24);
+      expect((await page.report(org, { ...PERIOD, view: 'person', groups: ['none', ids.North, ids.South] })).totals.calls).toBe(24);
+      expect((await page.report(org, { ...PERIOD, view: 'group' })).rows).toEqual([
+        { group: { id: 'none', name: '(no group)' }, people: expect.any(Number), activeUsers: 3, activeDays: 5, calls: 24, errors: 5 },
+        expect.objectContaining({ calls: 0 }),
+        expect.objectContaining({ calls: 0 }),
+        { group: { id: 'no-user', name: '(without a user)' }, people: 0, activeUsers: 0, activeDays: 0, calls: 6, errors: 0 },
+      ]);
+      expect((await page.report(org, { ...JULY, view: 'group', groups: [ids.North] })).rows).toHaveLength(1);
+      expect((await page.report(org, { ...JULY, view: 'person', groups: ['someone-elses'] })).rows).toEqual([]);
+
+      const { csv } = await page.export(org, { ...AUGUST, view: 'group' });
+      expect(csv.split('\r\n').slice(0, 3)).toEqual(['\uFEFFgroup,people,active_users,calls,errors,active_days', 'South,6,6,165,0,6', 'North,5,5,110,0,5']);
+      const people = await page.export(org, { ...AUGUST, view: 'person', groups: [ids.South] });
+      expect(people.csv).toContain(`team6,team6-${run}@example.invalid,South,25,0,1`);
+      expect(await page.options(org, AUGUST)).toMatchObject({ split: 'role', groups: [{ id: ids.North, name: 'North' }, { id: ids.South, name: 'South' }] });
+    });
+
+    it('a change counts from the current month, and going back within the month leaves no trace', async () => {
+      const id = team[2];
+      expect(await groups.assign(org, { userIds: [id, id], groupId: ids.South, earlierMonths: false })).toEqual({ people: 1 });
+      expect(await rowsOf(id)).toEqual([{ startMonth: '2000-01', groupId: ids.North }, { startMonth: month, groupId: ids.South }]);
+      expect(await groups.assign(org, { userIds: [id], groupId: ids.South, earlierMonths: false })).toEqual({ people: 0 });
+      await groups.assign(org, { userIds: [id], groupId: null, earlierMonths: false });
+      expect((await rowsOf(id))[1]).toEqual({ startMonth: month, groupId: null });
+      await groups.assign(org, { userIds: [id], groupId: ids.North, earlierMonths: false });
+      expect(await rowsOf(id)).toEqual([{ startMonth: '2000-01', groupId: ids.North }]);
+    });
+
+    it('earlier months change only while names are on', async () => {
+      const id = team[5];
+      const history = await rowsOf(id);
+      await settings.set(org, { enabled: true, names: false });
+      for (const change of [
+        () => groups.assign(org, { userIds: [id], groupId: ids.North, earlierMonths: true }),
+        () => groups.import(org, { csv: `team6-${run}@example.invalid,North`, apply: true, earlierMonths: true }),
+        () => groups.import(org, { csv: `team6-${run}@example.invalid,North`, apply: false, earlierMonths: true }),
+      ]) await expect(change()).rejects.toMatchObject({ status: 409 });
+      expect(await rowsOf(id)).toEqual(history);
+      await settings.set(org, { enabled: true, names: true });
+      // In the group already, but not in every month.
+      expect(await groups.assign(org, { userIds: [id], groupId: ids.South, earlierMonths: true })).toEqual({ people: 1 });
+      expect(await rowsOf(id)).toEqual([{ startMonth: '2000-01', groupId: ids.South }]);
+      expect(await groups.assign(org, { userIds: [id], groupId: null, earlierMonths: true })).toEqual({ people: 1 });
+      expect(await rowsOf(id)).toEqual([]);
+      for (const h of history) await prisma.memberGroupAssignment.create({ data: { organizationId: org, userId: id, ...h } });
+    });
+
+    it('import: a preview changes nothing, unknown addresses are skipped, everybody else stays', async () => {
+      const mail = (n: number) => `team${n}-${run}@example.invalid`;
+      const csv = `email;group\n${mail(1).toUpperCase()};West\n${mail(2)};north\n${mail(3)};\nstranger-${run}@example.invalid;North\nnobody@example.invalid;East`;
+      const expected = {
+        newGroups: ['West'],
+        changes: [{ email: mail(1), from: 'North', to: 'West' }, { email: mail(3), from: 'North', to: null }],
+        unchanged: 1,
+        unknown: [`stranger-${run}@example.invalid`, 'nobody@example.invalid'],
+      };
+      const all = () => prisma.memberGroupAssignment.findMany({ where: { organizationId: org }, orderBy: [{ userId: 'asc' }, { startMonth: 'asc' }] });
+      const before = await all();
+      expect(await groups.import(org, { csv, apply: false, earlierMonths: false })).toEqual({ applied: false, ...expected });
+      expect(await all()).toEqual(before);
+      expect((await groups.list(org)).groups).toHaveLength(2);
+      expect(await groups.import(org, { csv, apply: true, earlierMonths: false })).toEqual({ applied: true, ...expected });
+      const west = (await groups.list(org)).groups.find((g) => g.name === 'West')!;
+      expect(await rowsOf(team[0])).toEqual([{ startMonth: '2000-01', groupId: ids.North }, { startMonth: month, groupId: west.id }]);
+      expect((await all()).length).toBe(before.length + 2);
+      expect(await prisma.memberGroupAssignment.count({ where: { userId: users.stranger } })).toBe(0);
+      expect(await groups.import(org, { csv, apply: true, earlierMonths: false })).toMatchObject({ newGroups: [], changes: [], unchanged: 3 });
+      // Only in this month: nothing old shows the group, so it goes entirely.
+      await groups.assign(org, { userIds: [team[0], team[2]], groupId: ids.North, earlierMonths: false });
+      await groups.remove(org, west.id);
+      expect(await prisma.memberGroup.count({ where: { organizationId: org } })).toBe(2);
+      expect(await all()).toEqual(before);
+    });
+
+    it('belong to one workspace', async () => {
+      const foreign = await groups.create(otherOrg, 'North');
+      await expect(groups.create(org, ' NORTH ')).rejects.toMatchObject({ status: 409 });
+      for (const refused of [
+        () => groups.rename(org, foreign.id, 'x'),
+        () => groups.remove(org, foreign.id),
+        () => groups.assign(org, { userIds: [team[0]], groupId: foreign.id, earlierMonths: false }),
+        () => groups.assign(org, { userIds: [team[0], users.stranger], groupId: ids.South, earlierMonths: false }),
+      ]) await expect(refused()).rejects.toMatchObject({ status: 404 });
+      expect(await groups.list(otherOrg)).toEqual({ groups: [foreign], members: [] });
+      expect((await page.report(org, { ...JULY, view: 'person', groups: [foreign.id] })).rows).toEqual([]);
+      await groups.remove(otherOrg, foreign.id);
+    });
+
+    it('go with the account', async () => {
+      const id = await user('short', 'VIEWER');
+      await groups.assign(org, { userIds: [id], groupId: ids.North, earlierMonths: false });
+      await prisma.user.delete({ where: { id } });
+      expect(await rowsOf(id)).toEqual([]);
+    });
+
+    it('two administrators at the same moment: both changes are kept', async () => {
+      const made = await Promise.allSettled(['East', 'east'].map((n) => groups.create(org, n)));
+      expect(made.map((m) => m.status).sort()).toEqual(['fulfilled', 'rejected']);
+      await Promise.all([
+        groups.assign(org, { userIds: [team[3]], groupId: ids.South, earlierMonths: false }),
+        groups.assign(org, { userIds: [team[3]], groupId: null, earlierMonths: false }),
+      ]);
+      expect((await rowsOf(team[3])).filter((r) => r.startMonth === month)).toHaveLength(1);
+      await groups.assign(org, { userIds: [team[3]], groupId: ids.North, earlierMonths: false });
+    });
+
+    it('a connector from an earlier version gets the new tool once, and no role with it', async () => {
+      const shipped = await prisma.connector.findUniqueOrThrow({ where: { id: usageConnector } });
+      const old = 'Start here. AnythingMCP does not know departments: to report by department, take usage_by_person and group the people with the org chart the user provides. End.';
+      const tool = () => prisma.mcpTool.findFirst({ where: { connectorId: usageConnector, name: 'usage_by_group' } });
+      await prisma.mcpTool.deleteMany({ where: { connectorId: usageConnector, name: 'usage_by_group' } });
+      await prisma.connector.update({ where: { id: usageConnector }, data: { config: { usageAnalytics: true }, instructions: old } });
+      // Another connector has a tool of this name: a second one would be ambiguous.
+      const taken = await prisma.mcpTool.create({ data: { connectorId: crmId, name: 'usage_by_group', description: 'x', parameters: {}, endpointMapping: {} } });
+      await connectors.onApplicationBootstrap();
+      expect(await tool()).toBeNull();
+      await prisma.mcpTool.delete({ where: { id: taken.id } });
+
+      await Promise.all([connectors.onApplicationBootstrap(), connectors.onApplicationBootstrap()]);
+      expect(await tool()).toMatchObject({ isEnabled: true, endpointMapping: { method: 'usage_by_group', path: '' } });
+      expect(await prisma.toolRoleAccess.count({ where: { toolId: (await tool())!.id } })).toBe(0);
+      const upgraded = await prisma.connector.findUniqueOrThrow({ where: { id: usageConnector } });
+      expect(upgraded.config).toEqual(shipped.config);
+      expect(upgraded.instructions).toMatch(/^Start here\. To report by department, take usage_by_group;.* End\.$/);
+      await expect(call('reporter', 'usage_by_group', JULY)).rejects.toThrow();
+
+      // Deleted by an administrator: it stays deleted.
+      await prisma.mcpTool.delete({ where: { id: (await tool())!.id } });
+      await connectors.onApplicationBootstrap();
+      expect(await tool()).toBeNull();
+      await prisma.connector.update({ where: { id: usageConnector }, data: { config: { usageAnalytics: true }, instructions: shipped.instructions } });
+      await connectors.onApplicationBootstrap();
+      await loadTools();
     });
   });
 
