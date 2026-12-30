@@ -202,7 +202,7 @@ amd64 ではイメージの取得に約 30 秒、その 24 秒後に API が利�
 | [BigCommerce](https://anythingmcp.com/ja/guides/connect-bigcommerce-to-claude) | グローバル | 14 | 商品、バリアント、在庫、注文、顧客 |
 | [eBay Sell](https://anythingmcp.com/ja/guides/connect-ebay-sell-to-claude) | グローバル | 10 | 在庫、出品、注文、紛争、価格の更新 |
 | [Etsy](https://anythingmcp.com/ja/guides/connect-etsy-to-claude) | グローバル | 9 | 出品、レシート（注文）、レビュー |
-| [Ecwid](https://anythingmcp.com/ja/guides/connect-ecwid-to-claude) | グローバル | 12 | 商品、カテゴリー、注文、顧客 |
+| [Ecwid](https://anythingmcp.com/ja/guides/connect-ecwid-to-claude) | グローバル | 20 | 商品、カテゴリー、注文、顧客 |
 | [Kaufland Marketplace](https://anythingmcp.com/ja/guides/connect-kaufland-to-claude) | ドイツ | 8 | 注文とユニット、出荷、チケット、ストアフロント |
 | [OTTO Market](https://anythingmcp.com/ja/guides/connect-otto-market-to-claude) † | ドイツ | 8 | 注文、商品、返品、在庫と価格の更新 |
 | [Zalando Direct Ship](https://anythingmcp.com/ja/guides/connect-zalando-zds-to-claude) † | EU | 7 | 注文、出荷、返品、在庫、価格 |

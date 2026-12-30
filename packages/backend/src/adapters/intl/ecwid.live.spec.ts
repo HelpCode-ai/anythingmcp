@@ -8,6 +8,7 @@ const a = adapter as unknown as {
     parameters: { properties: Record<string, { pattern?: string }>; required?: string[] };
     endpointMapping: { method: string; path: string; queryParams?: Record<string, string>; bodyMapping?: Record<string, string> };
     annotations?: Record<string, boolean>;
+    enabled?: boolean;
   }>;
 };
 const tool = (name: string) => a.tools.find((t) => t.name === name)!;
@@ -55,5 +56,58 @@ describe('ecwid adapter — static spec conformance', () => {
       expect(tool('ecwid_create_product').parameters.properties).not.toHaveProperty('media');
       expect(tool('ecwid_create_product').endpointMapping.bodyMapping).not.toHaveProperty('media');
     });
+  });
+
+  // docs.ecwid.com → Products, Discounts → Promotions
+  it.each(['ecwid_delete_product_gallery_image', 'ecwid_delete_main_product_image', 'ecwid_delete_promotion'])(
+    '%s says it deletes and is marked destructive',
+    (name) => {
+      expect(tool(name).endpointMapping.method).toBe('DELETE');
+      expect(tool(name).description).toMatch(/^DELETE .*cannot be restored/s);
+      expect(tool(name).annotations?.destructiveHint).toBe(true);
+    },
+  );
+
+  it('installs exactly the delete tools switched off, and says how to switch them on', () => {
+    const deletes = a.tools.filter((t) => t.endpointMapping.method === 'DELETE').map((t) => t.name);
+    expect(deletes).toHaveLength(3);
+    expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name)).toEqual(deletes);
+    const section = a.instructions.split('\n\n').find((p) => p.startsWith('**Delete tools**'))!;
+    for (const name of deletes) {
+      expect(section).toContain(name);
+      expect(tool(name).description).toContain('Installed switched off');
+    }
+    expect(section).toContain('**Enable**');
+  });
+
+  it('says what to do with the gallery copy while the delete tool is off', () => {
+    const steps = a.instructions.split('\n\n').find((p) => p.startsWith('**Make a gallery image the main image**'))!;
+    expect(steps).toContain('While that tool is switched off, stop after step 4');
+  });
+
+  it('says that a list passed to the product update replaces the old one', () => {
+    const update = tool('ecwid_update_product');
+    expect(update.description).toContain('REPLACES');
+    expect(update.annotations?.destructiveHint).toBe(true);
+    const { wholesalePrices } = update.parameters.properties as Record<string, { description?: string }>;
+    expect(wholesalePrices.description).toContain('COMPLETE list');
+  });
+
+  it('points to the units of the store for weight and package size', () => {
+    const { weight } = tool('ecwid_update_product').parameters.properties as Record<string, { description?: string }>;
+    expect(weight.description).toContain('formatsAndUnits.weightUnit');
+    expect(tool('ecwid_set_product_dimensions').description).toContain('formatsAndUnits.dimensionsUnit');
+    expect(tool('ecwid_set_product_dimensions').parameters.required).toEqual(['productId', 'length', 'width', 'height']);
+  });
+
+  it('names the promotion scopes', () => {
+    for (const scope of ['read_promotion', 'create_promotion', 'update_promotion', 'delete_promotion']) {
+      expect(a.instructions).toContain(scope);
+    }
+  });
+
+  // Ecwid's product has no such field: a sale price sent under it was lost.
+  it('does not offer originalPrice', () => {
+    expect(JSON.stringify(a.tools)).not.toContain('originalPrice');
   });
 });
