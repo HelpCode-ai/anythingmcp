@@ -55,7 +55,9 @@ If the stored setting cannot be read, both count as off.
 The card also has a choice, *Report without figures per person*: by MCP role
 (the default) or [by group of people](#groups-of-people). It says which of the
 two reports [readers without figures per person](#roles-and-groups-without-figures-per-person)
-get.
+get. A change counts from the current calendar month (UTC) on. After you choose
+groups, the first report by group comes when that month is over; earlier months
+are still reported by role.
 
 A switch works at once. Switching usage reports off also switches user names
 off, so they do not come back unasked. Every change is written to the security
@@ -89,7 +91,8 @@ which is there while usage reports are on or groups exist:
   ben@example.com,Purchasing
   ```
 
-  The page first shows what the file would change. The import creates groups
+  A first line without an e-mail address is skipped as the names of the columns.
+  The page first shows that line and what the file would change. The import creates groups
   that do not exist yet, but no accounts: an address of nobody in the workspace is skipped.
   An empty group takes the person out of their group, and people who are not in
   the file keep theirs. A file holds at most 5,000 rows. When a line is unclear,
@@ -99,21 +102,49 @@ A person is in one group at a time, or in none.
 
 **A change counts from the current calendar month (UTC).** For each month a
 person counts in the group they had at its end. Reports on earlier months stay
-as they are, also when somebody leaves a group or the group is deleted. A new
-name applies to every report. Creating a group with the name of a deleted one
-brings that group back.
+as they are when somebody changes group, the group is deleted or the membership
+is deactivated. A new name applies to every report. Creating a group with the
+name of a deleted one brings that group back.
+
+**Removing somebody from the workspace can change old reports by group:**
+
+- Somebody who belongs to no other workspace loses their account with it. Their
+  calls then count as made without a user, and their groups are deleted.
+- Somebody who keeps an account counts in an earlier month only when they made
+  calls in it: then their calls stay in their group, otherwise the group has one
+  person less.
+
+To keep them as they are, deactivate the member instead. The report by role
+always uses the roles and members of today.
 
 While user names are on, a change can also apply to **all earlier months**, for
 example when you set up the groups for the first time. It then replaces the
 groups these people had before. While names are off this is refused: two reports
 on the same month, before and after, would show the figures of the person who
-moved.
+moved. With names on, that holds for readers without figures per person too:
+who has seen the old report and compares it with the new one can work out the
+figures of the person you moved.
+
+**While usage reports are off, nothing is added.** You can still rename and
+delete groups, move people who are in one to another, and take them out.
+
+One change is saved at a time. A second one at the same moment is refused with a
+message: try again.
 
 Every change is written to the security log (`USAGE_GROUPS_CHANGED`) with the
 administrator, the group and the number of people, without naming them.
 
-Deleting an account also deletes the record of which groups the person was in.
-Who leaves the workspace stays in the group of earlier months, so that those reports do not change.
+**How long groups are kept.** Once a day AnythingMCP deletes what no report needs
+any more:
+
+- the earlier groups of a person, once the calls of the months they applied to
+  have been deleted. The group they are in stays. Where calls are never deleted, as on
+  a self-hosted server by default, earlier groups stay too;
+- all groups of somebody who is no longer a member, once no call of theirs is
+  stored in this workspace;
+- a deleted group, once nobody was in it in a month that is left.
+
+Deleting an account or the workspace deletes its groups at once.
 
 ## Report page
 
@@ -146,8 +177,8 @@ an hour per administrator without names and once with names.
 While **User names** is off, the list of people shows "Person 1", "Person 2" and
 so on, covers [complete calendar months](#roles-and-groups-without-figures-per-person) only
 and cannot be limited to connectors, and the detailed table has no person. The
-table by group follows the same rules, and is there only when the workspace
-[reports by group](#the-two-switches). The numbers are those of
+table by group follows the same rules, and is there only for months in which the
+workspace [reports by group](#the-two-switches). The numbers are those of
 `usage_by_person` and `usage_by_group`. For several connectors together, the
 page does not say how many people were active: compared with each connector
 alone, that would show which connectors belong to the same person.
@@ -213,9 +244,11 @@ A caller who may not see figures per person, and everybody while user names are
 off, gets a coarser report, so that a role or a group does not stand for one
 person:
 
-- They get one report, by role or by group, as chosen on the Analytics page. The
-  other one is refused. With both, a role and a group that share all people but
-  one could be subtracted down to that person.
+- For each month they get one report, by role or by group, as chosen on the
+  Analytics page. The other one is refused. With both, a role and a group that
+  share all people but one could be subtracted down to that person. A month
+  keeps the choice it had, so changing it later opens no second report on the
+  same month, and a period must not mix the two.
 - Each person counts once: in the smallest of their roles, or in each month in
   the group they had at its end.
 - It covers complete calendar months, by default the last one.
@@ -246,9 +279,14 @@ anonymous:
   recognize them.
 - When someone changes role between two reports, their figures move with them.
   Leaving the workspace, being deactivated and deleting the account do the same.
-  In the report by group only a deleted account does this.
-- An administrator who changes the choice between role and group reads first one
-  report and then the other. The change is in the security log.
+  In the report by group a deleted account does this, and a change of groups for
+  [all earlier months](#groups-of-people).
+- With the report by group, `usage_by_person` without names can show which
+  "Person" rows make up a small group: figures that add up to those of the group
+  belong together. "Person 7" is then one of 5 people instead of one of 24. Nobody
+  is named.
+- An administrator can switch user names on, read both reports with figures per
+  person, and switch them off again. The changes are in the security log.
 - In a workspace with fewer than 5 active people, all of them are one group.
 
 Two things to know about roles:
@@ -305,8 +343,8 @@ answers, no error texts and no user requests.
 A report per person is employee data in most companies. Check with your data
 protection officer, and the works council where there is one, before you switch
 user names on. The group of a person is stored in AnythingMCP with the month it
-starts from, and administrators see it in **Settings → Users** also while user
-names are off. The reports are computed from the call log when someone asks for
+starts from, [as long as a report can need it](#groups-of-people), and
+administrators see it in **Settings → Users** also while user names are off. The reports are computed from the call log when someone asks for
 them; AnythingMCP stores no copy of them. An AI client that reads a report
 processes it under its own terms.
 
@@ -320,16 +358,16 @@ Administrators only:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/usage-analytics/settings` | The two switches and the choice: `{ "enabled": true, "names": false, "split": "role" }` |
-| PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. `split` (`role`, `group`) stays as it is when left out. |
-| GET | `/api/usage-analytics/report` | The report page. `from`, `to`, `view` (`person`, `connector`, `group`, `detail`), `people`, `connectors` and `groups` (ids, comma-separated, at most 100; `groups=none` for people without one), `limit` (at most 200), `offset`. Without user names, `view=person` and `view=group` take complete calendar months only, `view=group` needs `split: group`, and `people` and `groups` are refused. 409 while usage reports are off. |
+| GET | `/api/usage-analytics/settings` | The two switches and the choice: `{ "enabled": true, "names": false, "split": "role", "splits": [] }`. `splits` lists every choice with its first month, such as `{ "from": "2027-01", "split": "group" }`; before the first one it is `role`. |
+| PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. `split` (`role`, `group`) counts from the current calendar month on and stays as it is when left out. |
+| GET | `/api/usage-analytics/report` | The report page. `from`, `to`, `view` (`person`, `connector`, `group`, `detail`), `people`, `connectors` and `groups` (ids, comma-separated, at most 100; `groups=none` for people without one), `limit` (at most 200), `offset`. Without user names, `view=person` and `view=group` take complete calendar months only, `view=group` only months from which on the workspace reports by group, and `people` and `groups` are refused. 409 while usage reports are off. |
 | GET | `/api/usage-analytics/report/options` | The connectors, people and groups to filter by |
 | GET | `/api/usage-analytics/report/export` | All rows as CSV. The filters above and `separator` (`comma`, `semicolon`) |
-| GET | `/api/usage-analytics/groups` | The groups, and the group of each member who is in one. Like the calls below, it also works while usage reports are off. |
-| POST | `/api/usage-analytics/groups` | Create one: `{ "name": "Sales" }` |
+| GET | `/api/usage-analytics/groups` | The groups, and the group of each member who is in one. Also while usage reports are off. The calls below answer 409 when another change is being saved at the same moment. |
+| POST | `/api/usage-analytics/groups` | Create one: `{ "name": "Sales" }`. 409 while usage reports are off. |
 | PATCH, DELETE | `/api/usage-analytics/groups/{id}` | Rename or delete it |
-| PUT | `/api/usage-analytics/groups/members` | `{ "userIds": ["…"], "groupId": "…", "earlierMonths": false }`; `groupId: null` for no group, at most 500 people. `earlierMonths: true` answers 409 while user names are off. |
-| POST | `/api/usage-analytics/groups/import` | `{ "csv": "email,group\n…", "apply": false, "earlierMonths": false }`. Without `apply: true` it only says what it would change. |
+| PUT | `/api/usage-analytics/groups/members` | `{ "userIds": ["…"], "groupId": "…", "earlierMonths": false }`; `groupId: null` for no group, at most 500 people. `earlierMonths: true` answers 409 while user names are off. While usage reports are off, only people who are in a group can be moved or taken out. |
+| POST | `/api/usage-analytics/groups/import` | `{ "csv": "email,group\n…", "apply": false, "earlierMonths": false }`. Without `apply: true` it only says what it would change, and which first line it skips (`header`). 409 while usage reports are off. |
 | GET | `/api/usage-analytics/connector` | The connector of the workspace, or `null`. `needsOwner` is true when its owner is no administrator any more. |
 | POST | `/api/usage-analytics/connector` | Add it, or take it over when `needsOwner` is true. 409 while usage reports are off. |
 | PUT | `/api/connectors/{id}` | `isActive: true` for this connector answers 409 while usage reports are off. |

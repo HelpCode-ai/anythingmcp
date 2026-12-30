@@ -13,9 +13,8 @@ import {
   type UsageReportOptions,
   type UsageReportRow,
   type UsageReportView,
-  type UsageSplit,
 } from '@/lib/api';
-import { PERIOD_PRESETS, chartBars, coversWholeMonths, isValidPeriod, presetPeriod, type PeriodPreset } from '@/lib/usage-period';
+import { PERIOD_PRESETS, chartBars, coversWholeMonths, isValidPeriod, monthsOf, presetPeriod, type PeriodPreset } from '@/lib/usage-period';
 import { AnalyticsTabs } from '@/components/analytics-tabs';
 import { AppShell } from '@/components/app-shell';
 import { DailyTimeline } from '@/components/daily-timeline';
@@ -68,16 +67,20 @@ export default function UsageReportPage() {
   );
 }
 
-type Shown = Pick<UsageAnalyticsSettings, 'names' | 'split'>;
+type Shown = Pick<UsageAnalyticsSettings, 'names' | 'splits'>;
+
+/** The first month of a period that is reported by role, or `undefined` when all are by group. */
+const monthByRole = ({ from, to }: { from: string; to: string }, splits: Shown['splits']) =>
+  monthsOf({ from, to }).find((month) => (splits.filter((s) => s.from <= month).at(-1)?.split ?? 'role') === 'role');
 
 /**
  * While user names are off, the lists of people and groups are there for
- * complete months and all connectors only, and groups only where the workspace
- * reports by group.
+ * complete months and all connectors only, and groups only for months in which
+ * the workspace reports by group.
  */
-const offers = (view: UsageReportView, filter: UsageReportFilter, { names, split }: Shown) =>
+const offers = (view: UsageReportView, filter: UsageReportFilter, { names, splits }: Shown) =>
   names || (view !== 'person' && view !== 'group') ||
-  (filter.connectors.length === 0 && coversWholeMonths(filter) && (view === 'person' || split === 'group'));
+  (filter.connectors.length === 0 && coversWholeMonths(filter) && (view === 'person' || !monthByRole(filter, splits)));
 
 function Report({ token, initial, onSettings }: {
   token: string;
@@ -97,23 +100,23 @@ function Report({ token, initial, onSettings }: {
   const [error, setError] = useState<string | null>(null);
 
   const [names, setNames] = useState(initial.names);
-  const [split, setSplit] = useState<UsageSplit>(initial.split);
+  const [splits, setSplits] = useState(initial.splits);
   const { from, to, offset } = filter;
   const valid = isValidPeriod(filter);
   const change = (next: Partial<UsageReportFilter>) => {
     setFilter((f) => {
       const changed = { ...f, ...next, offset: 0 };
-      return offers(changed.view, changed, { names, split }) ? changed : { ...changed, view: 'connector' };
+      return offers(changed.view, changed, { names, splits }) ? changed : { ...changed, view: 'connector' };
     });
   };
 
   /** Somebody can change the settings while the page is open. Without names the API refuses people and groups, and lists of them for any other period. */
   const known = useRef<Shown>(initial);
   const learn = useCallback((now: Shown) => {
-    if (now.names === known.current.names && now.split === known.current.split) return;
+    if (now.names === known.current.names && JSON.stringify(now.splits) === JSON.stringify(known.current.splits)) return;
     known.current = now;
     setNames(now.names);
-    setSplit(now.split);
+    setSplits(now.splits);
     // Every table has other rows now, so it starts again.
     setFilter((f) => (now.names ? { ...f, offset: 0 } : { ...f, people: [], groups: [], view: offers(f.view, f, now) ? f.view : 'connector', offset: 0 }));
   }, []);
@@ -181,6 +184,13 @@ function Report({ token, initial, onSettings }: {
   const chart = useMemo(() => chartBars(report?.daily ?? []), [report]);
   const { totals } = report ?? {};
   const groups = options?.groups ?? [];
+  const now = splits.at(-1);
+  const byRole = valid ? monthByRole(filter, splits) : undefined;
+  const whyNot = (view: UsageReportView) => {
+    if (view !== 'group' || !byRole) return t('personNeedsNames');
+    return now?.split === 'group' ? t('groupFromMonth', { month: monthName(now.from) }) : t('groupNeedsSplit');
+  };
+  const monthName = (month: string) => format.dateTime(new Date(`${month}-01T00:00:00Z`), { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const views = VIEWS.filter((view) => view !== 'group' || groups.length > 0 || filter.view === 'group');
 
   return (
@@ -278,14 +288,14 @@ function Report({ token, initial, onSettings }: {
             <div className="flex flex-wrap items-center justify-between gap-3 p-5">
               <div role="group" aria-label={t('view')} className="flex gap-0.5 rounded-[9px] border border-[var(--border)] p-0.5">
                 {views.map((view) => {
-                  const blocked = !offers(view, filter, { names, split });
+                  const blocked = !offers(view, filter, { names, splits });
                   return (
                     <button
                       key={view}
                       type="button"
                       aria-pressed={filter.view === view}
                       disabled={blocked}
-                      title={blocked ? t(view === 'group' && split !== 'group' ? 'groupNeedsSplit' : 'personNeedsNames') : undefined}
+                      title={blocked ? whyNot(view) : undefined}
                       onClick={() => change({ view })}
                       className={cn(
                         'rounded-[7px] px-3 py-1 text-[12.5px] font-semibold transition-colors disabled:opacity-50',

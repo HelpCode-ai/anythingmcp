@@ -120,14 +120,21 @@ export interface GroupImportRow {
   group: string | null;
 }
 
+export interface GroupImportFile {
+  /** The first line, when it has no e-mail address: skipped as the names of the columns. */
+  header: string | null;
+  rows: GroupImportRow[];
+}
+
 /**
  * Two columns, e-mail address and group, separated by commas or semicolons. A
  * first row without an e-mail address is the header. Anything unclear refuses
  * the whole file and names the line, so that nothing is applied by halves.
  */
-export function parseGroupImport(csv: string): GroupImportRow[] {
+export function parseGroupImport(csv: string): GroupImportFile {
   const lines = splitCsv(csv.replace(/^\uFEFF/, ''));
-  if (lines.length && !lines[0].cells[0].includes('@')) lines.shift();
+  const first = lines.length && !lines[0].cells[0].includes('@') ? lines.shift()! : null;
+  const header = first && first.cells.map((c) => c.trim()).join(', ').slice(0, 200);
   if (!lines.length) throw new UsageAnalyticsInputError('The file has no rows. It needs two columns: e-mail address and group.');
   if (lines.length > MAX_IMPORT_ROWS) {
     throw new UsageAnalyticsInputError(`The file has ${lines.length} rows; an import takes at most ${MAX_IMPORT_ROWS}.`);
@@ -155,7 +162,7 @@ export function parseGroupImport(csv: string): GroupImportRow[] {
     if (before && before.group !== group) throw at(`this address is in line ${before.line} with another group.`);
     if (!before) seen.set(email, { line, group });
   }
-  return [...seen].map(([email, { group }]) => ({ email, group }));
+  return { header, rows: [...seen].map(([email, { group }]) => ({ email, group })) };
 }
 
 function splitCsv(text: string): Array<{ line: number; cells: string[] }> {

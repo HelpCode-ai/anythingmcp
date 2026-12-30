@@ -99,25 +99,29 @@ export function UsageGroupsCard({ token, data, reload }: { token: string; data: 
         </ul>
       )}
 
-      <form
-        className="mt-3 flex max-w-xl flex-wrap gap-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await run(() => usageAnalytics.createGroup(token, newName))) setNewName('');
-        }}
-      >
-        <input
-          aria-label={t('newLabel')}
-          placeholder={t('newPlaceholder')}
-          className={`${inputClass} min-w-0 flex-1`}
-          value={newName}
-          maxLength={80}
-          onChange={(e) => setNewName(e.target.value)}
-        />
-        <Button type="submit" variant="secondary" disabled={busy || !newName.trim()}>{t('add')}</Button>
-      </form>
+      {data.enabled ? (
+        <form
+          className="mt-3 flex max-w-xl flex-wrap gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await run(() => usageAnalytics.createGroup(token, newName))) setNewName('');
+          }}
+        >
+          <input
+            aria-label={t('newLabel')}
+            placeholder={t('newPlaceholder')}
+            className={`${inputClass} min-w-0 flex-1`}
+            value={newName}
+            maxLength={80}
+            onChange={(e) => setNewName(e.target.value)}
+          />
+          <Button type="submit" variant="secondary" disabled={busy || !newName.trim()}>{t('add')}</Button>
+        </form>
+      ) : (
+        <p className="mt-4 max-w-[80ch] text-[13px] text-[var(--text-2)]">{t('off')}</p>
+      )}
 
-      <GroupImport token={token} names={data.names} busy={busy} run={run} />
+      {data.enabled && <GroupImport token={token} names={data.names} busy={busy} run={run} />}
     </Card>
   );
 }
@@ -192,6 +196,7 @@ function GroupImport({ token, names, busy, run }: {
       {file && preview && (
         <div className="mt-4 max-w-xl rounded-[11px] border border-[var(--border)] p-4 text-[13px] text-[var(--text-2)]" data-testid="usage-groups-preview">
           <p className="break-words font-medium text-[var(--text)]">{t('previewTitle', { file: file.name })}</p>
+          {preview.header !== null && <p className="mt-2 break-words">{t('header', { line: preview.header })}</p>}
           {preview.newGroups.length > 0 && <p className="mt-2 break-words">{t('newGroups', { names: preview.newGroups.join(', ') })}</p>}
           <p className="mt-2">{t('changes', { count: preview.changes.length })}</p>
           <Lines lines={preview.changes.map(({ email, from, to }) =>
@@ -231,12 +236,19 @@ function GroupImport({ token, names, busy, run }: {
 
 function Lines({ lines }: { lines: string[] }) {
   const t = useTranslations('settingsUsers.usageGroups');
+  const [all, setAll] = useState(false);
   if (!lines.length) return null;
   return (
-    <ul className="mt-1 list-disc pl-5 text-xs">
-      {lines.slice(0, PREVIEW_ROWS).map((line) => <li key={line} className="break-words">{line}</li>)}
-      {lines.length > PREVIEW_ROWS && <li>{t('more', { count: lines.length - PREVIEW_ROWS })}</li>}
-    </ul>
+    <>
+      <ul className="mt-1 max-h-72 list-disc overflow-y-auto pl-5 text-xs">
+        {(all ? lines : lines.slice(0, PREVIEW_ROWS)).map((line) => <li key={line} className="break-words">{line}</li>)}
+      </ul>
+      {!all && lines.length > PREVIEW_ROWS && (
+        <button type="button" onClick={() => setAll(true)} className="mt-1 pl-5 text-xs font-medium text-[var(--brand)] hover:underline">
+          {t('showAll', { count: lines.length })}
+        </button>
+      )}
+    </>
   );
 }
 

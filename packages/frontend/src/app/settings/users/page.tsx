@@ -489,7 +489,7 @@ export default function SettingsUsersPage() {
                 />
                 <p className="mt-1 text-xs text-[var(--text-3)]">{t('editDialog.descriptionHint')}</p>
               </div>
-              {usageGroups && usageGroups.groups.length > 0 && (
+              {usageGroups && usageGroups.groups.length > 0 && (usageGroups.enabled || usageGroups.groupOf.has(editTarget?.id ?? '')) && (
                 <div className="space-y-2">
                   <div>
                     <div className={labelClass}>{t('usageGroups.field')}</div>

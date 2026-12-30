@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 type Options = {
-  role?: string; enabled?: boolean; names?: boolean; split?: 'role' | 'group'; groups?: Array<{ id: string; name: string }>;
+  role?: string; enabled?: boolean; names?: boolean; groupsFrom?: string; groups?: Array<{ id: string; name: string }>;
   reportFails?: string; exportFails?: string;
 };
 
@@ -20,7 +20,8 @@ async function fakeSession(page: Page, opts: Options = {}) {
     organizationId: 'o1', emailVerified: true,
   };
   let names = opts.names ?? true;
-  const split = opts.split ?? 'role';
+  const split = opts.groupsFrom ? 'group' : 'role';
+  const splits = opts.groupsFrom ? [{ from: opts.groupsFrom, split }] : [];
   const groups = opts.groups ?? [];
   const reports: URLSearchParams[] = [];
   const exports: URLSearchParams[] = [];
@@ -33,9 +34,9 @@ async function fakeSession(page: Page, opts: Options = {}) {
   await page.route(/\/(api|health)\//, async (route) => {
     const { pathname: path, searchParams: query } = new URL(route.request().url());
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
-    if (path === '/api/usage-analytics/settings') return json({ enabled: opts.enabled ?? true, names: names && (opts.enabled ?? true), split });
+    if (path === '/api/usage-analytics/settings') return json({ enabled: opts.enabled ?? true, names: names && (opts.enabled ?? true), split, splits });
     if (path === '/api/usage-analytics/connector') return json({ connector: null });
-    if (path === '/api/usage-analytics/report/options') return json({ names, split, groups, connectors: CONNECTORS, people: names ? PEOPLE : [] });
+    if (path === '/api/usage-analytics/report/options') return json({ names, split, splits, groups, connectors: CONNECTORS, people: names ? PEOPLE : [] });
     if (path === '/api/usage-analytics/report/export') {
       exports.push(query);
       if (opts.exportFails) return json({ message: opts.exportFails }, 400);
@@ -56,7 +57,7 @@ async function fakeSession(page: Page, opts: Options = {}) {
       const offset = Number(query.get('offset'));
       const [from, to] = [query.get('from')!, query.get('to')!];
       if (view === 'group') return json({
-        period: { from, to, days: 30 }, names, split, view, totals: { calls: 95, errors: 3, activeUsers: 9 }, daily: [],
+        period: { from, to, days: 30 }, names, split, splits, view, totals: { calls: 95, errors: 3, activeUsers: 9 }, daily: [],
         rows: [
           { group: { id: 'g1', name: 'North' }, people: 5, activeUsers: 4, calls: 60, errors: 2, activeDays: 10 },
           names
@@ -69,7 +70,7 @@ async function fakeSession(page: Page, opts: Options = {}) {
       const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
       const total = view === 'connector' ? 2 : view === 'detail' && !names ? 30 : TOTAL_ROWS;
       return json({
-        period: { from, to, days }, names, split, view, totals: { calls: 1234, errors: 25, activeUsers: severalUnnamed ? null : 7 },
+        period: { from, to, days }, names, split, splits, view, totals: { calls: 1234, errors: 25, activeUsers: severalUnnamed ? null : 7 },
         daily: Array.from({ length: days }, (_, i) => ({
           day: new Date(Date.parse(from) + i * 86_400_000).toISOString().slice(0, 10), calls: 10 + (i % 7) * 8, errors: i % 3, activeUsers: severalUnnamed ? null : 2,
         })),
@@ -299,7 +300,7 @@ test('without groups in the workspace nothing about groups is shown', async ({ p
 });
 
 test('without user names: groups only where the workspace reports by group, for complete months, and no filter', async ({ page }) => {
-  const { last } = await fakeSession(page, { names: false, split: 'group', groups: GROUPS });
+  const { last } = await fakeSession(page, { names: false, groupsFrom: '2026-10', groups: GROUPS });
   await page.goto('/analytics/report');
   await expect(page.getByText('All groups')).toHaveCount(0);
   await view(page, 'By group').click();
@@ -312,10 +313,28 @@ test('without user names: groups only where the workspace reports by group, for 
 });
 
 test('without user names: a workspace that reports by role offers no groups, and says where to change that', async ({ page }) => {
-  await fakeSession(page, { names: false, split: 'role', groups: GROUPS });
+  await fakeSession(page, { names: false, groups: GROUPS });
   await page.goto('/analytics/report');
   await expect(view(page, 'By group')).toBeDisabled();
   await expect(view(page, 'By group')).toHaveAttribute('title', /reports by role, not by group/);
+});
+
+test('without user names: the first report by group comes when its month is over', async ({ page }) => {
+  const { last } = await fakeSession(page, { names: false, groupsFrom: '2026-11', groups: GROUPS });
+  await page.goto('/analytics/report');
+  await expect(view(page, 'By group')).toBeDisabled();
+  await expect(view(page, 'By group')).toHaveAttribute('title', /by group from November 2026 on\. The first report by group comes when that month is over/);
+  await expect.poll(last).toMatchObject({ view: 'person', from: '2026-10-01' });
+});
+
+test('without user names: a period with one month by role has no list of groups', async ({ page }) => {
+  const { last } = await fakeSession(page, { names: false, groupsFrom: '2026-10', groups: GROUPS });
+  await page.goto('/analytics/report');
+  await view(page, 'By group').click();
+  await expect.poll(last).toMatchObject({ view: 'group' });
+  await page.getByLabel('From').fill('2026-09-01');
+  await expect(view(page, 'By group')).toBeDisabled();
+  await expect.poll(last).toMatchObject({ view: 'connector', from: '2026-09-01', to: '2026-10-31' });
 });
 
 test('names switched off while the page is open: the chosen groups are cleared too', async ({ page }) => {

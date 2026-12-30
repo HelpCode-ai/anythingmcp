@@ -12,7 +12,7 @@ import {
   type UsageReportRow,
   type UserUsageRow,
 } from './usage-analytics.queries';
-import { UsageAnalyticsSettingsService, type UsageSplit } from './usage-analytics-settings';
+import { UsageAnalyticsSettingsService, splitRefusal, type UsageAnalyticsSettings } from './usage-analytics-settings';
 import { readGroupHistory } from './usage-groups';
 import { UsageAnalyticsInputError, UsageAnalyticsUnavailableError, parsePeriod, type UsagePeriod } from './usage-period';
 import { toCsv } from './usage-report.csv';
@@ -31,10 +31,7 @@ interface Reader {
 }
 
 /** The settings a report is computed with. */
-interface Shown {
-  names: boolean;
-  split: UsageSplit;
-}
+type Shown = Pick<UsageAnalyticsSettings, 'names' | 'split' | 'splits'>;
 
 interface Prepared {
   names: boolean;
@@ -105,7 +102,7 @@ export class UsageReportService {
         const shown = await this.shown(organizationId);
         const result = await work(shown);
         const now = await this.shown(organizationId);
-        if (now.names !== shown.names || now.split !== shown.split) {
+        if (now.names !== shown.names || JSON.stringify(now.splits) !== JSON.stringify(shown.splits)) {
           throw new UsageAnalyticsUnavailableError('The settings of usage reports were changed while the report was computed. Try again.');
         }
         if (!(await this.roles.isWorkspaceAdmin(sub, organizationId))) {
@@ -120,7 +117,7 @@ export class UsageReportService {
     }
   }
 
-  private async readOptions(organizationId: string, query: { from?: string; to?: string }, { names, split }: Shown) {
+  private async readOptions(organizationId: string, query: { from?: string; to?: string }, { names, split, splits }: Shown) {
     const period = parsePeriod({ from: query.from, to: query.to });
     const found = await this.prisma.connector.findMany({
       where: { organizationId },
@@ -131,18 +128,18 @@ export class UsageReportService {
     const { from, to } = period;
     // Which groups there are, not who is in them.
     const groups = (await readGroupHistory(this.prisma, organizationId)).groups.map((g) => ({ id: g.id, name: label(g.name, names) }));
-    if (!names) return { names, split, period: { from, to }, connectors, groups, people: [] };
+    if (!names) return { names, split, splits, period: { from, to }, connectors, groups, people: [] };
     const usage = await this.engine.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
     const people = [...(await this.engine.people(organizationId, usage.map((r) => r.user_id))).values()]
       // People who left have no name to choose them by. Their calls stay in the report.
       .filter((p) => p.status !== 'former')
       .map(({ id, name, email }) => ({ id, name: name?.trim() || email, email }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
-    return { names, split, period: { from, to }, connectors, groups, people };
+    return { names, split, splits, period: { from, to }, connectors, groups, people };
   }
 
   private async readReport(organizationId: string, query: UsageReportQueryDto, shown: Shown) {
-    const { names, split } = shown;
+    const { names, split, splits } = shown;
     const prepared = await this.prepare(organizationId, query, shown);
     const { period, view, only } = prepared;
     const limit = query.limit ?? USAGE_REPORT_DEFAULT_ROWS;
@@ -162,6 +159,7 @@ export class UsageReportService {
       period,
       names,
       split,
+      splits,
       view,
       totals: { calls: totals.calls, errors: totals.errors, activeUsers: activeUsers(totals.active_users) },
       daily: days(period).map((day) => {
@@ -214,19 +212,15 @@ export class UsageReportService {
 
   /** Refused while the usage reports of the workspace are off. */
   private async shown(organizationId: string): Promise<Shown> {
-    const { enabled, names, split } = await this.settings.get(organizationId);
+    const { enabled, names, split, splits } = await this.settings.get(organizationId);
     if (!enabled) throw new ConflictException('Usage reports are switched off in this workspace.');
-    return { names, split };
+    return { names, split, splits };
   }
 
-  private async prepare(organizationId: string, query: UsageReportFilterDto, { names, split }: Shown): Promise<Prepared> {
+  private async prepare(organizationId: string, query: UsageReportFilterDto, { names, splits }: Shown): Promise<Prepared> {
     const view = query.view ?? 'person';
     if (!names && (query.people?.length || query.groups?.length)) {
       throw new BadRequestException('User names are switched off in this workspace, so a report cannot be limited to people or groups.');
-    }
-    // As for usage_by_group: with the report by role as well, a role and a group could be subtracted down to one person.
-    if (!names && view === 'group' && split !== 'group') {
-      throw new BadRequestException('While user names are switched off, this workspace reports by role, not by group. The Analytics page has the setting.');
     }
     const months = !names && (view === 'person' || view === 'group');
     // One connector at a time would show, rank by rank, what each unnamed person uses, and who the small groups are made of.
@@ -237,7 +231,7 @@ export class UsageReportService {
     return {
       names,
       view,
-      period: months ? await this.wholeMonths(organizationId, given, view) : parsePeriod(given),
+      period: months ? await this.wholeMonths(organizationId, given, view, splits) : parsePeriod(given),
       only: {
         ...(query.people?.length ? { userIds: query.people } : {}),
         ...(query.connectors?.length ? { connectorIds: query.connectors } : {}),
@@ -246,9 +240,16 @@ export class UsageReportService {
     };
   }
 
-  /** As in usage_by_person: with free days, the figures of an unnamed person could be followed from day to day. */
-  private async wholeMonths(organizationId: string, given: { from?: string; to?: string }, view: UsageReportView): Promise<UsagePeriod> {
-    const { from, to, days } = await this.engine.wholeMonths(organizationId, given, `While user names are switched off, the list of ${view === 'group' ? 'groups' : 'people'}`);
+  /**
+   * As in usage_by_person: with free days, the figures of an unnamed person
+   * could be followed from day to day. And as in usage_by_group: with the
+   * report by role on the same month, a role and a group could be subtracted
+   * down to one person.
+   */
+  private async wholeMonths(organizationId: string, given: { from?: string; to?: string }, view: UsageReportView, splits: Shown['splits']): Promise<UsagePeriod> {
+    const { from, to, days, months } = await this.engine.wholeMonths(organizationId, given, `While user names are switched off, the list of ${view === 'group' ? 'groups' : 'people'}`);
+    const refusal = view === 'group' ? splitRefusal(splits, 'group', months) : null;
+    if (refusal) throw new BadRequestException(refusal.message);
     return { from, to, days };
   }
 

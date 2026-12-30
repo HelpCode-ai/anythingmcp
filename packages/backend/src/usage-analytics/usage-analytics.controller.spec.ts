@@ -1,7 +1,7 @@
 import { ForbiddenException, Logger } from '@nestjs/common';
 import { UsageAnalyticsConnectorService } from './usage-analytics-connector.service';
 import { UsageAnalyticsController } from './usage-analytics.controller';
-import { USAGE_REPORTS_CLOUD_START, UsageAnalyticsSettingsService, parseUsageAnalyticsSettings, usageReportsDefault } from './usage-analytics-settings';
+import { USAGE_REPORTS_CLOUD_START, UsageAnalyticsSettingsService, parseUsageAnalyticsSettings, splitIn, splitRefusal, usageReportsDefault } from './usage-analytics-settings';
 import { USAGE_ANALYTICS_METHODS, buildUsageAnalyticsTools, isUsageAnalyticsConnector } from './usage-analytics-builtins';
 
 const req = (role: string) => ({ user: { sub: 'u1', role, organizationId: 'org' } });
@@ -108,14 +108,14 @@ describe('UsageAnalyticsController', () => {
   });
 
   it('is on, without names, until an administrator changes it', async () => {
-    expect(await controller.getSettings(req('ADMIN'))).toEqual({ enabled: true, names: false, split: 'role' });
+    expect(await controller.getSettings(req('ADMIN'))).toEqual({ enabled: true, names: false, split: 'role', splits: [] });
     // On, but nothing is added by that.
     expect(service.ensure).not.toHaveBeenCalled();
   });
 
   it('records every change in the security log, and pauses or resumes the connector', async () => {
     stored = '{"enabled":false,"names":false}';
-    expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false, split: 'role' });
+    expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false, split: 'role', splits: [] });
     expect(events.log).toHaveBeenCalledWith(expect.objectContaining({
       event: 'USAGE_ANALYTICS_SETTINGS_CHANGED', organizationId: 'org', actorUserId: 'u1',
       metadata: { from: { enabled: false, names: false, split: 'role' }, to: { enabled: true, names: false, split: 'role' } },
@@ -130,23 +130,43 @@ describe('UsageAnalyticsController', () => {
     expect(events.log).toHaveBeenCalledTimes(2);
 
     // Off takes the names with it, also when the request asks to keep them.
-    expect(await controller.setSettings(req('ADMIN'), { enabled: false, names: true })).toEqual({ enabled: false, names: false, split: 'role' });
+    expect(await controller.setSettings(req('ADMIN'), { enabled: false, names: true })).toEqual({ enabled: false, names: false, split: 'role', splits: [] });
     expect(service.followSwitch).toHaveBeenCalledTimes(4);
     expect(service.followSwitch).toHaveBeenLastCalledWith('org', false);
-    expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false, split: 'role' });
+    expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false, split: 'role', splits: [] });
   });
 
   it.each([null, undefined, 'null', '', 'on', '{"enabled":', {}, { enabled: 'true', names: true }, { enabled: 1 }, { names: true }])('reads a damaged value %j as off', (value) => {
-    expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: false, names: false, split: 'role' });
+    expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: false, names: false, split: 'role', splits: [] });
   });
 
   it('keeps the split unless the request names one, also while reports are off, and records a change of it', async () => {
     const on = { enabled: true, names: false };
-    expect(await controller.setSettings(req('ADMIN'), { ...on, split: 'group' })).toEqual({ ...on, split: 'group' });
+    const splits = [{ from: new Date().toISOString().slice(0, 7), split: 'group' }];
+    expect(await controller.setSettings(req('ADMIN'), { ...on, split: 'group' })).toEqual({ ...on, split: 'group', splits });
     expect(events.log).toHaveBeenLastCalledWith(expect.objectContaining({ metadata: { from: { ...on, split: 'role' }, to: { ...on, split: 'group' } } }));
-    expect(await controller.setSettings(req('ADMIN'), { enabled: false, names: false })).toMatchObject({ split: 'group' });
-    expect(await controller.setSettings(req('ADMIN'), on)).toEqual({ ...on, split: 'group' });
-    expect(parseUsageAnalyticsSettings({ ...on, split: 'both' }).split).toBe('role');
+    expect(await controller.setSettings(req('ADMIN'), { enabled: false, names: false })).toMatchObject({ split: 'group', splits });
+    expect(await controller.setSettings(req('ADMIN'), on)).toEqual({ ...on, split: 'group', splits });
+    // Back in the same month: that month was never reported by group.
+    expect(await controller.setSettings(req('ADMIN'), { ...on, split: 'role' })).toEqual({ ...on, split: 'role', splits: [] });
+  });
+
+  it('a choice counts from its month on, and an earlier month keeps the one it had', async () => {
+    const month = new Date().toISOString().slice(0, 7);
+    const before = [{ from: '2026-03', split: 'group' }, { from: '2026-08', split: 'role' }];
+    stored = JSON.stringify({ enabled: true, names: false, splits: before });
+    const { splits } = await controller.setSettings(req('ADMIN'), { enabled: true, names: false, split: 'group' });
+    expect(splits).toEqual([...before, { from: month, split: 'group' }]);
+    expect(['2026-02', '2026-03', '2026-07', '2026-08', month].map((m) => splitIn(splits, m))).toEqual(['role', 'group', 'group', 'role', 'group']);
+    expect(splitRefusal(splits, 'group', ['2026-06', '2026-07'])).toBeNull();
+    expect(splitRefusal(splits, 'group', ['2026-07', '2026-08'])).toEqual({
+      other: 'role',
+      message: `Without figures per person, this workspace reports 2026-08 by role, not by group. It reports by group from ${month} on, and a month can be reported once it is over.`,
+    });
+    expect(splitRefusal(splits, 'role', ['2026-07'])!.message).toMatch(/reports 2026-07 by group, not by role\. An administrator can change this/);
+    for (const damaged of ['x', {}, [null, { from: 'x', split: 'group' }, { from: '2026-03', split: 'both' }]]) {
+      expect(parseUsageAnalyticsSettings({ enabled: true, splits: damaged })).toMatchObject({ split: 'role', splits: [] });
+    }
   });
 
   it('serves an administrator, for their own workspace', async () => {

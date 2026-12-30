@@ -10,11 +10,18 @@ describe('parseGroupImport', () => {
     ['a byte order mark, quotes, spaces, capitals and empty lines', '\uFEFF"E-Mail";"Abteilung"\r\n\r\n" Ana@Example.com ";"Sales"\r\n;\r\nbo@example.com; IT \r\n'],
     ['more columns', 'email,group,note\nana@example.com,Sales,x\nbo@example.com,IT,"y, z"'],
   ])('reads %s', (_label, csv) => {
-    expect(parseGroupImport(csv)).toEqual([{ email: 'ana@example.com', group: 'Sales' }, { email: 'bo@example.com', group: 'IT' }]);
+    expect(parseGroupImport(csv).rows).toEqual([{ email: 'ana@example.com', group: 'Sales' }, { email: 'bo@example.com', group: 'IT' }]);
+  });
+
+  it('says which first line it skipped: it may be a person with a wrong address', () => {
+    expect(parseGroupImport(' email , group\nana@example.com,Sales').header).toBe('email, group');
+    expect(parseGroupImport('ana.example.com;Sales\nbo@example.com;IT')).toEqual({ header: 'ana.example.com, Sales', rows: [{ email: 'bo@example.com', group: 'IT' }] });
+    expect(parseGroupImport('ana@example.com,Sales').header).toBeNull();
+    expect(parseGroupImport(`${'x'.repeat(900)},y\nana@example.com,Sales`).header).toHaveLength(200);
   });
 
   it('takes an empty group as none, one spelling per group, and a repeated line once', () => {
-    expect(parseGroupImport('a@example.com,"R&D ""core"", one"\nb@example.com,\nc@example.com,Sales\nd@example.com,SALES\nc@example.com,sales')).toEqual([
+    expect(parseGroupImport('a@example.com,"R&D ""core"", one"\nb@example.com,\nc@example.com,Sales\nd@example.com,SALES\nc@example.com,sales').rows).toEqual([
       { email: 'a@example.com', group: 'R&D "core", one' },
       { email: 'b@example.com', group: null },
       { email: 'c@example.com', group: 'Sales' },

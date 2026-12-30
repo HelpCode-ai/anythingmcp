@@ -544,7 +544,8 @@
         "detail": "In dettaglio"
       },
       "personNeedsNames": "Finché i nomi degli utenti sono disattivati, gli elenchi di persone e gruppi coprono solo mesi interi e non si possono limitare a singoli connettori.",
-      "groupNeedsSplit": "Finché i nomi degli utenti sono disattivati, questo workspace mostra i report per ruolo, non per gruppo. Puoi cambiarlo nella pagina Analytics.",
+      "groupNeedsSplit": "Finché i nomi degli utenti sono disattivati, questo workspace mostra i report per ruolo, non per gruppo. Puoi cambiarlo nella pagina Analytics, a partire dal mese in corso.",
+      "groupFromMonth": "Questo workspace mostra i report per gruppo da {month}. Il primo report per gruppo arriva quando quel mese è finito; i mesi precedenti sono per ruolo.",
       "columns": {
         "day": "Giorno",
         "person": "Persona",
@@ -576,7 +577,7 @@
       "namesLabel": "Nomi degli utenti",
       "namesHint": "Mostra nomi e indirizzi e-mail degli utenti nei report. Finché è disattivato, gli utenti non vengono nominati e i ruoli o i gruppi con pochi utenti attivi sono mostrati insieme. I nomi di connettori, strumenti, ruoli e gruppi compaiono sempre come li hai scritti; viene nascosto solo un eventuale indirizzo e-mail al loro interno. Disattivato per impostazione predefinita.",
       "splitLabel": "Report senza dati per persona",
-      "splitHint": "Chi non può vedere i dati per persona riceve uno di questi due report, e finché i nomi degli utenti sono disattivati vale per tutti. Con entrambi si potrebbero ricavare i dati di una singola persona. I gruppi si impostano in <link>Impostazioni → Utenti</link>.",
+      "splitHint": "Chi non può vedere i dati per persona riceve uno di questi due report, e finché i nomi degli utenti sono disattivati vale per tutti. Con entrambi si potrebbero ricavare i dati di una singola persona. Una modifica vale da questo mese: il primo report con la nuova scelta arriva quando il mese è finito, e i mesi precedenti mantengono la loro. I gruppi si impostano in <link>Impostazioni → Utenti</link>.",
       "splits": {
         "role": "Per ruolo MCP",
         "group": "Per gruppo di persone"
@@ -2688,6 +2689,7 @@
       "body": "Un gruppo, per esempio un reparto, è un'etichetta per i report di utilizzo. Non dà accesso a nulla: per quello ci sono i ruoli MCP. Una persona è in un solo gruppo alla volta.",
       "counts": "Una modifica vale da questo mese. I report sui mesi precedenti restano come sono, anche se elimini un gruppo.",
       "none": "Ancora nessun gruppo.",
+      "off": "I report di utilizzo sono disattivati. Puoi rinominare ed eliminare i gruppi, e spostare o togliere chi è già in un gruppo. Per aggiungere gruppi o persone e per l'importazione devi attivare i report.",
       "people": "{count, plural, one {# persona} other {# persone}}",
       "newLabel": "Nuovo gruppo",
       "newPlaceholder": "Per esempio Vendite",
@@ -2707,11 +2709,12 @@
       "notUtf8": "Questo file non è salvato in UTF-8. In Excel salvalo come \"CSV UTF-8\".",
       "tooLarge": "Questo file è troppo grande.",
       "previewTitle": "Che cosa cambierebbe {file}",
+      "header": "La prima riga non contiene un indirizzo e-mail e viene saltata come nomi delle colonne: {line}",
       "newGroups": "Gruppi nuovi: {names}",
       "changes": "{count, plural, =0 {Nessuno cambia gruppo.} one {# persona cambia gruppo:} other {# persone cambiano gruppo:}}",
       "change": "{email}: {from} → {to}",
       "changeEarlier": "{email}: {to}, anche per i mesi precedenti",
-      "more": "e altri {count}",
+      "showAll": "Mostra tutti ({count})",
       "unchanged": "{count, plural, one {# persona è già nel gruppo giusto.} other {# persone sono già nel gruppo giusto.}}",
       "unknown": "{count, plural, one {# indirizzo non appartiene a nessuno in questo workspace e viene saltato:} other {# indirizzi non appartengono a nessuno in questo workspace e vengono saltati:}}",
       "noGroup": "nessun gruppo",
@@ -2719,7 +2722,7 @@
       "applying": "Importazione…",
       "done": "{count, plural, one {Importato. # persona ha cambiato gruppo.} other {Importato. # persone hanno cambiato gruppo.}}",
       "earlier": "Anche per tutti i mesi precedenti",
-      "earlierHint": "Modifica i report vecchi. Possibile solo finché i nomi degli utenti sono attivi nei report di utilizzo.",
+      "earlierHint": "Modifica i report vecchi. Possibile solo finché i nomi degli utenti sono attivi nei report di utilizzo. Chi non vede i dati per persona e conosce un vecchio report, confrontandolo con quello nuovo, riconosce i dati della persona spostata.",
       "field": "Gruppo per i report di utilizzo",
       "fieldNone": "Nessun gruppo"
     }

@@ -4,6 +4,7 @@ import { McpServersModule } from '../mcp-servers/mcp-servers.module';
 import { UsageAnalyticsController } from './usage-analytics.controller';
 import { UsageAnalyticsConnectorService } from './usage-analytics-connector.service';
 import { UsageGroupsController } from './usage-groups.controller';
+import { UsageGroupsCleanupService } from './usage-groups-cleanup.service';
 import { UsageGroupsService } from './usage-groups.service';
 import { UsageReportController } from './usage-report.controller';
 import { UsageReportService } from './usage-report.service';
@@ -12,6 +13,6 @@ import { UsageReportService } from './usage-report.service';
 @Module({
   imports: [McpServerModule, McpServersModule],
   controllers: [UsageAnalyticsController, UsageGroupsController, UsageReportController],
-  providers: [UsageAnalyticsConnectorService, UsageGroupsService, UsageReportService],
+  providers: [UsageAnalyticsConnectorService, UsageGroupsService, UsageGroupsCleanupService, UsageReportService],
 })
 export class UsageAnalyticsModule {}

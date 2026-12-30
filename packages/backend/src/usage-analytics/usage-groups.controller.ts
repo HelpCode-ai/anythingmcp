@@ -13,8 +13,8 @@ interface AuthedRequest {
 }
 
 /**
- * Groups of people for usage reports: administrators only. They can be edited
- * while the reports are off, so that what is stored can be corrected and removed.
+ * Groups of people for usage reports: administrators only. While the reports are
+ * off, what is stored can be corrected and removed, and nothing is added.
  */
 @ApiTags('Audit')
 @ApiBearerAuth()
@@ -40,7 +40,7 @@ export class UsageGroupsController {
   @Post()
   @ApiOperation({
     summary: 'Create a group for usage reports (admin only)',
-    description: 'The name of a deleted group brings that group back. 409 when the name is in use.',
+    description: 'The name of a deleted group brings that group back. 409 when the name is in use, and while usage reports are off.',
   })
   async create(@Req() req: AuthedRequest, @Body() dto: UsageGroupDto) {
     this.assertAdmin(req);
@@ -75,7 +75,8 @@ export class UsageGroupsController {
     summary: 'Put members into a group for usage reports, or into none (admin only)',
     description:
       'A person is in one group at a time. A change counts from the current calendar month: a report on an earlier ' +
-      'month stays as it is, unless `earlierMonths` is set. Writes a `USAGE_GROUPS_CHANGED` security event.',
+      'month stays as it is, unless `earlierMonths` is set. While usage reports are off, only people who are in a group can be ' +
+      'moved or taken out: 409 for others. Writes a `USAGE_GROUPS_CHANGED` security event.',
   })
   async assign(@Req() req: AuthedRequest, @Body() dto: AssignUsageGroupDto) {
     this.assertAdmin(req);
@@ -92,8 +93,9 @@ export class UsageGroupsController {
   @ApiOperation({
     summary: 'Import groups for usage reports from CSV text (admin only)',
     description:
-      'Without `apply` nothing is changed: the answer lists the new groups, the people who would change and the ' +
-      'addresses of nobody in this workspace, which are skipped. No account is created, and people who are not in the ' +
+      'Without `apply` nothing is changed: the answer lists the new groups, the people who would change, the ' +
+      'addresses of nobody in this workspace, which are skipped, and in `header` the first line when it has no e-mail ' +
+      'address and was skipped as well. 409 while usage reports are off. No account is created, and people who are not in the ' +
       'file keep their group. 400 with the line number when a line is unclear; then nothing is imported.',
   })
   async import(@Req() req: AuthedRequest, @Body() dto: ImportUsageGroupsDto) {

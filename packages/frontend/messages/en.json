@@ -544,7 +544,8 @@
         "detail": "In detail"
       },
       "personNeedsNames": "While user names are off, the lists of people and groups cover complete calendar months only and cannot be limited to connectors.",
-      "groupNeedsSplit": "While user names are off, this workspace reports by role, not by group. You can change that on the Analytics page.",
+      "groupNeedsSplit": "While user names are off, this workspace reports by role, not by group. You can change that on the Analytics page, from the current month on.",
+      "groupFromMonth": "This workspace reports by group from {month} on. The first report by group comes when that month is over; earlier months are reported by role.",
       "columns": {
         "day": "Day",
         "person": "Person",
@@ -576,7 +577,7 @@
       "namesLabel": "User names",
       "namesHint": "Show the names and e-mail addresses of users in the reports. While this is off, users are not named, and roles or groups with few active users are shown together. Names of connectors, tools, roles and groups always appear as you wrote them; only an e-mail address in one is hidden. Off by default.",
       "splitLabel": "Report without figures per person",
-      "splitHint": "Who may not see figures per person gets one of these two reports, and so does everybody while user names are off. With both, the figures of one person could be worked out. You set up the groups in <link>Settings → Users</link>.",
+      "splitHint": "Who may not see figures per person gets one of these two reports, and so does everybody while user names are off. With both, the figures of one person could be worked out. A change counts from this calendar month: the first report by the new choice comes when the month is over, and earlier months keep theirs. You set up the groups in <link>Settings → Users</link>.",
       "splits": {
         "role": "By MCP role",
         "group": "By group of people"
@@ -2688,6 +2689,7 @@
       "body": "A group, for example a department, is a label for usage reports. It gives no access to anything: that is what MCP roles are for. A person is in one group at a time.",
       "counts": "A change counts from this calendar month. Reports on earlier months stay as they are, also when you delete a group.",
       "none": "No groups yet.",
+      "off": "Usage reports are off. You can rename and delete groups, and move people who are in one or take them out. Adding groups and people, and the import, need the reports to be on.",
       "people": "{count, plural, one {# person} other {# people}}",
       "newLabel": "New group",
       "newPlaceholder": "For example Sales",
@@ -2707,11 +2709,12 @@
       "notUtf8": "This file is not saved as UTF-8. In Excel, save it as \"CSV UTF-8\".",
       "tooLarge": "This file is too large.",
       "previewTitle": "What {file} would change",
+      "header": "The first line has no e-mail address, so it is skipped as the column names: {line}",
       "newGroups": "New groups: {names}",
       "changes": "{count, plural, =0 {Nobody changes group.} one {# person changes group:} other {# people change group:}}",
       "change": "{email}: {from} → {to}",
       "changeEarlier": "{email}: {to}, also for earlier months",
-      "more": "and {count} more",
+      "showAll": "Show all {count}",
       "unchanged": "{count, plural, one {# person is in the right group already.} other {# people are in the right group already.}}",
       "unknown": "{count, plural, one {# address belongs to nobody in this workspace and is skipped:} other {# addresses belong to nobody in this workspace and are skipped:}}",
       "noGroup": "no group",
@@ -2719,7 +2722,7 @@
       "applying": "Importing…",
       "done": "{count, plural, one {Imported. # person changed group.} other {Imported. # people changed group.}}",
       "earlier": "Also for all earlier months",
-      "earlierHint": "Changes old reports. Possible only while user names are switched on in usage reports.",
+      "earlierHint": "Changes old reports. Possible only while user names are switched on in usage reports. If somebody without figures per person has seen an old report, comparing it with the new one shows them the figures of the person moved.",
       "field": "Group for usage reports",
       "fieldNone": "No group"
     }

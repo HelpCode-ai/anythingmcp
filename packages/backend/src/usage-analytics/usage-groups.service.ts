@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { Prisma } from '../generated/prisma/client';
-import { lockUsageAnalytics, readUsageAnalyticsSettings } from './usage-analytics-settings';
+import { readUsageAnalyticsSettings, tryLockUsageAnalytics } from './usage-analytics-settings';
 import {
   FIRST_MONTH,
   MAX_GROUPS,
@@ -18,6 +18,8 @@ type Tx = Prisma.TransactionClient;
 
 export interface GroupImportResult {
   applied: boolean;
+  /** The first line of the file, when it was skipped as the names of the columns. */
+  header: string | null;
   newGroups: string[];
   changes: Array<{ email: string; from: string | null; to: string | null }>;
   unchanged: number;
@@ -26,11 +28,14 @@ export interface GroupImportResult {
 }
 
 /**
- * The groups of a workspace and who is in them (#2249). Every change waits for
- * the others of the workspace, and counts from the current calendar month:
- * a report on complete months never changes afterwards. Only while user names
- * are on can a change also apply to earlier months. Without names, two reports
- * on the same month could be subtracted down to the person who moved.
+ * The groups of a workspace and who is in them (#2249). One change at a time
+ * per workspace. A change counts from the current calendar month, so that a
+ * report on complete months stays as it is. Only while user names are on can a
+ * change also apply to earlier months. Without names, two reports on the same
+ * month could be subtracted down to the person who moved.
+ *
+ * While usage reports are off nothing is added: groups can be renamed and
+ * deleted, and people who are in one can be moved or taken out.
  */
 @Injectable()
 export class UsageGroupsService {
@@ -57,6 +62,7 @@ export class UsageGroupsService {
 
   create(organizationId: string, name: string) {
     return this.change(organizationId, async (tx) => {
+      await this.assertOn(tx, organizationId);
       const { id, created } = await this.findOrCreate(tx, organizationId, groupName(name));
       if (!created) throw new ConflictException('There is a group with this name already.');
       return tx.memberGroup.findUniqueOrThrow({ where: { id }, select: { id: true, name: true } });
@@ -105,6 +111,8 @@ export class UsageGroupsService {
       if (members !== userIds.length) throw new NotFoundException('One of these people is not a member of this workspace.');
       if (change.earlierMonths) await this.assertNames(tx, organizationId);
       const history = await readGroupHistory(tx, organizationId);
+      const month = currentMonth();
+      if (change.groupId !== null && userIds.some((userId) => history.at(userId, month) === null)) await this.assertOn(tx, organizationId);
       const people = await this.put(tx, organizationId, history, new Map(userIds.map((u) => [u, change.groupId])), change.earlierMonths);
       return { people };
     });
@@ -112,8 +120,9 @@ export class UsageGroupsService {
 
   /** Without `apply` it only says what it would do. People who are not in the file keep their group. */
   async import(organizationId: string, change: { csv: string; apply: boolean; earlierMonths: boolean }): Promise<GroupImportResult> {
-    const rows = parseGroupImport(change.csv);
+    const { header, rows } = parseGroupImport(change.csv);
     return this.change(organizationId, async (tx) => {
+      await this.assertOn(tx, organizationId);
       if (change.earlierMonths) await this.assertNames(tx, organizationId);
       const members = await tx.organizationMember.findMany({
         where: { organizationId },
@@ -125,7 +134,7 @@ export class UsageGroupsService {
       const groups = new Map(inUse.map((g) => [sameName(g.name), g]));
       const month = currentMonth();
 
-      const result: GroupImportResult = { applied: change.apply, newGroups: [], changes: [], unchanged: 0, unknown: [] };
+      const result: GroupImportResult = { applied: change.apply, header, newGroups: [], changes: [], unchanged: 0, unknown: [] };
       const wanted: Array<{ userId: string; group: string | null }> = [];
       for (const { email, group } of rows) {
         const userId = byEmail.get(email);
@@ -158,11 +167,13 @@ export class UsageGroupsService {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
-  /** One change of groups or settings at a time per workspace, in every server process. */
+  /** One change of groups or settings at a time per workspace, in every server process. The second one is refused, so that no request holds a connection while it waits. */
   private async change<T>(organizationId: string, work: (tx: Tx) => Promise<T>): Promise<T> {
     return this.prisma.$transaction(
       async (tx) => {
-        await lockUsageAnalytics(tx, organizationId);
+        if (!(await tryLockUsageAnalytics(tx, organizationId))) {
+          throw new ConflictException('Another change is being saved at this moment. Try again.');
+        }
         return work(tx);
       },
       { timeout: 20_000 },
@@ -173,6 +184,13 @@ export class UsageGroupsService {
     const group = await tx.memberGroup.findFirst({ where: { id, organizationId, deletedFrom: null }, select: { id: true, name: true } });
     if (!group) throw new NotFoundException('This group does not exist.');
     return group;
+  }
+
+  private async assertOn(tx: Tx, organizationId: string): Promise<void> {
+    const { enabled } = await readUsageAnalyticsSettings(tx, organizationId);
+    if (!enabled) {
+      throw new ConflictException('Usage reports are switched off in this workspace. Until they are on, groups can only be renamed, corrected and deleted.');
+    }
   }
 
   private async assertNames(tx: Tx, organizationId: string): Promise<void> {

@@ -3,7 +3,7 @@ import { Prisma } from '../generated/prisma/client';
 import { DeploymentService } from '../common/deployment.service';
 import { PrismaService } from '../common/prisma.service';
 import { RolesService } from '../roles/roles.service';
-import { UsageAnalyticsSettingsService, type UsageSplit } from './usage-analytics-settings';
+import { UsageAnalyticsSettingsService, splitRefusal, type UsageSplit, type UsageSplitChange } from './usage-analytics-settings';
 import {
   USAGE_ANALYTICS_BASE_URL,
   USAGE_ANALYTICS_CONNECTOR_TYPE,
@@ -74,7 +74,7 @@ interface Totals {
 interface Access {
   names: boolean;
   seesPeople: boolean;
-  split: UsageSplit;
+  splits: UsageSplitChange[];
 }
 
 export interface GroupUsage extends Totals {
@@ -151,7 +151,7 @@ export class UsageAnalyticsEngine {
     // taken away meanwhile applies to it as well, also to a refusal: one lists
     // the e-mail addresses of people with the same name.
     const now = await this.authorize(ctx);
-    if (now.names !== access.names || now.seesPeople !== access.seesPeople || now.split !== access.split) {
+    if (now.names !== access.names || now.seesPeople !== access.seesPeople || JSON.stringify(now.splits) !== JSON.stringify(access.splits)) {
       throw new UsageAnalyticsUnavailableError('What you may see was changed while the report was computed. Try again.');
     }
     return deliver();
@@ -161,24 +161,17 @@ export class UsageAnalyticsEngine {
     method: UsageAnalyticsMethod,
     params: Record<string, unknown>,
     ctx: UsageAnalyticsContext,
-    { seesPeople, names, split }: Access,
+    { seesPeople, names, splits }: Access,
   ): Promise<unknown> {
-    // One split of the same people for those who get no figures per person: see UsageSplit.
-    if (!seesPeople && ((method === 'usage_by_role' && split !== 'role') || (method === 'usage_by_group' && split !== 'group'))) {
-      const other = split === 'group' ? 'usage_by_group' : 'usage_by_role';
-      throw new UsageAnalyticsError(
-        `This user gets no figures per person, and for them this workspace reports by ${split} only: use ${other}. An administrator can change this on the Analytics page.`,
-      );
-    }
     switch (method) {
       case 'usage_overview':
         return this.overview(ctx.organizationId, params);
       case 'usage_by_connector':
         return this.byConnector(ctx.organizationId, params, names);
       case 'usage_by_role':
-        return seesPeople ? this.byRole(ctx.organizationId, params) : this.byRoleWithoutPeople(ctx.organizationId, params, names);
+        return seesPeople ? this.byRole(ctx.organizationId, params) : this.byRoleWithoutPeople(ctx.organizationId, params, { names, splits });
       case 'usage_by_group':
-        return this.byGroup(ctx.organizationId, params, { seesPeople, names });
+        return this.byGroup(ctx.organizationId, params, { seesPeople, names, splits });
       case 'usage_trend':
         return this.trend(ctx.organizationId, params, { seesPeople, names });
       case 'usage_by_person':
@@ -224,7 +217,7 @@ export class UsageAnalyticsEngine {
         'The Usage Analytics connector must belong to a workspace administrator. An administrator can take it over on the Analytics page.',
       );
     }
-    const { enabled, names, split } = await this.settings.get(ctx.organizationId);
+    const { enabled, names, splits } = await this.settings.get(ctx.organizationId);
     if (!enabled) {
       throw new UsageAnalyticsError('Usage reports are switched off in this workspace. An administrator can switch them on on the Analytics page.');
     }
@@ -237,7 +230,7 @@ export class UsageAnalyticsEngine {
       );
     }
     const personTool = tool.connector.tools.some((t) => allowed === null || allowed.includes(t.id));
-    return { names, seesPeople: names && personTool, split };
+    return { names, seesPeople: names && personTool, splits };
   }
 
   // ── Tools ─────────────────────────────────────────────────────────────────
@@ -378,8 +371,8 @@ export class UsageAnalyticsEngine {
   }
 
   /** The role report for a caller without figures per person: see anonymousRoleGroups. */
-  private async byRoleWithoutPeople(organizationId: string, params: Record<string, unknown>, names: boolean) {
-    const { months, ...period } = await this.wholeMonths(organizationId, params, 'Without figures per person, usage_by_role');
+  private async byRoleWithoutPeople(organizationId: string, params: Record<string, unknown>, { names, splits }: Pick<Access, 'names' | 'splits'>) {
+    const { months, ...period } = await this.monthsBy('role', organizationId, params, splits);
     const rows = await this.query<UserConnectorMonthUsageRow>(organizationId, usageByUserConnectorAndMonthQuery(organizationId, period));
     const people = await this.people(organizationId, rows.map((r) => r.user_id));
     const groups = anonymousRoleGroups(people.values(), rows, months);
@@ -413,11 +406,19 @@ export class UsageAnalyticsEngine {
     };
   }
 
-  private async byGroup(organizationId: string, params: Record<string, unknown>, { seesPeople, names }: { seesPeople: boolean; names: boolean }) {
+  /** The period of a report by role or by group without figures per person. One split of the same people per month: see UsageSplit. */
+  private async monthsBy(split: UsageSplit, organizationId: string, params: Record<string, unknown>, splits: UsageSplitChange[]) {
+    const period = await this.wholeMonths(organizationId, params, `Without figures per person, usage_by_${split}`);
+    const refusal = splitRefusal(splits, split, period.months);
+    if (refusal) throw new UsageAnalyticsInputError(`${refusal.message} Use usage_by_${refusal.other} for that month.`);
+    return period;
+  }
+
+  private async byGroup(organizationId: string, params: Record<string, unknown>, { seesPeople, names, splits }: Access) {
     const byConnector = params.by_connector === true;
     const { from, to, days } = seesPeople
       ? parsePeriod(params)
-      : await this.wholeMonths(organizationId, params, 'Without figures per person, usage_by_group');
+      : await this.monthsBy('group', organizationId, params, splits);
     const period = { from, to, days };
     const { groups, total, withoutUser, anyGroup } = await this.groupUsage(organizationId, period, { seesPeople, names });
     return {

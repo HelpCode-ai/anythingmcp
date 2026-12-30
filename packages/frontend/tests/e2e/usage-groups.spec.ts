@@ -28,7 +28,7 @@ async function fakeSession(page: Page, opts: Options = {}) {
     const path = new URL(request.url()).pathname;
     const method = request.method();
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
-    if (path === '/api/usage-analytics/settings') return json({ enabled: opts.enabled ?? true, names: opts.names ?? false, split: 'role' });
+    if (path === '/api/usage-analytics/settings') return json({ enabled: opts.enabled ?? true, names: opts.names ?? false, split: 'role', splits: [] });
     if (path.startsWith('/api/usage-analytics/groups')) {
       const rest = path.slice('/api/usage-analytics/groups'.length);
       if (method === 'GET') {
@@ -40,7 +40,8 @@ async function fakeSession(page: Page, opts: Options = {}) {
       if (rest === '/import') {
         if (opts.importFails) return json({ message: opts.importFails }, 400);
         return json({
-          applied: body.apply, newGroups: ['West'], unchanged: 1, unknown: ['nobody@example.com'],
+          applied: body.apply, header: body.csv.startsWith('email') ? 'email, group' : null, newGroups: ['West'], unchanged: 1,
+          unknown: Array.from({ length: 11 }, (_, i) => `nobody${i + 1}@example.com`),
           changes: Array.from({ length: 12 }, (_, i) => ({ email: `m${i + 1}@example.com`, from: i ? null : 'North', to: 'West' })),
         });
       }
@@ -125,8 +126,14 @@ test('a file is imported only after its preview', async ({ page }, testInfo) => 
   await expect(preview).toContainText('New groups: West');
   await expect(preview).toContainText('m1@example.com: North → West');
   await expect(preview).toContainText('m2@example.com: no group → West');
-  await expect(preview).toContainText('and 2 more');
-  await expect(preview).toContainText('nobody@example.com');
+  await expect(preview).toContainText('it is skipped as the column names: email, group');
+  await expect(preview).not.toContainText('m11@example.com');
+  await preview.getByRole('button', { name: 'Show all 12' }).click();
+  await expect(preview).toContainText('m12@example.com: no group → West');
+  await expect(preview).not.toContainText('nobody11@example.com');
+  await preview.getByRole('button', { name: 'Show all 11' }).click();
+  await expect(preview).toContainText('nobody11@example.com');
+  await expect(preview.getByRole('button', { name: /Show all/ })).toHaveCount(0);
   await expect(card(page).getByRole('checkbox')).toHaveCount(0);
   await card(page).screenshot({ path: testInfo.outputPath('groups-import.png') });
   expect(sent).toEqual([{ call: 'POST /import', body: { csv: text, apply: false, earlierMonths: false } }]);
@@ -141,6 +148,7 @@ test('earlier months: only with user names on, and with a new preview', async ({
   await page.goto('/settings/users');
   await card(page).getByLabel('Choose a CSV file').first().setInputFiles(csv('ben@example.com,West'));
   await expect(page.getByTestId('usage-groups-preview')).toBeVisible();
+  await expect(page.getByTestId('usage-groups-preview')).not.toContainText('column names');
   await card(page).getByRole('checkbox', { name: 'Also for all earlier months' }).check();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1].body).toMatchObject({ apply: false, earlierMonths: true });
@@ -222,6 +230,29 @@ test('reports off and no groups: nothing about groups on the page', async ({ pag
   await expect(card(page)).toHaveCount(0);
   await editBen(page).click();
   await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Group for usage reports' })).toHaveCount(0);
+});
+
+test('reports off with groups left: they can be corrected and removed, not added', async ({ page }, testInfo) => {
+  const { sent } = await fakeSession(page, { enabled: false });
+  await page.goto('/settings/users');
+  await expect(card(page)).toContainText('Usage reports are off. You can rename and delete groups');
+  await card(page).screenshot({ path: testInfo.outputPath('groups-off.png') });
+  await expect(card(page).getByRole('button', { name: 'Rename North' })).toBeEnabled();
+  await expect(card(page).getByRole('button', { name: 'Delete North' })).toBeEnabled();
+  await expect(card(page).getByRole('textbox', { name: 'New group' })).toHaveCount(0);
+  await expect(card(page).getByRole('button', { name: 'Choose a CSV file' })).toHaveCount(0);
+
+  const field = page.getByRole('dialog').getByRole('combobox', { name: 'Group for usage reports' });
+  await editBen(page).click();
+  await field.click();
+  await page.getByRole('option', { name: 'No group' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(sent).toEqual([{ call: 'PUT /members', body: { userIds: ['u2'], groupId: null, earlierMonths: false } }]);
+  // In no group now: nothing to correct.
+  await editBen(page).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(field).toHaveCount(0);
 });
 
 test('groups that could not be loaded leave the list of members usable', async ({ page }) => {

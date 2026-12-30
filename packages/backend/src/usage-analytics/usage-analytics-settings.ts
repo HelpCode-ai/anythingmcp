@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DeploymentService } from '../common/deployment.service';
 import { PrismaService } from '../common/prisma.service';
 import { Prisma } from '../generated/prisma/client';
+import { currentMonth } from './usage-groups';
 import { UsageAnalyticsUnavailableError, positiveDays } from './usage-period';
 
 export const USAGE_ANALYTICS_SETTINGS_KEY = 'usage_analytics';
@@ -15,13 +16,51 @@ const WORKSPACE_RETENTION_KEY = 'invocation_retention_days';
 export const USAGE_SPLITS = ['role', 'group'] as const;
 export type UsageSplit = (typeof USAGE_SPLITS)[number];
 
+/**
+ * A choice and the month it counts from (YYYY-MM), until the next one. A month
+ * keeps its choice: otherwise an administrator could switch, and read both
+ * reports on the same month.
+ */
+export interface UsageSplitChange {
+  from: string;
+  split: UsageSplit;
+}
+
 /** The switches of Usage Analytics (#2249), per workspace. */
 export interface UsageAnalyticsSettings {
   /** Off: no tool, page, API route or export of the feature returns a figure. */
   enabled: boolean;
   /** Off: no name, e-mail address or other direct identifier is returned. */
   names: boolean;
+  /** The choice today. */
   split: UsageSplit;
+  /** Every choice, oldest first. Before the first one: by role. */
+  splits: UsageSplitChange[];
+}
+
+/** The report of one month. */
+export const splitIn = (splits: UsageSplitChange[], month: string): UsageSplit => splits.filter((s) => s.from <= month).at(-1)?.split ?? 'role';
+
+/** The choice counts from this month on. Another one in the same month takes its place. */
+function chooseSplit(splits: UsageSplitChange[], split: UsageSplit, month = currentMonth()): UsageSplitChange[] {
+  const kept = splits.filter((s) => s.from < month);
+  return splitIn(kept, month) === split ? kept : [...kept, { from: month, split }];
+}
+
+/** Why somebody without figures per person does not get this report for these months, or `null` when they do. */
+export function splitRefusal(splits: UsageSplitChange[], wanted: UsageSplit, months: string[]): { other: UsageSplit; message: string } | null {
+  const month = months.find((m) => splitIn(splits, m) !== wanted);
+  if (!month) return null;
+  const other = splitIn(splits, month);
+  const now = splits.at(-1);
+  return {
+    other,
+    message:
+      `Without figures per person, this workspace reports ${month} by ${other}, not by ${wanted}. ` +
+      (now?.split === wanted
+        ? `It reports by ${wanted} from ${now.from} on, and a month can be reported once it is over.`
+        : 'An administrator can change this on the Analytics page, for the current month and later ones.'),
+  };
 }
 
 /**
@@ -53,9 +92,15 @@ async function onByDefault(db: SettingsReader, organizationId: string): Promise<
  * off, so that switching it on again does not show them unasked.
  */
 export function parseUsageAnalyticsSettings(value: unknown): UsageAnalyticsSettings {
-  const v = (read(value) ?? {}) as { enabled?: unknown; names?: unknown; split?: unknown };
+  const v = (read(value) ?? {}) as { enabled?: unknown; names?: unknown; splits?: unknown };
   const enabled = v.enabled === true;
-  return { enabled, names: enabled && v.names === true, split: v.split === 'group' ? 'group' : 'role' };
+  const splits = (Array.isArray(v.splits) ? v.splits : []).filter(isSplitChange);
+  return { enabled, names: enabled && v.names === true, split: splits.at(-1)?.split ?? 'role', splits };
+}
+
+function isSplitChange(value: unknown): value is UsageSplitChange {
+  const v = value as Partial<UsageSplitChange> | null;
+  return /^\d{4}-\d{2}$/.test(String(v?.from)) && USAGE_SPLITS.includes(v?.split as UsageSplit);
 }
 
 /** Also takes the value as the settings table stores it, as JSON text. */
@@ -68,9 +113,18 @@ function read(value: unknown): unknown {
   }
 }
 
-/** Switching, following the switch and adding the connector wait for each other, in every server process. */
+const lockName = (organizationId: string) => `usage-analytics-connector:${organizationId}`;
+
+/** Switching, following the switch, adding the connector and changing groups wait for each other, in every server process. */
 export async function lockUsageAnalytics(tx: Prisma.TransactionClient, organizationId: string): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`usage-analytics-connector:${organizationId}`}, 0))`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockName(organizationId)}, 0))`;
+}
+
+/** The same lock without waiting: `false` when somebody else has it. */
+export async function tryLockUsageAnalytics(tx: Prisma.TransactionClient, organizationId: string): Promise<boolean> {
+  const [row] = await tx.$queryRaw<Array<{ locked: boolean }>>`
+    SELECT pg_try_advisory_xact_lock(hashtextextended(${lockName(organizationId)}, 0)) AS locked`;
+  return row.locked;
 }
 
 type SettingsReader = Pick<Prisma.TransactionClient, 'orgSettings' | 'organization'>;
@@ -79,7 +133,7 @@ type SettingsReader = Pick<Prisma.TransactionClient, 'orgSettings' | 'organizati
 export async function readUsageAnalyticsSettings(db: SettingsReader, organizationId: string): Promise<UsageAnalyticsSettings> {
   const stored = await readSetting(db, organizationId, USAGE_ANALYTICS_SETTINGS_KEY);
   if (stored !== null) return parseUsageAnalyticsSettings(stored);
-  return { enabled: await onByDefault(db, organizationId), names: false, split: 'role' };
+  return { enabled: await onByDefault(db, organizationId), names: false, split: 'role', splits: [] };
 }
 
 async function readSetting(db: Pick<Prisma.TransactionClient, 'orgSettings'>, organizationId: string, key: string) {
@@ -99,12 +153,13 @@ export class UsageAnalyticsSettingsService {
   }
 
   /** `before` is what this call replaced, also when somebody else switches at the same moment. Without `split` it stays as it is. */
-  async set(organizationId: string, next: Omit<UsageAnalyticsSettings, 'split'> & { split?: UsageSplit }) {
+  async set(organizationId: string, next: Pick<UsageAnalyticsSettings, 'enabled' | 'names'> & { split?: UsageSplit }) {
     const { before, after } = await this.prisma.$transaction(async (tx) => {
       await lockUsageAnalytics(tx, organizationId);
       const replaced = await readUsageAnalyticsSettings(tx, organizationId);
-      const stored = parseUsageAnalyticsSettings({ enabled: next.enabled, names: next.names, split: next.split ?? replaced.split });
-      const value = JSON.stringify(stored);
+      const splits = next.split ? chooseSplit(replaced.splits, next.split) : replaced.splits;
+      const stored = parseUsageAnalyticsSettings({ enabled: next.enabled, names: next.names, splits });
+      const value = JSON.stringify({ enabled: stored.enabled, names: stored.names, splits });
       await tx.orgSettings.upsert({
         where: { organizationId_key: { organizationId, key: USAGE_ANALYTICS_SETTINGS_KEY } },
         create: { organizationId, key: USAGE_ANALYTICS_SETTINGS_KEY, value },

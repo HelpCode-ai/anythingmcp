@@ -28,7 +28,7 @@ export class UsageReportFilterDto extends UsageReportPeriodDto {
     enum: USAGE_REPORT_VIEWS,
     description:
       'One row per person, per connector, per group of people, or per day, person and connector (`detail`). Default `person`. ' +
-      'While user names are off, `group` needs the setting `split: group`.',
+      'While user names are off, `group` is there only for months from which on the workspace reports by group (`split`).',
   })
   @IsOptional()
   @IsIn(USAGE_REPORT_VIEWS as unknown as string[])

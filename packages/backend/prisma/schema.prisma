@@ -130,7 +130,8 @@ model MemberGroup {
   organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name           String
   /// YYYY-MM: nobody is in the group from this month on. The row stays,
-  /// because reports on earlier months still show it. null = in use.
+  /// because reports on earlier months still show it, until no assignment
+  /// refers to it (UsageGroupsCleanupService). null = in use.
   deletedFrom    String?                 @map("deleted_from")
   createdAt      DateTime                @default(now()) @map("created_at")
   assignments    MemberGroupAssignment[]
@@ -141,7 +142,8 @@ model MemberGroup {
 
 /// The group of a person from a month on, until the next row. Refers to the
 /// account, not the membership: reports on the months of somebody who left keep
-/// their group. Deleted with the account and with the workspace.
+/// their group. Deleted with the account and with the workspace, and by
+/// UsageGroupsCleanupService when no stored call needs it any more.
 model MemberGroupAssignment {
   organizationId String       @map("organization_id")
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

@@ -9,6 +9,8 @@ export interface UsageGroups {
   groupOf: Map<string, string>;
   /** User names are on in usage reports: only then can earlier months change. */
   names: boolean;
+  /** Usage reports are on. While they are off, nothing is added: groups can be renamed and deleted, and people moved or taken out. */
+  enabled: boolean;
   /** Usage reports are on, or groups are left from when they were. */
   relevant: boolean;
 }
@@ -26,6 +28,7 @@ export function useUsageGroups(token: string | null | undefined) {
         groups,
         groupOf: new Map(members.map((m) => [m.userId, m.groupId])),
         names: settings.names,
+        enabled: settings.enabled,
         relevant: settings.enabled || groups.length > 0,
       });
       setFailed(false);

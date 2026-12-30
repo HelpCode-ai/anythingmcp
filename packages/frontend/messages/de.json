@@ -544,7 +544,8 @@
         "detail": "Im Detail"
       },
       "personNeedsNames": "Solange Benutzernamen ausgeschaltet sind, gibt es die Listen der Personen und Gruppen nur für ganze Kalendermonate und nicht für einzelne Konnektoren.",
-      "groupNeedsSplit": "Solange Benutzernamen ausgeschaltet sind, berichtet dieser Workspace nach Rolle, nicht nach Gruppe. Das können Sie auf der Seite Analytics ändern.",
+      "groupNeedsSplit": "Solange Benutzernamen ausgeschaltet sind, berichtet dieser Workspace nach Rolle, nicht nach Gruppe. Das können Sie auf der Seite Analytics ab dem laufenden Monat ändern.",
+      "groupFromMonth": "Dieser Workspace berichtet ab {month} nach Gruppe. Den ersten Bericht nach Gruppe gibt es, wenn dieser Monat vorbei ist; frühere Monate werden nach Rolle berichtet.",
       "columns": {
         "day": "Tag",
         "person": "Person",
@@ -576,7 +577,7 @@
       "namesLabel": "Benutzernamen",
       "namesHint": "Namen und E-Mail-Adressen der Benutzer in den Berichten zeigen. Solange dies ausgeschaltet ist, werden Benutzer nicht genannt, und Rollen oder Gruppen mit wenigen aktiven Benutzern werden zusammengefasst. Die Namen von Konnektoren, Tools, Rollen und Gruppen erscheinen immer so, wie Sie sie vergeben haben; nur eine E-Mail-Adresse darin wird ausgeblendet. Standardmäßig ausgeschaltet.",
       "splitLabel": "Bericht ohne Zahlen je Person",
-      "splitHint": "Wer keine Zahlen je Person sehen darf, bekommt einen dieser beiden Berichte, und solange Benutzernamen ausgeschaltet sind, alle. Mit beiden ließen sich die Zahlen einer einzelnen Person ausrechnen. Die Gruppen richten Sie unter <link>Einstellungen → Benutzer</link> ein.",
+      "splitHint": "Wer keine Zahlen je Person sehen darf, bekommt einen dieser beiden Berichte, und solange Benutzernamen ausgeschaltet sind, alle. Mit beiden ließen sich die Zahlen einer einzelnen Person ausrechnen. Eine Änderung gilt ab diesem Kalendermonat: Den ersten Bericht nach der neuen Auswahl gibt es, wenn der Monat vorbei ist, frühere Monate behalten ihre. Die Gruppen richten Sie unter <link>Einstellungen → Benutzer</link> ein.",
       "splits": {
         "role": "Nach MCP-Rolle",
         "group": "Nach Gruppe von Personen"
@@ -2688,6 +2689,7 @@
       "body": "Eine Gruppe, zum Beispiel eine Abteilung, ist eine Bezeichnung für Nutzungsberichte. Sie gibt keinen Zugriff: Dafür sind die MCP-Rollen da. Eine Person ist immer nur in einer Gruppe.",
       "counts": "Eine Änderung gilt ab diesem Kalendermonat. Berichte über frühere Monate bleiben, wie sie sind, auch wenn Sie eine Gruppe löschen.",
       "none": "Noch keine Gruppen.",
+      "off": "Nutzungsberichte sind ausgeschaltet. Sie können Gruppen umbenennen und löschen und Personen, die in einer sind, verschieben oder herausnehmen. Neue Gruppen, weitere Personen und der Import sind erst möglich, wenn die Berichte eingeschaltet sind.",
       "people": "{count, plural, one {# Person} other {# Personen}}",
       "newLabel": "Neue Gruppe",
       "newPlaceholder": "Zum Beispiel Vertrieb",
@@ -2707,11 +2709,12 @@
       "notUtf8": "Diese Datei ist nicht als UTF-8 gespeichert. Speichern Sie sie in Excel als „CSV UTF-8“.",
       "tooLarge": "Diese Datei ist zu groß.",
       "previewTitle": "Was {file} ändern würde",
+      "header": "Die erste Zeile enthält keine E-Mail-Adresse und wird als Spaltennamen übersprungen: {line}",
       "newGroups": "Neue Gruppen: {names}",
       "changes": "{count, plural, =0 {Niemand wechselt die Gruppe.} one {# Person wechselt die Gruppe:} other {# Personen wechseln die Gruppe:}}",
       "change": "{email}: {from} → {to}",
       "changeEarlier": "{email}: {to}, auch für frühere Monate",
-      "more": "und {count} weitere",
+      "showAll": "Alle {count} anzeigen",
       "unchanged": "{count, plural, one {# Person ist schon in der richtigen Gruppe.} other {# Personen sind schon in der richtigen Gruppe.}}",
       "unknown": "{count, plural, one {# Adresse gehört zu niemandem in diesem Workspace und wird übersprungen:} other {# Adressen gehören zu niemandem in diesem Workspace und werden übersprungen:}}",
       "noGroup": "keine Gruppe",
@@ -2719,7 +2722,7 @@
       "applying": "Wird importiert…",
       "done": "{count, plural, one {Importiert. # Person hat die Gruppe gewechselt.} other {Importiert. # Personen haben die Gruppe gewechselt.}}",
       "earlier": "Auch für alle früheren Monate",
-      "earlierHint": "Ändert alte Berichte. Nur möglich, solange Benutzernamen in den Nutzungsberichten eingeschaltet sind.",
+      "earlierHint": "Ändert alte Berichte. Nur möglich, solange Benutzernamen in den Nutzungsberichten eingeschaltet sind. Wer keine Zahlen je Person sehen darf und einen alten Bericht kennt, erkennt im Vergleich mit dem neuen die Zahlen der verschobenen Person.",
       "field": "Gruppe für Nutzungsberichte",
       "fieldNone": "Keine Gruppe"
     }

@@ -3209,7 +3209,10 @@ export type UsageSplit = 'role' | 'group';
 export interface UsageAnalyticsSettings {
   enabled: boolean;
   names: boolean;
+  /** The choice today. */
   split: UsageSplit;
+  /** Every choice with its first month (YYYY-MM), oldest first. Before the first one: by role. */
+  splits: Array<{ from: string; split: UsageSplit }>;
 }
 
 /** A label for usage reports, for example a department. It gives no access. */
@@ -3220,6 +3223,8 @@ export interface UsageGroup {
 
 export interface UsageGroupImport {
   applied: boolean;
+  /** The first line of the file, when it was skipped as the names of the columns. */
+  header: string | null;
   newGroups: string[];
   changes: Array<{ email: string; from: string | null; to: string | null }>;
   unchanged: number;
@@ -3259,6 +3264,7 @@ export interface UsageReport {
   period: { from: string; to: string; days: number };
   names: boolean;
   split: UsageSplit;
+  splits: UsageAnalyticsSettings['splits'];
   view: UsageReportView;
   /** `activeUsers` is `null` for several connectors while user names are off. */
   totals: { calls: number; errors: number; activeUsers: number | null };
@@ -3271,6 +3277,7 @@ export interface UsageReport {
 export interface UsageReportOptions {
   names: boolean;
   split: UsageSplit;
+  splits: UsageAnalyticsSettings['splits'];
   groups: UsageGroup[];
   connectors: Array<{ id: string; name: string }>;
   people: Array<{ id: string; name: string; email: string }>;
@@ -3287,7 +3294,7 @@ function usageReportQuery(filter: UsageReportFilter, more: Record<string, string
 export const usageAnalytics = {
   settings: (token: string) => request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { token }),
   /** Without `split` it stays as it is. */
-  saveSettings: (token: string, settings: Omit<UsageAnalyticsSettings, 'split'> & { split?: UsageSplit }) =>
+  saveSettings: (token: string, settings: { enabled: boolean; names: boolean; split?: UsageSplit }) =>
     request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { method: 'PUT', token, body: settings }),
   report: (token: string, filter: UsageReportFilter, page: { limit: number; offset: number }) =>
     request<UsageReport>(`/api/usage-analytics/report?${usageReportQuery(filter, { limit: String(page.limit), offset: String(page.offset) })}`, { token }),
