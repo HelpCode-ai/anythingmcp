@@ -51,6 +51,11 @@ describePostgres('security event retention (PostgreSQL)', () => {
   const remaining = async () =>
     (await prisma.securityEvent.findMany({ select: { id: true }, orderBy: { id: 'asc' } })).map((r) => r.id);
 
+  const cloudService = (mode: 'count' | 'delete') => {
+    process.env.SECURITY_EVENT_RETENTION_MODE = mode;
+    return new SecurityEventRetentionService(prisma as any, { isCloud: () => true } as any);
+  };
+
   beforeAll(async () => {
     // One connection that stays open, so that the session settings hold.
     pool = new Pool({ connectionString: databaseUrl, max: 1, idleTimeoutMillis: 0 });
@@ -61,26 +66,35 @@ describePostgres('security event retention (PostgreSQL)', () => {
     await pool.query(`
       CREATE TABLE organizations (id text PRIMARY KEY);
       CREATE TABLE users (id text PRIMARY KEY);
-      CREATE TABLE identity_providers (id text PRIMARY KEY);
     `);
     await pool.query(migration('20260731120000_add_security_events'));
     // Rows from before the trigger existed, for the backfill test.
     await pool.query(`
+      INSERT INTO organizations VALUES ('org-living');
       INSERT INTO users VALUES ('living');
-      INSERT INTO identity_providers VALUES ('idp-living');
-      INSERT INTO security_events (id, event, actor_type, target_user_id, metadata, created_at) VALUES
-        ('gone-login',        'SOCIAL_LOGIN_SUCCESS',  'USER',      NULL,     NULL, '2026-10-01 10:00'),
-        ('gone-wrong-pw',     'PASSWORD_LOGIN_FAILED', 'ANONYMOUS', NULL,     '{"reason":"wrong_password"}', '2026-10-01 10:00'),
-        ('gone-reset',        'SESSIONS_REVOKED',      'USER',      NULL,     '{"reason":"password_reset"}', '2026-10-01 10:00'),
-        ('gone-token',        'TOKEN_REJECTED',        'USER',      NULL,     '{"reason":"user_deleted"}', '2026-10-01 10:00'),
-        ('gone-sso',          'SSO_LOGIN_FAILED',      'ANONYMOUS', NULL,     '{"providerId":"idp-gone"}', '2026-10-01 10:00'),
-        ('kept-unknown',      'PASSWORD_LOGIN_FAILED', 'ANONYMOUS', NULL,     '{"reason":"unknown_account","emailHash":"x"}', '2026-10-01 10:00'),
-        ('kept-social',       'SOCIAL_LOGIN_FAILED',   'ANONYMOUS', NULL,     '{"reason":"missing_state"}', '2026-10-01 10:00'),
-        ('kept-sso',          'SSO_LOGIN_FAILED',      'ANONYMOUS', NULL,     '{"reason":"state_replayed_or_expired"}', '2026-10-01 10:00'),
-        ('kept-sso-living',   'SSO_LOGIN_FAILED',      'ANONYMOUS', NULL,     '{"providerId":"idp-living"}', '2026-10-01 10:00'),
-        ('kept-token-anon',   'TOKEN_REJECTED',        'ANONYMOUS', NULL,     '{"reason":"unresolvable_subject"}', '2026-10-01 10:00'),
-        ('kept-token-living', 'TOKEN_REJECTED',        'USER',      'living', '{"reason":"revoked"}', '2026-10-01 10:00'),
-        ('kept-reset-living', 'SESSIONS_REVOKED',      'USER',      'living', '{"reason":"password_reset"}', '2026-10-01 10:00');
+      INSERT INTO security_events
+        (id, event, actor_type, organization_id, actor_user_id, target_user_id, metadata, created_at) VALUES
+        ('gone-login', 'SOCIAL_LOGIN_SUCCESS', 'USER', NULL, NULL, NULL, NULL, '2026-10-01 10:00'),
+        ('gone-connector', 'CONNECTOR_INSTALLED_VIA_MCP', 'USER', NULL, NULL, NULL, '{"connectorId":"c-gone"}', '2026-10-01 10:00'),
+        ('gone-wrong-pw', 'PASSWORD_LOGIN_FAILED', 'ANONYMOUS', NULL, NULL, NULL, '{"reason":"wrong_password","surface":"dashboard"}', '2026-10-01 10:00'),
+        ('gone-reset', 'SESSIONS_REVOKED', 'USER', NULL, NULL, NULL, '{"reason":"password_reset"}', '2026-10-01 10:00'),
+        ('gone-token', 'TOKEN_REJECTED', 'USER', NULL, NULL, NULL, '{"reason":"user_deleted","unresolved":{"organizationId":null,"actorUserId":null,"targetUserId":"user-gone"}}', '2026-10-01 10:00'),
+        ('gone-trial', 'TRIAL_EXTENDED', 'ANONYMOUS', NULL, NULL, NULL, '{"via":"email_link"}', '2026-10-01 10:00'),
+        ('kept-no-workspace', 'SOCIAL_LOGIN_SUCCESS', 'USER', NULL, 'living', NULL, NULL, '2026-10-01 10:00'),
+        ('kept-install-living', 'CONNECTOR_INSTALLED_VIA_MCP', 'USER', NULL, 'living', NULL, '{"connectorId":"c-gone"}', '2026-10-01 10:00'),
+        ('kept-target-living', 'LEARNING_CHANGED', 'USER', NULL, NULL, 'living', NULL, '2026-10-01 10:00'),
+        ('kept-workspace', 'SOCIAL_LOGIN_SUCCESS', 'USER', 'org-living', NULL, NULL, NULL, '2026-10-01 10:00'),
+        ('kept-unresolved-user', 'TOKEN_REJECTED', 'USER', NULL, NULL, NULL, '{"reason":"revoked","unresolved":{"organizationId":null,"actorUserId":null,"targetUserId":"living"}}', '2026-10-01 10:00'),
+        ('kept-unresolved-org', 'SOCIAL_LOGIN_SUCCESS', 'USER', NULL, NULL, NULL, '{"unresolved":{"organizationId":"org-living","actorUserId":"user-gone","targetUserId":null}}', '2026-10-01 10:00'),
+        ('kept-grant-org', 'MCP_GRANT_CHANGED', 'USER', NULL, NULL, NULL, '{"organizationId":"org-living"}', '2026-10-01 10:00'),
+        ('kept-unknown', 'PASSWORD_LOGIN_FAILED', 'ANONYMOUS', NULL, NULL, NULL, '{"reason":"unknown_account","surface":"dashboard","emailHash":"x"}', '2026-10-01 10:00'),
+        ('kept-social', 'SOCIAL_LOGIN_FAILED', 'ANONYMOUS', NULL, NULL, NULL, '{"reason":"missing_state"}', '2026-10-01 10:00'),
+        ('kept-sso', 'SSO_LOGIN_FAILED', 'ANONYMOUS', NULL, NULL, NULL, '{"providerId":"idp-gone"}', '2026-10-01 10:00'),
+        ('kept-scim', 'SCIM_AUTH_FAILED', 'ANONYMOUS', NULL, NULL, NULL, '{"providerId":"idp-gone"}', '2026-10-01 10:00'),
+        ('kept-token-anon', 'TOKEN_REJECTED', 'ANONYMOUS', NULL, NULL, NULL, '{"reason":"unresolvable_subject"}', '2026-10-01 10:00'),
+        ('kept-sessions-other', 'SESSIONS_REVOKED', 'USER', NULL, NULL, NULL, '{"reason":"deactivation"}', '2026-10-01 10:00'),
+        ('kept-role', 'ROLE_CHANGED', 'SYSTEM', NULL, NULL, NULL, NULL, '2026-10-01 10:00'),
+        ('kept-new-type', 'AN_EVENT_ADDED_LATER', 'USER', NULL, NULL, NULL, NULL, '2026-10-01 10:00');
     `);
     await pool.query(migration('20261230170000_security_events_detached_at'));
     await pool.query(migration('20261230170100_security_events_backfill_detached_at'));
@@ -89,24 +103,42 @@ describePostgres('security event retention (PostgreSQL)', () => {
     prisma = new PrismaClient({ adapter: new PrismaPg(pool, { schema: SCHEMA }) });
   });
 
+  const oldMode = process.env.SECURITY_EVENT_RETENTION_MODE;
+
   afterAll(async () => {
+    if (oldMode === undefined) delete process.env.SECURITY_EVENT_RETENTION_MODE;
+    else process.env.SECURITY_EVENT_RETENTION_MODE = oldMode;
     await pool?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await prisma?.$disconnect();
     await pool?.end();
   });
 
-  it('backfill: tells events of deleted workspaces from events that never had one', async () => {
+  it('backfill: marks an event only when its account or workspace is certainly gone', async () => {
     const rows = await prisma.securityEvent.findMany({ orderBy: { id: 'asc' } });
     expect(rows.filter((r) => r.detachedAt).map((r) => r.id)).toEqual([
+      'gone-connector',
       'gone-login',
       'gone-reset',
-      'gone-sso',
       'gone-token',
+      'gone-trial',
       'gone-wrong-pw',
     ]);
-    expect(rows.filter((r) => !r.detachedAt)).toHaveLength(7);
+    // Everything of a living workspace or account, and everything of unclear origin.
+    expect(rows.filter((r) => !r.detachedAt)).toHaveLength(15);
     // Counted from the event itself: never later than the deletion.
     for (const r of rows) if (r.detachedAt) expect(r.detachedAt).toEqual(r.createdAt);
+  });
+
+  it('first run on Cloud: counts, then deletes the marked events and keeps the unclear ones', async () => {
+    const at = new Date('2026-12-31T12:00:00.000Z');
+
+    await expect(cloudService('count').sweep(at)).resolves.toMatchObject({ due: { detached: 6, expired: 0 } });
+    expect(await remaining()).toHaveLength(21);
+
+    await expect(cloudService('delete').sweep(at)).resolves.toMatchObject({ deleted: { detached: 6, expired: 0 } });
+    const left = await remaining();
+    expect(left).toHaveLength(15);
+    expect(left.every((id) => id.startsWith('kept-'))).toBe(true);
   });
 
   describe('after the migration', () => {
@@ -155,12 +187,12 @@ describePostgres('security event retention (PostgreSQL)', () => {
       await event('kept-none', { event: 'SOCIAL_LOGIN_FAILED', createdAt: daysAgo(364) });
       await event('deleted-ws', { org: 'org-a', actor: 'ann' });
       await pool.query(`DELETE FROM organizations WHERE id = 'org-a'`);
-      const service = new SecurityEventRetentionService(prisma as any, { isCloud: () => true } as any);
+      const service = cloudService('delete');
 
-      await expect(service.sweep(NOW)).resolves.toEqual({ expired: 2, detached: 0 });
+      await expect(service.sweep(NOW)).resolves.toMatchObject({ deleted: { expired: 2, detached: 0 } });
       expect(await remaining()).toEqual(['deleted-ws', 'kept-none', 'kept-ws']);
 
-      await expect(service.sweep(new Date(NOW.getTime() + 29 * DAY_MS))).resolves.toMatchObject({ detached: 1 });
+      await expect(service.sweep(new Date(NOW.getTime() + 29 * DAY_MS))).resolves.toMatchObject({ deleted: { detached: 1 } });
       expect(await remaining()).not.toContain('deleted-ws');
     });
   });

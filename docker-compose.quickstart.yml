@@ -55,6 +55,9 @@ services:
       # workspace. Empty = keep everything (docs/operations/security-log.md).
       - SECURITY_EVENT_RETENTION_DAYS=${SECURITY_EVENT_RETENTION_DAYS:-}
       - SECURITY_EVENT_DETACHED_RETENTION_DAYS=${SECURITY_EVENT_DETACHED_RETENTION_DAYS:-}
+      # Empty = only count and log; "delete" = delete, at most MAX_ROWS (10000) per run.
+      - SECURITY_EVENT_RETENTION_MODE=${SECURITY_EVENT_RETENTION_MODE:-}
+      - SECURITY_EVENT_RETENTION_MAX_ROWS=${SECURITY_EVENT_RETENTION_MAX_ROWS:-}
       # Optional email (SMTP) for verification codes and invitations: add the
       # values to .env. Empty SMTP_HOST = no instance-wide mail.
       - SMTP_HOST=${SMTP_HOST:-}

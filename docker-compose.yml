@@ -141,6 +141,9 @@ services:
       # workspace. Empty = keep everything (docs/operations/security-log.md).
       - SECURITY_EVENT_RETENTION_DAYS=${SECURITY_EVENT_RETENTION_DAYS:-}
       - SECURITY_EVENT_DETACHED_RETENTION_DAYS=${SECURITY_EVENT_DETACHED_RETENTION_DAYS:-}
+      # Empty = only count and log; "delete" = delete, at most MAX_ROWS (10000) per run.
+      - SECURITY_EVENT_RETENTION_MODE=${SECURITY_EVENT_RETENTION_MODE:-}
+      - SECURITY_EVENT_RETENTION_MAX_ROWS=${SECURITY_EVENT_RETENTION_MAX_ROWS:-}
       # Knowledge Graph LLM (optional): hosted providers need their API key,
       # a local OpenAI-compatible endpoint needs KG_LLM_BASE_URL and no key
       # (KG_LLM_API_KEY is only sent when set). From inside this container

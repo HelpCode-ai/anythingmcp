@@ -1,33 +1,60 @@
--- Mark the events whose workspace or account was deleted before the trigger of the
--- previous migration existed.
+-- Mark the events whose account or workspace was deleted before the trigger of the
+-- previous migration existed. Only where that is certain: in doubt a row stays
+-- unmarked, and only the general period applies to it.
 --
--- When that happened is not known, only that it was after the event was written.
--- The event's own time is therefore used: a period counted from it never ends
--- later than one counted from the deletion.
+-- An empty workspace column proves nothing: most event types were also written for
+-- people who belonged to no workspace at that moment. The proof is an empty account
+-- column on an event that no version ever wrote without an account: only the
+-- foreign key (ON DELETE SET NULL) can have emptied it, so the account is gone.
+-- The list below was checked against every version since the table exists. An event
+-- type that is not on it stays unmarked, also one added later.
 --
--- Most event types are always written with a workspace, so a missing one means it
--- was deleted (or that the user belonged to no workspace at that moment, which
--- cannot be told apart). The exceptions:
+-- When the deletion happened is not known, only that it was after the event was
+-- written. The event's own time is therefore used: a period counted from it never
+-- ends later than one counted from the deletion.
 UPDATE "security_events" AS e
 SET "detached_at" = e."created_at"
-WHERE e."organization_id" IS NULL
-  AND e."detached_at" IS NULL
-  AND CASE
-    -- Never has a workspace: the person is not known yet.
-    WHEN e."event" = 'SOCIAL_LOGIN_FAILED' THEN false
-    -- An address without an account carries its hash; with an account, the workspace.
-    WHEN e."event" IN ('PASSWORD_LOGIN_FAILED', 'SIGN_IN_PAUSED')
-      THEN e."metadata" ->> 'emailHash' IS NULL
-    -- Has a workspace once the identity provider is known.
-    WHEN e."event" IN ('SSO_LOGIN_FAILED', 'SCIM_AUTH_FAILED')
-      THEN e."metadata" ->> 'providerId' IS NOT NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM "identity_providers" p WHERE p."id" = e."metadata" ->> 'providerId'
-        )
-    -- Written without a workspace on purpose, about an account: detached once
-    -- that account is gone.
-    WHEN e."event" = 'TOKEN_REJECTED'
-      OR (e."event" = 'SESSIONS_REVOKED' AND e."metadata" ->> 'reason' = 'password_reset')
-      THEN e."actor_type" = 'USER' AND e."actor_user_id" IS NULL AND e."target_user_id" IS NULL
-    ELSE true
-  END;
+WHERE e."detached_at" IS NULL
+  AND e."organization_id" IS NULL
+  AND e."actor_user_id" IS NULL
+  AND e."target_user_id" IS NULL
+  AND (
+    -- Always written with the account that did it.
+    e."event" IN (
+      'CONNECTOR_INSTALLED_VIA_MCP',
+      'INVOICE_EMAIL_CHANGED',
+      'LEARNING_CHANGED',
+      'MCP_GRANT_CHANGED',
+      'MCP_GRANT_REVOKED',
+      'PASSWORD_LOGIN_SUCCESS',
+      'SOCIAL_ACCOUNT_RECLAIMED',
+      'SOCIAL_IDENTITY_LINKED',
+      'SOCIAL_IDENTITY_UNLINKED',
+      'SOCIAL_LOGIN_SUCCESS',
+      'SOCIAL_SIGNUP'
+    )
+    OR (
+      e."event" = 'SESSIONS_REVOKED'
+      AND e."metadata" ->> 'reason' IN ('password_reset', 'sign_out_everywhere')
+    )
+    -- USER: the account of the token was known. ANONYMOUS: it was not.
+    OR (e."event" = 'TOKEN_REJECTED' AND e."actor_type" = 'USER')
+    -- Written either with the account or, without one, with a hash of the address.
+    OR (
+      e."event" IN ('PASSWORD_LOGIN_FAILED', 'SIGN_IN_PAUSED')
+      AND e."metadata" ->> 'surface' IS NOT NULL
+      AND e."metadata" ->> 'emailHash' IS NULL
+    )
+    -- Never has an account, but always the workspace whose trial it is.
+    OR e."event" = 'TRIAL_EXTENDED'
+  )
+  -- An event whose links could not be stored keeps the ids in its metadata, and
+  -- one of them may still exist.
+  AND NOT EXISTS (
+    SELECT 1 FROM "organizations" o
+    WHERE o."id" IN (e."metadata" ->> 'organizationId', e."metadata" -> 'unresolved' ->> 'organizationId')
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM "users" u
+    WHERE u."id" IN (e."metadata" -> 'unresolved' ->> 'actorUserId', e."metadata" -> 'unresolved' ->> 'targetUserId')
+  );

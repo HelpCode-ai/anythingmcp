@@ -3,7 +3,7 @@ import { PrismaService } from '../common/prisma.service';
 
 describe('SecurityEventService', () => {
   let service: SecurityEventService;
-  let prisma: { securityEvent: { create: jest.Mock }; organization: { findUnique: jest.Mock } };
+  let prisma: { securityEvent: { create: jest.Mock }; organization: { findUnique: jest.Mock }; user: { findUnique: jest.Mock } };
 
   const dataOf = () => prisma.securityEvent.create.mock.calls[0][0].data;
 
@@ -11,6 +11,7 @@ describe('SecurityEventService', () => {
     prisma = {
       securityEvent: { create: jest.fn().mockResolvedValue({}) },
       organization: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     service = new SecurityEventService(prisma as unknown as PrismaService);
   });
@@ -90,6 +91,26 @@ describe('SecurityEventService', () => {
       expect(prisma.securityEvent.create.mock.calls[1][0].data).toMatchObject({
         organizationId: 'org-1',
         actorUserId: null,
+        detachedAt: null,
+      });
+    });
+
+    it('does not mark an event without a workspace while one of its accounts still exists', async () => {
+      const fk = Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003' });
+      prisma.securityEvent.create.mockRejectedValueOnce(fk).mockResolvedValueOnce({});
+      prisma.user.findUnique.mockImplementation(async ({ where }) => (where.id === 'living' ? { id: 'living' } : null));
+
+      await service.log({
+        event: SecurityEvents.SESSIONS_REVOKED,
+        actorType: 'USER',
+        actorUserId: 'living',
+        targetUserId: 'user-gone',
+      });
+
+      expect(prisma.securityEvent.create.mock.calls[1][0].data).toMatchObject({
+        organizationId: null,
+        actorUserId: 'living',
+        targetUserId: null,
         detachedAt: null,
       });
     });
