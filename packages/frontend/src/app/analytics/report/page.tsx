@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -99,12 +99,16 @@ function Report({ token, namesOn, onSettings }: {
   };
 
   /** Somebody can switch names off while the page is open. The API then refuses people, and a list of people for any other period. */
+  const knownNames = useRef(namesOn);
   const learnNames = useCallback((on: boolean) => {
+    if (on === knownNames.current) return;
+    knownNames.current = on;
     setNames(on);
-    if (on) return;
     setFilter((f) => {
+      // Every table has other rows now, so it starts again.
+      if (on) return { ...f, offset: 0 };
       const view = f.view === 'person' && !listsPeople(f, false) ? 'connector' : f.view;
-      return f.people.length || view !== f.view ? { ...f, people: [], view, offset: 0 } : f;
+      return { ...f, people: [], view, offset: 0 };
     });
   }, []);
 

@@ -50,13 +50,13 @@ async function fakeSession(page: Page, opts: Options = {}) {
       const offset = Number(query.get('offset'));
       const [from, to] = [query.get('from')!, query.get('to')!];
       const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
-      const total = view === 'connector' ? 2 : TOTAL_ROWS;
+      const total = view === 'connector' ? 2 : view === 'detail' && !names ? 30 : TOTAL_ROWS;
       return json({
         period: { from, to, days }, names, view, totals: { calls: 1234, errors: 25, activeUsers: severalUnnamed ? null : 7 },
         daily: Array.from({ length: days }, (_, i) => ({
           day: new Date(Date.parse(from) + i * 86_400_000).toISOString().slice(0, 10), calls: 10 + (i % 7) * 8, errors: i % 3, activeUsers: severalUnnamed ? null : 2,
         })),
-        rows: Array.from({ length: Math.min(50, total - offset) }, (_, i) => {
+        rows: Array.from({ length: Math.max(0, Math.min(50, total - offset)) }, (_, i) => {
           const n = offset + i;
           const person = !names ? { name: `Person ${n + 1}` } : n === 1 ? null : { id: `p${n}`, name: `Member ${n + 1}`, email: `member${n + 1}@example.com` };
           return {
@@ -239,6 +239,17 @@ test('names switched off on the second page of the table: the report starts at t
   await expect.poll(last).toMatchObject({ view: 'connector', offset: '0' });
   await expect(table(page).getByRole('row')).toHaveCount(3);
   await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
+});
+
+test('names switched off on the second page in detail: the shorter table starts at its first page', async ({ page }) => {
+  const { last, switchNamesOff } = await fakeSession(page);
+  await page.goto('/analytics/report');
+  await view(page, 'In detail').click();
+  await expect(page.getByText('1 to 50 of 60')).toBeVisible();
+  switchNamesOff();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect.poll(last).toMatchObject({ view: 'detail', offset: '0' });
+  await expect(table(page).getByRole('row')).toHaveCount(31);
 });
 
 test('fits a phone', async ({ page }, testInfo) => {
