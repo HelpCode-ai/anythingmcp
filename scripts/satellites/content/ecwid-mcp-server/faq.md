@@ -1,14 +1,14 @@
 ### Is there an Ecwid MCP server?
-Yes, this one. It connects the Ecwid REST API v3 to Claude, ChatGPT and Copilot through AnythingMCP: 12 tools for the store profile, products, categories, orders and customers.
+Yes, this one. It connects the Ecwid REST API v3 to Claude, ChatGPT and Copilot through AnythingMCP: 19 tools for the store profile, products, prices, stock, images, promotions, categories, orders and customers.
 
 ### What do I need to connect my store?
-Your numeric Store ID (it is in your Ecwid control panel URL) and an access token. Create the token in Ecwid under My Profile → My Apps → Create App, or use a personal token from your control panel. Either works as the Bearer token. You paste the token in; AnythingMCP does not run a sign-in flow for Ecwid, so there is no redirect URL to register. The token needs the access scopes of the tools you use, for example `update_catalog` to change products and upload images.
+Your numeric Store ID (it is in your Ecwid control panel URL) and an access token. Create the token in Ecwid under My Profile → My Apps → Create App, or use a personal token from your control panel. Either works as the Bearer token. You paste the token in; AnythingMCP does not run a sign-in flow for Ecwid, so there is no redirect URL to register. The token needs the access scopes of the tools you use, for example `update_catalog` to change products and images, and `read_promotion`, `create_promotion` and `update_promotion` for promotions.
 
 ### Can the AI change my store?
-Yes, five tools write: create product, update product, set the main product image, add a gallery image and update order. Setting the main image replaces the current one; a gallery image is added to the ones already there. The order tool can change the payment status, the fulfilment status, the tracking number and the shipping method. There is no delete tool. If the AI should only look, leave those five tools off the MCP server's role.
+Yes, eleven tools write: create and update product; set and delete the main product image; add, reorder and delete gallery images; create, update and delete promotions; and update order. The product update covers price, sale price, quantity discounts, the EU lowest price and stock settings, and takes effect in the live store at once. Setting the main image replaces the current one; a gallery image is added to the ones already there. The order tool can change the payment status, the fulfilment status, the tracking number and the shipping method. Three tools delete for good: a gallery image, the main image and a promotion. No tool deletes a product. If the AI should only look, leave those eleven tools off the MCP server's role.
 
 ### What can it not do?
-Ecwid's product search cannot sort by sales or filter by stock level, so there is no direct "best sellers" or "low stock" view; the AI reads quantities from the products it finds. Subscriptions, payment gateways, themes and storefront settings are out of scope.
+Ecwid's product search cannot sort by sales or filter by stock level, so there is no direct "best sellers" or "low stock" view; the AI reads quantities from the products it finds. Discount coupons, prices and stock of single product variations, subscriptions, payment gateways, themes and storefront settings are out of scope.
 
 ### How many results come back at a time?
 Up to 100 per call (the `offset` and `limit` parameters page through more).

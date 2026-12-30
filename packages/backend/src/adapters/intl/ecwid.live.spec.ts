@@ -56,4 +56,33 @@ describe('ecwid adapter — static spec conformance', () => {
       expect(tool('ecwid_create_product').endpointMapping.bodyMapping).not.toHaveProperty('media');
     });
   });
+
+  // docs.ecwid.com → Products, Discounts → Promotions
+  it.each(['ecwid_delete_product_gallery_image', 'ecwid_delete_main_product_image', 'ecwid_delete_promotion'])(
+    '%s says it deletes and is marked destructive',
+    (name) => {
+      expect(tool(name).endpointMapping.method).toBe('DELETE');
+      expect(tool(name).description).toMatch(/^DELETE .*cannot be restored/s);
+      expect(tool(name).annotations?.destructiveHint).toBe(true);
+    },
+  );
+
+  it('says that a list passed to the product update replaces the old one', () => {
+    const update = tool('ecwid_update_product');
+    expect(update.description).toContain('REPLACES');
+    expect(update.annotations?.destructiveHint).toBe(true);
+    const { wholesalePrices } = update.parameters.properties as Record<string, { description?: string }>;
+    expect(wholesalePrices.description).toContain('COMPLETE list');
+  });
+
+  it('names the promotion scopes', () => {
+    for (const scope of ['read_promotion', 'create_promotion', 'update_promotion', 'delete_promotion']) {
+      expect(a.instructions).toContain(scope);
+    }
+  });
+
+  // Ecwid's product has no such field: a sale price sent under it was lost.
+  it('does not offer originalPrice', () => {
+    expect(JSON.stringify(a.tools)).not.toContain('originalPrice');
+  });
 });

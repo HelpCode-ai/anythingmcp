@@ -10,6 +10,8 @@
 - Search for products matching "candle" and show which of them are in stock.
 - Find the customer "Maria Lopez" and show her email.
 - Which currency and plan does my store use?
+- Which promotions are active right now, and what do they discount?
 - Mark order 1045 as shipped with tracking number 1Z999AA10123456784. (write)
 - Set the quantity of product 5521 to 30 and its price to 19.90. (write)
 - Disable product 5521 so it disappears from the storefront. (write)
+- Put product 5521 on sale: price 19.90, crossed-out price 24.90. (write)
