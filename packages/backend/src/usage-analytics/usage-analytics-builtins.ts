@@ -141,7 +141,8 @@ export function buildUsageAnalyticsTools(): UsageAnalyticsBuiltinTool[] {
       'usage_by_person',
       'Usage per person: name, e-mail, roles, calls, errors, active days, last active day, bulk days and, optionally, ' +
         'the connectors used. Where user names are switched off, it returns the figures without any of the identifying ' +
-        'fields. Use it to group people by department with an org chart the user provides. This is personal ' +
+        'fields, and for complete calendar months only (default: the last one). Use it to group people by department with ' +
+        'an org chart the user provides. This is personal ' +
         `data: put names in a report only when the user asks for them. ${COUNTS}`,
       {
         ...PERIOD,

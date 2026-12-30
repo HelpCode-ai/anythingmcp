@@ -2730,6 +2730,13 @@ describe('ConnectorsController — switching a connector back on at the plan lim
     expect(service.update).toHaveBeenCalled();
   });
 
+  it('pauses it again when usage reports were switched off meanwhile', async () => {
+    const settings = { get: jest.fn().mockResolvedValueOnce({ enabled: true, names: false }).mockResolvedValue({ enabled: false, names: false }) };
+    const { controller, service } = build({}, settings);
+    await controller.update(admin, 'c1', { isActive: true } as any);
+    expect(service.update).toHaveBeenLastCalledWith('c1', { isActive: false });
+  });
+
   it.each([
     ['off', { get: jest.fn().mockResolvedValue({ enabled: false, names: false }) }],
     ['unknown', undefined],

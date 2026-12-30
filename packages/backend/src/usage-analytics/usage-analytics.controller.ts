@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, ForbiddenException, Get, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { IsBoolean } from 'class-validator';
 import { SecurityEvents, SecurityEventService } from '../audit/security-event.service';
@@ -58,7 +58,7 @@ export class UsageAnalyticsController {
     if (changed) {
       await this.log(req, SecurityEvents.USAGE_ANALYTICS_SETTINGS_CHANGED, { from: { ...before }, to: { ...after } });
     }
-    if (before.enabled !== after.enabled) await this.connector.setActive(organizationId, after.enabled);
+    if (before.enabled !== after.enabled) await this.connector.followSwitch(organizationId);
     return after;
   }
 
@@ -81,9 +81,6 @@ export class UsageAnalyticsController {
   })
   async ensure(@Req() req: AuthedRequest) {
     this.assertAdmin(req);
-    if (!(await this.settings.get(req.user.organizationId)).enabled) {
-      throw new ConflictException('Usage reports are switched off in this workspace. Switch them on first.');
-    }
     const { connector, change, previousOwnerId } = await this.connector.ensure(req.user);
     if (change === 'added') {
       await this.log(req, SecurityEvents.USAGE_ANALYTICS_CONNECTOR_ADDED, { connectorId: connector.id });

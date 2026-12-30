@@ -37,7 +37,8 @@ const FIRST_DAY = '2000-01-01';
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-function parseDay(value: unknown, name: string): number | undefined {
+/** Tomorrow is allowed: east of UTC the calendar is ahead. */
+function parseDay(value: unknown, name: string, now: number): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const ms = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : NaN;
   // The round trip refuses days that do not exist (2026-02-30 is not March 2).
@@ -45,6 +46,7 @@ function parseDay(value: unknown, name: string): number | undefined {
     throw new UsageAnalyticsInputError(`${name} must be a date such as 2026-01-31.`);
   }
   if (value < FIRST_DAY) throw new UsageAnalyticsInputError(`${name} must not be before ${FIRST_DAY}.`);
+  if (ms > now + DAY_MS) throw new UsageAnalyticsInputError(`${name} must not be later than tomorrow.`);
   return ms;
 }
 
@@ -58,15 +60,15 @@ function period(from: number, to: number, names: string): UsagePeriod {
 }
 
 export function parsePeriod(params: Record<string, unknown>, now = Date.now()): UsagePeriod {
-  const to = parseDay(params.to, 'to') ?? Math.floor(now / DAY_MS) * DAY_MS;
-  const from = parseDay(params.from, 'from') ?? to - (USAGE_DEFAULT_DAYS - 1) * DAY_MS;
+  const to = parseDay(params.to, 'to', now) ?? Math.floor(now / DAY_MS) * DAY_MS;
+  const from = parseDay(params.from, 'from', now) ?? to - (USAGE_DEFAULT_DAYS - 1) * DAY_MS;
   return period(from, to, 'from/to');
 }
 
 /** The second period of a comparison; by default the days just before the first. */
-export function parseComparePeriod(params: Record<string, unknown>, main: UsagePeriod): UsagePeriod {
-  const from = parseDay(params.compare_from, 'compare_from');
-  const to = parseDay(params.compare_to, 'compare_to');
+export function parseComparePeriod(params: Record<string, unknown>, main: UsagePeriod, now = Date.now()): UsagePeriod {
+  const from = parseDay(params.compare_from, 'compare_from', now);
+  const to = parseDay(params.compare_to, 'compare_to', now);
   if ((from === undefined) !== (to === undefined)) {
     throw new UsageAnalyticsInputError('Give both compare_from and compare_to, or neither.');
   }
@@ -83,22 +85,36 @@ export function overlapDays(a: UsagePeriod, b: UsagePeriod): number {
 }
 
 /**
- * The period of a role report without figures per person: complete calendar
- * months, by default the last one. With free days, the difference between two
- * periods would be what one group did on a single day.
+ * The period of a report that must not show what one person or one small group
+ * did on a single day: complete calendar months, by default the last one. With
+ * free days, the difference between two periods would be that day.
+ *
+ * For the same reason a month is refused once the log retention reaches its
+ * first day: from then on it loses one day of calls every day.
  */
-export function parseWholeMonths(params: Record<string, unknown>, now = Date.now()): UsagePeriod & { months: string[] } {
+export function parseWholeMonths(
+  params: Record<string, unknown>,
+  report: string,
+  retentionDays: number | null,
+  now = Date.now(),
+): UsagePeriod & { months: string[] } {
   const today = new Date(now);
   const thisMonth = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1);
-  const given = parseDay(params.from, 'from') !== undefined || parseDay(params.to, 'to') !== undefined;
+  const given = parseDay(params.from, 'from', now) !== undefined || parseDay(params.to, 'to', now) !== undefined;
   const p = given
     ? parsePeriod(params, now)
     : period(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1), thisMonth - DAY_MS, 'from/to');
   const end = Date.parse(`${p.to}T00:00:00Z`) + DAY_MS;
   if (!p.from.endsWith('-01') || new Date(end).getUTCDate() !== 1 || end > thisMonth) {
     throw new UsageAnalyticsInputError(
-      'Without figures per person, usage_by_role covers complete calendar months only: from the first day of a month ' +
-        `to the last day of a month that is over, at the latest ${isoDay(thisMonth - DAY_MS)}. Leave out from and to for the last month.`,
+      `${report} covers complete calendar months only: from the first day of a month to the last day of a month that is ` +
+        `over, at the latest ${isoDay(thisMonth - DAY_MS)}. Leave out from and to for the last month.`,
+    );
+  }
+  // One day early, so that a deletion that runs during the report changes nothing.
+  if (retentionDays !== null && Date.parse(`${p.from}T00:00:00Z`) < now - (retentionDays - 1) * DAY_MS) {
+    throw new UsageAnalyticsInputError(
+      `The calls of ${p.from.slice(0, 7)} are not complete: calls are deleted after ${retentionDays} days. Choose a later month.`,
     );
   }
   const months: string[] = [];
@@ -106,4 +122,12 @@ export function parseWholeMonths(params: Record<string, unknown>, now = Date.now
     months.push(d.toISOString().slice(0, 7));
   }
   return { ...p, months };
+}
+
+/** Days after which this server deletes calls, read like the nightly deletion of Cloud reads it; `null` where it deletes none. */
+export function callRetentionDays(isCloud: boolean): number | null {
+  if (!isCloud) return null;
+  const days = parseInt(process.env.INVOCATION_RETENTION_DAYS || '', 10);
+  if (!Number.isFinite(days)) return 90;
+  return days > 0 ? days : null;
 }

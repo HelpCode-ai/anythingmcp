@@ -2026,7 +2026,16 @@ export class ConnectorsController {
         [certificateVariable]: storableCaCertificate(dto.caCertificate, data.baseUrl ?? connector.baseUrl),
       };
     }
-    const updated = await this.connectorsService.update(id, data);
+    let updated = await this.connectorsService.update(id, data);
+    // Usage reports may have been switched off since the check above. Whoever switches
+    // them off pauses the connector afterwards, so one of the two sees the other.
+    if (
+      dto.isActive === true &&
+      isUsageAnalyticsConnector(connector) &&
+      !(await this.usageAnalytics?.get(connector.organizationId))?.enabled
+    ) {
+      updated = await this.connectorsService.update(id, { isActive: false });
+    }
 
     // webhookEnabled flipping off -> on or on -> off creates/removes the one
     // builtin tool a webhook-enabled connector ships with (webhook-builtins.ts).

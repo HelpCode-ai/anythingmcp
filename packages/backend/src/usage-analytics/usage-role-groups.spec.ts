@@ -41,6 +41,14 @@ describe('role groups without figures per person', () => {
     });
   });
 
+  it('never shows that the one person of a role was not active', () => {
+    const people = [...team('Boss', 1), ...team('Sales', 5), ...team('Service', 6)];
+    const rows = people.slice(1).map((p) => row(p.id, 1));
+    expect(show(anonymousRoleGroups(people, rows, NOV))).toEqual({
+      together: { people: 6, active: 5, calls: 5 }, Service: { people: 6, active: 6, calls: 6 },
+    });
+  });
+
   it('people who left, administrators and members without a role are groups like the others', () => {
     const people = [...team('Sales', 6), person('boss', [], { isAdmin: true }), person('new', []), person('old', ['Sales'], { status: 'deactivated' })];
     const rows = [...people.map((p) => row(p.id, 1)), row('gone', 1), row(null, 5)];

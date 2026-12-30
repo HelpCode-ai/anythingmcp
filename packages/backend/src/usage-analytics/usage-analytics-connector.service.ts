@@ -9,6 +9,7 @@ import {
   USAGE_ANALYTICS_METHODS,
   buildUsageAnalyticsTools,
 } from './usage-analytics-builtins';
+import { USAGE_ANALYTICS_SETTINGS_KEY, parseUsageAnalyticsSettings } from './usage-analytics-settings';
 
 export interface UsageAnalyticsConnectorView {
   id: string;
@@ -38,20 +39,29 @@ export class UsageAnalyticsConnectorService {
     return (await this.read(this.prisma, organizationId))?.view ?? null;
   }
 
-  /** Hides the tools while the feature is off, and brings them back. The engine refuses them in any case. */
-  async setActive(organizationId: string, isActive: boolean): Promise<void> {
-    const connectors = await this.prisma.connector.findMany({
-      where: { organizationId, ...USAGE_ANALYTICS_CONNECTOR, isActive: !isActive },
-      select: { id: true },
+  /**
+   * After the switch was changed: hides the tools while the feature is off, and
+   * brings them back. The engine refuses them in any case. Reads the switch
+   * under the lock of `ensure`, so that a connector added at the same moment is
+   * either refused there or found here.
+   */
+  async followSwitch(organizationId: string): Promise<void> {
+    const changed = await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, organizationId);
+      const isActive = await this.isEnabled(tx, organizationId);
+      const connectors = await tx.connector.findMany({
+        where: { organizationId, ...USAGE_ANALYTICS_CONNECTOR, isActive: !isActive },
+        select: { id: true },
+      });
+      await tx.connector.updateMany({ where: { organizationId, id: { in: connectors.map((c) => c.id) } }, data: { isActive } });
+      return connectors;
     });
-    for (const { id } of connectors) {
-      await this.prisma.connector.update({ where: { id }, data: { isActive } });
-      await this.mcpServer.reloadConnectorTools(id);
-    }
+    for (const { id } of changed) await this.mcpServer.reloadConnectorTools(id);
   }
 
   /**
-   * Creates the connector, or returns the existing one. When its owner is no
+   * Creates the connector, or returns the existing one; 409 while usage reports
+   * are off. When its owner is no
    * longer an administrator, the caller becomes the owner and the connector is
    * set back to how it ships: the previous owner could edit the tools, also
    * swap two names, and could store variables or headers of their own. The
@@ -63,7 +73,10 @@ export class UsageAnalyticsConnectorService {
     const { sub: userId, organizationId } = actor;
     const result = await this.prisma.$transaction(async (tx) => {
       // Two administrators at the same moment: the second one waits here and then finds the connector.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`usage-analytics-connector:${organizationId}`}, 0))`;
+      await this.lock(tx, organizationId);
+      if (!(await this.isEnabled(tx, organizationId))) {
+        throw new ConflictException('Usage reports are switched off in this workspace. Switch them on first.');
+      }
       const existing = await this.read(tx, organizationId);
       if (existing && !existing.view.needsOwner) {
         return { connector: existing.view, change: null, previousOwnerId: null };
@@ -141,6 +154,19 @@ export class UsageAnalyticsConnectorService {
       await this.mcpServers.attachToDefaultServer(userId, organizationId, result.connector.id);
     }
     return result;
+  }
+
+  private async lock(tx: Prisma.TransactionClient, organizationId: string): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`usage-analytics-connector:${organizationId}`}, 0))`;
+  }
+
+  /** The switch as this transaction sees it. */
+  private async isEnabled(tx: Prisma.TransactionClient, organizationId: string): Promise<boolean> {
+    const row = await tx.orgSettings.findUnique({
+      where: { organizationId_key: { organizationId, key: USAGE_ANALYTICS_SETTINGS_KEY } },
+      select: { value: true },
+    });
+    return parseUsageAnalyticsSettings(row?.value).enabled;
   }
 
   private async read(

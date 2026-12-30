@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { UsageAnalyticsController } from './usage-analytics.controller';
 import { UsageAnalyticsSettingsService, parseUsageAnalyticsSettings } from './usage-analytics-settings';
 import { USAGE_ANALYTICS_METHODS, buildUsageAnalyticsTools, isUsageAnalyticsConnector } from './usage-analytics-builtins';
@@ -9,7 +9,7 @@ describe('UsageAnalyticsController', () => {
   const service = {
     find: jest.fn().mockResolvedValue(null),
     ensure: jest.fn().mockResolvedValue({ connector: { id: 'c' }, change: null, previousOwnerId: null }),
-    setActive: jest.fn().mockResolvedValue(undefined),
+    followSwitch: jest.fn().mockResolvedValue(undefined),
   };
   let stored: string | null;
   const orgSettings = {
@@ -39,8 +39,6 @@ describe('UsageAnalyticsController', () => {
 
   it('is off, without names, until an administrator turns it on', async () => {
     expect(await controller.getSettings(req('ADMIN'))).toEqual({ enabled: false, names: false });
-    await expect(controller.ensure(req('ADMIN'))).rejects.toThrow(ConflictException);
-    expect(service.ensure).not.toHaveBeenCalled();
   });
 
   it('records every change in the security log, and pauses or resumes the connector', async () => {
@@ -49,21 +47,21 @@ describe('UsageAnalyticsController', () => {
       event: 'USAGE_ANALYTICS_SETTINGS_CHANGED', organizationId: 'org', actorUserId: 'u1',
       metadata: { from: { enabled: false, names: false }, to: { enabled: true, names: false } },
     }));
-    expect(service.setActive).toHaveBeenLastCalledWith('org', true);
+    expect(service.followSwitch).toHaveBeenLastCalledWith('org');
 
     await controller.setSettings(req('ADMIN'), { enabled: true, names: true });
     expect(events.log).toHaveBeenCalledTimes(2);
-    expect(service.setActive).toHaveBeenCalledTimes(1);
+    expect(service.followSwitch).toHaveBeenCalledTimes(1);
     await controller.setSettings(req('ADMIN'), { enabled: true, names: true });
     expect(events.log).toHaveBeenCalledTimes(2);
 
     // Off takes the names with it, also when the request asks to keep them.
     expect(await controller.setSettings(req('ADMIN'), { enabled: false, names: true })).toEqual({ enabled: false, names: false });
-    expect(service.setActive).toHaveBeenLastCalledWith('org', false);
+    expect(service.followSwitch).toHaveBeenCalledTimes(2);
     expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false });
   });
 
-  it.each([null, 'on', {}, { enabled: 'true', names: true }, { enabled: 1 }, { names: true }])('reads a damaged value %j as off', (value) => {
+  it.each([null, 'on', '{"enabled":', {}, { enabled: 'true', names: true }, { enabled: 1 }, { names: true }])('reads a damaged value %j as off', (value) => {
     expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: false, names: false });
   });
 

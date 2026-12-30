@@ -11379,7 +11379,7 @@ them on, on the card *Usage reports* of the **Analytics** page:
 | Switch | Default | While it is off |
 |---|---|---|
 | **Usage reports** | Off | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
-| **User names** | Off | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) for administrators too |
+| **User names** | Off | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>), `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) for administrators too |
 
 Both are off by default because a report about people is employee data. A
 workspace that needs only totals never has to show a user's name.
@@ -11423,7 +11423,8 @@ Then ask your AI client, for example:
 | `usage_by_person` | **Personal data**: name, e-mail address, roles, calls, errors, active days, last active day and bulk days per person, optionally with the connectors used. Without names while **User names** is off |
 
 Every tool takes `from` and `to` (`YYYY-MM-DD`, both included, UTC). The
-default is the last 30 days; one call covers at most 366 days.
+default is the last 30 days; one call covers at most 366 days and ends tomorrow
+at the latest.
 
 ## Who can use it
 
@@ -11454,17 +11455,24 @@ off, gets a coarser role report, so that a role does not stand for one person:
 - `by_connector` lists only connectors that at least 5 people of the role used,
   with their share of the role's calls to the nearest 5 percent, and none for
   the roles shown together.
-- The month of the oldest stored call is refused once it is about 80 days old,
-  because the log retention may be deleting its calls day by day.
+- On Cloud, a month is refused from the day before the log retention reaches its
+  first day (after 89 days by default), because it then loses a day of calls
+  every day. A self-hosted server deletes no calls, so it refuses no month.
 
 This makes it hard to single out a person. It does not make the reports
 anonymous:
 
-- A connector or a day that only one person used shows that person's figures in
+- A connector, a tool or a day that only one person used shows that person's figures in
   `usage_by_connector` and `usage_trend`, without saying who it was. Someone who
   knows who works with that connector knows it.
-- `usage_by_person` with user names off still lists each person's figures.
+- `usage_by_person` with user names off still lists the figures of each person,
+  without a name. It covers complete calendar months only, by default the last
+  one, so that nobody can be followed from day to day. "Person 1" is only a rank
+  in one answer, but the figures themselves can tell which rows of two answers
+  belong to the same person, and someone who knows how a colleague works may
+  recognize them.
 - When someone changes role between two reports, their figures move with them.
+  Leaving the workspace, being deactivated and deleting the account do the same.
 - In a workspace with fewer than 5 active people, all of them are one group.
 
 Two things to know about roles:
@@ -11506,7 +11514,8 @@ numbers to its members in the *Restricted* mode too.
   `calls_stored_since`, and says so when a period starts earlier.
 - **One report at a time.** A workspace computes one report query at a time, and
   each may take 5 seconds. A report that has to wait too long, or takes too
-  long, is refused with a message: try again, or choose a shorter period.
+  long, is refused with a message: try again, or choose a shorter period. So is
+  one during which a switch or the access of the caller was changed.
 
 ## Privacy
 

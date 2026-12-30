@@ -18,9 +18,19 @@ export interface UsageAnalyticsSettings {
  * it on again does not show them unasked.
  */
 export function parseUsageAnalyticsSettings(value: unknown): UsageAnalyticsSettings {
-  const v = (value ?? {}) as { enabled?: unknown; names?: unknown };
+  const v = (read(value) ?? {}) as { enabled?: unknown; names?: unknown };
   const enabled = v.enabled === true;
   return { enabled, names: enabled && v.names === true };
+}
+
+/** Also takes the value as the settings table stores it, as JSON text. */
+function read(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
 }
 
 /** Read on every call, not cached: switching off applies at once in every server process. */

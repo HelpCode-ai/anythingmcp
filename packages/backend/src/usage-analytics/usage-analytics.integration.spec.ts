@@ -29,6 +29,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
   let usageConnector: string;
   let crmTool: string;
   let usageTools: Map<string, string>;
+  let cloud = false;
   const users: Record<string, string> = {};
   const roleIds: Record<string, string> = {};
   const mcpServer = { reloadConnectorTools: jest.fn().mockResolvedValue(undefined) };
@@ -62,7 +63,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     roles = new RolesService(prisma as never);
     settings = new UsageAnalyticsSettingsService(new OrgSettingsService(prisma as never, {} as never));
-    engine = new UsageAnalyticsEngine(prisma as never, roles, settings);
+    engine = new UsageAnalyticsEngine(prisma as never, roles, settings, { isCloud: () => cloud } as never);
     connectors = new UsageAnalyticsConnectorService(prisma as never, mcpServer as never, mcpServers as never);
 
     org = (await prisma.organization.create({ data: { name: `usage-${run}` } })).id;
@@ -121,9 +122,10 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     await calls(foreign, users.stranger, '2026-11-10T12:00:00Z', 7777, 'SUCCESS', otherOrg);
     await prisma.organizationMember.deleteMany({ where: { userId: users.left } });
 
+    await expect(connectors.ensure({ sub: users.admin, organizationId: org })).rejects.toThrow(/switched off in this workspace/);
+    await settings.set(org, { enabled: true, names: true });
     usageConnector = (await connectors.ensure({ sub: users.admin, organizationId: org })).connector.id;
     await loadTools();
-    await settings.set(org, { enabled: true, names: true });
   });
 
   afterAll(async () => {
@@ -144,6 +146,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
   });
 
   it('two administrators at the same moment get one connector', async () => {
+    await settings.set(otherOrg, { enabled: true, names: false });
     const admins = [await user('first', 'ADMIN', otherOrg), await user('second', 'ADMIN', otherOrg)];
     const results = await Promise.all(admins.map((sub) => connectors.ensure({ sub, organizationId: otherOrg })));
     expect(new Set(results.map((r) => r.connector.id)).size).toBe(1);
@@ -155,11 +158,50 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       data: { name: 'Usage Analytics 2', organizationId: otherOrg, userId: admins[0], type: 'WEBHOOK', baseUrl: 'usage-analytics:', authType: 'NONE' },
     });
     const active = () => prisma.connector.count({ where: { organizationId: otherOrg, baseUrl: 'usage-analytics:', isActive: true } });
-    await connectors.setActive(otherOrg, false);
+    await settings.set(otherOrg, { enabled: false, names: false });
+    await connectors.followSwitch(otherOrg);
     expect(await active()).toBe(0);
-    await connectors.setActive(otherOrg, true);
+    await settings.set(otherOrg, { enabled: true, names: false });
+    await connectors.followSwitch(otherOrg);
     expect(await active()).toBe(2);
     await prisma.connector.deleteMany({ where: { id: { in: [extra.id, results[0].connector.id] } } });
+    await settings.set(otherOrg, { enabled: false, names: false });
+  });
+
+  /** Runs `during` while another database session holds the lock `name`. Not on an embedded PostgreSQL: it has one session for all. */
+  const whileLocked = async <T>(name: string, during: () => Promise<T>): Promise<{ result: T; releasedAt: number } | null> => {
+    const other = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+    try {
+      const pid = async (db: PrismaClient) => (await db.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`)[0].pid;
+      if ((await pid(prisma)) === (await pid(other))) return null;
+      let locked!: () => void;
+      const taken = new Promise<void>((r) => { locked = r; });
+      const holder = other.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${name}, 0))`;
+        locked();
+        await new Promise((r) => setTimeout(r, 700));
+        return Date.now();
+      });
+      await taken;
+      const result = await during();
+      return { result, releasedAt: await holder };
+    } finally {
+      await other.$disconnect();
+    }
+  };
+
+  it('is not added when usage reports are switched off at the same moment', async () => {
+    const sub = await user('third', 'ADMIN', otherOrg);
+    await settings.set(otherOrg, { enabled: true, names: false });
+    const added = await whileLocked(`usage-analytics-connector:${otherOrg}`, async () => {
+      const adding = connectors.ensure({ sub, organizationId: otherOrg }).then(() => 'added', (e: Error) => e.message);
+      await new Promise((r) => setTimeout(r, 200));
+      await settings.set(otherOrg, { enabled: false, names: false });
+      return adding;
+    });
+    await settings.set(otherOrg, { enabled: false, names: false });
+    if (added) expect(added.result).toMatch(/switched off/);
+    expect(await connectors.find(otherOrg)).toBeNull();
   });
 
   describe('reports', () => {
@@ -239,25 +281,8 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
   });
 
   it('waits for a report another process computes for the workspace', async () => {
-    const other = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-    try {
-      const pid = async (db: PrismaClient) => (await db.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`)[0].pid;
-      // An embedded PostgreSQL has one session for every connection, so nobody else can hold the lock.
-      if ((await pid(prisma)) === (await pid(other))) return;
-      let locked!: () => void;
-      const taken = new Promise<void>((r) => { locked = r; });
-      const holder = other.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`usage-analytics:${org}`}, 0))`;
-        locked();
-        await new Promise((r) => setTimeout(r, 700));
-        return Date.now();
-      });
-      await taken;
-      const answered = call('admin', 'usage_by_connector').then(() => Date.now());
-      expect(await answered).toBeGreaterThanOrEqual(await holder);
-    } finally {
-      await other.$disconnect();
-    }
+    const waited = await whileLocked(`usage-analytics:${org}`, () => call('admin', 'usage_by_connector').then(() => Date.now()));
+    if (waited) expect(waited.result).toBeGreaterThanOrEqual(waited.releasedAt);
   });
 
   describe('trend of one person', () => {
@@ -310,6 +335,11 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       expect((await call('admin', 'usage_by_person', { ...PERIOD, limit: 1, offset: 1 })).people).toEqual([
         expect.objectContaining({ person: 'Person 2', calls: 4 }),
       ]);
+      // With free days, "Person N" could be followed from one day to the next.
+      for (const p of [{ from: '2026-11-01', to: '2026-11-04' }, { from: '2026-11-02' }, { to: '2026-11-29' }]) {
+        await expect(call('admin', 'usage_by_person', p)).rejects.toThrow(/usage_by_person covers complete calendar months only/);
+      }
+      expect(answers[4].note).toMatch(/not anonymous/);
       // The same refusal for someone who exists and someone who does not.
       for (const person of ['sales1', 'nobody']) {
         await expect(call('admin', 'usage_trend', { ...PERIOD, person })).rejects.toThrow(/names are switched off/);
@@ -337,10 +367,11 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       for (const method of usageTools.keys()) {
         await expect(call('admin', method as UsageAnalyticsMethod)).rejects.toThrow(/switched off/);
       }
-      await connectors.setActive(org, false);
+      await connectors.followSwitch(org);
       expect(await connectors.find(org)).toMatchObject({ isActive: false });
       expect(mcpServer.reloadConnectorTools).toHaveBeenLastCalledWith(usageConnector);
-      await connectors.setActive(org, true);
+      await settings.set(org, { enabled: true, names: true });
+      await connectors.followSwitch(org);
       expect(await connectors.find(org)).toMatchObject({ isActive: true });
     });
 
@@ -395,11 +426,6 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
         for (const n of [2, 3, 4, 5]) await add(users[`sales${n}`], 2);
         for (const id of others) await add(id, 3);
         // sales5 has both roles and counts once.
-        // The first stored calls are in September: that month may have lost some.
-        await expect(call('reporter', 'usage_by_role', { from: '2026-09-01', to: '2026-09-30' })).rejects.toThrow(/2026-09 are not complete/);
-        await prisma.toolInvocation.create({
-          data: { toolId: crm.id, connectorId: crm.connectorId, organizationId: org, status: 'SUCCESS', input: {}, createdAt: new Date('2026-08-31T12:00:00Z') },
-        });
         const september = await call('reporter', 'usage_by_role', { from: '2026-09-01', to: '2026-09-30', by_connector: true });
         expect(september.rows.reduce((n: number, x: any) => n + x.calls, 0)).toBe(september.total.calls);
         expect(september.rows.reduce((n: number, x: any) => n + x.active_users, 0)).toBe(9);
@@ -412,6 +438,20 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
         await prisma.toolInvocation.deleteMany({ where: { organizationId: org, createdAt: { lt: new Date('2026-10-01T00:00:00Z') } } });
         await prisma.role.delete({ where: { id: roleIds.Service } });
         await prisma.organizationMember.deleteMany({ where: { userId: { in: others } } });
+      }
+    });
+
+    it('refuses a month the deletion of old calls has reached, only where calls are deleted', async () => {
+      const longAgo = { from: '2025-01-01', to: '2025-01-31' };
+      expect((await call('reporter', 'usage_by_role', longAgo)).total.calls).toBe(0);
+      cloud = true;
+      try {
+        await expect(call('reporter', 'usage_by_role', longAgo)).rejects.toThrow(/2025-01 are not complete/);
+        await settings.set(org, { enabled: true, names: false });
+        await expect(call('admin', 'usage_by_person', longAgo)).rejects.toThrow(/2025-01 are not complete/);
+      } finally {
+        cloud = false;
+        await settings.set(org, { enabled: true, names: true });
       }
     });
 

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
+import { DeploymentService } from '../common/deployment.service';
 import { PrismaService } from '../common/prisma.service';
 import { RolesService } from '../roles/roles.service';
 import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
@@ -10,11 +11,13 @@ import {
   USAGE_MIN_GROUP,
   USAGE_PERSON_METHOD,
   isUsageAnalyticsMethod,
+  type UsageAnalyticsMethod,
 } from './usage-analytics-builtins';
 import {
   UsageAnalyticsError,
   UsageAnalyticsInputError,
   UsageAnalyticsUnavailableError,
+  callRetentionDays,
   overlapDays,
   parseComparePeriod,
   parsePeriod,
@@ -66,8 +69,6 @@ const STATEMENT_TIMEOUT_MS = 5_000;
 const LOCK_WAIT_MS = 6_000;
 const LOCK_RETRY_MS = 150;
 const INTENSIVE_DAYS = 15;
-/** Cloud deletes calls after 90 days. Missing days older than this may be deleted ones. */
-const DELETION_EDGE_MS = 80 * 24 * 60 * 60 * 1000;
 
 /**
  * Runs the `usage_*` tools (#2249) on the workspace's own call log.
@@ -89,6 +90,7 @@ export class UsageAnalyticsEngine {
     private readonly prisma: PrismaService,
     private readonly roles: RolesService,
     private readonly settings: UsageAnalyticsSettingsService,
+    private readonly deployment: DeploymentService,
   ) {}
 
   async execute(method: unknown, params: Record<string, unknown>, ctx: UsageAnalyticsContext): Promise<unknown> {
@@ -110,7 +112,27 @@ export class UsageAnalyticsEngine {
     if (!isUsageAnalyticsMethod(method) || ctx.toolName !== method) {
       throw new UsageAnalyticsError('This Usage Analytics tool was changed. An administrator can delete the connector and add it again on the Analytics page.');
     }
-    const { seesPeople, names } = await this.authorize(ctx);
+    const access = await this.authorize(ctx);
+    const deliver = await this.report(method, params, ctx, access).then(
+      (answer) => () => answer,
+      (e: unknown) => () => { throw e; },
+    );
+    // A report can wait and compute for many seconds. What was switched off or
+    // taken away meanwhile applies to it as well, also to a refusal: one lists
+    // the e-mail addresses of people with the same name.
+    const now = await this.authorize(ctx);
+    if (now.names !== access.names || now.seesPeople !== access.seesPeople) {
+      throw new UsageAnalyticsUnavailableError('What you may see was changed while the report was computed. Try again.');
+    }
+    return deliver();
+  }
+
+  private report(
+    method: UsageAnalyticsMethod,
+    params: Record<string, unknown>,
+    ctx: UsageAnalyticsContext,
+    { seesPeople, names }: { seesPeople: boolean; names: boolean },
+  ): Promise<unknown> {
     switch (method) {
       case 'usage_overview':
         return this.overview(ctx.organizationId, params);
@@ -319,17 +341,7 @@ export class UsageAnalyticsEngine {
 
   /** The role report for a caller without figures per person: see anonymousRoleGroups. */
   private async byRoleWithoutPeople(organizationId: string, params: Record<string, unknown>, names: boolean) {
-    const { months, ...period } = parseWholeMonths(params);
-    const stored = await this.storedSince(organizationId, period.from);
-    // Where old calls are deleted day by day, a month at that edge would show
-    // from one day to the next what a group did on a single day. Also refuses
-    // the first month of a server that deletes nothing: the two look the same.
-    const oldest = stored.calls_stored_since;
-    if (oldest && period.from < oldest && Date.now() - Date.parse(oldest) > DELETION_EDGE_MS) {
-      throw new UsageAnalyticsInputError(
-        `The calls of ${period.from.slice(0, 7)} are not complete: the oldest stored one is from ${oldest}. Choose a later month.`,
-      );
-    }
+    const { months, ...period } = this.wholeMonths(params, 'Without figures per person, usage_by_role');
     const rows = await this.query<UserConnectorMonthUsageRow>(organizationId, usageByUserConnectorAndMonthQuery(organizationId, period));
     const people = await this.people(organizationId, rows.map((r) => r.user_id));
     const groups = anonymousRoleGroups(people.values(), rows, months);
@@ -365,7 +377,7 @@ export class UsageAnalyticsEngine {
         (params.by_connector === true
           ? ` Connectors are listed when at least ${USAGE_MIN_GROUP} people of the role used them, with their share of its calls to the nearest 5 percent.`
           : ''),
-      ...stored,
+      ...(await this.storedSince(organizationId, period.from)),
     };
   }
 
@@ -414,10 +426,12 @@ export class UsageAnalyticsEngine {
   /**
    * With user names switched off: how use is spread over the people, without
    * anything that says who they are. Roles, status, last day and connectors
-   * are left out too, because each of them can point to one person.
+   * are left out too, because each of them can point to one person. Complete
+   * months only: the figures tell which "Person N" of two answers is the same
+   * one, so with free days a person could be followed from day to day.
    */
   private async byUnnamedPerson(organizationId: string, params: Record<string, unknown>) {
-    const period = parsePeriod(params);
+    const { months: _months, ...period } = this.wholeMonths(params, 'While user names are switched off, usage_by_person');
     const limit = clamp(params.limit, 200, 1, 500);
     const offset = clamp(params.offset, 0, 0, 1_000_000);
     const usage = await this.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
@@ -440,13 +454,18 @@ export class UsageAnalyticsEngine {
       has_more: offset + limit < list.length,
       calls_without_user: usage.find((r) => r.user_id === null)?.calls ?? 0,
       note:
-        'User names are switched off in this workspace. The numbers of the people are their rank in this answer: ' +
-        '"Person 1" of another period can be someone else. Only people with a call in the period are listed.',
+        'User names are switched off in this workspace. The numbers of the people are only their rank in this answer. ' +
+        'These are still the figures of single people, not anonymous ones: someone who knows how a colleague works may ' +
+        'recognize them. Only people with a call in the period are listed.',
       ...(await this.storedSince(organizationId, period.from)),
     };
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
+
+  private wholeMonths(params: Record<string, unknown>, report: string) {
+    return parseWholeMonths(params, report, callRetentionDays(this.deployment.isCloud()));
+  }
 
   /**
    * One usage query at a time per workspace: in this process through the gate,
@@ -629,8 +648,10 @@ export function intervalStarts(period: UsagePeriod, interval: UsageInterval): st
   if (interval === 'week') d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   if (interval === 'month') d.setUTCDate(1);
   const starts: string[] = [];
-  for (let day = d.toISOString().slice(0, 10); day <= period.to; day = d.toISOString().slice(0, 10)) {
-    starts.push(day);
+  // Compared as numbers: as text, a day after the year 9999 comes before every other one.
+  const end = Date.parse(`${period.to}T00:00:00Z`);
+  while (d.getTime() <= end) {
+    starts.push(d.toISOString().slice(0, 10));
     if (interval === 'month') d.setUTCMonth(d.getUTCMonth() + 1);
     else d.setUTCDate(d.getUTCDate() + (interval === 'week' ? 7 : 1));
   }

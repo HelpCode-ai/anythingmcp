@@ -68,10 +68,13 @@ export function anonymousRoleGroups(
   for (const month of months) {
     const active = [...byGroup].map(([name, own]) => ({ name, users: users(own.filter((r) => r.month === month)) }));
     active.sort((a, b) => a.users.size - b.users.size || (a.name < b.name ? -1 : 1));
+    let count = 0;
     let together = 0;
     for (const { name, users: u } of active) {
-      if (u.size >= USAGE_MIN_GROUP && (together === 0 || together >= USAGE_MIN_GROUP)) break;
+      // Also when only roles nobody used are together so far: "1 person, 0 active" is about one person.
+      if (u.size >= USAGE_MIN_GROUP && (count === 0 || together >= USAGE_MIN_GROUP)) break;
       merged.add(name);
+      count++;
       together += u.size;
     }
   }
