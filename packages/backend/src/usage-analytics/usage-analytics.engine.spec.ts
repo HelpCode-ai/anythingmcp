@@ -15,7 +15,10 @@ function build(transaction: jest.Mock, over: { allowed?: string[] | null; admin?
     getAllowedToolIds: jest.fn().mockResolvedValue(over.allowed === undefined ? null : over.allowed),
     isWorkspaceAdmin: jest.fn().mockResolvedValue(over.admin ?? true),
   };
-  const settings = { get: jest.fn().mockResolvedValue({ enabled: true, names: false }) };
+  const settings = {
+    get: jest.fn().mockResolvedValue({ enabled: true, names: false }),
+    workspaceRetentionDays: jest.fn().mockResolvedValue(null),
+  };
   return { engine: new UsageAnalyticsEngine(prisma as never, roles as never, settings as never, { isCloud: () => false } as never), prisma, roles, settings };
 }
 

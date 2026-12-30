@@ -1,4 +1,4 @@
-import { UsageAnalyticsInputError, callRetentionDays, overlapDays, parseComparePeriod, parsePeriod, parseWholeMonths } from './usage-period';
+import { UsageAnalyticsInputError, callRetentionDays, overlapDays, positiveDays, parseComparePeriod, parsePeriod, parseWholeMonths } from './usage-period';
 import { intervalStarts } from './usage-analytics.engine';
 
 const NOW = Date.parse('2026-12-28T23:30:00Z');
@@ -76,19 +76,26 @@ describe('usage period', () => {
 
   it('reads the retention like the deletion does', () => {
     const before = process.env.INVOCATION_RETENTION_DAYS;
-    const days = (value: string | undefined, isCloud = true) => {
+    const days = (value: string | undefined, isCloud = true, workspaceDays: number | null = null) => {
       if (value === undefined) delete process.env.INVOCATION_RETENTION_DAYS;
       else process.env.INVOCATION_RETENTION_DAYS = value;
-      return callRetentionDays(isCloud);
+      return callRetentionDays(isCloud, workspaceDays);
     };
     try {
       expect([days(undefined), days('50'), days('x'), days('0'), days('-1')]).toEqual([90, 50, 90, null, null]);
-      expect(days('50', false)).toBeNull();
+      // Self-hosted: nothing is deleted, unless the operator says that a job of their own does it.
+      expect([days(undefined, false), days('x', false), days('0', false), days('365', false)]).toEqual([null, null, null, 365]);
+      // A workspace can only have a shorter limit.
+      expect([days(undefined, true, 30), days('20', true, 30), days(undefined, false, 30), days('0', true, 30)]).toEqual([30, 20, 30, 30]);
     } finally {
       if (before === undefined) delete process.env.INVOCATION_RETENTION_DAYS;
       else process.env.INVOCATION_RETENTION_DAYS = before;
     }
   });
+
+  it.each([['30', 30], ['"30"', 30], [30, 30], ['30.9', 30], ['0', null], ['-5', null], ['', null], ['""', null], ['x', null], ['null', null], [null, null]])(
+    'reads %j as a number of days', (value, days) => expect(positiveDays(value)).toBe(days),
+  );
 
   it('names every interval as date_trunc does, also across a year', () => {
     const p = parsePeriod({ from: '2026-12-30', to: '2027-01-05' }, Date.parse('2027-01-10T00:00:00Z'));

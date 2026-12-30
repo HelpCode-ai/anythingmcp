@@ -341,7 +341,7 @@ export class UsageAnalyticsEngine {
 
   /** The role report for a caller without figures per person: see anonymousRoleGroups. */
   private async byRoleWithoutPeople(organizationId: string, params: Record<string, unknown>, names: boolean) {
-    const { months, ...period } = this.wholeMonths(params, 'Without figures per person, usage_by_role');
+    const { months, ...period } = await this.wholeMonths(organizationId, params, 'Without figures per person, usage_by_role');
     const rows = await this.query<UserConnectorMonthUsageRow>(organizationId, usageByUserConnectorAndMonthQuery(organizationId, period));
     const people = await this.people(organizationId, rows.map((r) => r.user_id));
     const groups = anonymousRoleGroups(people.values(), rows, months);
@@ -431,7 +431,7 @@ export class UsageAnalyticsEngine {
    * one, so with free days a person could be followed from day to day.
    */
   private async byUnnamedPerson(organizationId: string, params: Record<string, unknown>) {
-    const { months: _months, ...period } = this.wholeMonths(params, 'While user names are switched off, usage_by_person');
+    const { months: _months, ...period } = await this.wholeMonths(organizationId, params, 'While user names are switched off, usage_by_person');
     const limit = clamp(params.limit, 200, 1, 500);
     const offset = clamp(params.offset, 0, 0, 1_000_000);
     const usage = await this.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
@@ -463,8 +463,9 @@ export class UsageAnalyticsEngine {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
-  private wholeMonths(params: Record<string, unknown>, report: string) {
-    return parseWholeMonths(params, report, callRetentionDays(this.deployment.isCloud()));
+  private async wholeMonths(organizationId: string, params: Record<string, unknown>, report: string) {
+    const workspaceDays = await this.settings.workspaceRetentionDays(organizationId);
+    return parseWholeMonths(params, report, callRetentionDays(this.deployment.isCloud(), workspaceDays));
   }
 
   /**

@@ -124,10 +124,22 @@ export function parseWholeMonths(
   return { ...p, months };
 }
 
-/** Days after which this server deletes calls, read like the nightly deletion of Cloud reads it; `null` where it deletes none. */
-export function callRetentionDays(isCloud: boolean): number | null {
-  if (!isCloud) return null;
-  const days = parseInt(process.env.INVOCATION_RETENTION_DAYS || '', 10);
-  if (!Number.isFinite(days)) return 90;
-  return days > 0 ? days : null;
+/**
+ * Days after which calls are deleted, or `null` where none are: the shorter of
+ * the limit of the server and the one of the workspace. The nightly deletion
+ * runs on Cloud only, with 90 days unless INVOCATION_RETENTION_DAYS says
+ * otherwise. A self-hosted server deletes nothing by itself; an operator who
+ * does it with a job of their own sets the variable to its number of days.
+ */
+export function callRetentionDays(isCloud: boolean, workspaceDays: number | null = null): number | null {
+  const set = parseInt(process.env.INVOCATION_RETENTION_DAYS || '', 10);
+  const serverDays = Number.isFinite(set) ? positiveDays(set) : isCloud ? 90 : null;
+  if (serverDays === null || workspaceDays === null) return serverDays ?? workspaceDays;
+  return Math.min(serverDays, workspaceDays);
+}
+
+/** A number of days as a setting stores it; 0, a negative number and anything else mean none. */
+export function positiveDays(value: unknown): number | null {
+  const days = Math.floor(Number(typeof value === 'string' ? value.replaceAll('"', '').trim() || NaN : (value ?? NaN)));
+  return Number.isFinite(days) && days > 0 ? days : null;
 }

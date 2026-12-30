@@ -13,13 +13,14 @@ describe('UsageAnalyticsController', () => {
   };
   let stored: string | null;
   const orgSettings = {
-    getJson: jest.fn(async () => (stored === null ? null : JSON.parse(stored))),
-    setJson: jest.fn(async (_org: string, _key: string, value: unknown) => { stored = JSON.stringify(value); }),
+    findUnique: jest.fn(async () => (stored === null ? null : { value: stored })),
+    upsert: jest.fn(async (q: { update: { value: string } }) => { stored = q.update.value; }),
   };
+  const prisma = { orgSettings, $executeRaw: jest.fn(), $transaction: (work: (tx: unknown) => unknown) => work(prisma) };
   const events = { log: jest.fn().mockResolvedValue(undefined) };
   const controller = new UsageAnalyticsController(
     service as never,
-    new UsageAnalyticsSettingsService(orgSettings as never),
+    new UsageAnalyticsSettingsService(prisma as never),
     events as never,
   );
   beforeEach(() => {
@@ -32,7 +33,7 @@ describe('UsageAnalyticsController', () => {
     await expect(controller.ensure(req(role))).rejects.toThrow(ForbiddenException);
     await expect(controller.getSettings(req(role))).rejects.toThrow(ForbiddenException);
     await expect(controller.setSettings(req(role), { enabled: true, names: true })).rejects.toThrow(ForbiddenException);
-    expect(orgSettings.setJson).not.toHaveBeenCalled();
+    expect(orgSettings.upsert).not.toHaveBeenCalled();
     expect(service.find).not.toHaveBeenCalled();
     expect(service.ensure).not.toHaveBeenCalled();
   });
@@ -47,17 +48,19 @@ describe('UsageAnalyticsController', () => {
       event: 'USAGE_ANALYTICS_SETTINGS_CHANGED', organizationId: 'org', actorUserId: 'u1',
       metadata: { from: { enabled: false, names: false }, to: { enabled: true, names: false } },
     }));
-    expect(service.followSwitch).toHaveBeenLastCalledWith('org');
+    expect(service.followSwitch).toHaveBeenLastCalledWith('org', true);
 
     await controller.setSettings(req('ADMIN'), { enabled: true, names: true });
     expect(events.log).toHaveBeenCalledTimes(2);
-    expect(service.followSwitch).toHaveBeenCalledTimes(1);
+    // Changing the names only does not resume a connector an administrator paused.
+    expect(service.followSwitch).toHaveBeenLastCalledWith('org', false);
     await controller.setSettings(req('ADMIN'), { enabled: true, names: true });
     expect(events.log).toHaveBeenCalledTimes(2);
 
     // Off takes the names with it, also when the request asks to keep them.
     expect(await controller.setSettings(req('ADMIN'), { enabled: false, names: true })).toEqual({ enabled: false, names: false });
-    expect(service.followSwitch).toHaveBeenCalledTimes(2);
+    expect(service.followSwitch).toHaveBeenCalledTimes(4);
+    expect(service.followSwitch).toHaveBeenLastCalledWith('org', false);
     expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false });
   });
 

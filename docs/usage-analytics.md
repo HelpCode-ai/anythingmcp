@@ -94,9 +94,13 @@ off, gets a coarser role report, so that a role does not stand for one person:
 - `by_connector` lists only connectors that at least 5 people of the role used,
   with their share of the role's calls to the nearest 5 percent, and none for
   the roles shown together.
-- On Cloud, a month is refused from the day before the log retention reaches its
-  first day (after 89 days by default), because it then loses a day of calls
-  every day. A self-hosted server deletes no calls, so it refuses no month.
+- Where calls are deleted, a month is refused from the day before the deletion
+  reaches its first day, because it then loses a day of calls every day: on
+  Cloud after 89 days by default. A self-hosted server deletes no calls by
+  itself. **If you delete them with your own job, set
+  `INVOCATION_RETENTION_DAYS` to its number of days** in the environment of the
+  backend. On a self-hosted server the variable starts no deletion; it only
+  tells the reports about yours.
 
 This makes it hard to single out a person. It does not make the reports
 anonymous:

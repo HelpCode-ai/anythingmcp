@@ -3,7 +3,6 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type UserRole } from '../generated/prisma/client';
 import { RolesService } from '../roles/roles.service';
 import { UsageAnalyticsConnectorService } from './usage-analytics-connector.service';
-import { OrgSettingsService } from '../settings/org-settings.service';
 import { UsageAnalyticsEngine } from './usage-analytics.engine';
 import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
 import type { UsageAnalyticsMethod } from './usage-analytics-builtins';
@@ -62,7 +61,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
   beforeAll(async () => {
     prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     roles = new RolesService(prisma as never);
-    settings = new UsageAnalyticsSettingsService(new OrgSettingsService(prisma as never, {} as never));
+    settings = new UsageAnalyticsSettingsService(prisma as never);
     engine = new UsageAnalyticsEngine(prisma as never, roles, settings, { isCloud: () => cloud } as never);
     connectors = new UsageAnalyticsConnectorService(prisma as never, mcpServer as never, mcpServers as never);
 
@@ -159,10 +158,12 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     });
     const active = () => prisma.connector.count({ where: { organizationId: otherOrg, baseUrl: 'usage-analytics:', isActive: true } });
     await settings.set(otherOrg, { enabled: false, names: false });
-    await connectors.followSwitch(otherOrg);
+    await connectors.followSwitch(otherOrg, false);
     expect(await active()).toBe(0);
     await settings.set(otherOrg, { enabled: true, names: false });
-    await connectors.followSwitch(otherOrg);
+    await connectors.followSwitch(otherOrg, false);
+    expect(await active()).toBe(0);
+    await connectors.followSwitch(otherOrg, true);
     expect(await active()).toBe(2);
     await prisma.connector.deleteMany({ where: { id: { in: [extra.id, results[0].connector.id] } } });
     await settings.set(otherOrg, { enabled: false, names: false });
@@ -190,18 +191,38 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     }
   };
 
+  /** What another administrator stores while they hold the lock. */
+  const store = async (organizationId: string, value: { enabled: boolean; names: boolean }) => {
+    const row = { organizationId, key: 'usage_analytics' };
+    await prisma.orgSettings.upsert({
+      where: { organizationId_key: row }, create: { ...row, value: JSON.stringify(value) }, update: { value: JSON.stringify(value) },
+    });
+  };
+
   it('is not added when usage reports are switched off at the same moment', async () => {
     const sub = await user('third', 'ADMIN', otherOrg);
     await settings.set(otherOrg, { enabled: true, names: false });
     const added = await whileLocked(`usage-analytics-connector:${otherOrg}`, async () => {
       const adding = connectors.ensure({ sub, organizationId: otherOrg }).then(() => 'added', (e: Error) => e.message);
       await new Promise((r) => setTimeout(r, 200));
-      await settings.set(otherOrg, { enabled: false, names: false });
+      await store(otherOrg, { enabled: false, names: false });
       return adding;
     });
     await settings.set(otherOrg, { enabled: false, names: false });
     if (added) expect(added.result).toMatch(/switched off/);
     expect(await connectors.find(otherOrg)).toBeNull();
+  });
+
+  it('two administrators switching at the same moment: the second one sees what the first one stored', async () => {
+    const off = await whileLocked(`usage-analytics-connector:${otherOrg}`, async () => {
+      const switching = settings.set(otherOrg, { enabled: false, names: false });
+      await new Promise((r) => setTimeout(r, 200));
+      await store(otherOrg, { enabled: true, names: false });
+      return switching;
+    });
+    // Read before the lock, this was "off" already: no security event for it.
+    if (off) expect(off.result).toMatchObject({ before: { enabled: true }, after: { enabled: false }, changed: true });
+    expect(await settings.get(otherOrg)).toEqual({ enabled: false, names: false });
   });
 
   describe('reports', () => {
@@ -367,11 +388,11 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       for (const method of usageTools.keys()) {
         await expect(call('admin', method as UsageAnalyticsMethod)).rejects.toThrow(/switched off/);
       }
-      await connectors.followSwitch(org);
+      await connectors.followSwitch(org, false);
       expect(await connectors.find(org)).toMatchObject({ isActive: false });
       expect(mcpServer.reloadConnectorTools).toHaveBeenLastCalledWith(usageConnector);
       await settings.set(org, { enabled: true, names: true });
-      await connectors.followSwitch(org);
+      await connectors.followSwitch(org, true);
       expect(await connectors.find(org)).toMatchObject({ isActive: true });
     });
 
@@ -449,6 +470,13 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
         await expect(call('reporter', 'usage_by_role', longAgo)).rejects.toThrow(/2025-01 are not complete/);
         await settings.set(org, { enabled: true, names: false });
         await expect(call('admin', 'usage_by_person', longAgo)).rejects.toThrow(/2025-01 are not complete/);
+        // A workspace whose calls are deleted sooner, on any server.
+        cloud = false;
+        expect((await call('admin', 'usage_by_person', longAgo)).people).toEqual([]);
+        const key = { organizationId: org, key: 'invocation_retention_days' };
+        await prisma.orgSettings.create({ data: { ...key, value: '40' } });
+        await expect(call('admin', 'usage_by_person', longAgo)).rejects.toThrow(/deleted after 40 days/);
+        await prisma.orgSettings.deleteMany({ where: key });
       } finally {
         cloud = false;
         await settings.set(org, { enabled: true, names: true });

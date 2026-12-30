@@ -9,7 +9,7 @@ import {
   USAGE_ANALYTICS_METHODS,
   buildUsageAnalyticsTools,
 } from './usage-analytics-builtins';
-import { USAGE_ANALYTICS_SETTINGS_KEY, parseUsageAnalyticsSettings } from './usage-analytics-settings';
+import { lockUsageAnalytics, readUsageAnalyticsSettings } from './usage-analytics-settings';
 
 export interface UsageAnalyticsConnectorView {
   id: string;
@@ -40,20 +40,23 @@ export class UsageAnalyticsConnectorService {
   }
 
   /**
-   * After the switch was changed: hides the tools while the feature is off, and
-   * brings them back. The engine refuses them in any case. Reads the switch
-   * under the lock of `ensure`, so that a connector added at the same moment is
-   * either refused there or found here.
+   * After the switch was stored: hides the tools while the feature is off, and
+   * brings them back when `resume` says that it was off before; a connector an
+   * administrator paused stays paused otherwise. The engine refuses the tools
+   * in any case. Follows the switch as it is now, read under the lock of
+   * `ensure`, so that a connector added at the same moment is either refused
+   * there or found here.
    */
-  async followSwitch(organizationId: string): Promise<void> {
+  async followSwitch(organizationId: string, resume: boolean): Promise<void> {
     const changed = await this.prisma.$transaction(async (tx) => {
-      await this.lock(tx, organizationId);
-      const isActive = await this.isEnabled(tx, organizationId);
+      await lockUsageAnalytics(tx, organizationId);
+      const { enabled } = await readUsageAnalyticsSettings(tx, organizationId);
+      if (enabled && !resume) return [];
       const connectors = await tx.connector.findMany({
-        where: { organizationId, ...USAGE_ANALYTICS_CONNECTOR, isActive: !isActive },
+        where: { organizationId, ...USAGE_ANALYTICS_CONNECTOR, isActive: !enabled },
         select: { id: true },
       });
-      await tx.connector.updateMany({ where: { organizationId, id: { in: connectors.map((c) => c.id) } }, data: { isActive } });
+      await tx.connector.updateMany({ where: { organizationId, id: { in: connectors.map((c) => c.id) } }, data: { isActive: enabled } });
       return connectors;
     });
     for (const { id } of changed) await this.mcpServer.reloadConnectorTools(id);
@@ -73,8 +76,8 @@ export class UsageAnalyticsConnectorService {
     const { sub: userId, organizationId } = actor;
     const result = await this.prisma.$transaction(async (tx) => {
       // Two administrators at the same moment: the second one waits here and then finds the connector.
-      await this.lock(tx, organizationId);
-      if (!(await this.isEnabled(tx, organizationId))) {
+      await lockUsageAnalytics(tx, organizationId);
+      if (!(await readUsageAnalyticsSettings(tx, organizationId)).enabled) {
         throw new ConflictException('Usage reports are switched off in this workspace. Switch them on first.');
       }
       const existing = await this.read(tx, organizationId);
@@ -154,19 +157,6 @@ export class UsageAnalyticsConnectorService {
       await this.mcpServers.attachToDefaultServer(userId, organizationId, result.connector.id);
     }
     return result;
-  }
-
-  private async lock(tx: Prisma.TransactionClient, organizationId: string): Promise<void> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`usage-analytics-connector:${organizationId}`}, 0))`;
-  }
-
-  /** The switch as this transaction sees it. */
-  private async isEnabled(tx: Prisma.TransactionClient, organizationId: string): Promise<boolean> {
-    const row = await tx.orgSettings.findUnique({
-      where: { organizationId_key: { organizationId, key: USAGE_ANALYTICS_SETTINGS_KEY } },
-      select: { value: true },
-    });
-    return parseUsageAnalyticsSettings(row?.value).enabled;
   }
 
   private async read(

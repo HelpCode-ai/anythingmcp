@@ -58,7 +58,7 @@ export class UsageAnalyticsController {
     if (changed) {
       await this.log(req, SecurityEvents.USAGE_ANALYTICS_SETTINGS_CHANGED, { from: { ...before }, to: { ...after } });
     }
-    if (before.enabled !== after.enabled) await this.connector.followSwitch(organizationId);
+    await this.connector.followSwitch(organizationId, !before.enabled && after.enabled);
     return after;
   }
 
