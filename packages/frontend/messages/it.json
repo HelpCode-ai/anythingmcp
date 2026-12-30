@@ -494,6 +494,23 @@
     }
   },
   "analytics": {
+    "usageConnector": {
+      "title": "Report di utilizzo nel tuo client AI",
+      "body": "Con il connettore Usage Analytics, Claude, ChatGPT e altri client leggono questi numeri: puoi chiedere un report per ruolo, connettore, periodo o persona.",
+      "access": "Gli admin possono usarlo subito. Per tutti gli altri, abilita i suoi strumenti in un ruolo MCP. Lo strumento usage_by_person mostra nomi e indirizzi e-mail, gli altri solo i totali. Un membro con un ruolo può usare solo gli strumenti elencati nei suoi ruoli: aggiungi quindi questi strumenti a un ruolo che ha già.",
+      "add": "Aggiungi connettore",
+      "adding": "Aggiunta in corso…",
+      "added": "Il connettore è presente in questo workspace.",
+      "addedNow": "Connettore aggiunto al tuo server MCP predefinito. Nel tuo client AI, chiedi un report di utilizzo.",
+      "paused": "Il connettore è in pausa. Attivalo per usarlo.",
+      "needsOwner": "Chi ha aggiunto questo connettore non è più admin, quindi i suoi strumenti non funzionano. Prendilo in carico per usarlo di nuovo. Poi i ruoli dovranno abilitare di nuovo i suoi strumenti.",
+      "takeOver": "Prendi in carico",
+      "takenOver": "Ora il connettore è tuo. Abilita di nuovo i suoi strumenti nei ruoli che li usavano.",
+      "open": "Apri connettore",
+      "roles": "Gestisci ruoli",
+      "loadFailed": "Impossibile caricare il connettore.",
+      "addFailed": "Impossibile aggiungere il connettore."
+    },
     "title": "Analisi",
     "subtitle": "Volume di chiamate agli strumenti, tasso di successo e costi del tuo server MCP.",
     "ownCallsOnly": "Vedi le tue chiamate. Gli admin del workspace vedono tutte le chiamate.",

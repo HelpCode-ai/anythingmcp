@@ -290,6 +290,31 @@ describe('ToolsController — test endpoint', () => {
     expect(res.bytesSavedPct).toBeGreaterThan(0);
   });
 
+  it('runs a Usage Analytics tool as the caller, and infers no output schema', async () => {
+    const runUsageAnalytics = jest.fn().mockResolvedValue({ current: { calls: 3 } });
+    const { controller, prisma, connectorsService } = buildController({ toolExecutor: { runUsageAnalytics } });
+    prisma.mcpTool.findUnique.mockResolvedValue({
+      ...tool(),
+      name: 'usage_overview',
+      outputSchema: null,
+      endpointMapping: { method: 'usage_overview', path: '' },
+      connector: { id: 'c1', organizationId: 'org1', authType: 'NONE', type: 'WEBHOOK', baseUrl: 'usage-analytics:' },
+    });
+
+    const res: any = await controller.testTool('c1', 't1', req(), { arguments: { from: '2026-11-01' } });
+    expect(res).toMatchObject({ ok: true, result: { current: { calls: 3 } } });
+    expect(runUsageAnalytics).toHaveBeenCalledWith(
+      'usage_overview',
+      { from: '2026-11-01' },
+      { organizationId: 'org1', connectorId: 'c1', toolId: 't1', toolName: 'usage_overview', userId: 'u1' },
+    );
+    expect(connectorsService.executeConnectorCall).not.toHaveBeenCalled();
+    expect(prisma.mcpTool.update).not.toHaveBeenCalled();
+
+    runUsageAnalytics.mockRejectedValue(new Error('Access denied'));
+    expect(await controller.testTool('c1', 't1', req(), {})).toMatchObject({ ok: false, error: 'Access denied' });
+  });
+
   it('passes rendering to the engine and returns tile metadata without picture bytes', async () => {
     const { controller, prisma, connectorsService } = buildController();
     prisma.mcpTool.findUnique.mockResolvedValue(tool({ render: 'onenote-page' }));

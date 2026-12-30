@@ -37,7 +37,9 @@ describe('RolesService', () => {
       },
       mcpTool: {
         count: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
       },
+      connector: { findFirst: jest.fn().mockResolvedValue(null) },
       organizationMember: {
         findUnique: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
@@ -472,7 +474,27 @@ describe('RolesService', () => {
 
         expect(mockPrisma.toolRoleAccess.findFirst).toHaveBeenCalledTimes(1);
         expect(mockPrisma.toolRoleAccess.findFirst).toHaveBeenCalledWith({
-          where: { role: { organizationId: 'org-1' } },
+          where: {
+            role: { organizationId: 'org-1' },
+            // Granting only the usage report must not take every other tool
+            // from the members without a role (#2249).
+            tool: { connector: { NOT: { type: 'WEBHOOK', baseUrl: 'usage-analytics:' } } },
+          },
+          select: { id: true },
+        });
+      });
+
+      it('gets every tool but the Usage Analytics ones where that connector exists', async () => {
+        memberWithNoRole();
+        mockPrisma.toolRoleAccess.findFirst.mockResolvedValue(null);
+        mockPrisma.connector.findFirst.mockResolvedValue({ id: 'usage' });
+        mockPrisma.mcpTool.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }]);
+
+        expect(await service.getAllowedToolIds('user-1', 'org-1')).toEqual(['t1', 't2']);
+        expect(mockPrisma.mcpTool.findMany).toHaveBeenCalledWith({
+          where: {
+            connector: { organizationId: 'org-1', NOT: { type: 'WEBHOOK', baseUrl: 'usage-analytics:' } },
+          },
           select: { id: true },
         });
       });

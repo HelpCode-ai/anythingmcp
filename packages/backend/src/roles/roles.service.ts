@@ -1,5 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
+import { USAGE_ANALYTICS_BASE_URL, USAGE_ANALYTICS_CONNECTOR_TYPE } from '../usage-analytics/usage-analytics-builtins';
+
+/** The built-in Usage Analytics connector, whose tools always need a role. */
+const USAGE_ANALYTICS_CONNECTOR = { type: USAGE_ANALYTICS_CONNECTOR_TYPE, baseUrl: USAGE_ANALYTICS_BASE_URL } as const;
 
 export interface ToolRateLimits {
   callsPerMinute: number | null;
@@ -309,7 +313,8 @@ export class RolesService {
    * Tool IDs a user may use in the given organization.
    *
    *   null = unrestricted (ADMIN of that org, or no role assigned in an
-   *          organization that does not use tool whitelists at all)
+   *          organization that does not use tool whitelists at all; with the
+   *          Usage Analytics connector there, every tool but its own)
    *   []   = the assigned role(s) grant nothing, the caller is unknown / not a
    *          member, or the caller has no role in an organization that DOES
    *          use tool whitelists — always fail closed, never `null`
@@ -401,7 +406,7 @@ export class RolesService {
     //     returning `null` so workspaces that do not use RBAC are untouched.
     // The probe lives INSIDE this branch so anyone holding a role pays nothing.
     if (roleIds.length === 0) {
-      if (!(await this.organizationUsesToolWhitelists(orgId))) return null;
+      if (!(await this.organizationUsesToolWhitelists(orgId))) return this.toolIdsWithoutUsageAnalytics(orgId);
       this.logger.warn(
         `User ${userId} has no role in organization ${orgId}, which uses tool whitelists — ` +
           'denying every tool. Assign them a role, or make them an ADMIN of the organization.',
@@ -473,15 +478,37 @@ export class RolesService {
    * roles: a single whitelist row on a global role would flip every
    * organization on the instance to fail-closed at once. Both sides are
    * index-covered (`roles` by organizationId, `tool_role_access` by roleId).
+   *
+   * Rows for the Usage Analytics connector do not count: its tools need a role
+   * in every workspace, and giving one person the usage report must not take
+   * all tools from every member who has no role.
    */
   private async organizationUsesToolWhitelists(
     organizationId: string,
   ): Promise<boolean> {
     const row = await this.prisma.toolRoleAccess.findFirst({
-      where: { role: { organizationId } },
+      where: { role: { organizationId }, tool: { connector: { NOT: USAGE_ANALYTICS_CONNECTOR } } },
       select: { id: true },
     });
     return row !== null;
+  }
+
+  /**
+   * For a member without a role in a workspace without tool whitelists:
+   * `null` (every tool), or every tool except those of the Usage Analytics
+   * connector (#2249), which only administrators and roles that list them get.
+   */
+  private async toolIdsWithoutUsageAnalytics(organizationId: string): Promise<string[] | null> {
+    const connector = await this.prisma.connector.findFirst({
+      where: { organizationId, ...USAGE_ANALYTICS_CONNECTOR },
+      select: { id: true },
+    });
+    if (!connector) return null;
+    const tools = await this.prisma.mcpTool.findMany({
+      where: { connector: { organizationId, NOT: USAGE_ANALYTICS_CONNECTOR } },
+      select: { id: true },
+    });
+    return tools.map((t) => t.id);
   }
 
   // ── User role assignment ──────────────────────────────────────────────────

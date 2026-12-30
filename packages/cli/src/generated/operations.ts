@@ -2496,6 +2496,26 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "hasBody": true
   },
   {
+    "resource": "usage-analytics/connector",
+    "action": "get",
+    "method": "GET",
+    "path": "/api/usage-analytics/connector",
+    "summary": "Get the Usage Analytics connector of the workspace (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics/connector",
+    "action": "ensure",
+    "method": "POST",
+    "path": "/api/usage-analytics/connector",
+    "summary": "Add the Usage Analytics connector, or take it over (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
     "resource": "users",
     "action": "listUsers",
     "method": "GET",

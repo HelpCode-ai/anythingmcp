@@ -293,6 +293,8 @@ export const MEMBER_VISIBILITY_ROUTES: Readonly<Record<string, RouteVisibility>>
   'FileShareController.downloadInternal': noSession('share token, plus a signed-in member of the workspace'),
   'FileShareController.stream': noSession('signed download link'),
   'FileShareController.limits': config('limits and aggregate usage'),
+  'UsageAnalyticsController.get': admin('checked in the handler'),
+  'UsageAnalyticsController.ensure': admin('checked in the handler'),
   'FileUploadController.status': noSession('upload token'),
   'FileUploadController.put': noSession('upload token'),
   'FileUploadController.post': noSession('upload token'),

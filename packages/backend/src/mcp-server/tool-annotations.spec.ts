@@ -347,6 +347,14 @@ describe('deriveToolAnnotations', () => {
   });
 });
 
+describe('Usage Analytics tools', () => {
+  it('are read-only and stay inside AnythingMCP', () => {
+    expect(
+      deriveToolAnnotations({ name: 'usage_by_role', connectorType: 'WEBHOOK', endpointMapping: { method: 'usage_by_role', path: '' } }),
+    ).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  });
+});
+
 describe('annotationsSignature', () => {
   it('changes when a hint changes, so live sessions re-emit tools/list_changed', () => {
     const a = annotationsSignature(deriveToolAnnotations(rest('GET', 'x')));

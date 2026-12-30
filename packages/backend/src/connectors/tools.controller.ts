@@ -14,6 +14,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { isUsageAnalyticsMethod } from '../usage-analytics/usage-analytics-builtins';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiSecurity } from '@nestjs/swagger';
 import { JwtOrManagementKeyGuard } from '../auth/jwt-or-management-key.guard';
 import {
@@ -1129,6 +1130,25 @@ export class ToolsController {
         durationMs: Date.now() - codeStart,
         result: codeRes.structured ?? codeRes.content,
       };
+    }
+
+    // Usage Analytics (#2249) has no engine behind its connector type. Its own
+    // access check applies here as well.
+    const usageMethod = (tool.endpointMapping as { method?: unknown } | null)?.method;
+    if (isUsageAnalyticsMethod(usageMethod)) {
+      const usageStart = Date.now();
+      try {
+        const result = await this.toolExecutor.runUsageAnalytics(usageMethod, inputs, {
+          organizationId: tool.connector.organizationId,
+          connectorId: tool.connectorId,
+          toolId: tool.id,
+          toolName: tool.name,
+          userId: req.user?.sub,
+        });
+        return { ok: true, durationMs: Date.now() - usageStart, result };
+      } catch (err) {
+        return { ok: false, durationMs: Date.now() - usageStart, error: (err as Error).message };
+      }
     }
 
     // This runs from the admin UI, not through an authenticated MCP session,

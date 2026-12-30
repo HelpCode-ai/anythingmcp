@@ -21,6 +21,7 @@
  */
 
 import { EMAIL_METHOD_ANNOTATIONS, isEmailMethod } from '../connectors/email/email-builtins';
+import { isUsageAnalyticsMethod } from '../usage-analytics/usage-analytics-builtins';
 import { fileSearchAnnotations, isFileSearchMethod } from '../file-search/file-search-builtins';
 
 export interface ToolAnnotations {
@@ -206,6 +207,11 @@ function derive(tool: AnnotationSource): ToolAnnotations {
     annotations.destructiveHint = false;
     annotations.idempotentHint = true;
     return annotations;
+  }
+
+  // Usage Analytics reads the workspace's own call log, nothing else.
+  if (isUsageAnalyticsMethod(method)) {
+    return { ...annotations, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
   }
 
   // File Search built-ins read the index; only the share tools create or

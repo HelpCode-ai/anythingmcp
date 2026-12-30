@@ -1,5 +1,6 @@
 import { STATUS_CODES } from 'node:http';
 import { isContentFreeAddress } from '../common/content-free-hosts.util';
+import { USAGE_ANALYTICS_BASE_URL, isUsageAnalyticsMethod } from '../usage-analytics/usage-analytics-builtins';
 import { interpolateString } from '../common/env-interpolation.util';
 import { ebayErrorMeaning } from './ebay-error-meanings';
 
@@ -13,6 +14,9 @@ import { ebayErrorMeaning } from './ebay-error-meanings';
  * the response, the error text and the user's request are not written
  * anywhere: not to the call log, the code run log, the response cache or the
  * knowledge graph.
+ *
+ * The same holds for the built-in Usage Analytics connector (#2249): its
+ * answers name people, and the call log is open to more members than its tools.
  *
  * The rule is code, not a connector setting, and it is applied when a call is
  * made: it holds for connectors installed before it existed, and nobody can
@@ -43,6 +47,7 @@ export interface ConnectorTarget {
 /** Whether the calls of a whole connector are recorded without content. */
 export function connectorKeepsNoContent(connector: ConnectorTarget | null | undefined): boolean {
   if (!connector) return false;
+  if (connector.baseUrl === USAGE_ANALYTICS_BASE_URL) return true;
   const slug = (connector.config as { adapterSlug?: unknown } | null | undefined)?.adapterSlug;
   if (typeof slug === 'string' && CONTENT_FREE_ADAPTERS.has(slug)) return true;
   return isContentFreeAddress(resolved(connector.baseUrl, connector.envVars));
@@ -57,7 +62,9 @@ export function toolKeepsNoContent(
   params?: Record<string, unknown>,
 ): boolean {
   if (connectorKeepsNoContent(tool.connectorConfig)) return true;
-  const path = (tool.endpointMapping as { path?: unknown } | null | undefined)?.path;
+  const mapping = tool.endpointMapping as { path?: unknown; method?: unknown } | null | undefined;
+  if (isUsageAnalyticsMethod(mapping?.method)) return true;
+  const path = mapping?.path;
   if (typeof path !== 'string') return false;
   const template = resolved(path, tool.connectorConfig?.envVars);
   if (!template || !/^\s*https?:\/\//i.test(template)) return false;
@@ -79,6 +86,7 @@ const OWN_ERRORS: Record<string, string> = {
   EnvAllowlistError: 'An argument was refused before the request was sent',
   MissingDefaultArgumentError: 'A required argument was missing, no request was sent',
   PathParameterError: 'An argument was refused before the request was sent',
+  UsageAnalyticsInputError: 'An argument was refused',
   ResponseTooLargeError: 'The response is over the size limit',
   SsrfBlockedError: 'The address is not allowed, no request was sent',
   UserCredentialError: 'This user has no sign-in for the connector, no request was sent',

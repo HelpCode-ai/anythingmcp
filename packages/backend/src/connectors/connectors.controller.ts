@@ -19,6 +19,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { isUsageAnalyticsConnector } from '../usage-analytics/usage-analytics-builtins';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiBody, ApiResponse } from '@nestjs/swagger';
 import { JwtOrManagementKeyGuard } from '../auth/jwt-or-management-key.guard';
 import { PaginationQueryDto } from '../common/pagination.dto';
@@ -1828,7 +1829,8 @@ export class ConnectorsController {
     const connector = await this.connectorsService.findById(id);
     this.assertCanWrite(connector, req);
     // Switching a paused connector back on counts against the plan's cap (Cloud).
-    if (dto.isActive === true && !connector.isActive) {
+    // The built-in Usage Analytics connector never counts.
+    if (dto.isActive === true && !connector.isActive && !isUsageAnalyticsConnector(connector)) {
       await this.licenseGuard.checkCanActivateConnector(connector.organizationId, connector.type as string);
     }
     // So does turning inbound webhooks on (off -> on only; turning them off is free).

@@ -42,7 +42,7 @@ describe('LicenseGuardService — plan caps', () => {
     expect(err).toBeInstanceOf(PlanLimitException);
     expect(err.getResponse()).toMatchObject({ code: 'PLAN_LIMIT', axis: 'connectors', max: 15, current: 15 });
     expect(err.message).toMatch(/Trial limit reached \(15 connectors\)/);
-    expect(prisma.connector.count).toHaveBeenCalledWith({ where: { organizationId: 'org-1', isActive: true, type: { not: 'FILE_SEARCH' } } });
+    expect(prisma.connector.count).toHaveBeenCalledWith({ where: { organizationId: 'org-1', isActive: true, type: { not: 'FILE_SEARCH' }, NOT: { type: 'WEBHOOK', baseUrl: 'usage-analytics:' } } });
   });
 
   it('a paid plan at its cap only logs in dry-run and refuses when on', async () => {

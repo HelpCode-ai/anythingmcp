@@ -2661,3 +2661,33 @@ describe('re-import never renames a tool onto a name in use (ANYTHINGMCP-CLOUD-B
     expect(rows.find((r) => r.id === 'c')).toMatchObject({ isEnabled: false });
   });
 });
+
+describe('ConnectorsController — switching a connector back on at the plan limit', () => {
+  const build = (over: Record<string, unknown>) => {
+    const connector = {
+      id: 'c1', userId: 'u1', organizationId: 'org1', type: 'WEBHOOK', baseUrl: 'usage-analytics:', authType: 'NONE',
+      isActive: false, config: {}, ...over,
+    };
+    const licenseGuard = { checkCanActivateConnector: jest.fn().mockRejectedValue(new Error('PLAN_LIMIT')) };
+    const connectorsService = {
+      findById: jest.fn().mockResolvedValue(connector),
+      update: jest.fn().mockResolvedValue({ ...connector, isActive: true }),
+    };
+    const mcpServer = { reloadConnectorTools: jest.fn().mockResolvedValue(undefined) };
+    return { ...buildController({ connectorsService, licenseGuard, mcpServer }), licenseGuard, service: connectorsService };
+  };
+  const admin = { user: { sub: 'u1', role: 'ADMIN', organizationId: 'org1' } } as any;
+
+  it('never counts Usage Analytics (#2249)', async () => {
+    const { controller, licenseGuard, service } = build({});
+    await controller.update(admin, 'c1', { isActive: true } as any);
+    expect(licenseGuard.checkCanActivateConnector).not.toHaveBeenCalled();
+    expect(service.update).toHaveBeenCalled();
+  });
+
+  it('counts any other connector', async () => {
+    const { controller, service } = build({ type: 'REST', baseUrl: 'https://api.example.com' });
+    await expect(controller.update(admin, 'c1', { isActive: true } as any)).rejects.toThrow('PLAN_LIMIT');
+    expect(service.update).not.toHaveBeenCalled();
+  });
+});

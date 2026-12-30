@@ -17,6 +17,7 @@ describe('role/tool rate-limit policy', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      connector: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     roles = new RolesService(prisma);
   });

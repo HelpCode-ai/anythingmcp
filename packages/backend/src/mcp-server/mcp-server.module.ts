@@ -35,6 +35,7 @@ import { LicenseModule } from '../license/license.module';
 import { SharedSetupRegistry } from './shared-setup';
 import { McpClientSeenRegistry } from './mcp-client-seen';
 import { FileSearchCoreModule } from '../file-search/file-search-core.module';
+import { UsageAnalyticsEngine } from '../usage-analytics/usage-analytics.engine';
 
 const ENGINES = [
   RestEngine,
@@ -45,6 +46,7 @@ const ENGINES = [
   DatabaseEngine,
   ODataEngine,
   EmailEngine,
+  UsageAnalyticsEngine,
 ];
 
 @Module({

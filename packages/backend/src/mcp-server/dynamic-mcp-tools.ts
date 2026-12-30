@@ -73,6 +73,8 @@ import { renderStaticResponse } from '../connectors/static-response.util';
 import { ODataEngine, isODataBuiltinMethod } from '../connectors/engines/odata.engine';
 import { EmailEngine } from '../connectors/engines/email.engine';
 import { FileSearchEngine } from '../file-search/file-search.engine';
+import { UsageAnalyticsEngine, type UsageAnalyticsContext } from '../usage-analytics/usage-analytics.engine';
+import { isUsageAnalyticsMethod } from '../usage-analytics/usage-analytics-builtins';
 import { connectorPageUrl } from '../common/url.util';
 import { hashContent } from '../adapters/catalog-fingerprint';
 import { getAdapter } from '../adapters/catalog';
@@ -274,12 +276,19 @@ export class DynamicMcpTools {
     @Optional() private readonly authStatus?: ConnectorAuthStatusService,
     @Optional() private readonly workspaceLimits?: WorkspaceCallLimiter,
     private readonly grpcEngine?: GrpcEngine,
+    @Optional() private readonly usageAnalytics?: UsageAnalyticsEngine,
   ) {
     this.blockedCalls = new TrialBlockedCallRecorder(prisma, productEvents);
   }
 
   /** Records tool calls refused because the Cloud trial ended (throttled). */
   private readonly blockedCalls: TrialBlockedCallRecorder;
+
+  /** One Usage Analytics tool (#2249); also the dashboard's test run. The engine checks the caller. */
+  async runUsageAnalytics(method: unknown, params: Record<string, unknown>, ctx?: UsageAnalyticsContext): Promise<unknown> {
+    if (!this.usageAnalytics || !ctx) throw new Error('Usage Analytics is not available on this server.');
+    return this.usageAnalytics.execute(method, params, ctx);
+  }
 
   /**
    * Decide whether this tool call should be routed through the
@@ -1016,6 +1025,14 @@ export class DynamicMcpTools {
               organizationId: tool.organizationId,
               connectorId: tool.connectorId,
               connectorName: tool.connectorName,
+              userId: context?.userId,
+            },
+            // Usage Analytics checks the caller and the tool itself.
+            usageAnalytics: {
+              organizationId: tool.organizationId,
+              connectorId: tool.connectorId,
+              toolId: tool.id,
+              toolName: tool.name,
               userId: context?.userId,
             },
           },
@@ -2419,6 +2436,7 @@ export class DynamicMcpTools {
       connectorId?: string;
       organizationId?: string;
       fileSearch?: { organizationId: string; connectorId: string; connectorName?: string; userId?: string };
+      usageAnalytics?: UsageAnalyticsContext;
     },
   ): Promise<{ body: unknown; meta?: ResponseMeta }> {
     // Recent webhook events — a read of our own storage, never an outbound
@@ -2433,6 +2451,11 @@ export class DynamicMcpTools {
         since: params.since as string | undefined,
       });
       return { body: { events } };
+    }
+
+    // Usage Analytics (#2249): the workspace's own call log, no request.
+    if (isUsageAnalyticsMethod(endpointMapping.method)) {
+      return { body: await this.runUsageAnalytics(endpointMapping.method, params, extra?.usageAnalytics) };
     }
 
     // Static response tools — return text immediately without engine dispatch.

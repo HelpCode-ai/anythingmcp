@@ -494,6 +494,23 @@
     }
   },
   "analytics": {
+    "usageConnector": {
+      "title": "Usage reports in your AI client",
+      "body": "The Usage Analytics connector lets Claude, ChatGPT and other clients read these numbers, so you can ask for a report by role, connector, period or person.",
+      "access": "Administrators can use it at once. For anyone else, allow its tools in an MCP role. The tool usage_by_person shows names and e-mail addresses; the others only show totals. A member with a role can use only the tools their roles list, so add these tools to a role the member already has.",
+      "add": "Add connector",
+      "adding": "Adding…",
+      "added": "The connector is in this workspace.",
+      "addedNow": "Connector added to your default MCP server. In your AI client, ask for a usage report.",
+      "paused": "The connector is paused. Switch it on to use it.",
+      "needsOwner": "The administrator who added this connector no longer has that role, so its tools do not run. Take it over to use it again. Roles then have to allow its tools again.",
+      "takeOver": "Take over",
+      "takenOver": "You now own the connector. Allow its tools again in the roles that used them.",
+      "open": "Open connector",
+      "roles": "Manage roles",
+      "loadFailed": "Could not load the connector.",
+      "addFailed": "Could not add the connector."
+    },
     "title": "Analytics",
     "subtitle": "Tool-call volume, success rate and cost across your MCP server.",
     "ownCallsOnly": "You see your own calls. Workspace admins see all calls.",
