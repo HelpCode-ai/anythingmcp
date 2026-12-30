@@ -194,7 +194,7 @@ Tools register at runtime, without a restart. Per-connector `{{VAR}}` values are
 | [BigCommerce](https://anythingmcp.com/guides/connect-bigcommerce-to-claude) | Global | 14 | Products, variants, inventory, orders, customers |
 | [eBay Sell](https://anythingmcp.com/guides/connect-ebay-sell-to-claude) | Global | 10 | Inventory, offers, orders, disputes, price updates |
 | [Etsy](https://anythingmcp.com/guides/connect-etsy-to-claude) | Global | 22 | Listings, receipts (orders), reviews |
-| [Ecwid](https://anythingmcp.com/guides/connect-ecwid-to-claude) | Global | 12 | Products, categories, orders, customers |
+| [Ecwid](https://anythingmcp.com/guides/connect-ecwid-to-claude) | Global | 20 | Products, categories, orders, customers |
 | [Kaufland Marketplace](https://anythingmcp.com/guides/connect-kaufland-to-claude) | DE | 7 | Orders and units, tickets, storefronts, warehouses |
 | [OTTO Market](https://anythingmcp.com/guides/connect-otto-market-to-claude) † | DE | 8 | Orders, products, returns, stock and price updates |
 | [Zalando Direct Ship](https://anythingmcp.com/guides/connect-zalando-zds-to-claude) † | EU | 5 | Orders, shipments, returns, stock, prices |
