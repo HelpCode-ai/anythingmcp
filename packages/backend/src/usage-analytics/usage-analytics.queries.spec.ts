@@ -2,6 +2,7 @@ import {
   oldestCallQuery,
   usageByConnectorQuery,
   usageByUserAndConnectorQuery,
+  usageByUserConnectorAndMonthQuery,
   usageByUserQuery,
   usageTrendQuery,
 } from './usage-analytics.queries';
@@ -13,6 +14,7 @@ describe('Usage Analytics queries', () => {
   it.each([
     ['by user', usageByUserQuery('org', period)],
     ['by user and connector', usageByUserAndConnectorQuery('org', period)],
+    ['by user, connector and month', usageByUserConnectorAndMonthQuery('org', period)],
     ['by connector', usageByConnectorQuery('org', period, { byTool: false, limit: 50 })],
     ['by tool', usageByConnectorQuery('org', period, { byTool: true, connectorId: 'c', limit: 50 })],
     ['trend', usageTrendQuery('org', period, 'day', { connectorId: 'c', userId: 'u' })],

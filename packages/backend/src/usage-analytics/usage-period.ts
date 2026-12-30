@@ -9,12 +9,31 @@ export interface UsagePeriod {
   days: number;
 }
 
-export class UsageAnalyticsInputError extends Error {
+/** Everything the reports say about a failure themselves. Any other error is logged and never passed on. */
+export class UsageAnalyticsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UsageAnalyticsError';
+  }
+}
+
+export class UsageAnalyticsInputError extends UsageAnalyticsError {
   constructor(message: string) {
     super(message);
     this.name = 'UsageAnalyticsInputError';
   }
 }
+
+/** Not now: too much at once, too slow, or the database failed. */
+export class UsageAnalyticsUnavailableError extends UsageAnalyticsError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UsageAnalyticsUnavailableError';
+  }
+}
+
+/** Before any call log. PostgreSQL refuses some earlier dates that JavaScript accepts. */
+const FIRST_DAY = '2000-01-01';
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
@@ -25,6 +44,7 @@ function parseDay(value: unknown, name: string): number | undefined {
   if (!Number.isFinite(ms) || isoDay(ms) !== value) {
     throw new UsageAnalyticsInputError(`${name} must be a date such as 2026-01-31.`);
   }
+  if (value < FIRST_DAY) throw new UsageAnalyticsInputError(`${name} must not be before ${FIRST_DAY}.`);
   return ms;
 }
 
@@ -60,4 +80,30 @@ export function overlapDays(a: UsagePeriod, b: UsagePeriod): number {
   const from = a.from > b.from ? a.from : b.from;
   const to = a.to < b.to ? a.to : b.to;
   return from > to ? 0 : Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1;
+}
+
+/**
+ * The period of a role report without figures per person: complete calendar
+ * months, by default the last one. With free days, the difference between two
+ * periods would be what one group did on a single day.
+ */
+export function parseWholeMonths(params: Record<string, unknown>, now = Date.now()): UsagePeriod & { months: string[] } {
+  const today = new Date(now);
+  const thisMonth = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1);
+  const given = parseDay(params.from, 'from') !== undefined || parseDay(params.to, 'to') !== undefined;
+  const p = given
+    ? parsePeriod(params, now)
+    : period(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1), thisMonth - DAY_MS, 'from/to');
+  const end = Date.parse(`${p.to}T00:00:00Z`) + DAY_MS;
+  if (!p.from.endsWith('-01') || new Date(end).getUTCDate() !== 1 || end > thisMonth) {
+    throw new UsageAnalyticsInputError(
+      'Without figures per person, usage_by_role covers complete calendar months only: from the first day of a month ' +
+        `to the last day of a month that is over, at the latest ${isoDay(thisMonth - DAY_MS)}. Leave out from and to for the last month.`,
+    );
+  }
+  const months: string[] = [];
+  for (const d = new Date(`${p.from}T00:00:00Z`); d.getTime() < end; d.setUTCMonth(d.getUTCMonth() + 1)) {
+    months.push(d.toISOString().slice(0, 7));
+  }
+  return { ...p, months };
 }

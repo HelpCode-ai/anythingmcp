@@ -74,7 +74,7 @@ import { ODataEngine, isODataBuiltinMethod } from '../connectors/engines/odata.e
 import { EmailEngine } from '../connectors/engines/email.engine';
 import { FileSearchEngine } from '../file-search/file-search.engine';
 import { UsageAnalyticsEngine, type UsageAnalyticsContext } from '../usage-analytics/usage-analytics.engine';
-import { isUsageAnalyticsMethod } from '../usage-analytics/usage-analytics-builtins';
+import { isUsageAnalyticsTool } from '../usage-analytics/usage-analytics-builtins';
 import { connectorPageUrl } from '../common/url.util';
 import { hashContent } from '../adapters/catalog-fingerprint';
 import { getAdapter } from '../adapters/catalog';
@@ -284,10 +284,45 @@ export class DynamicMcpTools {
   /** Records tool calls refused because the Cloud trial ended (throttled). */
   private readonly blockedCalls: TrialBlockedCallRecorder;
 
-  /** One Usage Analytics tool (#2249); also the dashboard's test run. The engine checks the caller. */
-  async runUsageAnalytics(method: unknown, params: Record<string, unknown>, ctx?: UsageAnalyticsContext): Promise<unknown> {
-    if (!this.usageAnalytics || !ctx) throw new Error('Usage Analytics is not available on this server.');
+  /** One Usage Analytics tool (#2249). The engine checks the caller. */
+  private async runUsageAnalytics(method: unknown, params: Record<string, unknown>, ctx: UsageAnalyticsContext): Promise<unknown> {
+    if (!this.usageAnalytics) throw new Error('Usage Analytics is not available on this server.');
     return this.usageAnalytics.execute(method, params, ctx);
+  }
+
+  /**
+   * The dashboard's test run of a Usage Analytics tool. Logged like a call from
+   * a client, without its content: the log has to show who read a report.
+   */
+  async testUsageAnalytics(
+    endpointMapping: unknown,
+    params: Record<string, unknown>,
+    ctx: UsageAnalyticsContext & { userEmail?: string; apiKeyName?: string },
+  ): Promise<{ ok: boolean; durationMs: number; result?: unknown; error?: string }> {
+    const { userEmail, apiKeyName, ...usage } = ctx;
+    const start = Date.now();
+    let result: unknown;
+    let failure: Error | undefined;
+    try {
+      result = await this.runUsageAnalytics((endpointMapping as { method?: unknown } | null)?.method, params, usage);
+    } catch (e) {
+      failure = e as Error;
+    }
+    const durationMs = Date.now() - start;
+    await this.auditService.logInvocation({
+      toolId: usage.toolId,
+      userId: usage.userId,
+      userEmail,
+      organizationId: usage.organizationId,
+      connectorId: usage.connectorId,
+      input: {},
+      status: failure ? 'ERROR' : 'SUCCESS',
+      durationMs,
+      error: failure ? this.storedError(true, {}, failure) : undefined,
+      contentNotStored: true,
+      clientInfo: JSON.stringify({ authMethod: 'dashboard-test', apiKeyName, userEmail }),
+    });
+    return failure ? { ok: false, durationMs, error: failure.message } : { ok: true, durationMs, result };
   }
 
   /**
@@ -1027,14 +1062,17 @@ export class DynamicMcpTools {
               connectorName: tool.connectorName,
               userId: context?.userId,
             },
-            // Usage Analytics checks the caller and the tool itself.
-            usageAnalytics: {
-              organizationId: tool.organizationId,
-              connectorId: tool.connectorId,
-              toolId: tool.id,
-              toolName: tool.name,
-              userId: context?.userId,
-            },
+            // Decided by the connector, never by the method alone: a bridged
+            // MCP server may have a tool of the same name.
+            usageAnalytics: isUsageAnalyticsTool(tool)
+              ? {
+                  organizationId: tool.organizationId,
+                  connectorId: tool.connectorId,
+                  toolId: tool.id,
+                  toolName: tool.name,
+                  userId: context?.userId,
+                }
+              : undefined,
           },
         );
       } finally {
@@ -1362,7 +1400,7 @@ export class DynamicMcpTools {
         name: tool.name,
         connectorType: tool.connectorType,
         endpointMapping: tool.endpointMapping as { method?: string; path?: string },
-        connectorConfig: { config: cfg.config ?? null },
+        connectorConfig: { baseUrl: cfg.baseUrl, config: cfg.config ?? null },
         annotations: tool.annotations,
       }).readOnlyHint === true
     );
@@ -2322,7 +2360,7 @@ export class DynamicMcpTools {
           name: t.name,
           connectorType: t.connectorType,
           endpointMapping: t.endpointMapping as { method?: string; path?: string },
-          connectorConfig: { config: t.connectorConfig?.config ?? null },
+          connectorConfig: { baseUrl: t.connectorConfig?.baseUrl, config: t.connectorConfig?.config ?? null },
           annotations: t.annotations,
         }).readOnlyHint === true,
       isCode: isCodeMethod(t.endpointMapping),
@@ -2439,6 +2477,12 @@ export class DynamicMcpTools {
       usageAnalytics?: UsageAnalyticsContext;
     },
   ): Promise<{ body: unknown; meta?: ResponseMeta }> {
+    // Usage Analytics (#2249): the workspace's own call log, no request. Every
+    // tool of that connector runs here, and the engine refuses a changed one.
+    if (extra?.usageAnalytics) {
+      return { body: await this.runUsageAnalytics(endpointMapping.method, params, extra.usageAnalytics) };
+    }
+
     // Recent webhook events — a read of our own storage, never an outbound
     // call, so it bypasses every engine (same shape as the static branch
     // below).
@@ -2451,11 +2495,6 @@ export class DynamicMcpTools {
         since: params.since as string | undefined,
       });
       return { body: { events } };
-    }
-
-    // Usage Analytics (#2249): the workspace's own call log, no request.
-    if (isUsageAnalyticsMethod(endpointMapping.method)) {
-      return { body: await this.runUsageAnalytics(endpointMapping.method, params, extra?.usageAnalytics) };
     }
 
     // Static response tools — return text immediately without engine dispatch.

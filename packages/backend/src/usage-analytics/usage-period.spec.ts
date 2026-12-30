@@ -1,4 +1,4 @@
-import { UsageAnalyticsInputError, overlapDays, parseComparePeriod, parsePeriod } from './usage-period';
+import { UsageAnalyticsInputError, overlapDays, parseComparePeriod, parsePeriod, parseWholeMonths } from './usage-period';
 import { intervalStarts } from './usage-analytics.engine';
 
 const NOW = Date.parse('2026-12-28T23:30:00Z');
@@ -19,6 +19,8 @@ describe('usage period', () => {
     [{ from: 20261101 }, /from must be a date/],
     [{ from: '2026-11-02', to: '2026-11-01' }, /after the last one/],
     [{ from: '2025-01-01', to: '2026-12-01' }, /at most 366 days/],
+    [{ from: '0001-01-01', to: '0001-01-02' }, /not be before 2000-01-01/],
+    [{ from: '1999-12-31', to: '2000-01-02' }, /not be before 2000-01-01/],
   ])('refuses %j', (params, message) => {
     expect(() => parsePeriod(params, NOW)).toThrow(UsageAnalyticsInputError);
     expect(() => parsePeriod(params, NOW)).toThrow(message);
@@ -35,6 +37,18 @@ describe('usage period', () => {
     const p = (from: string, to: string) => parsePeriod({ from, to }, NOW);
     expect(overlapDays(p('2026-11-01', '2026-11-30'), p('2026-10-01', '2026-10-31'))).toBe(0);
     expect(overlapDays(p('2026-11-01', '2026-11-30'), p('2026-10-15', '2026-11-03'))).toBe(3);
+  });
+
+  it('takes complete calendar months only, by default the last one', () => {
+    expect(parseWholeMonths({}, NOW)).toEqual({ from: '2026-11-01', to: '2026-11-30', days: 30, months: ['2026-11'] });
+    expect(parseWholeMonths({ from: '2026-01-01', to: '2026-03-31' }, NOW).months).toEqual(['2026-01', '2026-02', '2026-03']);
+    expect(parseWholeMonths({}, Date.parse('2027-01-01T00:00:00Z')).months).toEqual(['2026-12']);
+    for (const p of [
+      { from: '2026-11-02', to: '2026-11-30' }, { from: '2026-11-01', to: '2026-11-29' },
+      { from: '2026-12-01', to: '2026-12-31' }, { from: '2026-12-01' }, { to: '2026-10-31' },
+    ]) {
+      expect(() => parseWholeMonths(p, NOW)).toThrow(/complete calendar months only/);
+    }
   });
 
   it('names every interval as date_trunc does, also across a year', () => {

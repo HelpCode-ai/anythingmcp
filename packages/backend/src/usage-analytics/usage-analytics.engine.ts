@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { RolesService } from '../roles/roles.service';
@@ -12,24 +12,31 @@ import {
   isUsageAnalyticsMethod,
 } from './usage-analytics-builtins';
 import {
+  UsageAnalyticsError,
   UsageAnalyticsInputError,
+  UsageAnalyticsUnavailableError,
   overlapDays,
   parseComparePeriod,
   parsePeriod,
+  parseWholeMonths,
   type UsagePeriod,
 } from './usage-period';
 import {
   oldestCallQuery,
   usageByConnectorQuery,
   usageByUserAndConnectorQuery,
+  usageByUserConnectorAndMonthQuery,
   usageByUserQuery,
   usageTrendQuery,
   type ConnectorUsageRow,
   type TrendRow,
   type UsageInterval,
+  type UserConnectorMonthUsageRow,
   type UserConnectorUsageRow,
   type UserUsageRow,
 } from './usage-analytics.queries';
+import { UsageQueryGate } from './usage-query-gate';
+import { ADMIN_GROUP, FORMER_GROUP, NO_ROLE_GROUP, anonymousRoleGroups } from './usage-role-groups';
 
 export interface UsageAnalyticsContext {
   organizationId: string;
@@ -54,8 +61,13 @@ interface Totals {
 }
 
 /** A report must not hold a database connection longer than this. */
-const STATEMENT_TIMEOUT_MS = 20_000;
+const STATEMENT_TIMEOUT_MS = 5_000;
+/** How long a query waits while another process computes a report for the same workspace, and how often it looks. */
+const LOCK_WAIT_MS = 6_000;
+const LOCK_RETRY_MS = 150;
 const INTENSIVE_DAYS = 15;
+/** Cloud deletes calls after 90 days. Missing days older than this may be deleted ones. */
+const DELETION_EDGE_MS = 80 * 24 * 60 * 60 * 1000;
 
 /**
  * Runs the `usage_*` tools (#2249) on the workspace's own call log.
@@ -70,6 +82,9 @@ const INTENSIVE_DAYS = 15;
  */
 @Injectable()
 export class UsageAnalyticsEngine {
+  private readonly logger = new Logger(UsageAnalyticsEngine.name);
+  private readonly gate = new UsageQueryGate();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly roles: RolesService,
@@ -77,17 +92,32 @@ export class UsageAnalyticsEngine {
   ) {}
 
   async execute(method: unknown, params: Record<string, unknown>, ctx: UsageAnalyticsContext): Promise<unknown> {
+    return this.guarded(() => this.run(method, params, ctx));
+  }
+
+  /** Passes on only what the reports say themselves, never an error of the database. */
+  async guarded<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (e) {
+      if (e instanceof UsageAnalyticsError) throw e;
+      this.logger.error(`Usage report failed: ${(e as Error)?.message ?? e}`);
+      throw new UsageAnalyticsUnavailableError('The usage report could not be computed. Try again later.');
+    }
+  }
+
+  private async run(method: unknown, params: Record<string, unknown>, ctx: UsageAnalyticsContext): Promise<unknown> {
     if (!isUsageAnalyticsMethod(method) || ctx.toolName !== method) {
-      throw new Error('This Usage Analytics tool was changed. An administrator can delete the connector and add it again on the Analytics page.');
+      throw new UsageAnalyticsError('This Usage Analytics tool was changed. An administrator can delete the connector and add it again on the Analytics page.');
     }
     const { seesPeople, names } = await this.authorize(ctx);
     switch (method) {
       case 'usage_overview':
         return this.overview(ctx.organizationId, params);
       case 'usage_by_connector':
-        return this.byConnector(ctx.organizationId, params);
+        return this.byConnector(ctx.organizationId, params, names);
       case 'usage_by_role':
-        return this.byRole(ctx.organizationId, params, seesPeople);
+        return seesPeople ? this.byRole(ctx.organizationId, params) : this.byRoleWithoutPeople(ctx.organizationId, params, names);
       case 'usage_trend':
         return this.trend(ctx.organizationId, params, { seesPeople, names });
       case 'usage_by_person':
@@ -100,7 +130,7 @@ export class UsageAnalyticsEngine {
   /** `names`: the workspace shows user names. `seesPeople`: it does, and this caller may see figures per person. */
   private async authorize(ctx: UsageAnalyticsContext): Promise<{ seesPeople: boolean; names: boolean }> {
     if (!ctx.userId) {
-      throw new Error(
+      throw new UsageAnalyticsError(
         'Usage Analytics needs a signed-in user. Connect with OAuth or a personal MCP API key instead of a shared token.',
       );
     }
@@ -130,19 +160,19 @@ export class UsageAnalyticsEngine {
         })
       : null;
     if (!tool || owner?.role !== 'ADMIN' || owner.deactivatedAt) {
-      throw new Error(
+      throw new UsageAnalyticsError(
         'The Usage Analytics connector must belong to a workspace administrator. An administrator can take it over on the Analytics page.',
       );
     }
     const { enabled, names } = await this.settings.get(ctx.organizationId);
     if (!enabled) {
-      throw new Error('Usage reports are switched off in this workspace. An administrator can switch them on on the Analytics page.');
+      throw new UsageAnalyticsError('Usage reports are switched off in this workspace. An administrator can switch them on on the Analytics page.');
     }
-    // null: administrator. A member without a role never gets null in a
-    // workspace that has this connector (RolesService.getAllowedToolIds).
+    // null: no role limits this user. That is an administrator, or a member
+    // without a role, who has no access to these tools.
     const allowed = await this.roles.getAllowedToolIds(ctx.userId, ctx.organizationId);
-    if (allowed !== null && !allowed.includes(ctx.toolId)) {
-      throw new Error(
+    if (allowed === null ? !(await this.roles.isWorkspaceAdmin(ctx.userId, ctx.organizationId)) : !allowed.includes(ctx.toolId)) {
+      throw new UsageAnalyticsError(
         'Access denied: Usage Analytics is for workspace administrators and members whose role lists this tool.',
       );
     }
@@ -161,7 +191,7 @@ export class UsageAnalyticsEngine {
     });
     const memberIds = new Set(members.map((m) => m.userId));
     const summary = async (p: UsagePeriod) => {
-      const rows = await this.query<UserUsageRow>(usageByUserQuery(organizationId, p));
+      const rows = await this.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, p));
       const people = rows.filter((r) => r.user_id !== null);
       const all = sum(rows);
       const bulk = people.filter((r) => r.bulk_days > 0);
@@ -204,20 +234,21 @@ export class UsageAnalyticsEngine {
     };
   }
 
-  private async byConnector(organizationId: string, params: Record<string, unknown>) {
+  private async byConnector(organizationId: string, params: Record<string, unknown>, names: boolean) {
     const period = parsePeriod(params);
     const byTool = params.group_by === 'tool';
     const limit = clamp(params.limit, 50, 1, 200);
     const connectorId = await this.connectorId(organizationId, params.connector);
     const rows = await this.query<ConnectorUsageRow>(
+      organizationId,
       usageByConnectorQuery(organizationId, period, { byTool, connectorId, limit: limit + 1 }),
     );
     return {
       period,
       rows: rows.slice(0, limit).map((r) => ({
-        connector: connectorLabel(r),
+        connector: label(connectorLabel(r), names),
         connector_id: r.connector_id,
-        ...(byTool ? { tool: r.tool_name } : {}),
+        ...(byTool ? { tool: r.tool_name === null ? null : label(r.tool_name, names) } : {}),
         active_users: r.active_users,
         ...figures(r, r.active_users),
       })),
@@ -231,7 +262,7 @@ export class UsageAnalyticsEngine {
     const person = await this.selectedPerson(organizationId, period, params.person, access);
     const interval: UsageInterval = params.interval === 'week' || params.interval === 'month' ? params.interval : 'day';
     const connectorId = await this.connectorId(organizationId, params.connector);
-    const rows = await this.query<TrendRow>(usageTrendQuery(organizationId, period, interval, { connectorId, userId: person?.id }));
+    const rows = await this.query<TrendRow>(organizationId, usageTrendQuery(organizationId, period, interval, { connectorId, userId: person?.id }));
     const byStart = new Map(rows.map((r) => [r.start, r]));
     return {
       period,
@@ -248,34 +279,19 @@ export class UsageAnalyticsEngine {
     };
   }
 
-  private async byRole(organizationId: string, params: Record<string, unknown>, seesPeople: boolean) {
+  private async byRole(organizationId: string, params: Record<string, unknown>) {
     const period = parsePeriod(params);
     const byConnector = params.by_connector === true;
-    const rows = await this.query<UserConnectorUsageRow>(usageByUserAndConnectorQuery(organizationId, period));
+    const rows = await this.query<UserConnectorUsageRow>(organizationId, usageByUserAndConnectorQuery(organizationId, period));
     const people = await this.people(organizationId, rows.map((r) => r.user_id));
 
     // The people of each group. Someone with several roles is in several.
     const groups = new Map<string, Set<string>>();
     const add = (group: string, id: string) => groups.set(group, (groups.get(group) ?? new Set()).add(id));
     for (const p of people.values()) {
-      if (p.status !== 'active') add('(former or deactivated members)', p.id);
+      if (p.status !== 'active') add(FORMER_GROUP, p.id);
       else if (p.roles.length) p.roles.forEach((role) => add(role, p.id));
-      else add(p.isAdmin ? '(administrators without a role)' : '(members without a role)', p.id);
-    }
-
-    // Small groups are shown together, never left out: next to the total, a
-    // missing group would give away what its one member did.
-    let merged = false;
-    if (!seesPeople) {
-      const bySize = [...groups].sort((a, b) => a[1].size - b[1].size);
-      const together = new Set<string>();
-      for (const [name, ids] of bySize) {
-        if (ids.size >= USAGE_MIN_GROUP && (together.size === 0 || together.size >= USAGE_MIN_GROUP)) break;
-        ids.forEach((id) => together.add(id));
-        groups.delete(name);
-        merged = true;
-      }
-      if (merged) groups.set('(small roles, together)', together);
+      else add(p.isAdmin ? ADMIN_GROUP : NO_ROLE_GROUP, p.id);
     }
 
     const result = [...groups].map(([role, ids]) => {
@@ -296,12 +312,60 @@ export class UsageAnalyticsEngine {
       rows: result,
       total: sum(rows),
       calls_without_user: sum(rows.filter((r) => r.user_id === null)).calls,
-      note:
-        'A person with several roles counts in each of them. "people" is the current assignment, not the one at the time of the calls.' +
-        (merged
-          ? ` Roles with fewer than ${USAGE_MIN_GROUP} people are shown together, because usage per person is not available to this user.`
-          : ''),
+      note: 'A person with several roles counts in each of them. "people" is the current assignment, not the one at the time of the calls.',
       ...(await this.storedSince(organizationId, period.from)),
+    };
+  }
+
+  /** The role report for a caller without figures per person: see anonymousRoleGroups. */
+  private async byRoleWithoutPeople(organizationId: string, params: Record<string, unknown>, names: boolean) {
+    const { months, ...period } = parseWholeMonths(params);
+    const stored = await this.storedSince(organizationId, period.from);
+    // Where old calls are deleted day by day, a month at that edge would show
+    // from one day to the next what a group did on a single day. Also refuses
+    // the first month of a server that deletes nothing: the two look the same.
+    const oldest = stored.calls_stored_since;
+    if (oldest && period.from < oldest && Date.now() - Date.parse(oldest) > DELETION_EDGE_MS) {
+      throw new UsageAnalyticsInputError(
+        `The calls of ${period.from.slice(0, 7)} are not complete: the oldest stored one is from ${oldest}. Choose a later month.`,
+      );
+    }
+    const rows = await this.query<UserConnectorMonthUsageRow>(organizationId, usageByUserConnectorAndMonthQuery(organizationId, period));
+    const people = await this.people(organizationId, rows.map((r) => r.user_id));
+    const groups = anonymousRoleGroups(people.values(), rows, months);
+    const result = groups.map((g) => {
+      const active = new Set(g.rows.map((r) => r.user_id)).size;
+      const own = sum(g.rows);
+      return {
+        role: g.name === null ? '(small roles, together)' : label(g.name, names),
+        people: g.members.size,
+        active_users: active,
+        active_share_percent: percent(active, g.members.size),
+        ...figures(own, active),
+        ...(params.by_connector === true && g.name !== null
+          ? {
+              // Rounded, so that the rest of the group's calls says nothing exact about a connector that is left out.
+              connectors: connectorsOf(g.rows.filter((r) => r.connector_id !== null && g.connectorIds.has(r.connector_id))).map((c) => ({
+                connector: label(c.connector, names),
+                share_of_calls_percent_about: Math.round((c.calls / own.calls) * 20) * 5,
+              })),
+            }
+          : {}),
+      };
+    });
+    result.sort((a, b) => b.calls - a.calls || a.role.localeCompare(b.role));
+    return {
+      period,
+      rows: result,
+      total: sum(rows),
+      calls_without_user: sum(rows.filter((r) => r.user_id === null)).calls,
+      note:
+        'This user gets no figures per person. Each person counts once, in the smallest of their roles as assigned today. ' +
+        `Roles with fewer than ${USAGE_MIN_GROUP} active people in a month of the period are shown together.` +
+        (params.by_connector === true
+          ? ` Connectors are listed when at least ${USAGE_MIN_GROUP} people of the role used them, with their share of its calls to the nearest 5 percent.`
+          : ''),
+      ...stored,
     };
   }
 
@@ -309,7 +373,7 @@ export class UsageAnalyticsEngine {
     const period = parsePeriod(params);
     const limit = clamp(params.limit, 200, 1, 500);
     const offset = clamp(params.offset, 0, 0, 1_000_000);
-    const usage = await this.query<UserUsageRow>(usageByUserQuery(organizationId, period));
+    const usage = await this.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
     const people = await this.people(organizationId, usage.map((r) => r.user_id));
     const byUser = new Map(usage.map((r) => [r.user_id, r]));
     const list = [...people.values()]
@@ -320,7 +384,7 @@ export class UsageAnalyticsEngine {
 
     const connectors = new Map<string, UserConnectorUsageRow[]>();
     if (params.by_connector === true) {
-      for (const r of await this.query<UserConnectorUsageRow>(usageByUserAndConnectorQuery(organizationId, period))) {
+      for (const r of await this.query<UserConnectorUsageRow>(organizationId, usageByUserAndConnectorQuery(organizationId, period))) {
         if (r.user_id) connectors.set(r.user_id, [...(connectors.get(r.user_id) ?? []), r]);
       }
     }
@@ -328,7 +392,7 @@ export class UsageAnalyticsEngine {
       period,
       people: page.map(({ person, usage: u }) => ({
         name: person.name,
-        email: person.email,
+        email: person.email || null,
         status: person.status,
         roles: person.roles,
         calls: u?.calls ?? 0,
@@ -356,7 +420,7 @@ export class UsageAnalyticsEngine {
     const period = parsePeriod(params);
     const limit = clamp(params.limit, 200, 1, 500);
     const offset = clamp(params.offset, 0, 0, 1_000_000);
-    const usage = await this.query<UserUsageRow>(usageByUserQuery(organizationId, period));
+    const usage = await this.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
     const list = usage
       .filter((r) => r.user_id !== null)
       .sort((a, b) => b.calls - a.calls || b.days - a.days || b.errors - a.errors || b.bulk_days - a.bulk_days || b.bulk_calls - a.bulk_calls);
@@ -384,11 +448,34 @@ export class UsageAnalyticsEngine {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
-  private query<T>(sql: Prisma.Sql): Promise<T[]> {
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('statement_timeout', ${String(STATEMENT_TIMEOUT_MS)}, true)`;
-      return tx.$queryRaw<T[]>(sql);
-    }, { timeout: STATEMENT_TIMEOUT_MS + 5_000 });
+  /**
+   * One usage query at a time per workspace: in this process through the gate,
+   * across processes through a lock in PostgreSQL. A query that does not get
+   * the lock gives its connection back before it tries again.
+   */
+  private query<T>(organizationId: string, sql: Prisma.Sql): Promise<T[]> {
+    return this.gate.run(organizationId, async () => {
+      const giveUp = Date.now() + LOCK_WAIT_MS;
+      for (;;) {
+        const rows = await this.prisma.$transaction(async (tx) => {
+          const [lock] = await tx.$queryRaw<Array<{ taken: boolean }>>`
+            SELECT pg_try_advisory_xact_lock(hashtextextended(${`usage-analytics:${organizationId}`}, 0)) AS taken`;
+          if (!lock.taken) return null;
+          await tx.$executeRaw`SELECT set_config('statement_timeout', ${String(STATEMENT_TIMEOUT_MS)}, true)`;
+          return tx.$queryRaw<T[]>(sql);
+        }, { timeout: STATEMENT_TIMEOUT_MS + 2_000 }).catch((e: unknown) => {
+          if (isStatementTimeout(e)) {
+            throw new UsageAnalyticsUnavailableError('The usage report took too long. Choose a shorter period.');
+          }
+          throw e;
+        });
+        if (rows) return rows;
+        if (Date.now() > giveUp) {
+          throw new UsageAnalyticsUnavailableError('Another usage report of this workspace is being computed. Try again in a moment.');
+        }
+        await new Promise((r) => setTimeout(r, LOCK_RETRY_MS));
+      }
+    });
   }
 
   /** The members of the workspace, plus the people behind `userIds` who left it. */
@@ -408,11 +495,9 @@ export class UsageAnalyticsEngine {
     }
     const left = [...new Set(userIds)].filter((id): id is string => id !== null && !people.has(id));
     if (left.length) {
-      const users = await this.prisma.user.findMany({
-        where: { id: { in: left } },
-        select: { id: true, name: true, email: true },
-      });
-      for (const u of users) people.set(u.id, { ...u, status: 'former', isAdmin: false, roles: [] });
+      // Not by name: an account belongs to its owner, not to the workspace,
+      // and may have another name and address since they left.
+      for (const id of left) people.set(id, { id, name: 'Former member', email: '', status: 'former', isAdmin: false, roles: [] });
     }
     // Same scope as RolesService: grants in this workspace, plus grants with
     // no workspace, which apply everywhere.
@@ -444,8 +529,8 @@ export class UsageAnalyticsEngine {
     }
     const wanted = typeof value === 'string' ? value.trim().toLowerCase() : '';
     if (!wanted) throw new UsageAnalyticsInputError('person must be an e-mail address or a name.');
-    const usage = await this.query<UserUsageRow>(usageByUserQuery(organizationId, period));
-    const people = [...(await this.people(organizationId, usage.map((r) => r.user_id))).values()];
+    const usage = await this.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
+    const people = [...(await this.people(organizationId, usage.map((r) => r.user_id))).values()].filter((p) => p.status !== 'former');
     const byEmail = people.filter((p) => p.email.toLowerCase() === wanted);
     const found = byEmail.length ? byEmail : people.filter((p) => p.name?.trim().toLowerCase() === wanted);
     if (found.length === 1) return found[0];
@@ -473,7 +558,7 @@ export class UsageAnalyticsEngine {
   }
 
   private async storedSince(organizationId: string, from: string) {
-    const [row] = await this.query<{ day: string | null }>(oldestCallQuery(organizationId));
+    const [row] = await this.query<{ day: string | null }>(organizationId, oldestCallQuery(organizationId));
     const day = row?.day ?? null;
     return {
       calls_stored_since: day,
@@ -506,6 +591,17 @@ const change = (now: number, before: number) => (before ? round1(((now - before)
 function clamp(value: unknown, fallback: number, min: number, max: number): number {
   const n = Math.floor(Number(value ?? fallback));
   return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : fallback;
+}
+
+/** Connector, tool and role names are free text. While user names are off, an e-mail address in one is not shown. */
+export function label(text: string, names: boolean): string {
+  return names || !text.includes('@') ? text : text.split(/(\s+)/).map((word) => (word.includes('@') ? '(e-mail address)' : word)).join('');
+}
+
+/** PostgreSQL 57014: canceled because of statement_timeout. */
+function isStatementTimeout(e: unknown): boolean {
+  const err = e as { message?: unknown; meta?: unknown } | null;
+  return /\b57014\b|statement timeout/.test(`${String(err?.message ?? '')} ${JSON.stringify(err?.meta ?? null)}`);
 }
 
 function connectorLabel(r: { connector_id: string | null; connector_name: string | null }): string {

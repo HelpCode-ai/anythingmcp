@@ -484,19 +484,25 @@ describe('RolesService', () => {
         });
       });
 
-      it('gets every tool but the Usage Analytics ones where that connector exists', async () => {
+      it('is not limited by a Usage Analytics connector: the engine and the listing keep its tools away', async () => {
         memberWithNoRole();
         mockPrisma.toolRoleAccess.findFirst.mockResolvedValue(null);
-        mockPrisma.connector.findFirst.mockResolvedValue({ id: 'usage' });
-        mockPrisma.mcpTool.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }]);
 
-        expect(await service.getAllowedToolIds('user-1', 'org-1')).toEqual(['t1', 't2']);
-        expect(mockPrisma.mcpTool.findMany).toHaveBeenCalledWith({
-          where: {
-            connector: { organizationId: 'org-1', NOT: { type: 'WEBHOOK', baseUrl: 'usage-analytics:' } },
-          },
-          select: { id: true },
-        });
+        expect(await service.getAllowedToolIds('user-1', 'org-1')).toBeNull();
+        expect(await service.isWorkspaceAdmin('user-1', 'org-1')).toBe(false);
+      });
+
+      it.each([
+        [{ role: 'ADMIN', deactivatedAt: null }, true],
+        [{ role: 'ADMIN', deactivatedAt: new Date() }, false],
+        [{ role: 'EDITOR', deactivatedAt: null }, false],
+        [null, false],
+      ])('isWorkspaceAdmin reads the membership %j', async (membership, expected) => {
+        mockPrisma.organizationMember.findUnique.mockResolvedValue(membership);
+        expect(await service.isWorkspaceAdmin('user-1', 'org-1')).toBe(expected);
+        expect(mockPrisma.organizationMember.findUnique).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { userId_organizationId: { userId: 'user-1', organizationId: 'org-1' } } }),
+        );
       });
 
       it('does not probe when the user holds a role', async () => {

@@ -134,6 +134,10 @@ export const SecurityEvents = {
   MEMBER_VISIBILITY_CHANGED: 'MEMBER_VISIBILITY_CHANGED',
   /** An admin switched usage reports, or the user names in them, on or off. */
   USAGE_ANALYTICS_SETTINGS_CHANGED: 'USAGE_ANALYTICS_SETTINGS_CHANGED',
+  /** An admin added the built-in Usage Analytics connector. */
+  USAGE_ANALYTICS_CONNECTOR_ADDED: 'USAGE_ANALYTICS_CONNECTOR_ADDED',
+  /** An admin took over the Usage Analytics connector of someone who is no administrator any more. */
+  USAGE_ANALYTICS_CONNECTOR_TAKEN_OVER: 'USAGE_ANALYTICS_CONNECTOR_TAKEN_OVER',
   /** An admin changed a member's name or the admin-only description of a member. */
   MEMBER_PROFILE_CHANGED: 'MEMBER_PROFILE_CHANGED',
 

@@ -122,6 +122,7 @@ import {
 } from '../knowledge-folders/knowledge-folders.service';
 import { outputSchemaToZodShape } from '../connectors/output-schema.util';
 import { signInPath } from '../adapters/app-approval-watch';
+import { isUsageAnalyticsTool } from '../usage-analytics/usage-analytics-builtins';
 import {
   annotationsSignature,
   deriveToolAnnotations,
@@ -964,9 +965,16 @@ export class McpEndpointController {
 
     // `null` from getAllowedToolIds means unrestricted — an ADMIN, or a user
     // holding no MCP role at all. The reach scope still applies.
+    const noUsageIn = new Set<string>();
+    for (const [orgId, allowed] of allowedByOrg) {
+      if (allowed !== null) continue;
+      const own = reachable.filter((t) => t.organizationId === orgId);
+      if (await this.hidesUsageAnalytics(own, null, user.sub, orgId)) noUsageIn.add(orgId);
+    }
     const visible = reachable.filter((t) => {
       const allowed = allowedByOrg.get(t.organizationId);
-      return allowed === null || (allowed?.has(t.id) ?? false);
+      if (allowed === null) return !(noUsageIn.has(t.organizationId) && isUsageAnalyticsTool(t));
+      return allowed?.has(t.id) ?? false;
     });
 
     // Handed to the call path so it resolves in exactly the scope that was
@@ -1323,6 +1331,38 @@ export class McpEndpointController {
     }
   }
 
+  /**
+   * Whether the Usage Analytics tools (#2249) stay hidden from a caller no role
+   * limits: they are for administrators and for roles that list them, so a
+   * member without a role does not see them. Every other tool is untouched.
+   * The engine refuses the call in any case.
+   */
+  private async hidesUsageAnalytics(
+    tools: RegisteredTool[],
+    allowedToolIds: string[] | null,
+    userId: string | undefined,
+    organizationId: string,
+  ): Promise<boolean> {
+    if (allowedToolIds !== null || !tools.some(isUsageAnalyticsTool)) return false;
+    return !userId || !(await this.rolesService.isWorkspaceAdmin(userId, organizationId));
+  }
+
+  /** The tools and connectors of a server this caller can reach, before the role filter. */
+  private async reachOf(
+    connectorIds: string[],
+    allowedToolIds: string[] | null,
+    userId: string | undefined,
+    organizationId: string,
+  ): Promise<{ serverTools: RegisteredTool[]; connectorIds: string[] }> {
+    const serverTools = this.toolRegistry.getToolsForConnectors(connectorIds);
+    if (!(await this.hidesUsageAnalytics(serverTools, allowedToolIds, userId, organizationId))) return { serverTools, connectorIds };
+    const usage = new Set(serverTools.filter(isUsageAnalyticsTool).map((t) => t.connectorId));
+    return {
+      serverTools: serverTools.filter((t) => !usage.has(t.connectorId)),
+      connectorIds: connectorIds.filter((id) => !usage.has(id)),
+    };
+  }
+
   /** Who sent a refused request, for the log: ids and the key's name, never a secret or an email. */
   private describePrincipal(user: any): string {
     if (!user) return 'no principal';
@@ -1606,17 +1646,22 @@ export class McpEndpointController {
     // identified, the tools their role allows. The role is scoped to THIS
     // server's organization so it is read from their membership of it, not
     // from the cached active-org role.
-    const [connectorIds, allowedToolIds] = await Promise.all([
+    const [assignedConnectorIds, allowedToolIds] = await Promise.all([
       this.mcpServersService.getConnectorIds(serverId),
       user?.sub
         ? this.rolesService.getAllowedToolIds(user.sub, mcpServerConfig.organizationId)
         : Promise.resolve(null as string[] | null),
     ]);
-    await this.toolRegistry.ensureConnectors?.(connectorIds);
+    await this.toolRegistry.ensureConnectors?.(assignedConnectorIds);
 
     // 3. Filter tools to only those from assigned connectors (planToolSet
     // then applies the role filter).
-    const serverTools = this.toolRegistry.getToolsForConnectors(connectorIds);
+    const { serverTools, connectorIds } = await this.reachOf(
+      assignedConnectorIds,
+      allowedToolIds,
+      user?.sub,
+      mcpServerConfig.organizationId,
+    );
 
     // 4. The connectors this caller can use: the owners of the tools that
     // survive both filters. Instructions and resources are scoped to exactly
@@ -2194,9 +2239,8 @@ export class McpEndpointController {
       if (!session) return;
 
       // Re-fetch connector ids so newly (un)assigned connectors are reflected.
-      const connectorIds = await this.mcpServersService.getConnectorIds(serverId);
-      await this.toolRegistry.ensureConnectors?.(connectorIds);
-      const serverTools = this.toolRegistry.getToolsForConnectors(connectorIds);
+      const assignedConnectorIds = await this.mcpServersService.getConnectorIds(serverId);
+      await this.toolRegistry.ensureConnectors?.(assignedConnectorIds);
       let allowedToolIds: string[] | null = null;
       if (user?.sub) {
         // Scope to the SERVER's org, not `invocationContext.organizationId`
@@ -2207,6 +2251,12 @@ export class McpEndpointController {
           serverOrganizationId,
         );
       }
+      const { serverTools, connectorIds } = await this.reachOf(
+        assignedConnectorIds,
+        allowedToolIds,
+        user?.sub,
+        serverOrganizationId,
+      );
 
       const folderAccess = await this.folderAccessFor(serverOrganizationId, user?.sub);
       const visibleIds = callerConnectorIds(serverTools, allowedToolIds, connectorIds);

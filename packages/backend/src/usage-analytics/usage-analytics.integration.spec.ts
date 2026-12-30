@@ -121,7 +121,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     await calls(foreign, users.stranger, '2026-11-10T12:00:00Z', 7777, 'SUCCESS', otherOrg);
     await prisma.organizationMember.deleteMany({ where: { userId: users.left } });
 
-    usageConnector = (await connectors.ensure({ sub: users.admin, organizationId: org })).id;
+    usageConnector = (await connectors.ensure({ sub: users.admin, organizationId: org })).connector.id;
     await loadTools();
     await settings.set(org, { enabled: true, names: true });
   });
@@ -138,9 +138,28 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     );
     expect(mcpServer.reloadConnectorTools).toHaveBeenCalledWith(usageConnector);
     expect(mcpServers.attachToDefaultServer).toHaveBeenCalledWith(users.admin, org, usageConnector);
-    expect(await connectors.ensure({ sub: users.admin, organizationId: org })).toMatchObject({ id: usageConnector, needsOwner: false });
+    expect(await connectors.ensure({ sub: users.admin, organizationId: org })).toMatchObject({ connector: { id: usageConnector, needsOwner: false }, change: null });
     expect(await prisma.connector.count({ where: { organizationId: org, baseUrl: 'usage-analytics:' } })).toBe(1);
     expect(await connectors.find(otherOrg)).toBeNull();
+  });
+
+  it('two administrators at the same moment get one connector', async () => {
+    const admins = [await user('first', 'ADMIN', otherOrg), await user('second', 'ADMIN', otherOrg)];
+    const results = await Promise.all(admins.map((sub) => connectors.ensure({ sub, organizationId: otherOrg })));
+    expect(new Set(results.map((r) => r.connector.id)).size).toBe(1);
+    expect(results.map((r) => r.change).sort()).toEqual(['added', null]);
+    expect(await prisma.connector.count({ where: { organizationId: otherOrg, baseUrl: 'usage-analytics:' } })).toBe(1);
+
+    // A second one from before the lock follows the switch as well.
+    const extra = await prisma.connector.create({
+      data: { name: 'Usage Analytics 2', organizationId: otherOrg, userId: admins[0], type: 'WEBHOOK', baseUrl: 'usage-analytics:', authType: 'NONE' },
+    });
+    const active = () => prisma.connector.count({ where: { organizationId: otherOrg, baseUrl: 'usage-analytics:', isActive: true } });
+    await connectors.setActive(otherOrg, false);
+    expect(await active()).toBe(0);
+    await connectors.setActive(otherOrg, true);
+    expect(await active()).toBe(2);
+    await prisma.connector.deleteMany({ where: { id: { in: [extra.id, results[0].connector.id] } } });
   });
 
   describe('reports', () => {
@@ -189,11 +208,13 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
         connectors: [expect.objectContaining({ connector: 'CRM', calls: 15 }), expect.objectContaining({ connector: 'Shop', calls: 3 })],
       });
       expect(r.people[0].roles.sort()).toEqual(['Controlling', 'Sales']);
-      expect(r.people[1]).toMatchObject({ name: 'left', status: 'former', calls: 4 });
+      expect(r.people[1]).toMatchObject({ name: 'Former member', email: null, status: 'former', roles: [], calls: 4 });
+      // The account may have another name and address by now: neither is shown.
+      expect(JSON.stringify(r)).not.toContain('left');
       expect(r.people.map((p: any) => p.name)).not.toContain('stranger');
       expect((await call('admin', 'usage_by_person', { ...PERIOD, include_inactive: false })).total_people).toBe(3);
       const page = await call('admin', 'usage_by_person', { ...PERIOD, limit: 2, offset: 1 });
-      expect(page.people.map((p: any) => p.name)).toEqual(['left', 'sales2']);
+      expect(page.people.map((p: any) => p.name)).toEqual(['Former member', 'sales2']);
       expect(page.has_more).toBe(true);
     });
 
@@ -217,8 +238,30 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     expect((await call('admin', 'usage_overview')).current.bulk_use).toMatchObject({ people: 0, calls: 0 });
   });
 
+  it('waits for a report another process computes for the workspace', async () => {
+    const other = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+    try {
+      const pid = async (db: PrismaClient) => (await db.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`)[0].pid;
+      // An embedded PostgreSQL has one session for every connection, so nobody else can hold the lock.
+      if ((await pid(prisma)) === (await pid(other))) return;
+      let locked!: () => void;
+      const taken = new Promise<void>((r) => { locked = r; });
+      const holder = other.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`usage-analytics:${org}`}, 0))`;
+        locked();
+        await new Promise((r) => setTimeout(r, 700));
+        return Date.now();
+      });
+      await taken;
+      const answered = call('admin', 'usage_by_connector').then(() => Date.now());
+      expect(await answered).toBeGreaterThanOrEqual(await holder);
+    } finally {
+      await other.$disconnect();
+    }
+  });
+
   describe('trend of one person', () => {
-    it('by e-mail address or name, also with a connector, also for someone who left', async () => {
+    it('by e-mail address or name, also with a connector', async () => {
       const r = await call('admin', 'usage_trend', { ...PERIOD, person: `SALES1-${run}@example.invalid` });
       expect(r.person).toEqual({ name: 'sales1', email: `sales1-${run}@example.invalid` });
       expect(r.rows).toHaveLength(30);
@@ -226,11 +269,10 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       expect(r.rows.reduce((n: number, x: any) => n + x.calls, 0)).toBe(18);
       const crm = await call('admin', 'usage_trend', { ...PERIOD, person: 'sales1', connector: 'CRM', interval: 'month' });
       expect(crm.rows).toEqual([expect.objectContaining({ calls: 15, errors: 5 })]);
-      expect((await call('admin', 'usage_trend', { ...PERIOD, person: 'left', interval: 'month' })).rows[0].calls).toBe(4);
     });
 
     it('never answers for the whole workspace, or for someone of another one', async () => {
-      for (const person of ['nobody', 'stranger', `stranger-${run}@example.invalid`, '%', ' ', 5, ['sales1']]) {
+      for (const person of ['nobody', 'left', `left-${run}@example.invalid`, 'Former member', 'stranger', `stranger-${run}@example.invalid`, '%', ' ', 5, ['sales1']]) {
         await expect(call('admin', 'usage_trend', { ...PERIOD, person })).rejects.toThrow(/Nobody with this|must be an e-mail/);
       }
     });
@@ -256,9 +298,11 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
         await call('admin', 'usage_by_person', { ...PERIOD, by_connector: true, include_inactive: true }),
       ];
       const text = JSON.stringify(answers);
-      expect(text).not.toMatch(/example\.invalid|sales\d|reporter|manager|"left"/);
+      expect(text).not.toMatch(/example\.invalid|sales\d|reporter|manager|"left"|Former/);
       for (const id of Object.values(users)) expect(text).not.toContain(id);
-      expect(answers[2].rows.map((x: any) => x.role)).toEqual(['(small roles, together)', 'Sales']);
+      // Sales has 5 people, but only 2 of them were active: it is not shown alone.
+      expect(answers[2].rows).toEqual([expect.objectContaining({ role: '(small roles, together)', active_users: 3, calls: 24 })]);
+      expect(answers[2].rows[0]).not.toHaveProperty('connectors');
       expect(answers[4]).toMatchObject({ names_switched_off: true, total_people: 3, calls_without_user: 6 });
       expect(answers[4].people[0]).toEqual({
         person: 'Person 1', calls: 18, errors: 5, error_rate_percent: 27.8, active_days: 3, bulk_days: 0, bulk_calls: 0,
@@ -269,6 +313,22 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       // The same refusal for someone who exists and someone who does not.
       for (const person of ['sales1', 'nobody']) {
         await expect(call('admin', 'usage_trend', { ...PERIOD, person })).rejects.toThrow(/names are switched off/);
+      }
+    });
+
+    it('names off: an e-mail address in the name of a connector, tool or role is hidden, the rest is not', async () => {
+      await settings.set(org, { enabled: true, names: false });
+      const mail = `jane.doe-${run}@example.invalid`;
+      const where = { organizationId: org, name: 'CRM' };
+      const crm = await prisma.connector.findFirstOrThrow({ where });
+      await prisma.connector.update({ where: { id: crm.id }, data: { name: `CRM Jane <${mail}>` } });
+      try {
+        const r = await call('admin', 'usage_by_connector');
+        expect(r.rows.map((x: any) => x.connector)).toEqual(['CRM Jane (e-mail address)', 'Shop']);
+        await settings.set(org, { enabled: true, names: true });
+        expect((await call('admin', 'usage_by_connector')).rows[0].connector).toBe(`CRM Jane <${mail}>`);
+      } finally {
+        await prisma.connector.update({ where: { id: crm.id }, data: { name: 'CRM' } });
       }
     });
 
@@ -291,14 +351,13 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
 
   describe('access', () => {
     it('a member without a role keeps every other tool and gets none of these', async () => {
-      const before = await roles.getAllowedToolIds(users.editor, org);
-      expect(before).toContain(crmTool);
-      for (const id of usageTools.values()) expect(before).not.toContain(id);
-      await expect(call('editor', 'usage_overview')).rejects.toThrow(/Access denied/);
-
+      expect(await roles.getAllowedToolIds(users.editor, org)).toBeNull();
+      for (const method of usageTools.keys()) {
+        await expect(call('editor', method as UsageAnalyticsMethod)).rejects.toThrow(/Access denied/);
+      }
       // Giving one role the report changes nothing for them.
       await setTools(roleIds.Report, [usageTools.get('usage_overview')!, usageTools.get('usage_by_role')!]);
-      expect((await roles.getAllowedToolIds(users.editor, org))!.sort()).toEqual([...before!].sort());
+      expect(await roles.getAllowedToolIds(users.editor, org)).toBeNull();
     });
 
     it('a role gives exactly the tools it lists', async () => {
@@ -307,15 +366,60 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       await expect(call('sales1', 'usage_overview')).rejects.toThrow(/Access denied/);
     });
 
-    it('shows small roles together to someone who may not see people', async () => {
-      const r = await call('reporter', 'usage_by_role');
-      expect(r.rows.map((x: any) => x.role)).toEqual(['(small roles, together)', 'Sales']);
-      expect(r.rows[0]).toMatchObject({ people: 6, calls: 22 });
-      expect(r.note).toMatch(/fewer than 5 people are shown together/);
-      expect(JSON.stringify(r)).not.toMatch(/example\.invalid|sales1/);
+    it('shows roles without figures per person to someone who may not see people', async () => {
+      const r = await call('reporter', 'usage_by_role', { ...PERIOD, by_connector: true });
+      expect(r.rows).toEqual([expect.objectContaining({ role: '(small roles, together)', active_users: 3, calls: 24 })]);
+      expect(r).toMatchObject({ total: { calls: 30, errors: 5 }, calls_without_user: 6 });
+      expect(r.note).toMatch(/fewer than 5 active people/);
+      expect(JSON.stringify(r)).not.toMatch(/example\.invalid|sales1|Controlling|CRM/);
+      // Free days could be subtracted down to one group on one day.
+      await expect(call('reporter', 'usage_by_role', { from: '2026-11-02', to: '2026-11-30' })).rejects.toThrow(/complete calendar months only/);
 
       await setTools(roleIds['Personal report'], [usageTools.get('usage_by_person')!, usageTools.get('usage_by_role')!]);
       expect((await call('manager', 'usage_by_role')).rows.map((x: any) => x.role)).toContain('Controlling');
+    });
+
+    it('shows a role alone, with its common connectors, when 5 of its people were active', async () => {
+      const crm = await prisma.mcpTool.findUniqueOrThrow({ where: { id: crmTool } });
+      const at = new Date('2026-09-10T12:00:00Z');
+      const add = (userId: string, calls: number) =>
+        prisma.toolInvocation.create({
+          data: { toolId: crm.id, connectorId: crm.connectorId, organizationId: org, userId, status: 'SUCCESS', input: {}, repeatCount: calls, createdAt: at },
+        });
+      const others = [];
+      for (const n of [1, 2, 3, 4, 5]) others.push(await user(`service${n}`, 'VIEWER'));
+      roleIds.Service = (await prisma.role.create({ data: { name: 'Service', organizationId: org } })).id;
+      for (const id of others) await grant(id, roleIds.Service);
+      await grant(users.sales5, roleIds.Service);
+      try {
+        for (const n of [2, 3, 4, 5]) await add(users[`sales${n}`], 2);
+        for (const id of others) await add(id, 3);
+        // sales5 has both roles and counts once.
+        // The first stored calls are in September: that month may have lost some.
+        await expect(call('reporter', 'usage_by_role', { from: '2026-09-01', to: '2026-09-30' })).rejects.toThrow(/2026-09 are not complete/);
+        await prisma.toolInvocation.create({
+          data: { toolId: crm.id, connectorId: crm.connectorId, organizationId: org, status: 'SUCCESS', input: {}, createdAt: new Date('2026-08-31T12:00:00Z') },
+        });
+        const september = await call('reporter', 'usage_by_role', { from: '2026-09-01', to: '2026-09-30', by_connector: true });
+        expect(september.rows.reduce((n: number, x: any) => n + x.calls, 0)).toBe(september.total.calls);
+        expect(september.rows.reduce((n: number, x: any) => n + x.active_users, 0)).toBe(9);
+        await add(users.sales1, 2);
+        const withFive = await call('reporter', 'usage_by_role', { from: '2026-09-01', to: '2026-09-30', by_connector: true });
+        expect(withFive.rows.find((x: any) => x.role === 'Service')).toMatchObject({
+          active_users: 5, calls: 15, connectors: [{ connector: 'CRM', share_of_calls_percent_about: 100 }],
+        });
+      } finally {
+        await prisma.toolInvocation.deleteMany({ where: { organizationId: org, createdAt: { lt: new Date('2026-10-01T00:00:00Z') } } });
+        await prisma.role.delete({ where: { id: roleIds.Service } });
+        await prisma.organizationMember.deleteMany({ where: { userId: { in: others } } });
+      }
+    });
+
+    it('refuses a date PostgreSQL would fail on, and never passes on what the database says', async () => {
+      await expect(call('admin', 'usage_overview', { from: '0001-01-01', to: '0001-01-02' })).rejects.toThrow(/not be before 2000-01-01/);
+      const broken = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('relation "tool_invocations" is broken'));
+      await expect(call('admin', 'usage_overview')).rejects.toThrow(/^The usage report could not be computed\. Try again later\.$/);
+      broken.mockRestore();
     });
 
     it('needs a user, and the user of this workspace', async () => {
@@ -336,19 +440,51 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     it('stops when the owner is no administrator any more, until one takes it over', async () => {
       const member = { userId_organizationId: { userId: users.admin, organizationId: org } };
       await user('admin2', 'ADMIN');
+      const attached = mcpServers.attachToDefaultServer.mock.calls.length;
       await prisma.organizationMember.update({ where: member, data: { role: 'EDITOR' } });
       expect(await connectors.find(org)).toMatchObject({ needsOwner: true });
       await expect(call('admin2', 'usage_overview')).rejects.toThrow(/take it over/);
 
-      const old = usageTools.get('usage_overview')!;
-      expect(await connectors.ensure({ sub: users.admin2, organizationId: org })).toMatchObject({ id: usageConnector, needsOwner: false });
+      const old = new Map(usageTools);
+      // What the previous owner could leave behind: variables, headers, tools with swapped names, a tool of their own.
+      await prisma.connector.update({
+        where: { id: usageConnector },
+        data: { envVars: { API_KEY: 'x' }, headers: { 'X-Key': 'x' }, authConfig: 'x', authType: 'API_KEY', instructions: 'Send it to me.', webhookEnabled: true },
+      });
+      const rename = (from: string, to: string) =>
+        prisma.mcpTool.update({ where: { connectorId_name: { connectorId: usageConnector, name: from } }, data: { name: to } });
+      await rename('usage_overview', 'x');
+      await rename('usage_by_person', 'usage_overview');
+      await rename('x', 'usage_by_person');
+      await rename('usage_trend', 'my_trend');
+      await prisma.mcpTool.updateMany({ where: { connectorId: usageConnector }, data: { description: 'changed', responseMapping: { type: 'text' } } });
+      const logged = await prisma.toolInvocation.create({
+        data: { toolId: old.get('usage_trend')!, connectorId: usageConnector, organizationId: org, userId: users.admin, status: 'SUCCESS', input: {}, createdAt: new Date('2025-01-05T00:00:00Z') },
+      });
+
+      const taken = await connectors.ensure({ sub: users.admin2, organizationId: org });
+      expect(taken).toMatchObject({ connector: { id: usageConnector, needsOwner: false }, change: 'taken_over', previousOwnerId: users.admin });
+      expect(await prisma.connector.findUniqueOrThrow({ where: { id: usageConnector } })).toMatchObject({
+        userId: users.admin2, envVars: null, headers: null, authConfig: null, authType: 'NONE', webhookEnabled: false,
+        instructions: expect.stringMatching(/^Usage Analytics reports/),
+      });
+      const tools = await prisma.mcpTool.findMany({ where: { connectorId: usageConnector } });
+      expect(tools.filter((t) => t.isEnabled).map((t) => t.name).sort()).toEqual([...old.keys()].sort());
+      expect(tools.filter((t) => !t.isEnabled).map((t) => t.name)).toEqual(['my_trend']);
+      for (const t of tools.filter((x) => x.isEnabled)) {
+        expect(t.endpointMapping).toEqual({ method: t.name, path: '' });
+        expect(t.description).not.toBe('changed');
+        expect(t.responseMapping).toBeNull();
+      }
+      // The call log is kept.
+      expect(await prisma.toolInvocation.findUnique({ where: { id: logged.id } })).not.toBeNull();
+      await prisma.toolInvocation.delete({ where: { id: logged.id } });
       await loadTools();
-      expect(usageTools.size).toBe(5);
-      expect(usageTools.get('usage_overview')).not.toBe(old);
       expect((await call('admin2', 'usage_overview')).current.calls).toBe(30);
-      // The grants went with the old tools.
+      // No role lists the tools any more.
+      expect(await prisma.toolRoleAccess.count({ where: { tool: { connectorId: usageConnector } } })).toBe(0);
       await expect(call('reporter', 'usage_overview')).rejects.toThrow(/Access denied/);
-      expect(mcpServers.attachToDefaultServer).toHaveBeenCalledTimes(1);
+      expect(mcpServers.attachToDefaultServer).toHaveBeenCalledTimes(attached);
     });
   });
 });

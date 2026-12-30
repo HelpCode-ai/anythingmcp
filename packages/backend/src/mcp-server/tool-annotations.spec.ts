@@ -350,8 +350,22 @@ describe('deriveToolAnnotations', () => {
 describe('Usage Analytics tools', () => {
   it('are read-only and stay inside AnythingMCP', () => {
     expect(
-      deriveToolAnnotations({ name: 'usage_by_role', connectorType: 'WEBHOOK', endpointMapping: { method: 'usage_by_role', path: '' } }),
+      deriveToolAnnotations({
+        name: 'usage_by_role', connectorType: 'WEBHOOK', connectorConfig: { baseUrl: 'usage-analytics:' },
+        endpointMapping: { method: 'usage_by_role', path: '' },
+      }),
     ).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  });
+
+  it('say nothing about a tool of the same name on another connector', () => {
+    for (const connectorType of ['MCP', 'WEBHOOK', 'REST']) {
+      expect(
+        deriveToolAnnotations({
+          name: 'usage_by_role', connectorType, connectorConfig: { baseUrl: 'https://mcp.example.test/mcp' },
+          endpointMapping: { method: 'usage_by_role', path: '/mcp' },
+        }).readOnlyHint,
+      ).not.toBe(true);
+    }
   });
 });
 

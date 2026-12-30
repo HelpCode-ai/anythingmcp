@@ -1,14 +1,29 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
+import { Prisma } from '../generated/prisma/client';
 import { McpServerService } from '../mcp-server/mcp-server.service';
 import { McpServersService } from '../mcp-servers/mcp-servers.service';
 import {
-  USAGE_ANALYTICS_BASE_URL,
-  USAGE_ANALYTICS_CONNECTOR_TYPE,
+  USAGE_ANALYTICS_CONNECTOR,
   USAGE_ANALYTICS_INSTRUCTIONS,
   USAGE_ANALYTICS_METHODS,
   buildUsageAnalyticsTools,
 } from './usage-analytics-builtins';
+
+export interface UsageAnalyticsConnectorView {
+  id: string;
+  name: string;
+  isActive: boolean;
+  /** Its owner is no longer an administrator, so its tools refuse to run. */
+  needsOwner: boolean;
+}
+
+export interface EnsuredUsageAnalyticsConnector {
+  connector: UsageAnalyticsConnectorView;
+  /** What this call did; `null` when the connector was already there and in order. */
+  change: 'added' | 'taken_over' | null;
+  previousOwnerId: string | null;
+}
 
 /** The Usage Analytics connector (#2249): one per workspace, added by an administrator. */
 @Injectable()
@@ -19,57 +34,49 @@ export class UsageAnalyticsConnectorService {
     private readonly mcpServers: McpServersService,
   ) {}
 
-  /** `needsOwner`: its owner is no longer an administrator, so its tools refuse to run. */
-  async find(organizationId: string) {
-    const c = await this.prisma.connector.findFirst({
-      where: { organizationId, type: USAGE_ANALYTICS_CONNECTOR_TYPE, baseUrl: USAGE_ANALYTICS_BASE_URL },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, name: true, isActive: true, userId: true },
-    });
-    if (!c) return null;
-    const owner = await this.prisma.organizationMember.findUnique({
-      where: { userId_organizationId: { userId: c.userId, organizationId } },
-      select: { role: true, deactivatedAt: true },
-    });
-    return {
-      id: c.id,
-      name: c.name,
-      isActive: c.isActive,
-      needsOwner: owner?.role !== 'ADMIN' || owner.deactivatedAt !== null,
-    };
+  async find(organizationId: string): Promise<UsageAnalyticsConnectorView | null> {
+    return (await this.read(this.prisma, organizationId))?.view ?? null;
   }
 
   /** Hides the tools while the feature is off, and brings them back. The engine refuses them in any case. */
   async setActive(organizationId: string, isActive: boolean): Promise<void> {
-    const connector = await this.find(organizationId);
-    if (!connector || connector.isActive === isActive) return;
-    await this.prisma.connector.update({ where: { id: connector.id }, data: { isActive } });
-    await this.mcpServer.reloadConnectorTools(connector.id);
+    const connectors = await this.prisma.connector.findMany({
+      where: { organizationId, ...USAGE_ANALYTICS_CONNECTOR, isActive: !isActive },
+      select: { id: true },
+    });
+    for (const { id } of connectors) {
+      await this.prisma.connector.update({ where: { id }, data: { isActive } });
+      await this.mcpServer.reloadConnectorTools(id);
+    }
   }
 
   /**
    * Creates the connector, or returns the existing one. When its owner is no
-   * longer an administrator, the caller becomes the owner and the tools are
-   * created again as they ship: the previous owner could edit them, also swap
-   * two names, and a role lists a tool by its id. Roles therefore have to list
-   * the new tools again.
+   * longer an administrator, the caller becomes the owner and the connector is
+   * set back to how it ships: the previous owner could edit the tools, also
+   * swap two names, and could store variables or headers of their own. The
+   * tool rows stay, because the call log hangs on them, but no role lists them
+   * any more: a role lists a tool by its id, so an administrator has to choose
+   * the tools again.
    */
-  async ensure(actor: { sub: string; organizationId: string }) {
+  async ensure(actor: { sub: string; organizationId: string }): Promise<EnsuredUsageAnalyticsConnector> {
     const { sub: userId, organizationId } = actor;
-    const existing = await this.find(organizationId);
-    if (existing && !existing.needsOwner) return existing;
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Two administrators at the same moment: the second one waits here and then finds the connector.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`usage-analytics-connector:${organizationId}`}, 0))`;
+      const existing = await this.read(tx, organizationId);
+      if (existing && !existing.view.needsOwner) {
+        return { connector: existing.view, change: null, previousOwnerId: null };
+      }
+      const taken = await tx.mcpTool.findFirst({
+        where: {
+          name: { in: [...USAGE_ANALYTICS_METHODS] },
+          connector: { organizationId, NOT: USAGE_ANALYTICS_CONNECTOR },
+        },
+        select: { name: true },
+      });
+      if (taken) throw new ConflictException(`A tool named ${taken.name} already exists in this workspace.`);
 
-    const taken = await this.prisma.mcpTool.findFirst({
-      where: {
-        name: { in: [...USAGE_ANALYTICS_METHODS] },
-        connector: { organizationId },
-        ...(existing ? { connectorId: { not: existing.id } } : {}),
-      },
-      select: { name: true },
-    });
-    if (taken) throw new ConflictException(`A tool named ${taken.name} already exists in this workspace.`);
-
-    const connector = await this.prisma.$transaction(async (tx) => {
       const shipped = {
         userId,
         authType: 'NONE' as const,
@@ -77,31 +84,80 @@ export class UsageAnalyticsConnectorService {
         instructions: USAGE_ANALYTICS_INSTRUCTIONS,
       };
       const row = existing
-        ? await tx.connector.update({ where: { id: existing.id }, data: shipped })
-        : await tx.connector.create({
+        ? await tx.connector.update({
+            where: { id: existing.view.id },
             data: {
               ...shipped,
-              organizationId,
-              name: 'Usage Analytics',
-              type: USAGE_ANALYTICS_CONNECTOR_TYPE,
-              baseUrl: USAGE_ANALYTICS_BASE_URL,
-              isActive: true,
+              credentialScope: 'SHARED',
+              envVars: Prisma.DbNull,
+              headers: Prisma.DbNull,
+              authConfig: null,
+              specUrl: null,
+              healthcheckPath: null,
+              webhookEnabled: false,
+              webhookProvider: null,
+              webhookSecret: null,
             },
+          })
+        : await tx.connector.create({
+            data: { ...shipped, ...USAGE_ANALYTICS_CONNECTOR, organizationId, name: 'Usage Analytics', isActive: true },
           });
-      if (existing) await tx.mcpTool.deleteMany({ where: { connectorId: row.id } });
-      await tx.mcpTool.createMany({
-        data: buildUsageAnalyticsTools().map((t) => ({
-          connectorId: row.id,
-          name: t.name,
+      if (existing) {
+        await tx.toolRoleAccess.deleteMany({ where: { tool: { connectorId: row.id } } });
+        await tx.mcpTool.updateMany({
+          where: { connectorId: row.id, name: { notIn: [...USAGE_ANALYTICS_METHODS] } },
+          data: { isEnabled: false },
+        });
+      }
+      for (const t of buildUsageAnalyticsTools()) {
+        const definition = {
           description: t.description,
-          parameters: t.parameters as object,
+          parameters: t.parameters as Prisma.InputJsonObject,
           endpointMapping: t.endpointMapping,
-        })),
-      });
-      return row;
+        };
+        await tx.mcpTool.upsert({
+          where: { connectorId_name: { connectorId: row.id, name: t.name } },
+          create: { ...definition, connectorId: row.id, name: t.name },
+          update: {
+            ...definition,
+            isEnabled: true,
+            useProxy: false,
+            operationId: null,
+            deprecatedAt: null,
+            outputSchema: Prisma.DbNull,
+            responseMapping: Prisma.DbNull,
+            annotations: Prisma.DbNull,
+          },
+        });
+      }
+      return {
+        connector: { id: row.id, name: row.name, isActive: row.isActive, needsOwner: false },
+        change: existing ? ('taken_over' as const) : ('added' as const),
+        previousOwnerId: existing?.ownerId ?? null,
+      };
     });
-    await this.mcpServer.reloadConnectorTools(connector.id);
-    if (!existing) await this.mcpServers.attachToDefaultServer(userId, organizationId, connector.id);
-    return { id: connector.id, name: connector.name, isActive: connector.isActive, needsOwner: false };
+    if (result.change) await this.mcpServer.reloadConnectorTools(result.connector.id);
+    if (result.change === 'added') {
+      await this.mcpServers.attachToDefaultServer(userId, organizationId, result.connector.id);
+    }
+    return result;
+  }
+
+  private async read(
+    db: Prisma.TransactionClient,
+    organizationId: string,
+  ): Promise<{ view: UsageAnalyticsConnectorView; ownerId: string } | null> {
+    const c = await db.connector.findFirst({
+      where: { organizationId, ...USAGE_ANALYTICS_CONNECTOR },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true, isActive: true, userId: true },
+    });
+    if (!c) return null;
+    const owner = await db.organizationMember.findUnique({
+      where: { userId_organizationId: { userId: c.userId, organizationId } },
+      select: { role: true, deactivatedAt: true },
+    });
+    const needsOwner = owner?.role !== 'ADMIN' || owner.deactivatedAt !== null;
+    return { view: { id: c.id, name: c.name, isActive: c.isActive, needsOwner }, ownerId: c.userId };
   }
 }

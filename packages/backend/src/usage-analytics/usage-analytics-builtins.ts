@@ -28,6 +28,9 @@ export const USAGE_PERSON_METHOD: UsageAnalyticsMethod = 'usage_by_person';
 export const USAGE_ANALYTICS_CONNECTOR_TYPE = 'WEBHOOK';
 export const USAGE_ANALYTICS_BASE_URL = 'usage-analytics:';
 
+/** The same as a Prisma filter. */
+export const USAGE_ANALYTICS_CONNECTOR = { type: USAGE_ANALYTICS_CONNECTOR_TYPE, baseUrl: USAGE_ANALYTICS_BASE_URL } as const;
+
 export function isUsageAnalyticsMethod(method: unknown): method is UsageAnalyticsMethod {
   return typeof method === 'string' && (USAGE_ANALYTICS_METHODS as readonly string[]).includes(method);
 }
@@ -40,10 +43,15 @@ export function isUsageAnalyticsConnector(connector: { type?: unknown; baseUrl?:
   );
 }
 
+/** A tool of the built-in connector. Never decided by the method alone: a bridged MCP server can have a tool of the same name. */
+export function isUsageAnalyticsTool(tool: { connectorType?: unknown; connectorConfig?: { baseUrl?: unknown } | null }): boolean {
+  return isUsageAnalyticsConnector({ type: tool.connectorType, baseUrl: tool.connectorConfig?.baseUrl });
+}
+
 /** Longest period one call may cover. */
 export const USAGE_MAX_DAYS = 366;
 export const USAGE_DEFAULT_DAYS = 30;
-/** Roles with fewer people are merged for a caller who may not see people. */
+/** Roles with fewer active people are shown together to a caller who may not see figures per person. */
 export const USAGE_MIN_GROUP = 5;
 /** More calls by one person on one day are bulk use: usually an automated job, not work by hand. */
 export const USAGE_BULK_CALLS = 300;
@@ -109,7 +117,10 @@ export function buildUsageAnalyticsTools(): UsageAnalyticsBuiltinTool[] {
     tool(
       'usage_by_role',
       'Calls, errors, people and active users per MCP role, optionally split by connector: which group uses what, and ' +
-        `how much. A person with several roles counts in each of them, so the rows can add up to more than the total. ${COUNTS}`,
+        `how much. A person with several roles counts in each of them, so the rows can add up to more than the total. ` +
+        'For a caller who gets no figures per person (always while user names are switched off) it covers complete calendar ' +
+        'months only (default: the last one), counts each person once, in the smallest of their roles, and shows roles with ' +
+        `few active people together. ${COUNTS}`,
       {
         ...PERIOD,
         by_connector: { type: 'boolean', description: 'Also list the connectors each role used (default false).' },

@@ -74,6 +74,23 @@ export function usageByUserAndConnectorQuery(organizationId: string, period: Usa
     LEFT JOIN connectors c ON c.id = u.connector_id AND c.organization_id = ${organizationId}`;
 }
 
+export interface UserConnectorMonthUsageRow extends UserConnectorUsageRow {
+  /** YYYY-MM */
+  month: string;
+}
+
+export function usageByUserConnectorAndMonthQuery(organizationId: string, period: UsagePeriod): Prisma.Sql {
+  return Prisma.sql`
+    SELECT u.user_id, u.connector_id, to_char(u.month, 'YYYY-MM') AS month, u.calls, u.errors, c.name AS connector_name
+    FROM (
+      SELECT ti.user_id, ti.connector_id, date_trunc('month', ti.created_at) AS month, ${CALLS}, ${ERRORS}
+      FROM tool_invocations ti
+      WHERE ${scope(organizationId, period)}
+      GROUP BY 1, 2, 3
+    ) u
+    LEFT JOIN connectors c ON c.id = u.connector_id AND c.organization_id = ${organizationId}`;
+}
+
 export interface ConnectorUsageRow {
   connector_id: string | null;
   connector_name: string | null;

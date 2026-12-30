@@ -21,7 +21,7 @@
  */
 
 import { EMAIL_METHOD_ANNOTATIONS, isEmailMethod } from '../connectors/email/email-builtins';
-import { isUsageAnalyticsMethod } from '../usage-analytics/usage-analytics-builtins';
+import { isUsageAnalyticsMethod, isUsageAnalyticsTool } from '../usage-analytics/usage-analytics-builtins';
 import { fileSearchAnnotations, isFileSearchMethod } from '../file-search/file-search-builtins';
 
 export interface ToolAnnotations {
@@ -48,8 +48,8 @@ export interface AnnotationSource {
   name: string;
   connectorType: string;
   endpointMapping?: { method?: string; path?: string } | null;
-  /** connector-level settings; `readOnly` is set for DATABASE connectors */
-  connectorConfig?: { config?: Record<string, unknown> | null } | null;
+  /** connector-level settings; `readOnly` is set for DATABASE connectors, `baseUrl` tells the built-in Usage Analytics connector */
+  connectorConfig?: { baseUrl?: string | null; config?: Record<string, unknown> | null } | null;
   /**
    * Explicit annotations that win over the derived ones: either a user override
    * or, for MCP-proxy tools, the annotations reported by the upstream server.
@@ -210,7 +210,7 @@ function derive(tool: AnnotationSource): ToolAnnotations {
   }
 
   // Usage Analytics reads the workspace's own call log, nothing else.
-  if (isUsageAnalyticsMethod(method)) {
+  if (isUsageAnalyticsTool(tool) && isUsageAnalyticsMethod(method)) {
     return { ...annotations, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
   }
 

@@ -17,19 +17,24 @@ them on, on the card *Usage reports* of the **Analytics** page:
 
 | Switch | Default | While it is off |
 |---|---|---|
-| **Usage reports** | Off | Nobody gets a figure, administrators included: the tools are hidden and refuse to run, and the connector cannot be added |
-| **User names** | Off | No answer has a name or an e-mail address. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, `usage_trend` refuses `person`, and small roles are shown together for administrators too |
+| **Usage reports** | Off | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
+| **User names** | Off | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](#roles-without-figures-per-person) for administrators too |
 
 Both are off by default because a report about people is employee data. A
-workspace that needs only totals never has to show a name.
+workspace that needs only totals never has to show a user's name.
 
 A switch works at once. Switching usage reports off also switches user names
 off, so they do not come back unasked. Every change is written to the security
 log (`USAGE_ANALYTICS_SETTINGS_CHANGED`) with the old and the new state and the
 administrator who made it.
 
-The switches cover the reports described here. The call log and the other
-panels of the Analytics page follow
+**Names of connectors, tools and roles are shown as you wrote them**, also with
+user names off. Only an e-mail address in one is replaced by
+"(e-mail address)". A connector called "CRM Jane Doe" names Jane Doe.
+
+The switches cover the reports described here, nothing else. The call log and
+the other panels of the Analytics page show calls by user name whatever the
+switches say; who can open them follows
 [member visibility](operations/member-visibility.md).
 
 ## Add it
@@ -37,7 +42,8 @@ panels of the Analytics page follow
 With usage reports on, an administrator clicks **Add connector** on the same
 card. The connector joins that administrator's
 default MCP server; add it to other servers like any connector. There is one
-per workspace.
+per workspace. Exports leave it out and imports skip it, so after a move to
+another server an administrator adds it there again.
 
 Then ask your AI client, for example:
 
@@ -72,11 +78,33 @@ This applies while usage reports are switched on. Choosing one `person` in
 
 To give one group the reports with names and another without, switch user names
 on and, for the second group, allow every tool except
-`usage_by_person` in **Settings → Roles**. For them, `usage_by_role` shows roles
-with fewer than 5 people together in one row. This keeps names out of the
-report. It is not full anonymity, also not with user names switched off: a
-connector that only one person uses, or one that has a person's name as its own
-name, can still point to that person.
+`usage_by_person` in **Settings → Roles**. For them, `usage_by_role` works
+without figures per person, as described next.
+
+### Roles without figures per person
+
+A caller who may not see figures per person, and everybody while user names are
+off, gets a coarser role report, so that a role does not stand for one person:
+
+- Each person counts once, in the smallest of their roles.
+- It covers complete calendar months, by default the last one.
+- Roles with fewer than 5 **active** people in a month of the period are shown
+  together, with the next smallest role if they are still too few.
+- `by_connector` lists only connectors that at least 5 people of the role used,
+  with their share of the role's calls to the nearest 5 percent, and none for
+  the roles shown together.
+- The month of the oldest stored call is refused once it is about 80 days old,
+  because the log retention may be deleting its calls day by day.
+
+This makes it hard to single out a person. It does not make the reports
+anonymous:
+
+- A connector or a day that only one person used shows that person's figures in
+  `usage_by_connector` and `usage_trend`, without saying who it was. Someone who
+  knows who works with that connector knows it.
+- `usage_by_person` with user names off still lists each person's figures.
+- When someone changes role between two reports, their figures move with them.
+- In a workspace with fewer than 5 active people, all of them are one group.
 
 Two things to know about roles:
 
@@ -88,8 +116,11 @@ Two things to know about roles:
 
 The connector works only while its owner is an administrator, because an owner
 can edit the tools of a connector. When the owner loses that role, another
-administrator clicks **Take over** on the card. This creates the tools again, so
-roles have to allow them again.
+administrator clicks **Take over** on the card. This sets the tools and the
+settings of the connector back to how they ship, and roles have to allow the
+tools again. The calls in the log stay. Adding the connector and taking it over
+are written to the security log (`USAGE_ANALYTICS_CONNECTOR_ADDED`,
+`USAGE_ANALYTICS_CONNECTOR_TAKEN_OVER`).
 
 [Member visibility](operations/member-visibility.md) controls the dashboard and
 the REST API, not these tools: a role that lists them shows workspace-wide
@@ -104,12 +135,17 @@ numbers to its members in the *Restricted* mode too.
 - **Bulk use** is more than 300 calls by one person on one day, usually an
   automated job. Look at it before you call a rise in calls a rise in use.
 - **Roles are the ones assigned today**, not those at the time of the calls.
-  Someone with several roles counts in each of them.
+  Someone with several roles counts in each of them, except in the report
+  [without figures per person](#roles-without-figures-per-person).
+- **People who left** are listed as "Former member", without a name or address.
 - **AnythingMCP does not know departments.** To report by department, give the
   AI client your org chart: it groups the people `usage_by_person` returns.
 - **Old calls are deleted** where a log retention applies: on Cloud after 90
   days. A self-hosted server deletes none by itself. Every answer has
   `calls_stored_since`, and says so when a period starts earlier.
+- **One report at a time.** A workspace computes one report query at a time, and
+  each may take 5 seconds. A report that has to wait too long, or takes too
+  long, is refused with a message: try again, or choose a shorter period.
 
 ## Privacy
 
@@ -123,9 +159,9 @@ user names on. The reports are computed from the call log when someone asks for
 them; AnythingMCP stores no copy of them. An AI client that reads a report
 processes it under its own terms.
 
-The audit log records that a usage tool was called, by whom and when, but not
-its arguments or its answer, because more people can open the log than can use
-these tools.
+The audit log records that a usage tool was called, by whom and when, also for a
+test run on the connector page. It does not store the arguments or the answer,
+because more people can open the log than can use these tools.
 
 ## API
 
@@ -137,3 +173,4 @@ Administrators only:
 | PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. |
 | GET | `/api/usage-analytics/connector` | The connector of the workspace, or `null`. `needsOwner` is true when its owner is no administrator any more. |
 | POST | `/api/usage-analytics/connector` | Add it, or take it over when `needsOwner` is true. 409 while usage reports are off. |
+| PUT | `/api/connectors/{id}` | `isActive: true` for this connector answers 409 while usage reports are off. |

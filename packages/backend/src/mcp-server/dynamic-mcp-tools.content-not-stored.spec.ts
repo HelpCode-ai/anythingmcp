@@ -194,6 +194,41 @@ describe('calls recorded without content', () => {
     expect(t.written()).not.toContain(SENTINEL);
   });
 
+  it.each([
+    ['answered', jest.fn().mockResolvedValue({ people: [{ email: SENTINEL }] }), { ok: true, result: { people: [{ email: SENTINEL }] } }, 'SUCCESS'],
+    ['refused', jest.fn().mockRejectedValue(new Error(`Access denied: ${SENTINEL}`)), { ok: false, error: `Access denied: ${SENTINEL}` }, 'ERROR'],
+  ])('a test run in the dashboard is logged like a call, without content: %s', async (_label, execute, answer, status) => {
+    const t = build([usageTool], { usage: { execute } });
+    const usage = { organizationId: 'org1', connectorId: 'c-usage', toolId: 't-usage', toolName: 'usage_by_person', userId: 'u1' };
+    const res = await t.executor.testUsageAnalytics(usageTool.endpointMapping, { from: '2026-11-01' }, usage);
+
+    expect(res).toMatchObject(answer);
+    expect(execute).toHaveBeenCalledWith('usage_by_person', { from: '2026-11-01' }, usage);
+    expect(t.rows()).toEqual([
+      expect.objectContaining({
+        toolId: 't-usage', connectorId: 'c-usage', organizationId: 'org1', userId: 'u1', status,
+        input: { _amcp_not_stored: true }, learnable: false,
+      }),
+    ]);
+    expect(t.written()).not.toContain(SENTINEL);
+    expect(t.written()).not.toContain('2026-11-01');
+  });
+
+  it('a tool of the same name on another connector goes to that connector, and is recorded like its other tools', async () => {
+    const usage = { execute: jest.fn() };
+    const bridged = tool({
+      id: 't-mcp', connectorId: 'c-mcp', name: 'usage_by_person', connectorType: 'MCP',
+      connectorConfig: { baseUrl: 'https://mcp.example.test/mcp', authType: 'NONE' },
+      endpointMapping: { method: 'usage_by_person', path: '/mcp' },
+      responseMapping: undefined,
+    });
+    const t = build([bridged], { usage });
+    await t.executor.executeTool('usage_by_person', { from: '2026-11-01' }, context);
+    expect(usage.execute).not.toHaveBeenCalled();
+    expect(t.engine.execute).toHaveBeenCalledTimes(1);
+    expect(t.rows()[0]).toMatchObject({ toolId: 't-mcp', input: { from: '2026-11-01' } });
+  });
+
   it('keeps HTTP status and error number of a refused call, for the row and the alert', async () => {
     const t = build([tool()]);
     t.engine.execute.mockRejectedValue(

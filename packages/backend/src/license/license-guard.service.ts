@@ -1,7 +1,7 @@
 import { Injectable, ForbiddenException, Logger } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../common/prisma.service';
-import { USAGE_ANALYTICS_BASE_URL, USAGE_ANALYTICS_CONNECTOR_TYPE } from '../usage-analytics/usage-analytics-builtins';
+import { USAGE_ANALYTICS_CONNECTOR } from '../usage-analytics/usage-analytics-builtins';
 import { LicenseService } from './license.service';
 import { DeploymentService } from '../common/deployment.service';
 import { cardTrialEnd } from './license-checkout';
@@ -71,7 +71,7 @@ export interface TrialState {
 const PLAN_COUNTED_CONNECTOR = {
   isActive: true,
   type: { not: 'FILE_SEARCH' as const },
-  NOT: { type: USAGE_ANALYTICS_CONNECTOR_TYPE, baseUrl: USAGE_ANALYTICS_BASE_URL },
+  NOT: USAGE_ANALYTICS_CONNECTOR,
 } satisfies Prisma.ConnectorWhereInput;
 const PLAN_COUNTED_SERVER = { isActive: true };
 

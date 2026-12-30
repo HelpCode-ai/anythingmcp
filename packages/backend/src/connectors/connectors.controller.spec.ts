@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { ConnectorsController } from './connectors.controller';
 import { ClientRegistrationError, McpOAuthService } from './mcp-oauth.service';
 import { encrypt } from '../common/crypto/encryption.util';
@@ -28,6 +28,7 @@ function buildController(overrides: {
   serverUrl?: string;
   webhookEvents?: any;
   catalogResync?: any;
+  usageAnalytics?: any;
 } = {}) {
   const connectorsService = overrides.connectorsService ?? {
     create: jest.fn().mockResolvedValue({ id: 'c1', type: 'REST' }),
@@ -79,6 +80,12 @@ function buildController(overrides: {
     mcpServers as any,
     deployment as any,
     webhookEvents as any,
+    undefined, // edition
+    undefined, // userCredentials
+    undefined, // visibility
+    undefined, // loginTokens
+    undefined, // grpcEngine
+    overrides.usageAnalytics,
   );
 
   return {
@@ -1636,6 +1643,42 @@ describe('Connector secrets are never returned', () => {
     });
   });
 
+  describe('the built-in Usage Analytics connector (#2249)', () => {
+    const usage = { name: 'Usage Analytics', type: 'WEBHOOK' as any, baseUrl: 'usage-analytics:', tools: [{ name: 'usage_overview' }] };
+
+    it('is not in export-all', async () => {
+      const findMany = jest.fn().mockResolvedValue([]);
+      const { controller } = buildController({ prisma: { connector: { findMany } } });
+      await controller.exportAll(req('ADMIN'));
+      expect(findMany.mock.calls[0][0].where).toEqual({ organizationId: 'org1', NOT: { type: 'WEBHOOK', baseUrl: 'usage-analytics:' } });
+    });
+
+    it('cannot be exported alone', async () => {
+      const { controller } = buildController({
+        prisma: { connector: { findFirst: jest.fn().mockResolvedValue({ id: 'c1', organizationId: 'org1', ...usage }) } },
+      });
+      await expect(controller.exportOne(req('ADMIN'), 'c1', 'json', { setHeader: jest.fn() } as any)).rejects.toThrow(/cannot be exported/);
+    });
+
+    it('is skipped on import, and the rest of the file is imported', async () => {
+      const { controller, prisma } = buildController();
+      const result: any = await controller.importAll(req('ADMIN'), {
+        connectors: [usage, { name: 'Shop', type: 'REST' as any, baseUrl: 'https://api.example.com' }] as any,
+      });
+      expect(result).toMatchObject({ created: 1, skipped: 1, errors: [] });
+      expect(result.message).toMatch(/left out the built-in Usage Analytics connector/);
+      expect(prisma.connector.create).toHaveBeenCalledTimes(1);
+      expect(prisma.connector.create.mock.calls[0][0].data.name).toBe('Shop');
+    });
+
+    it('names the place in the file when another address is wrong', async () => {
+      const { controller } = buildController();
+      await expect(
+        controller.importAll(req('ADMIN'), { connectors: [usage, { name: 'Bad', type: 'REST' as any, baseUrl: 'nope' }] as any }),
+      ).rejects.toThrow(/connectors\[1\]\.baseUrl/);
+    });
+  });
+
   describe('GET export-all', () => {
     const buildExport = () =>
       buildController({
@@ -2663,7 +2706,7 @@ describe('re-import never renames a tool onto a name in use (ANYTHINGMCP-CLOUD-B
 });
 
 describe('ConnectorsController — switching a connector back on at the plan limit', () => {
-  const build = (over: Record<string, unknown>) => {
+  const build = (over: Record<string, unknown>, usageAnalytics?: unknown) => {
     const connector = {
       id: 'c1', userId: 'u1', organizationId: 'org1', type: 'WEBHOOK', baseUrl: 'usage-analytics:', authType: 'NONE',
       isActive: false, config: {}, ...over,
@@ -2674,15 +2717,29 @@ describe('ConnectorsController — switching a connector back on at the plan lim
       update: jest.fn().mockResolvedValue({ ...connector, isActive: true }),
     };
     const mcpServer = { reloadConnectorTools: jest.fn().mockResolvedValue(undefined) };
-    return { ...buildController({ connectorsService, licenseGuard, mcpServer }), licenseGuard, service: connectorsService };
+    return { ...buildController({ connectorsService, licenseGuard, mcpServer, usageAnalytics }), licenseGuard, service: connectorsService };
   };
   const admin = { user: { sub: 'u1', role: 'ADMIN', organizationId: 'org1' } } as any;
 
   it('never counts Usage Analytics (#2249)', async () => {
-    const { controller, licenseGuard, service } = build({});
+    const settings = { get: jest.fn().mockResolvedValue({ enabled: true, names: false }) };
+    const { controller, licenseGuard, service } = build({}, settings);
     await controller.update(admin, 'c1', { isActive: true } as any);
+    expect(settings.get).toHaveBeenCalledWith('org1');
     expect(licenseGuard.checkCanActivateConnector).not.toHaveBeenCalled();
     expect(service.update).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['off', { get: jest.fn().mockResolvedValue({ enabled: false, names: false }) }],
+    ['unknown', undefined],
+  ])('refuses Usage Analytics while its switch is %s', async (_label, settings) => {
+    const { controller, service } = build({}, settings);
+    await expect(controller.update(admin, 'c1', { isActive: true } as any)).rejects.toThrow(ConflictException);
+    expect(service.update).not.toHaveBeenCalled();
+    // Pausing it, or a change that leaves it paused, is never refused.
+    await controller.update(admin, 'c1', { name: 'Usage' } as any);
+    expect(service.update).toHaveBeenCalledTimes(1);
   });
 
   it('counts any other connector', async () => {

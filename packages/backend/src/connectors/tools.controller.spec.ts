@@ -291,8 +291,8 @@ describe('ToolsController — test endpoint', () => {
   });
 
   it('runs a Usage Analytics tool as the caller, and infers no output schema', async () => {
-    const runUsageAnalytics = jest.fn().mockResolvedValue({ current: { calls: 3 } });
-    const { controller, prisma, connectorsService } = buildController({ toolExecutor: { runUsageAnalytics } });
+    const testUsageAnalytics = jest.fn().mockResolvedValue({ ok: true, durationMs: 1, result: { current: { calls: 3 } } });
+    const { controller, prisma, connectorsService } = buildController({ toolExecutor: { testUsageAnalytics } });
     prisma.mcpTool.findUnique.mockResolvedValue({
       ...tool(),
       name: 'usage_overview',
@@ -303,16 +303,27 @@ describe('ToolsController — test endpoint', () => {
 
     const res: any = await controller.testTool('c1', 't1', req(), { arguments: { from: '2026-11-01' } });
     expect(res).toMatchObject({ ok: true, result: { current: { calls: 3 } } });
-    expect(runUsageAnalytics).toHaveBeenCalledWith(
-      'usage_overview',
+    expect(testUsageAnalytics).toHaveBeenCalledWith(
+      { method: 'usage_overview', path: '' },
       { from: '2026-11-01' },
-      { organizationId: 'org1', connectorId: 'c1', toolId: 't1', toolName: 'usage_overview', userId: 'u1' },
+      expect.objectContaining({ organizationId: 'org1', connectorId: 'c1', toolId: 't1', toolName: 'usage_overview', userId: 'u1' }),
     );
     expect(connectorsService.executeConnectorCall).not.toHaveBeenCalled();
     expect(prisma.mcpTool.update).not.toHaveBeenCalled();
 
-    runUsageAnalytics.mockRejectedValue(new Error('Access denied'));
+    testUsageAnalytics.mockResolvedValue({ ok: false, durationMs: 1, error: 'Access denied' });
     expect(await controller.testTool('c1', 't1', req(), {})).toMatchObject({ ok: false, error: 'Access denied' });
+  });
+
+  it('runs a tool of the same name on another connector as that connector', async () => {
+    const testUsageAnalytics = jest.fn();
+    const { controller, prisma, connectorsService } = buildController({ toolExecutor: { testUsageAnalytics } });
+    prisma.mcpTool.findUnique.mockResolvedValue({
+      ...tool(), name: 'usage_overview', endpointMapping: { method: 'usage_overview', path: '/mcp' },
+    });
+    await controller.testTool('c1', 't1', req(), {});
+    expect(testUsageAnalytics).not.toHaveBeenCalled();
+    expect(connectorsService.executeConnectorCall).toHaveBeenCalledTimes(1);
   });
 
   it('passes rendering to the engine and returns tile metadata without picture bytes', async () => {

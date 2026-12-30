@@ -8,7 +8,7 @@ const req = (role: string) => ({ user: { sub: 'u1', role, organizationId: 'org' 
 describe('UsageAnalyticsController', () => {
   const service = {
     find: jest.fn().mockResolvedValue(null),
-    ensure: jest.fn().mockResolvedValue({ id: 'c' }),
+    ensure: jest.fn().mockResolvedValue({ connector: { id: 'c' }, change: null, previousOwnerId: null }),
     setActive: jest.fn().mockResolvedValue(undefined),
   };
   let stored: string | null;
@@ -72,6 +72,19 @@ describe('UsageAnalyticsController', () => {
     expect(await controller.get(req('ADMIN'))).toEqual({ connector: null });
     expect(service.find).toHaveBeenCalledWith('org');
     expect(await controller.ensure(req('ADMIN'))).toEqual({ id: 'c' });
+    expect(events.log).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['added', null, 'USAGE_ANALYTICS_CONNECTOR_ADDED', { connectorId: 'c' }],
+    ['taken_over', 'u0', 'USAGE_ANALYTICS_CONNECTOR_TAKEN_OVER', { connectorId: 'c', previousOwnerId: 'u0' }],
+  ])('records in the security log that the connector was %s', async (change, previousOwnerId, event, metadata) => {
+    stored = '{"enabled":true,"names":false}';
+    service.ensure.mockResolvedValueOnce({ connector: { id: 'c' }, change, previousOwnerId });
+    // The answer does not carry the previous owner.
+    expect(await controller.ensure(req('ADMIN'))).toEqual({ id: 'c' });
+    expect(events.log).toHaveBeenCalledTimes(1);
+    expect(events.log).toHaveBeenCalledWith(expect.objectContaining({ event, organizationId: 'org', actorUserId: 'u1', metadata }));
   });
 });
 
