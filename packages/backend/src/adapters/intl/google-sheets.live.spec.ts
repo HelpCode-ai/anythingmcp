@@ -153,7 +153,12 @@ describe('google-sheets adapter: static spec conformance', () => {
 
   it('marks the reads read-only', () => {
     const readOnly = a.tools.filter((t) => annotationsOf(t).readOnlyHint === true).map((t) => t.name);
-    expect(readOnly.sort()).toEqual(['gsheets_batch_read', 'gsheets_get_spreadsheet', 'gsheets_read_range']);
+    expect(readOnly.sort()).toEqual([
+      'gsheets_batch_read',
+      'gsheets_get_spreadsheet',
+      'gsheets_read_cell_colors',
+      'gsheets_read_range',
+    ]);
   });
 
   it('only points the model at tools that exist', () => {
@@ -171,6 +176,7 @@ describe('google-sheets adapter: static spec conformance', () => {
     ['gsheets_get_spreadsheet', { spreadsheet_id: 'S1' }, 'GET', '/spreadsheets/S1'],
     ['gsheets_read_range', { spreadsheet_id: 'S1', range: "'Sales 2026'!A1:C10" }, 'GET', "/spreadsheets/S1/values/'Sales%202026'!A1%3AC10"],
     ['gsheets_batch_read', { spreadsheet_id: 'S1', ranges: ['A1:B2'] }, 'GET', '/spreadsheets/S1/values:batchGet'],
+    ['gsheets_read_cell_colors', { spreadsheet_id: 'S1', ranges: ['Sheet1!B2:B16'] }, 'GET', '/spreadsheets/S1'],
     ['gsheets_append_rows', { spreadsheet_id: 'S1', range: 'Sheet1!A:E', values: [[1]] }, 'POST', '/spreadsheets/S1/values/Sheet1!A%3AE:append'],
     ['gsheets_update_range', { spreadsheet_id: 'S1', range: 'Sheet1!B2', values: [[1]] }, 'PUT', '/spreadsheets/S1/values/Sheet1!B2'],
     ['gsheets_batch_update_values', { spreadsheet_id: 'S1', data: [] }, 'POST', '/spreadsheets/S1/values:batchUpdate'],
@@ -202,6 +208,16 @@ describe('google-sheets adapter: static spec conformance', () => {
     await call('gsheets_batch_read', { spreadsheet_id: 'S1', ranges: ['A!A1:B2', 'B!C:C'], value_render_option: 'FORMULA' });
     expect(sent().params).toEqual({ ranges: ['A!A1:B2', 'B!C:C'], valueRenderOption: 'FORMULA' });
     expect(sent().paramsSerializer(sent().params)).toBe('ranges=A!A1:B2&ranges=B!C:C&valueRenderOption=FORMULA');
+  });
+
+  it('reads cell colours with a field mask limited to text and background', async () => {
+    mockedAxios.mockResolvedValue({ data: {} });
+    await call('gsheets_read_cell_colors', { spreadsheet_id: 'S1', ranges: ['A!B2:B16', 'B!C1:C3'] });
+    expect(sent().params.ranges).toEqual(['A!B2:B16', 'B!C1:C3']);
+    expect(sent().params.fields).toBe(
+      'sheets(properties(title),data(startRow,startColumn,rowData(values(formattedValue,effectiveFormat(backgroundColor)))))',
+    );
+    expect(sent().paramsSerializer(sent().params)).toMatch(/^ranges=A!B2:B16&ranges=B!C1:C3&fields=/);
   });
 
   it('appends rows as typed input after the table, inserting rows', async () => {

@@ -1521,20 +1521,9 @@ export class McpEndpointController {
     // in (its `organizationId`, set by resolveUserByKey), so it reaches that
     // workspace's servers only, even when its owner is a member of others.
     const user = (req as any).user;
-    const isInstanceLevel =
-      user?.authMethod === 'static_api_key' ||
-      user?.authMethod === 'static_bearer' ||
-      user?.authMethod === 'none';
-    if (!isInstanceLevel) {
+    if (!this.isInstanceLevel(user)) {
       const serverOrg = mcpServerConfig.organizationId;
-      // Same rule as the consent page and the refresh grant
-      // (server-reachability.util). An API key only matches its own workspace.
-      const isMember =
-        user?.authMethod === 'mcp_api_key'
-          ? !!user?.organizationId && user.organizationId === serverOrg
-          : await userReachesOrganization(user?.sub, serverOrg, user?.organizationId, (u, o) =>
-              this.mcpServersService.isUserInOrganization(u, o),
-            );
+      const isMember = await this.reachesWorkspace(user, serverOrg);
       if (!isMember) {
         // The auth headers are redacted from the request log, so without this
         // line a refused client can't be told apart from a working one: a paying
@@ -2008,6 +1997,33 @@ export class McpEndpointController {
     );
   }
 
+  /** A static operator credential or an open instance (self-host): not scoped to a workspace. */
+  private isInstanceLevel(user: any): boolean {
+    return (
+      user?.authMethod === 'static_api_key' ||
+      user?.authMethod === 'static_bearer' ||
+      user?.authMethod === 'none'
+    );
+  }
+
+  /**
+   * May this caller use the MCP servers of a workspace? Asked when a server is
+   * opened and again for every request on a live session. Same rule as the
+   * consent page and the refresh grant (server-reachability.util). An API key
+   * only matches its own workspace.
+   */
+  private async reachesWorkspace(
+    user: any,
+    organizationId: string | null | undefined,
+  ): Promise<boolean> {
+    if (user?.authMethod === 'mcp_api_key') {
+      return !!user.organizationId && user.organizationId === organizationId;
+    }
+    return userReachesOrganization(user?.sub, organizationId, user?.organizationId, (u, o) =>
+      this.mcpServersService.isUserInOrganization(u, o),
+    );
+  }
+
   /**
    * If stateful mode is on and the request carries a known, owned session id,
    * route it to that session's live transport and return true. Returns false
@@ -2025,7 +2041,22 @@ export class McpEndpointController {
     if (!sessionId) return false;
 
     const session = this.sessionManager.get(sessionId);
-    if (!session || !this.sessionOwns(session, serverId, req)) {
+    const user = (req as any).user;
+    const owned = !!session && this.sessionOwns(session, serverId, req);
+    // The caller was a member when the session was opened; the membership may
+    // have ended since. The session is closed and answered as unknown, so the
+    // client initializes again and gets the endpoint's own refusal.
+    const reachable =
+      owned &&
+      (this.isInstanceLevel(user) || (await this.reachesWorkspace(user, session.organizationId)));
+    if (owned && !reachable) {
+      this.logger.warn(
+        `MCP session closed: server ${serverId} belongs to org ${session.organizationId ?? 'none'}, ` +
+          `caller is not a member (${this.describePrincipal(user)})`,
+      );
+      await this.sessionManager.remove(sessionId);
+    }
+    if (!session || !reachable) {
       res.status(404).json({
         jsonrpc: '2.0',
         error: { code: -32001, message: 'Session not found' },

@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { AxiosError, AxiosHeaders } from 'axios';
+import { ResponseBodyError } from '../connectors/engines/response-error.util';
 import { DynamicMcpTools } from './dynamic-mcp-tools';
 import { AuditService } from '../audit/audit.service';
 import { ResponseTooLargeError } from '../common/response-size-limit';
@@ -166,6 +167,18 @@ describe('calls recorded without content', () => {
     const error = '400 Bad Request: eBay error 25002. Details are not stored for this connector.';
     expect(t.rows()).toEqual([expect.objectContaining({ status: 'ERROR', error, input: { _amcp_not_stored: true } })]);
     expect(t.alerts.recordFailure).toHaveBeenCalledWith(expect.objectContaining({ connectorId: 'c-ebay', error }));
+    expect(t.written()).not.toContain(SENTINEL);
+  });
+
+  it('keeps the status of a 200 answer the errorWhen rules refused', async () => {
+    const t = build([tool()]);
+    t.engine.execute.mockRejectedValue(
+      new ResponseBodyError(`Insufficient permissions ${SENTINEL}`, 403, { errors: [{ message: SENTINEL }] }),
+    );
+    const res = await t.executor.executeTool('ebay_sell_get_order', params, context);
+
+    expect(res.content[0].text).toContain(SENTINEL);
+    expect(t.rows()[0].error).toBe('403 Forbidden. Details are not stored for this connector.');
     expect(t.written()).not.toContain(SENTINEL);
   });
 
