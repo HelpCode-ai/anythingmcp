@@ -45,7 +45,7 @@ export class UsageGroupsController {
   async create(@Req() req: AuthedRequest, @Body() dto: UsageGroupDto) {
     this.assertAdmin(req);
     const group = await this.answer(this.groups.create(req.user.organizationId, dto.name));
-    await this.log(req, { action: 'created', groupId: group.id, name: group.name });
+    await this.log(req, { action: 'created', groupId: group.id });
     return group;
   }
 
@@ -54,7 +54,7 @@ export class UsageGroupsController {
   async rename(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: UsageGroupDto) {
     this.assertAdmin(req);
     const { before, ...group } = await this.answer(this.groups.rename(req.user.organizationId, id, dto.name));
-    if (before !== group.name) await this.log(req, { action: 'renamed', groupId: id, from: before, to: group.name });
+    if (before !== group.name) await this.log(req, { action: 'renamed', groupId: id });
     return group;
   }
 
@@ -65,8 +65,8 @@ export class UsageGroupsController {
   })
   async remove(@Req() req: AuthedRequest, @Param('id') id: string) {
     this.assertAdmin(req);
-    const { name, people } = await this.answer(this.groups.remove(req.user.organizationId, id));
-    await this.log(req, { action: 'deleted', groupId: id, name, people });
+    const { people } = await this.answer(this.groups.remove(req.user.organizationId, id));
+    await this.log(req, { action: 'deleted', groupId: id, people });
     return { people };
   }
 
@@ -84,7 +84,7 @@ export class UsageGroupsController {
     const { people } = await this.answer(
       this.groups.assign(req.user.organizationId, { userIds: dto.userIds, groupId: dto.groupId, earlierMonths }),
     );
-    if (people) await this.log(req, { action: 'assigned', groupId: dto.groupId, people, earlierMonths });
+    if (people) await this.log(req, { action: 'assigned', groupId: dto.groupId, people });
     return { people };
   }
 
@@ -105,7 +105,7 @@ export class UsageGroupsController {
       this.groups.import(req.user.organizationId, { csv: dto.csv, apply: dto.apply === true, earlierMonths }),
     );
     if (result.applied && result.changes.length) {
-      await this.log(req, { action: 'imported', people: result.changes.length, newGroups: result.newGroups.length, earlierMonths });
+      await this.log(req, { action: 'imported', people: result.changes.length });
     }
     return result;
   }
@@ -119,7 +119,8 @@ export class UsageGroupsController {
     }
   }
 
-  private async log(req: AuthedRequest, metadata: Record<string, unknown>) {
+  /** Without names of groups: nothing deletes these entries, and a deleted group's name must not stay in them. */
+  private async log(req: AuthedRequest, metadata: { action: string; groupId?: string | null; people?: number }) {
     const userAgent = req.headers?.['user-agent'];
     await this.securityEvents.log({
       event: SecurityEvents.USAGE_GROUPS_CHANGED,

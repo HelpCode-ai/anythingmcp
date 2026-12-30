@@ -3209,10 +3209,10 @@ export type UsageSplit = 'role' | 'group';
 export interface UsageAnalyticsSettings {
   enabled: boolean;
   names: boolean;
-  /** The choice today. */
-  split: UsageSplit;
-  /** Every choice with its first month (YYYY-MM), oldest first. Before the first one: by role. */
-  splits: Array<{ from: string; split: UsageSplit }>;
+  /** The choice today; `null` when it could not be read and has to be made again. */
+  split: UsageSplit | null;
+  /** Every choice with its first month (YYYY-MM), oldest first. Before the first one: by role. `none`: neither report. */
+  splits: Array<{ from: string; split: UsageSplit | 'none' }>;
 }
 
 /** A label for usage reports, for example a department. It gives no access. */
@@ -3263,7 +3263,7 @@ export interface UsageReportRow {
 export interface UsageReport {
   period: { from: string; to: string; days: number };
   names: boolean;
-  split: UsageSplit;
+  split: UsageSplit | null;
   splits: UsageAnalyticsSettings['splits'];
   view: UsageReportView;
   /** `activeUsers` is `null` for several connectors while user names are off. */
@@ -3276,7 +3276,7 @@ export interface UsageReport {
 
 export interface UsageReportOptions {
   names: boolean;
-  split: UsageSplit;
+  split: UsageSplit | null;
   splits: UsageAnalyticsSettings['splits'];
   groups: UsageGroup[];
   connectors: Array<{ id: string; name: string }>;

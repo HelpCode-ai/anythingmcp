@@ -124,7 +124,7 @@ describe('UsageGroupsController', () => {
     for (const mock of [...Object.values(groups), events.log]) expect(mock).not.toHaveBeenCalled();
   });
 
-  it('writes every change to the security log, and how many people it was, not who', async () => {
+  it('writes every change to the security log, and how many people it was, without a name of a group or a person', async () => {
     const admin = req('ADMIN');
     await controller.create(admin, { name: 'Sales' });
     expect(await controller.rename(admin, 'g', { name: 'Verkauf' })).toEqual({ id: 'g', name: 'Verkauf' });
@@ -133,11 +133,11 @@ describe('UsageGroupsController', () => {
     groups.import.mockResolvedValue(result);
     await controller.import(admin, { csv: 'x', apply: true });
     expect(logged()).toEqual([
-      { action: 'created', groupId: 'g', name: 'Sales' },
-      { action: 'renamed', groupId: 'g', from: 'Sales', to: 'Verkauf' },
-      { action: 'deleted', groupId: 'g', name: 'Sales', people: 3 },
-      { action: 'assigned', groupId: 'g', people: 2, earlierMonths: true },
-      { action: 'imported', people: 1, newGroups: 1, earlierMonths: false },
+      { action: 'created', groupId: 'g' },
+      { action: 'renamed', groupId: 'g' },
+      { action: 'deleted', groupId: 'g', people: 3 },
+      { action: 'assigned', groupId: 'g', people: 2 },
+      { action: 'imported', people: 1 },
     ]);
     expect(events.log).toHaveBeenCalledWith(expect.objectContaining({ event: 'USAGE_GROUPS_CHANGED', organizationId: 'org', actorUserId: 'u1', ip: '192.0.2.1' }));
   });

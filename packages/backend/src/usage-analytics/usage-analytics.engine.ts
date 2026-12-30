@@ -410,7 +410,7 @@ export class UsageAnalyticsEngine {
   private async monthsBy(split: UsageSplit, organizationId: string, params: Record<string, unknown>, splits: UsageSplitChange[]) {
     const period = await this.wholeMonths(organizationId, params, `Without figures per person, usage_by_${split}`);
     const refusal = splitRefusal(splits, split, period.months);
-    if (refusal) throw new UsageAnalyticsInputError(`${refusal.message} Use usage_by_${refusal.other} for that month.`);
+    if (refusal) throw new UsageAnalyticsInputError(refusal.other ? `${refusal.message} Use usage_by_${refusal.other} for that month.` : refusal.message);
     return period;
   }
 

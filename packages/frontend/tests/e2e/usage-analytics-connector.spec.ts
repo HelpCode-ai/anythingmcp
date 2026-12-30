@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-type Settings = { enabled: boolean; names: boolean; split?: 'role' | 'group' };
+type Settings = { enabled: boolean; names: boolean; split?: 'role' | 'group' | null };
 type Connector = { id: string; name: string; isActive: boolean; needsOwner: boolean };
 
 const ADDED: Connector = { id: 'u1', name: 'Usage Analytics', isActive: true, needsOwner: false };
@@ -123,6 +123,17 @@ test('an administrator chooses the report for readers without figures per person
   await expect(choice.getByRole('radio', { name: 'By group of people' })).toBeChecked();
   await expect(choice.getByRole('link', { name: 'Settings → Users' })).toHaveAttribute('href', '/settings/users#usage-groups-title');
   await card(page).screenshot({ path: testInfo.outputPath('usage-split.png') });
+});
+
+test('a choice that could not be read has to be made again', async ({ page }) => {
+  const { saved } = await fakeSession(page, { settings: { enabled: true, names: false, split: null } });
+  await page.goto('/analytics');
+  const note = card(page).getByText('The stored choice could not be read');
+  await expect(note).toBeVisible();
+  await expect(card(page).getByRole('radio', { checked: true })).toHaveCount(0);
+  await card(page).getByRole('radio', { name: 'By MCP role' }).click();
+  await expect(note).toHaveCount(0);
+  expect(saved).toEqual([{ enabled: true, names: false, split: 'role' }]);
 });
 
 test('a switch that could not be saved keeps its state and says why', async ({ page }) => {

@@ -69,9 +69,9 @@ export default function UsageReportPage() {
 
 type Shown = Pick<UsageAnalyticsSettings, 'names' | 'splits'>;
 
-/** The first month of a period that is reported by role, or `undefined` when all are by group. */
-const monthByRole = ({ from, to }: { from: string; to: string }, splits: Shown['splits']) =>
-  monthsOf({ from, to }).find((month) => (splits.filter((s) => s.from <= month).at(-1)?.split ?? 'role') === 'role');
+/** The first month of a period that is not reported by group, or `undefined` when all are by group. */
+const monthWithoutGroups = ({ from, to }: { from: string; to: string }, splits: Shown['splits']) =>
+  monthsOf({ from, to }).find((month) => (splits.filter((s) => s.from <= month).at(-1)?.split ?? 'role') !== 'group');
 
 /**
  * While user names are off, the lists of people and groups are there for
@@ -80,7 +80,7 @@ const monthByRole = ({ from, to }: { from: string; to: string }, splits: Shown['
  */
 const offers = (view: UsageReportView, filter: UsageReportFilter, { names, splits }: Shown) =>
   names || (view !== 'person' && view !== 'group') ||
-  (filter.connectors.length === 0 && coversWholeMonths(filter) && (view === 'person' || !monthByRole(filter, splits)));
+  (filter.connectors.length === 0 && coversWholeMonths(filter) && (view === 'person' || !monthWithoutGroups(filter, splits)));
 
 function Report({ token, initial, onSettings }: {
   token: string;
@@ -185,9 +185,10 @@ function Report({ token, initial, onSettings }: {
   const { totals } = report ?? {};
   const groups = options?.groups ?? [];
   const now = splits.at(-1);
-  const byRole = valid ? monthByRole(filter, splits) : undefined;
+  const notByGroup = valid ? monthWithoutGroups(filter, splits) : undefined;
   const whyNot = (view: UsageReportView) => {
-    if (view !== 'group' || !byRole) return t('personNeedsNames');
+    if (view !== 'group' || !notByGroup) return t('personNeedsNames');
+    if (now?.split === 'none') return t('groupNeedsChoice');
     return now?.split === 'group' ? t('groupFromMonth', { month: monthName(now.from) }) : t('groupNeedsSplit');
   };
   const monthName = (month: string) => format.dateTime(new Date(`${month}-01T00:00:00Z`), { month: 'long', year: 'numeric', timeZone: 'UTC' });

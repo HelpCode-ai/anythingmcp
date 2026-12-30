@@ -11605,7 +11605,8 @@ The card also has a choice, *Report without figures per person*: by MCP role
 two reports [readers without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-and-groups-without-figures-per-person>)
 get. A change counts from the current calendar month (UTC) on. After you choose
 groups, the first report by group comes when that month is over; earlier months
-are still reported by role.
+keep the report they had. If the stored choices are damaged, readers without
+figures per person get neither report until an administrator chooses again.
 
 A switch works at once. Switching usage reports off also switches user names
 off, so they do not come back unasked. Every change is written to the security
@@ -11680,19 +11681,23 @@ One change is saved at a time. A second one at the same moment is refused with a
 message: try again.
 
 Every change is written to the security log (`USAGE_GROUPS_CHANGED`) with the
-administrator, the group and the number of people, without naming them.
+administrator, the action, the id of the group and the number of people. Names of
+groups and people are not in it.
 
 **How long groups are kept.** Once a day AnythingMCP deletes what no report needs
 any more:
 
 - the earlier groups of a person, once the calls of the months they applied to
   have been deleted. The group they are in stays. Where calls are never deleted, as on
-  a self-hosted server by default, earlier groups stay too;
+  a self-hosted server by default, earlier groups stay too, back to the month of
+  the oldest stored call;
 - all groups of somebody who is no longer a member, once no call of theirs is
   stored in this workspace;
 - a deleted group, once nobody was in it in a month that is left.
 
-Deleting an account or the workspace deletes its groups at once.
+Deleting an account or the workspace deletes its groups at once. For months
+without a stored call, a report with user names on can afterwards show another
+group for a person and other numbers of people per group.
 
 ## Report page
 
@@ -11906,7 +11911,7 @@ Administrators only:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/usage-analytics/settings` | The two switches and the choice: `{ "enabled": true, "names": false, "split": "role", "splits": [] }`. `splits` lists every choice with its first month, such as `{ "from": "2027-01", "split": "group" }`; before the first one it is `role`. |
+| GET | `/api/usage-analytics/settings` | The two switches and the choice: `{ "enabled": true, "names": false, "split": "role", "splits": [] }`. `splits` lists every choice with its first month, such as `{ "from": "2027-01", "split": "group" }`; before the first one it is `role`. `split` is `null` when the stored choices are damaged. |
 | PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. `split` (`role`, `group`) counts from the current calendar month on and stays as it is when left out. |
 | GET | `/api/usage-analytics/report` | The report page. `from`, `to`, `view` (`person`, `connector`, `group`, `detail`), `people`, `connectors` and `groups` (ids, comma-separated, at most 100; `groups=none` for people without one), `limit` (at most 200), `offset`. Without user names, `view=person` and `view=group` take complete calendar months only, `view=group` only months from which on the workspace reports by group, and `people` and `groups` are refused. 409 while usage reports are off. |
 | GET | `/api/usage-analytics/report/options` | The connectors, people and groups to filter by |

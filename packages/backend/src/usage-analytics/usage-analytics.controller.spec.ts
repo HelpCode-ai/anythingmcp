@@ -13,9 +13,16 @@ describe('UsageAnalyticsController', () => {
     followSwitch: jest.fn().mockResolvedValue(undefined),
   };
   let stored: string | null;
+  let storedSplits: string | null;
   const orgSettings = {
-    findUnique: jest.fn(async () => (stored === null ? null : { value: stored })),
-    upsert: jest.fn(async (q: { update: { value: string } }) => { stored = q.update.value; }),
+    findUnique: jest.fn(async (q: { where: { organizationId_key: { key: string } } }) => {
+      const value = q.where.organizationId_key.key === 'usage_analytics' ? stored : storedSplits;
+      return value === null ? null : { value };
+    }),
+    upsert: jest.fn(async (q: { create: { key: string; value: string } }) => {
+      if (q.create.key === 'usage_analytics') stored = q.create.value;
+      else storedSplits = q.create.value;
+    }),
   };
   let createdAt: Date | null;
   const organization = { findUnique: jest.fn(async () => createdAt && { createdAt }) };
@@ -29,6 +36,7 @@ describe('UsageAnalyticsController', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     stored = null;
+    storedSplits = null;
     createdAt = new Date('2020-01-01T00:00:00Z');
   });
   const env = { ...process.env };
@@ -137,7 +145,7 @@ describe('UsageAnalyticsController', () => {
   });
 
   it.each([null, undefined, 'null', '', 'on', '{"enabled":', {}, { enabled: 'true', names: true }, { enabled: 1 }, { names: true }])('reads a damaged value %j as off', (value) => {
-    expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: false, names: false, split: 'role', splits: [] });
+    expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: false, names: false });
   });
 
   it('keeps the split unless the request names one, also while reports are off, and records a change of it', async () => {
@@ -154,7 +162,7 @@ describe('UsageAnalyticsController', () => {
   it('a choice counts from its month on, and an earlier month keeps the one it had', async () => {
     const month = new Date().toISOString().slice(0, 7);
     const before = [{ from: '2026-03', split: 'group' }, { from: '2026-08', split: 'role' }];
-    stored = JSON.stringify({ enabled: true, names: false, splits: before });
+    storedSplits = JSON.stringify(before);
     const { splits } = await controller.setSettings(req('ADMIN'), { enabled: true, names: false, split: 'group' });
     expect(splits).toEqual([...before, { from: month, split: 'group' }]);
     expect(['2026-02', '2026-03', '2026-07', '2026-08', month].map((m) => splitIn(splits, m))).toEqual(['role', 'group', 'group', 'role', 'group']);
@@ -164,9 +172,36 @@ describe('UsageAnalyticsController', () => {
       message: `Without figures per person, this workspace reports 2026-08 by role, not by group. It reports by group from ${month} on, and a month can be reported once it is over.`,
     });
     expect(splitRefusal(splits, 'role', ['2026-07'])!.message).toMatch(/reports 2026-07 by group, not by role\. An administrator can change this/);
-    for (const damaged of ['x', {}, [null, { from: 'x', split: 'group' }, { from: '2026-03', split: 'both' }]]) {
-      expect(parseUsageAnalyticsSettings({ enabled: true, splits: damaged })).toMatchObject({ split: 'role', splits: [] });
+  });
+
+  it('a switch saved by a version without groups leaves the history of the choice alone', async () => {
+    storedSplits = '[{"from":"2026-06","split":"group"}]';
+    stored = '{"enabled":true,"names":false}';
+    expect(await controller.getSettings(req('ADMIN'))).toEqual({ enabled: true, names: false, split: 'group', splits: [{ from: '2026-06', split: 'group' }] });
+    stored = '{"enabled":';
+    await controller.setSettings(req('ADMIN'), { enabled: true, names: false });
+    expect(await controller.getSettings(req('ADMIN'))).toMatchObject({ enabled: true, splits: [{ from: '2026-06', split: 'group' }] });
+  });
+
+  it.each([
+    '', '[', 'null', '{}', '"role"', '[null]', '[{"from":"2026-06","split":"both"}]', '[{"from":"2026-06","split":"group"},{"from":"2026-13","split":"role"}]',
+    '[{"from":"2026-08","split":"role"},{"from":"2026-06","split":"group"}]', '[{"from":"2026-06","split":"role"},{"from":"2026-06","split":"group"}]',
+  ])('a damaged history %j gives neither report until an administrator chooses again', async (damaged) => {
+    storedSplits = damaged;
+    const month = new Date().toISOString().slice(0, 7);
+    const { split, splits } = await controller.getSettings(req('ADMIN'));
+    expect(split).toBeNull();
+    for (const wanted of ['role', 'group'] as const) {
+      expect(splitRefusal(splits, wanted, ['2026-06'])).toEqual({ other: null, message: expect.stringMatching(/no report on 2026-06 by role or by group.*An administrator can change this/) });
     }
+    // Another switch is no choice.
+    expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: true })).toMatchObject({ split: null });
+    expect(storedSplits).toBe(damaged);
+    const after = await controller.setSettings(req('ADMIN'), { enabled: true, names: false, split: 'role' });
+    expect(after).toEqual({ enabled: true, names: false, split: 'role', splits: [{ from: '2000-01', split: 'none' }, { from: month, split: 'role' }] });
+    expect(await controller.getSettings(req('ADMIN'))).toEqual(after);
+    expect(splitRefusal(after.splits, 'role', ['2026-06'])!.message).toMatch(new RegExp(`It reports by role from ${month} on`));
+    expect(splitRefusal(after.splits, 'role', [month])).toBeNull();
   });
 
   it('serves an administrator, for their own workspace', async () => {

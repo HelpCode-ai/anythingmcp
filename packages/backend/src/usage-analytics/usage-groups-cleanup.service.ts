@@ -5,7 +5,7 @@ import { runsBackgroundJobs } from '../common/process-role';
 import { Prisma } from '../generated/prisma/client';
 import { UsageAnalyticsSettingsService, tryLockUsageAnalytics } from './usage-analytics-settings';
 import { currentMonth } from './usage-groups';
-import { callRetentionDays } from './usage-period';
+import { UsageAnalyticsUnavailableError, callRetentionDays } from './usage-period';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** After a start: other start-up work first, and a server that restarts every day still gets here. */
@@ -19,8 +19,8 @@ type Tx = Prisma.TransactionClient;
  * Deletes once a day what no report needs any more of the groups for usage
  * reports (#2249), and nothing else:
  *
- * - earlier groups of a person, once the calls of the months they applied to
- *   are deleted. Where calls are never deleted, these stay.
+ * - earlier groups of a person, once no call of the months they applied to is
+ *   stored, or can still be.
  * - all groups of somebody who is no member and has no stored call here. Not at
  *   the moment they leave: reports on their months still count their calls.
  * - deleted groups nobody was in during a month that is left.
@@ -77,33 +77,43 @@ export class UsageGroupsCleanupService implements OnModuleInit, OnModuleDestroy 
 
   async clean(organizationId: string, now = new Date()): Promise<void> {
     const former = await this.inBatches(organizationId, (tx) => deleteFormer(tx, organizationId));
-    const groups = () => this.inBatches(organizationId, (tx) => deleteUnusedGroups(tx, organizationId));
-    let unused = await groups();
-    // Last, because it is refused where the retention of the workspace is stored wrongly.
     const month = await this.firstMonthNeeded(organizationId, now);
     const earlier = month === null ? 0 : await this.inBatches(organizationId, (tx) => deleteEarlier(tx, organizationId, month));
-    if (earlier) unused += await groups();
+    const unused = await this.inBatches(organizationId, (tx) => deleteUnusedGroups(tx, organizationId));
     if (former || earlier || unused) {
       this.logger.log(`Workspace ${organizationId}: deleted ${former + earlier} group assignments and ${unused} groups no usage report needs any more.`);
     }
   }
 
   /**
-   * The first month with a stored call, or one that may still have some; `null`
-   * where calls are never deleted. Both limits count: with an operator's own
-   * job, the calls may be older than the number of days says.
+   * The first month a report can need: the one of the oldest stored call, or
+   * the first one the number of days for calls still covers, if that is
+   * earlier. An operator can delete calls with their own job and not say after
+   * how many days, or keep them longer than that. `null`: no such number and no
+   * call, so nothing says what is old.
    */
   private async firstMonthNeeded(organizationId: string, now: Date): Promise<string | null> {
-    const days = callRetentionDays(this.deployment.isCloud(), await this.settings.workspaceRetentionDays(organizationId));
-    if (days === null) return null;
-    const kept = currentMonth(new Date(now.getTime() - days * DAY_MS));
     const oldest = await this.prisma.toolInvocation.findFirst({
       where: { organizationId },
       orderBy: { createdAt: 'asc' },
       select: { createdAt: true },
     });
-    const stored = oldest ? currentMonth(oldest.createdAt) : kept;
-    return stored < kept ? stored : kept;
+    const days = await this.retentionDays(organizationId);
+    const months = [
+      ...(oldest ? [currentMonth(oldest.createdAt)] : []),
+      ...(days === null ? [] : [currentMonth(new Date(now.getTime() - days * DAY_MS))]),
+    ];
+    return months.sort()[0] ?? null;
+  }
+
+  /** `null` also where the number of the workspace is stored wrongly, which the settings service logs. */
+  private async retentionDays(organizationId: string): Promise<number | null> {
+    try {
+      return callRetentionDays(this.deployment.isCloud(), await this.settings.workspaceRetentionDays(organizationId));
+    } catch (e) {
+      if (e instanceof UsageAnalyticsUnavailableError) return null;
+      throw e;
+    }
   }
 
   /**

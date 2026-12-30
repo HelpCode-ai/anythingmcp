@@ -30,7 +30,8 @@ export class UsageAnalyticsSettingsDto {
       'The report for people who get no figures per person, and for everybody while `names` is off: by MCP role or by ' +
       'group. The other one is refused to them. A change counts from the current calendar month (UTC) on; the first ' +
       'report by the new choice comes when that month is over, and earlier months keep theirs. `splits` in the answer ' +
-      'lists every choice with its first month; before the first one it is `role`. Left out: not changed.',
+      'lists every choice with its first month; before the first one it is `role`. `split: null` in the answer: the stored ' +
+      'choices could not be read, and neither report is there until you choose again. Left out: not changed.',
   })
   @IsOptional()
   @IsIn(USAGE_SPLITS as unknown as string[])

@@ -545,7 +545,8 @@
       },
       "personNeedsNames": "Finché i nomi degli utenti sono disattivati, gli elenchi di persone e gruppi coprono solo mesi interi e non si possono limitare a singoli connettori.",
       "groupNeedsSplit": "Finché i nomi degli utenti sono disattivati, questo workspace mostra i report per ruolo, non per gruppo. Puoi cambiarlo nella pagina Analytics, a partire dal mese in corso.",
-      "groupFromMonth": "Questo workspace mostra i report per gruppo da {month}. Il primo report per gruppo arriva quando quel mese è finito; i mesi precedenti sono per ruolo.",
+      "groupFromMonth": "Questo workspace mostra i report per gruppo da {month}. Il primo report per gruppo arriva quando quel mese è finito; i mesi precedenti mantengono il report che avevano.",
+      "groupNeedsChoice": "Non è stato possibile leggere la scelta tra ruolo e gruppo. Scegli di nuovo nella pagina Analytics.",
       "columns": {
         "day": "Giorno",
         "person": "Persona",
@@ -578,6 +579,7 @@
       "namesHint": "Mostra nomi e indirizzi e-mail degli utenti nei report. Finché è disattivato, gli utenti non vengono nominati e i ruoli o i gruppi con pochi utenti attivi sono mostrati insieme. I nomi di connettori, strumenti, ruoli e gruppi compaiono sempre come li hai scritti; viene nascosto solo un eventuale indirizzo e-mail al loro interno. Disattivato per impostazione predefinita.",
       "splitLabel": "Report senza dati per persona",
       "splitHint": "Chi non può vedere i dati per persona riceve uno di questi due report, e finché i nomi degli utenti sono disattivati vale per tutti. Con entrambi si potrebbero ricavare i dati di una singola persona. Una modifica vale da questo mese: il primo report con la nuova scelta arriva quando il mese è finito, e i mesi precedenti mantengono la loro. I gruppi si impostano in <link>Impostazioni → Utenti</link>.",
+      "splitUnknown": "Non è stato possibile leggere la scelta salvata: senza dati per persona non è disponibile nessuno dei due report. Scegli di nuovo: vale da questo mese.",
       "splits": {
         "role": "Per ruolo MCP",
         "group": "Per gruppo di persone"

@@ -545,7 +545,8 @@
       },
       "personNeedsNames": "Solange Benutzernamen ausgeschaltet sind, gibt es die Listen der Personen und Gruppen nur für ganze Kalendermonate und nicht für einzelne Konnektoren.",
       "groupNeedsSplit": "Solange Benutzernamen ausgeschaltet sind, berichtet dieser Workspace nach Rolle, nicht nach Gruppe. Das können Sie auf der Seite Analytics ab dem laufenden Monat ändern.",
-      "groupFromMonth": "Dieser Workspace berichtet ab {month} nach Gruppe. Den ersten Bericht nach Gruppe gibt es, wenn dieser Monat vorbei ist; frühere Monate werden nach Rolle berichtet.",
+      "groupFromMonth": "Dieser Workspace berichtet ab {month} nach Gruppe. Den ersten Bericht nach Gruppe gibt es, wenn dieser Monat vorbei ist; frühere Monate behalten den Bericht, den sie hatten.",
+      "groupNeedsChoice": "Die Auswahl zwischen Rolle und Gruppe konnte nicht gelesen werden. Wählen Sie auf der Seite Analytics neu.",
       "columns": {
         "day": "Tag",
         "person": "Person",
@@ -578,6 +579,7 @@
       "namesHint": "Namen und E-Mail-Adressen der Benutzer in den Berichten zeigen. Solange dies ausgeschaltet ist, werden Benutzer nicht genannt, und Rollen oder Gruppen mit wenigen aktiven Benutzern werden zusammengefasst. Die Namen von Konnektoren, Tools, Rollen und Gruppen erscheinen immer so, wie Sie sie vergeben haben; nur eine E-Mail-Adresse darin wird ausgeblendet. Standardmäßig ausgeschaltet.",
       "splitLabel": "Bericht ohne Zahlen je Person",
       "splitHint": "Wer keine Zahlen je Person sehen darf, bekommt einen dieser beiden Berichte, und solange Benutzernamen ausgeschaltet sind, alle. Mit beiden ließen sich die Zahlen einer einzelnen Person ausrechnen. Eine Änderung gilt ab diesem Kalendermonat: Den ersten Bericht nach der neuen Auswahl gibt es, wenn der Monat vorbei ist, frühere Monate behalten ihre. Die Gruppen richten Sie unter <link>Einstellungen → Benutzer</link> ein.",
+      "splitUnknown": "Die gespeicherte Auswahl konnte nicht gelesen werden. Deshalb gibt es ohne Zahlen je Person derzeit keinen der beiden Berichte. Wählen Sie neu: Die Auswahl gilt ab diesem Kalendermonat.",
       "splits": {
         "role": "Nach MCP-Rolle",
         "group": "Nach Gruppe von Personen"

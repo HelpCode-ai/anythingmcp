@@ -105,6 +105,7 @@ export function UsageAnalyticsCard() {
               <p className="mt-0.5 max-w-[80ch] text-xs text-[var(--text-2)]">
                 {t.rich('splitHint', { link: (chunks) => <Link href="/settings/users#usage-groups-title" className="font-medium text-[var(--brand)] hover:underline">{chunks}</Link> })}
               </p>
+              {settings.split === null && <p role="alert" className="mt-2 max-w-[80ch] text-[13px] text-[var(--danger)]">{t('splitUnknown')}</p>}
               <div className="mt-2 flex flex-wrap gap-4">
                 {(['role', 'group'] as const).map((split) => (
                   <label key={split} className="flex items-center gap-2 text-[13px] text-[var(--text)]">
