@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useAuth } from '@/lib/auth-context';
 import {
   usageAnalytics,
+  type UsageAnalyticsSettings,
   type UsageReport,
   type UsageReportFilter,
   type UsageReportOptions,
@@ -60,7 +61,7 @@ export default function UsageReportPage() {
             </Link>
           </Card>
         )}
-        {isAdmin && settings?.enabled && token && <Report token={token} namesOn={settings.names} />}
+        {isAdmin && settings?.enabled && token && <Report token={token} namesOn={settings.names} onSettings={setSettings} />}
       </div>
     </AppShell>
   );
@@ -70,7 +71,11 @@ export default function UsageReportPage() {
 const listsPeople = (filter: UsageReportFilter, names: boolean) =>
   names || (filter.connectors.length === 0 && coversWholeMonths(filter));
 
-function Report({ token, namesOn }: { token: string; namesOn: boolean }) {
+function Report({ token, namesOn, onSettings }: {
+  token: string;
+  namesOn: boolean;
+  onSettings: (settings: UsageAnalyticsSettings) => void;
+}) {
   const t = useTranslations('analytics.usageReport');
   const format = useFormatter();
   const [preset, setPreset] = useState<PeriodPreset | 'custom'>(namesOn ? '30' : 'lastMonth');
@@ -84,7 +89,7 @@ function Report({ token, namesOn }: { token: string; namesOn: boolean }) {
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const names = options?.names ?? report?.names ?? namesOn;
+  const [names, setNames] = useState(namesOn);
   const { from, to } = filter;
   const valid = isValidPeriod(filter);
   const change = (next: Partial<UsageReportFilter>) => {
@@ -95,15 +100,29 @@ function Report({ token, namesOn }: { token: string; namesOn: boolean }) {
     });
   };
 
+  /** Somebody can switch names off while the page is open. The API then refuses people, and a list of people for any other period. */
+  const learnNames = useCallback((on: boolean) => {
+    setNames(on);
+    if (on) return;
+    setFilter((f) => {
+      const view = f.view === 'person' && !listsPeople(f, false) ? 'connector' : f.view;
+      return f.people.length || view !== f.view ? { ...f, people: [], view } : f;
+    });
+  }, []);
+
   useEffect(() => {
     if (!isValidPeriod({ from, to })) return;
     let cancelled = false;
     usageAnalytics
       .reportOptions(token, { from, to })
-      .then((o) => { if (!cancelled) setOptions(o); })
+      .then((o) => {
+        if (cancelled) return;
+        setOptions(o);
+        learnNames(o.names);
+      })
       .catch(() => { /* The report below says what is wrong. */ });
     return () => { cancelled = true; };
-  }, [token, from, to]);
+  }, [token, from, to, learnNames]);
 
   useEffect(() => {
     if (!isValidPeriod(filter)) return;
@@ -115,16 +134,22 @@ function Report({ token, namesOn }: { token: string; namesOn: boolean }) {
         if (cancelled) return;
         setReport(r);
         setError(null);
+        learnNames(r.names);
       })
-      .catch((e) => {
+      .catch(async (e) => {
         if (cancelled) return;
         // Never old figures under new filters.
         setReport(null);
         setError((e as Error).message || t('loadFailed'));
+        // Refused perhaps because somebody changed a switch.
+        const settings = await usageAnalytics.settings(token).catch(() => null);
+        if (cancelled || !settings) return;
+        learnNames(settings.names);
+        if (!settings.enabled) onSettings(settings);
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [token, filter, offset, t]);
+  }, [token, filter, offset, t, learnNames, onSettings]);
 
   const download = async (separator: 'comma' | 'semicolon') => {
     setExporting(true);
@@ -216,7 +241,8 @@ function Report({ token, namesOn }: { token: string; namesOn: boolean }) {
             />
             <Figure
               label={t('activeUsers')}
-              value={format.number(totals.activeUsers)}
+              value={totals.activeUsers === null ? '–' : format.number(totals.activeUsers)}
+              hint={totals.activeUsers === null ? t('activeUsersHidden') : undefined}
             />
           </div>
 

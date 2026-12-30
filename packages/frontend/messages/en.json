@@ -528,6 +528,7 @@
       "calls": "Tool calls",
       "errors": "Failed calls",
       "activeUsers": "Active users",
+      "activeUsersHidden": "Not shown for several connectors while user names are off.",
       "errorShare": "{percent}% of all calls",
       "perDay": "Calls per day",
       "perWeek": "Calls per week",

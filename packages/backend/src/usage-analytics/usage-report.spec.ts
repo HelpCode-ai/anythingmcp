@@ -21,18 +21,33 @@ describe('toCsv', () => {
     ['-1', "'-1"],
     ['@SUM(A1)', "'@SUM(A1)"],
     [' =1+1', "' =1+1"],
-    ['\t=1', "'\t=1"],
+    ['\t=1', `"'\t'=1"`],
     ['＝1', "'＝1"],
   ])('does not let a spreadsheet run %j', (value, expected) => {
     expect(cells(value)).toBe(expected);
   });
 
-  it('quotes separators, quotes and line breaks, so a name cannot add a column or a row', () => {
+  it('quotes separators and quotes, so a name cannot add a column', () => {
     expect(cells('Doe, Jane')).toBe('"Doe, Jane"');
-    expect(cells('Doe;=1', ';')).toBe('"Doe;=1"');
+    expect(cells('Doe;Jane', ';')).toBe('"Doe;Jane"');
     expect(cells('a"b')).toBe('"a""b"');
-    expect(cells('a\r\n=1')).toBe('"a\r\n=1"');
-    expect(cells('\r=1')).toBe(`"'\r=1"`);
+  });
+
+  it('makes a line break a space, so a name cannot start a row', () => {
+    expect(cells('a\r\n=1')).toBe('a =1');
+    expect(cells('\r=1')).toBe("' =1");
+    expect(cells('a\u2028\v\fb')).toBe('a b');
+  });
+
+  it.each([',', ';'] as const)('written with "%s", has no formula either when it is opened with another separator', (separator) => {
+    for (const name of ['Sales;=1+1;x', 'Sales,+1', 'Sales\t@SUM(A1)', 'Sales; "=1+1";x', 'Sales;\n-1', 'a;;=1', 'Sales;＝1']) {
+      const line = cells(name, separator);
+      for (const other of [',', ';', '\t']) {
+        // The simplest reader: splits at every separator and drops quotes and spaces.
+        for (const field of line.split(other)) expect(field.replace(/^[\s"]+/, '')).not.toMatch(/^[=+\-@＝]/);
+      }
+    }
+    expect(cells('R&D; north, west', separator)).toBe('"R&D; north, west"');
   });
 });
 
@@ -73,10 +88,10 @@ describe('UsageReportController', () => {
   const file = { fileName: 'f.csv', csv: 'x', log: { from: 'a', to: 'b', view: 'person', names: true, rows: 2 } };
   const reports = {
     report: jest.fn().mockResolvedValue({ rows: [], view: 'person', names: true, period: { from: 'a', to: 'b', days: 1 } }),
-    options: jest.fn().mockResolvedValue({}),
+    options: jest.fn().mockResolvedValue({ names: false, period: { from: 'a', to: 'b' } }),
     export: jest.fn().mockResolvedValue(file),
   };
-  const events = { log: jest.fn().mockResolvedValue(undefined) };
+  const events = { log: jest.fn().mockResolvedValue(true) };
   const res = { setHeader: jest.fn() };
   const controller = new UsageReportController(reports as never, events as never);
   const req = (role: string) => ({ user: { sub: 'u1', role, organizationId: 'org' }, ip: '192.0.2.1', headers: { 'user-agent': 'test' } });
@@ -84,7 +99,7 @@ describe('UsageReportController', () => {
 
   it.each(['EDITOR', 'VIEWER', ''])('refuses a workspace role "%s"', async (role) => {
     await expect(controller.report(req(role), {}, res as never)).rejects.toThrow(ForbiddenException);
-    expect(() => controller.options(req(role), {}, res as never)).toThrow(ForbiddenException);
+    await expect(controller.options(req(role), {}, res as never)).rejects.toThrow(ForbiddenException);
     await expect(controller.export(req(role), {}, res as never)).rejects.toThrow(ForbiddenException);
     for (const mock of [...Object.values(reports), events.log]) expect(mock).not.toHaveBeenCalled();
   });
@@ -115,6 +130,34 @@ describe('UsageReportController', () => {
     } finally {
       at.mockRestore();
     }
+  });
+
+  it('records a view with names also when one without names came first, and the list of people as well', async () => {
+    const own = new UsageReportController(reports as never, events as never);
+    const report = (names: boolean) => ({ rows: [], view: 'connector', names, period: { from: 'a', to: 'b', days: 1 } });
+    const logged = () => events.log.mock.calls.map(([e]) => [e.metadata.view, e.metadata.names]);
+    reports.report.mockResolvedValueOnce(report(false)).mockResolvedValueOnce(report(false));
+    await own.report(req('ADMIN'), {}, res as never);
+    await own.report(req('ADMIN'), {}, res as never);
+    await own.options(req('ADMIN'), {}, res as never);
+    expect(logged()).toEqual([['connector', false]]);
+    reports.options.mockResolvedValueOnce({ names: true, period: { from: 'a', to: 'b' }, people: [] });
+    await own.options(req('ADMIN'), {}, res as never);
+    await own.report(req('ADMIN'), {}, res as never);
+    expect(logged()).toEqual([['connector', false], ['filters', true]]);
+  });
+
+  it('tries again to record a view that could not be stored', async () => {
+    const own = new UsageReportController(reports as never, events as never);
+    events.log.mockResolvedValueOnce(false);
+    for (let i = 0; i < 3; i++) await own.report(req('ADMIN'), {}, res as never);
+    expect(events.log).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives out no file when the export could not be recorded', async () => {
+    events.log.mockResolvedValueOnce(false);
+    await expect(controller.export(req('ADMIN'), {}, res as never)).rejects.toMatchObject({ status: 503 });
+    expect(res.setHeader).not.toHaveBeenCalled();
   });
 
   it('records an export, without the names of the people it was limited to', async () => {
@@ -167,7 +210,7 @@ describe('UsageReportService', () => {
     expect(csv).toContain('CRM (e-mail address)');
     const prisma = { connector: { findMany: jest.fn().mockResolvedValue([{ id: 'c', name: 'CRM jane@example.com' }]) } };
     const options = await new UsageReportService(prisma as never, engine as never, settings as never, roles as never).options(reader, {});
-    expect(options).toEqual({ names: false, connectors: [{ id: 'c', name: 'CRM (e-mail address)' }], people: [] });
+    expect(options).toMatchObject({ names: false, connectors: [{ id: 'c', name: 'CRM (e-mail address)' }], people: [] });
   });
 
   it('what changes while a report is computed applies to it', async () => {

@@ -528,6 +528,7 @@
       "calls": "Chiamate",
       "errors": "Chiamate fallite",
       "activeUsers": "Utenti attivi",
+      "activeUsersHidden": "Non indicati per più connettori finché i nomi degli utenti sono disattivati.",
       "errorShare": "{percent}% di tutte le chiamate",
       "perDay": "Chiamate al giorno",
       "perWeek": "Chiamate a settimana",

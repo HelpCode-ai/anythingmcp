@@ -15,7 +15,7 @@ async function fakeSession(page: Page, opts: Options = {}) {
     id: 'u1', email: 'test@example.com', name: 'Test User', role: opts.role ?? 'ADMIN',
     organizationId: 'o1', emailVerified: true,
   };
-  const names = opts.names ?? true;
+  let names = opts.names ?? true;
   const reports: URLSearchParams[] = [];
   const exports: URLSearchParams[] = [];
   await page.clock.setFixedTime(new Date('2026-11-20T10:00:00Z'));
@@ -41,15 +41,17 @@ async function fakeSession(page: Page, opts: Options = {}) {
     if (path === '/api/usage-analytics/report') {
       reports.push(query);
       if (opts.reportFails) return json({ message: opts.reportFails }, 500);
+      if (!names && query.has('people')) return json({ message: 'User names are switched off in this workspace, so a report cannot be limited to people.' }, 400);
+      const severalUnnamed = !names && (query.get('connectors') ?? '').includes(',');
       const view = query.get('view')!;
       const offset = Number(query.get('offset'));
       const [from, to] = [query.get('from')!, query.get('to')!];
       const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
       const total = view === 'connector' ? 2 : TOTAL_ROWS;
       return json({
-        period: { from, to, days }, names, view, totals: { calls: 1234, errors: 25, activeUsers: 7 },
+        period: { from, to, days }, names, view, totals: { calls: 1234, errors: 25, activeUsers: severalUnnamed ? null : 7 },
         daily: Array.from({ length: days }, (_, i) => ({
-          day: new Date(Date.parse(from) + i * 86_400_000).toISOString().slice(0, 10), calls: 10 + (i % 7) * 8, errors: i % 3, activeUsers: 2,
+          day: new Date(Date.parse(from) + i * 86_400_000).toISOString().slice(0, 10), calls: 10 + (i % 7) * 8, errors: i % 3, activeUsers: severalUnnamed ? null : 2,
         })),
         rows: Array.from({ length: Math.min(50, total - offset) }, (_, i) => {
           const n = offset + i;
@@ -80,7 +82,7 @@ async function fakeSession(page: Page, opts: Options = {}) {
     return json({});
   });
   const last = () => Object.fromEntries(reports[reports.length - 1] ?? []);
-  return { reports, exports, last };
+  return { reports, exports, last, switchNamesOff: () => { names = false; } };
 }
 
 const table = (page: Page) => page.getByRole('table');
@@ -194,6 +196,35 @@ test('without user names: ranks, no filter for people, and no list of people per
   await view(page, 'In detail').click();
   await expect(table(page).getByRole('columnheader', { name: 'Day', exact: true })).toBeVisible();
   await expect(table(page).getByRole('columnheader', { name: 'Person' })).toHaveCount(0);
+});
+
+test('without user names: no number of active users for several connectors', async ({ page }) => {
+  const { last } = await fakeSession(page, { names: false });
+  await page.goto('/analytics/report');
+  const hint = page.getByText('Not shown for several connectors while user names are off.');
+  await page.getByText('All connectors').click();
+  await page.getByText('CRM', { exact: true }).last().click();
+  await expect.poll(last).toMatchObject({ connectors: 'c1' });
+  await expect(hint).toHaveCount(0);
+  await page.getByText('Shop', { exact: true }).last().click();
+  await expect.poll(last).toMatchObject({ connectors: 'c1,c2' });
+  await expect(hint).toBeVisible();
+});
+
+test('names switched off while the page is open: the chosen people are cleared and the report comes back', async ({ page }) => {
+  const { last, switchNamesOff } = await fakeSession(page);
+  await page.goto('/analytics/report');
+  await page.getByText('All people').click();
+  await page.getByText('Ada Example (ada@example.com)').last().click();
+  await page.keyboard.press('Escape');
+  await expect.poll(last).toMatchObject({ people: 'p1' });
+  switchNamesOff();
+  await view(page, 'In detail').click();
+  await expect.poll(last).toEqual(expect.not.objectContaining({ people: expect.anything() }));
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
+  await expect(table(page).getByRole('columnheader', { name: 'Day', exact: true })).toBeVisible();
+  await expect(table(page).getByRole('columnheader', { name: 'Person' })).toHaveCount(0);
+  await expect(page.getByText('User names are switched off')).toBeVisible();
 });
 
 test('fits a phone', async ({ page }, testInfo) => {

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { RolesService } from '../roles/roles.service';
-import { UsageAnalyticsEngine, label } from './usage-analytics.engine';
+import { UsageAnalyticsEngine, byUsage, label } from './usage-analytics.engine';
 import {
   usageByUserQuery,
   usageReportQuery,
@@ -107,14 +107,15 @@ export class UsageReportService {
       orderBy: { name: 'asc' },
     });
     const connectors = found.map((c) => ({ id: c.id, name: label(c.name, names) }));
-    if (!names) return { names, connectors, people: [] };
+    const { from, to } = period;
+    if (!names) return { names, period: { from, to }, connectors, people: [] };
     const usage = await this.engine.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
     const people = [...(await this.engine.people(organizationId, usage.map((r) => r.user_id))).values()]
       // People who left have no name to choose them by. Their calls stay in the report.
       .filter((p) => p.status !== 'former')
       .map(({ id, name, email }) => ({ id, name: name?.trim() || email, email }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
-    return { names, connectors, people };
+    return { names, period: { from, to }, connectors, people };
   }
 
   private async readReport(organizationId: string, query: UsageReportQueryDto, names: boolean) {
@@ -130,14 +131,17 @@ export class UsageReportService {
     const { rows, total } = await this.rows(organizationId, prepared, limit, offset);
     const { calls_stored_since } = await this.engine.storedSince(organizationId, period.from);
     const byDay = new Map(trend.map((r) => [r.start, r]));
+    // How many people use a set of connectors, compared with each one alone,
+    // tells which connectors one unnamed person uses, day by day.
+    const activeUsers = (n: number) => (!names && (only.connectorIds?.length ?? 0) > 1 ? null : n);
     return {
       period,
       names,
       view,
-      totals: { calls: totals.calls, errors: totals.errors, activeUsers: totals.active_users },
+      totals: { calls: totals.calls, errors: totals.errors, activeUsers: activeUsers(totals.active_users) },
       daily: days(period).map((day) => {
         const r = byDay.get(day);
-        return { day, calls: r?.calls ?? 0, errors: r?.errors ?? 0, activeUsers: r?.active_users ?? 0 };
+        return { day, calls: r?.calls ?? 0, errors: r?.errors ?? 0, activeUsers: activeUsers(r?.active_users ?? 0) };
       }),
       rows,
       totalRows: total,
@@ -212,22 +216,34 @@ export class UsageReportService {
     return { from, to, days };
   }
 
+  /** The people of usage_by_person without names, with the same numbers, then the calls made without a user. */
+  private async unnamedPeople(organizationId: string, period: UsagePeriod): Promise<ReportRow[]> {
+    const usage = await this.engine.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
+    const row = (person: ReportRow['person']) => (r: UserUsageRow): ReportRow => ({ person, calls: r.calls, errors: r.errors, activeDays: r.days });
+    return [
+      ...usage.filter((r) => r.user_id !== null).sort(byUsage).map((r, i) => row({ name: `Person ${i + 1}` })(r)),
+      ...usage.filter((r) => r.user_id === null).map(row(null)),
+    ];
+  }
+
   private async rows(organizationId: string, p: Prepared, limit: number, offset: number): Promise<{ rows: ReportRow[]; total: number }> {
+    if (p.view === 'person' && !p.names) {
+      const all = await this.unnamedPeople(organizationId, p.period);
+      return { rows: all.slice(offset, offset + limit), total: all.length };
+    }
     const by = {
       day: p.view === 'detail',
       connector: p.view !== 'person',
       person: p.view === 'person' || (p.view === 'detail' && p.names),
     };
     const found = await this.engine.query<UsageReportRow>(organizationId, usageReportQuery(organizationId, p.period, { by, only: p.only, limit, offset }));
-    const people = by.person && p.names ? await this.engine.people(organizationId, found.map((r) => r.user_id)) : null;
-    const rows = found.map((r, i): ReportRow => {
+    const people = by.person ? await this.engine.people(organizationId, found.map((r) => r.user_id)) : null;
+    const rows = found.map((r): ReportRow => {
       const known = r.user_id === null ? undefined : people?.get(r.user_id);
       const person =
         r.user_id === null
           ? null
-          : p.names
-            ? { id: r.user_id, name: known?.name?.trim() || known?.email || '(deleted user)', email: known?.email ?? '' }
-            : { name: `Person ${offset + i + 1}` };
+          : { id: r.user_id, name: known?.name?.trim() || known?.email || '(deleted user)', email: known?.email ?? '' };
       return {
         ...(by.day ? { day: r.day! } : {}),
         ...(by.person ? { person } : {}),

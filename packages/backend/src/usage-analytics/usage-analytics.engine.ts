@@ -63,6 +63,10 @@ interface Totals {
   errors: number;
 }
 
+/** The order "Person 1", "Person 2" are numbered in. Rows that are still equal have the same figures. */
+export const byUsage = (a: UserUsageRow, b: UserUsageRow) =>
+  b.calls - a.calls || b.days - a.days || b.errors - a.errors || b.bulk_days - a.bulk_days || b.bulk_calls - a.bulk_calls;
+
 /** A report must not hold a database connection longer than this. */
 const STATEMENT_TIMEOUT_MS = 5_000;
 /** How long a query waits while another process computes a report for the same workspace, and how often it looks. */
@@ -437,7 +441,7 @@ export class UsageAnalyticsEngine {
     const usage = await this.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
     const list = usage
       .filter((r) => r.user_id !== null)
-      .sort((a, b) => b.calls - a.calls || b.days - a.days || b.errors - a.errors || b.bulk_days - a.bulk_days || b.bulk_calls - a.bulk_calls);
+      .sort(byUsage);
     return {
       period,
       names_switched_off: true,

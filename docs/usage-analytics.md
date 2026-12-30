@@ -81,14 +81,19 @@ failed calls and active users of that choice, a chart, and a table:
 **Export** downloads every row of the chosen table as CSV, with commas or, for
 Excel where the decimal sign is a comma, with semicolons. An export holds at
 most 50,000 rows; a larger one is refused, not cut. A name that a spreadsheet
-would run as a formula gets a leading apostrophe. Every export is written to the
-security log (`USAGE_REPORT_EXPORTED`) with the administrator, the period, the
-kind of table and the number of rows and filters. Opening the page is written
-there as well (`USAGE_REPORT_VIEWED`), at most once an hour per administrator.
+would run as a formula gets an apostrophe before it, and a line break in a name
+becomes a space. Every export is written to the security log
+(`USAGE_REPORT_EXPORTED`) with the administrator, the period, the kind of table
+and the number of rows and filters; when that is not possible, there is no file.
+Opening the page is written there as well (`USAGE_REPORT_VIEWED`), at most once
+an hour per administrator without names and once with names.
 
 While **User names** is off, the list of people shows "Person 1", "Person 2" and
 so on, covers [complete calendar months](#roles-without-figures-per-person) only
-and cannot be limited to connectors, and the detailed table has no person.
+and cannot be limited to connectors, and the detailed table has no person. The
+numbers are those of `usage_by_person`. For several connectors together, the
+page does not say how many people were active: compared with each connector
+alone, that would show which connectors belong to the same person.
 
 A report during which a switch was changed, or the administrator lost that role,
 is refused.

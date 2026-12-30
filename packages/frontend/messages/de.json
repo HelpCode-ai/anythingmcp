@@ -528,6 +528,7 @@
       "calls": "Tool-Aufrufe",
       "errors": "Fehlgeschlagen",
       "activeUsers": "Aktive Benutzer",
+      "activeUsersHidden": "Bei mehreren Konnektoren nicht gezeigt, solange Benutzernamen ausgeschaltet sind.",
       "errorShare": "{percent} % aller Aufrufe",
       "perDay": "Aufrufe pro Tag",
       "perWeek": "Aufrufe pro Woche",

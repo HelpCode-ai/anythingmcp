@@ -1,4 +1,4 @@
-import { Controller, ForbiddenException, Get, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Query, Req, Res, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProduces, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { SecurityEvents, SecurityEventService } from '../audit/security-event.service';
@@ -39,20 +39,18 @@ export class UsageReportController {
     this.assertAdmin(req);
     res.setHeader('Cache-Control', 'no-store');
     const report = await this.reports.report(req.user, query);
-    if (this.firstViewThisHour(req.user)) {
-      await this.log(req, SecurityEvents.USAGE_REPORT_VIEWED, {
-        from: report.period.from, to: report.period.to, view: report.view, names: report.names,
-      });
-    }
+    await this.logView(req, { from: report.period.from, to: report.period.to, view: report.view, names: report.names });
     return report;
   }
 
   @Get('options')
   @ApiOperation({ summary: 'The connectors and people a usage report can be limited to (admin only)' })
-  options(@Req() req: AuthedRequest, @Query() query: UsageReportPeriodDto, @Res({ passthrough: true }) res: Response) {
+  async options(@Req() req: AuthedRequest, @Query() query: UsageReportPeriodDto, @Res({ passthrough: true }) res: Response) {
     this.assertAdmin(req);
     res.setHeader('Cache-Control', 'no-store');
-    return this.reports.options(req.user, query);
+    const options = await this.reports.options(req.user, query);
+    if (options.names) await this.logView(req, { ...options.period, view: 'filters', names: true });
+    return options;
   }
 
   @Get('export')
@@ -61,32 +59,40 @@ export class UsageReportController {
     summary: 'Download the usage report as CSV (admin only)',
     description:
       'All rows of the chosen view and filters, at most 50,000: a larger report is refused, not cut. Each download ' +
-      'writes a `USAGE_REPORT_EXPORTED` security event.',
+      'writes a `USAGE_REPORT_EXPORTED` security event, and is refused with 503 when that cannot be stored.',
   })
   async export(@Req() req: AuthedRequest, @Query() query: UsageReportExportDto, @Res({ passthrough: true }) res: Response) {
     this.assertAdmin(req);
     const { fileName, csv, log } = await this.reports.export(req.user, query);
-    await this.log(req, SecurityEvents.USAGE_REPORT_EXPORTED, {
+    const recorded = await this.log(req, SecurityEvents.USAGE_REPORT_EXPORTED, {
       ...log, people: query.people?.length ?? 0, connectors: query.connectors?.length ?? 0,
     });
+    if (!recorded) {
+      throw new ServiceUnavailableException('The export could not be written to the security log, so there is no file. Try again later.');
+    }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     res.setHeader('Cache-Control', 'no-store');
     return csv;
   }
 
-  /** The page asks again for every filter and page of the table: one event an hour says who read it. Per server process. */
-  private firstViewThisHour(user: AuthedRequest['user'], now = Date.now()): boolean {
+  /**
+   * The page asks again for every filter and page of the table: one event an
+   * hour says who read it, and one more who read it with names. Per server process.
+   */
+  private async logView(req: AuthedRequest, metadata: { from: string; to: string; view: string; names: boolean }): Promise<void> {
+    const now = Date.now();
     for (const [key, at] of this.viewed) if (now - at >= HOUR_MS) this.viewed.delete(key);
-    const key = `${user.organizationId} ${user.sub}`;
-    if (this.viewed.has(key)) return false;
+    const key = `${req.user.organizationId} ${req.user.sub} ${metadata.names ? 'names' : 'no names'}`;
+    if (this.viewed.has(key)) return;
     this.viewed.set(key, now);
-    return true;
+    // Not stored: the next view tries again.
+    if (!(await this.log(req, SecurityEvents.USAGE_REPORT_VIEWED, metadata))) this.viewed.delete(key);
   }
 
-  private async log(req: AuthedRequest, event: (typeof SecurityEvents)[keyof typeof SecurityEvents], metadata: Record<string, unknown>) {
+  private async log(req: AuthedRequest, event: (typeof SecurityEvents)[keyof typeof SecurityEvents], metadata: Record<string, unknown>): Promise<boolean> {
     const userAgent = req.headers?.['user-agent'];
-    await this.securityEvents.log({
+    return this.securityEvents.log({
       event,
       actorType: 'USER',
       organizationId: req.user.organizationId,

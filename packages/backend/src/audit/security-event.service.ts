@@ -232,7 +232,8 @@ export class SecurityEventService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async log(input: SecurityEventInput): Promise<void> {
+  /** `false`: the event could not be stored. */
+  async log(input: SecurityEventInput): Promise<boolean> {
     const data = {
       event: input.event,
       actorType: input.actorType,
@@ -267,6 +268,7 @@ export class SecurityEventService {
           },
         });
       }
+      return true;
     } catch (error: any) {
       // Never propagate: an audit failure must not deny a legitimate request,
       // and must not hand an attacker a way to break the flow by breaking the
@@ -274,6 +276,7 @@ export class SecurityEventService {
       this.logger.error(
         `Failed to persist security event '${input.event}': ${error?.message}`,
       );
+      return false;
     }
   }
 

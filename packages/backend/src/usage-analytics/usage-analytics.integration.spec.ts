@@ -554,7 +554,15 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       const text = JSON.stringify(answers);
       expect(text).not.toMatch(/example\.invalid|sales\d|reporter|manager|"left"|Former/);
       for (const id of Object.values(users)) expect(text).not.toContain(id);
-      expect((answers[1] as { rows: ReportRow[] }).rows.map((r) => r.person?.name ?? null)).toEqual(['Person 1', null, 'Person 3', 'Person 4']);
+      expect((answers[1] as { rows: ReportRow[] }).rows.map((r) => r.person?.name ?? null)).toEqual(['Person 1', 'Person 2', 'Person 3', null]);
+      // The same person has the same number in the tool, also on a later page.
+      const { people } = await call('admin', 'usage_by_person');
+      const figuresOf = (rows: ReportRow[]) => rows.filter((r) => r.person).map((r) => [r.person!.name, r.calls, r.errors, r.activeDays]);
+      const ofTool = people.map((p: any) => [p.person, p.calls, p.errors, p.active_days]);
+      expect(figuresOf((answers[1] as { rows: ReportRow[] }).rows)).toEqual(ofTool);
+      const second = await page.report(org, { ...PERIOD, limit: 2, offset: 2 });
+      expect(second.totalRows).toBe(4);
+      expect(figuresOf(second.rows)).toEqual(ofTool.slice(2));
       expect((answers[3] as { rows: ReportRow[] }).rows[0]).toEqual({
         day: '2026-11-30', connector: { id: crmId, name: 'CRM' }, calls: 5, errors: 5,
       });
@@ -565,6 +573,23 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
       expect((await page.report(org, { ...days, view: 'connector' })).totals.calls).toBe(10);
       await expect(page.report(org, { ...PERIOD, people: [users.sales1] })).rejects.toThrow(/cannot be limited to people/);
       await expect(page.export(org, { ...PERIOD, view: 'person', connectors: [crmId] })).rejects.toThrow(/cannot be limited to connectors/);
+    });
+
+    it('names off: how many people use several connectors together is not shown', async () => {
+      const both = { ...PERIOD, view: 'connector' as const, connectors: [crmId, shopId] };
+      const users = (r: { totals: { activeUsers: number | null }; daily: Array<{ activeUsers: number | null }> }) =>
+        [...new Set([r.totals, ...r.daily].map((x) => x.activeUsers))];
+      expect((await page.report(org, both)).totals.activeUsers).toBe(3);
+      await settings.set(org, { enabled: true, names: false });
+      for (const connectors of [[crmId, shopId], [crmId, 'no-such-id'], [crmId, crmId]]) {
+        for (const view of ['connector', 'detail'] as const) {
+          expect(users(await page.report(org, { ...both, view, connectors }))).toEqual([null]);
+        }
+      }
+      const r = await page.report(org, both);
+      expect(r.totals).toMatchObject({ calls: 30, errors: 5 });
+      expect((await page.report(org, { ...both, connectors: [crmId] })).totals.activeUsers).toBe(2);
+      expect((await page.report(org, { ...both, connectors: [] })).totals.activeUsers).toBe(3);
     });
 
     it('off: nothing answers', async () => {
@@ -652,6 +677,13 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
         await expect(call('admin', 'usage_by_person', longAgo)).rejects.toThrow(/deleted after 40 days/);
         await expect(page.report(org, longAgo)).rejects.toThrow(/deleted after 40 days/);
         await expect(page.export(org, longAgo)).rejects.toThrow(/deleted after 40 days/);
+        // Not a number of days: nobody knows which months are complete.
+        for (const value of ['0', '-5', 'thirty', '', 'null']) {
+          await prisma.orgSettings.updateMany({ where: key, data: { value } });
+          await expect(call('admin', 'usage_by_person')).rejects.toThrow(/not known which months are complete/);
+          await expect(page.report(org, PERIOD)).rejects.toMatchObject({ status: 503 });
+        }
+        expect((await call('admin', 'usage_overview')).current.calls).toBe(30);
         await prisma.orgSettings.deleteMany({ where: key });
       } finally {
         cloud = false;

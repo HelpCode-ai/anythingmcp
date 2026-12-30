@@ -3234,8 +3234,9 @@ export interface UsageReport {
   period: { from: string; to: string; days: number };
   names: boolean;
   view: UsageReportView;
-  totals: { calls: number; errors: number; activeUsers: number };
-  daily: Array<{ day: string; calls: number; errors: number; activeUsers: number }>;
+  /** `activeUsers` is `null` for several connectors while user names are off. */
+  totals: { calls: number; errors: number; activeUsers: number | null };
+  daily: Array<{ day: string; calls: number; errors: number; activeUsers: number | null }>;
   rows: UsageReportRow[];
   totalRows: number;
   callsStoredSince: string | null;
