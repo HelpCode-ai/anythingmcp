@@ -136,8 +136,8 @@ describe('UsageGroupsController', () => {
       { action: 'created', groupId: 'g' },
       { action: 'renamed', groupId: 'g' },
       { action: 'deleted', groupId: 'g', people: 3 },
-      { action: 'assigned', groupId: 'g', people: 2 },
-      { action: 'imported', people: 1 },
+      { action: 'assigned', groupId: 'g', people: 2, earlierMonths: true },
+      { action: 'imported', people: 1, earlierMonths: false },
     ]);
     expect(events.log).toHaveBeenCalledWith(expect.objectContaining({ event: 'USAGE_GROUPS_CHANGED', organizationId: 'org', actorUserId: 'u1', ip: '192.0.2.1' }));
   });

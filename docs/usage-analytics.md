@@ -133,8 +133,8 @@ One change is saved at a time. A second one at the same moment is refused with a
 message: try again.
 
 Every change is written to the security log (`USAGE_GROUPS_CHANGED`) with the
-administrator, the action, the id of the group and the number of people. Names of
-groups and people are not in it.
+administrator, the action, the id of the group, the number of people and whether
+the change applied to all earlier months. Names of groups and people are not in it.
 
 **How long groups are kept.** Once a day AnythingMCP deletes what no report needs
 any more:

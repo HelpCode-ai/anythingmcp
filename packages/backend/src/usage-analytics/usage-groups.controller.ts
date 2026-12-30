@@ -84,7 +84,7 @@ export class UsageGroupsController {
     const { people } = await this.answer(
       this.groups.assign(req.user.organizationId, { userIds: dto.userIds, groupId: dto.groupId, earlierMonths }),
     );
-    if (people) await this.log(req, { action: 'assigned', groupId: dto.groupId, people });
+    if (people) await this.log(req, { action: 'assigned', groupId: dto.groupId, people, earlierMonths });
     return { people };
   }
 
@@ -105,7 +105,7 @@ export class UsageGroupsController {
       this.groups.import(req.user.organizationId, { csv: dto.csv, apply: dto.apply === true, earlierMonths }),
     );
     if (result.applied && result.changes.length) {
-      await this.log(req, { action: 'imported', people: result.changes.length });
+      await this.log(req, { action: 'imported', people: result.changes.length, earlierMonths });
     }
     return result;
   }
@@ -120,7 +120,7 @@ export class UsageGroupsController {
   }
 
   /** Without names of groups: nothing deletes these entries, and a deleted group's name must not stay in them. */
-  private async log(req: AuthedRequest, metadata: { action: string; groupId?: string | null; people?: number }) {
+  private async log(req: AuthedRequest, metadata: { action: string; groupId?: string | null; people?: number; earlierMonths?: boolean }) {
     const userAgent = req.headers?.['user-agent'];
     await this.securityEvents.log({
       event: SecurityEvents.USAGE_GROUPS_CHANGED,
