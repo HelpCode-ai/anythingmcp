@@ -36,7 +36,12 @@ describe('LoginTokenService in two processes', () => {
     prisma = {
       connectorAuthCache: {
         findUnique: jest.fn(async () => row),
-        upsert: jest.fn(async ({ create, update }: any) => (row = { ...create, ...row, ...update, updatedAt: new Date() })),
+        // Prisma stamps updatedAt from the clock; take the mocked one, so two
+        // logins never share a millisecond (new Date() would read the real
+        // clock, and the newer row could look as old as the one it replaced).
+        upsert: jest.fn(
+          async ({ create, update }: any) => (row = { ...create, ...row, ...update, updatedAt: new Date(Date.now()) }),
+        ),
         deleteMany: jest.fn(async () => (row = null)),
       },
     };
