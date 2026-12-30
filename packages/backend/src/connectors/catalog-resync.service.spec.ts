@@ -570,6 +570,33 @@ describe('CatalogResyncService — the user\'s own tools are never touched', () 
     expect(after.filter(([, enabled]: any) => enabled).map(([id]: any) => id).sort()).toEqual([...on].sort());
   });
 
+  it('adds the Ecwid delete tools switched off to an older install and keeps the tools in use as they were', async () => {
+    // An install from v0.55.53: 12 tools, one of them switched off by its admin.
+    const adapter = getAdapter('ecwid')!;
+    const added = [
+      'ecwid_set_product_dimensions', 'ecwid_reorder_product_gallery_images', 'ecwid_delete_product_gallery_image',
+      'ecwid_delete_main_product_image', 'ecwid_list_promotions', 'ecwid_create_promotion', 'ecwid_update_promotion',
+      'ecwid_delete_promotion',
+    ];
+    const { service, tx } = applySetup((tools) => {
+      tools.length = 0;
+      adapter.tools
+        .filter((t) => !added.includes(t.name))
+        .forEach((t: any) => tools.push({ ...t, id: t.name, isEnabled: t.name !== 'ecwid_update_order', deprecatedAt: null }));
+      const update = tools.find((t) => t.name === 'ecwid_update_product');
+      update.endpointMapping = { ...update.endpointMapping, bodyMapping: { name: '$name', price: '$price' } };
+    }, 'ecwid');
+    await service.resync('c1', 'full');
+    const created = tx.mcpTool.create.mock.calls.map((c: any) => c[0].data);
+    expect(created.map((d: any) => d.name).sort()).toEqual([...added].sort());
+    expect(created.filter((d: any) => !d.isEnabled).map((d: any) => d.name)).toEqual([
+      'ecwid_delete_product_gallery_image', 'ecwid_delete_main_product_image', 'ecwid_delete_promotion',
+    ]);
+    const kept = tx.mcpTool.update.mock.calls.map((c: any) => [c[0].where.id, c[0].data.isEnabled]);
+    expect(kept).toHaveLength(12);
+    expect(kept.filter(([, on]: any) => !on).map(([id]: any) => id)).toEqual(['ecwid_update_order']);
+  });
+
   it('safe mode applies description fixes even when a new tool is also pending', async () => {
     const { service, tx } = applySetup((tools) => {
       tools[1] = { ...tools[1], description: 'stale description' };
