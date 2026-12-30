@@ -545,7 +545,7 @@
       },
       "personNeedsNames": "While user names are off, the lists of people and groups cover complete calendar months only and cannot be limited to connectors.",
       "groupNeedsSplit": "While user names are off, this workspace reports by role, not by group. You can change that on the Analytics page, from the current month on.",
-      "groupFromMonth": "This workspace reports by group from {month} on. The first report by group comes when that month is over; earlier months keep the report they had.",
+      "groupFromMonth": "This workspace reports by group from {month} on. The first report by group comes when that month is over; earlier months stay as they are.",
       "groupNeedsChoice": "The choice between role and group could not be read. Choose again on the Analytics page.",
       "columns": {
         "day": "Day",

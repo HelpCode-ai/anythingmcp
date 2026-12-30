@@ -58,7 +58,8 @@ two reports [readers without figures per person](#roles-and-groups-without-figur
 get. A change counts from the current calendar month (UTC) on. After you choose
 groups, the first report by group comes when that month is over; earlier months
 keep the report they had. If the stored choices are damaged, readers without
-figures per person get neither report until an administrator chooses again.
+figures per person get neither report until an administrator chooses again;
+months before that choice stay closed to them.
 
 A switch works at once. Switching usage reports off also switches user names
 off, so they do not come back unasked. Every change is written to the security

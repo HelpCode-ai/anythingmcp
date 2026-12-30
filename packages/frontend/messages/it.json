@@ -545,7 +545,7 @@
       },
       "personNeedsNames": "Finché i nomi degli utenti sono disattivati, gli elenchi di persone e gruppi coprono solo mesi interi e non si possono limitare a singoli connettori.",
       "groupNeedsSplit": "Finché i nomi degli utenti sono disattivati, questo workspace mostra i report per ruolo, non per gruppo. Puoi cambiarlo nella pagina Analytics, a partire dal mese in corso.",
-      "groupFromMonth": "Questo workspace mostra i report per gruppo da {month}. Il primo report per gruppo arriva quando quel mese è finito; i mesi precedenti mantengono il report che avevano.",
+      "groupFromMonth": "Questo workspace mostra i report per gruppo da {month}. Il primo report per gruppo arriva quando quel mese è finito; i mesi precedenti restano come sono.",
       "groupNeedsChoice": "Non è stato possibile leggere la scelta tra ruolo e gruppo. Scegli di nuovo nella pagina Analytics.",
       "columns": {
         "day": "Giorno",

@@ -545,7 +545,7 @@
       },
       "personNeedsNames": "Solange Benutzernamen ausgeschaltet sind, gibt es die Listen der Personen und Gruppen nur für ganze Kalendermonate und nicht für einzelne Konnektoren.",
       "groupNeedsSplit": "Solange Benutzernamen ausgeschaltet sind, berichtet dieser Workspace nach Rolle, nicht nach Gruppe. Das können Sie auf der Seite Analytics ab dem laufenden Monat ändern.",
-      "groupFromMonth": "Dieser Workspace berichtet ab {month} nach Gruppe. Den ersten Bericht nach Gruppe gibt es, wenn dieser Monat vorbei ist; frühere Monate behalten den Bericht, den sie hatten.",
+      "groupFromMonth": "Dieser Workspace berichtet ab {month} nach Gruppe. Den ersten Bericht nach Gruppe gibt es, wenn dieser Monat vorbei ist; frühere Monate bleiben, wie sie sind.",
       "groupNeedsChoice": "Die Auswahl zwischen Rolle und Gruppe konnte nicht gelesen werden. Wählen Sie auf der Seite Analytics neu.",
       "columns": {
         "day": "Tag",
