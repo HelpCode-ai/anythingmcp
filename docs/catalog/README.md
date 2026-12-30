@@ -2,7 +2,7 @@
 
 # AnythingMCP connector catalog
 
-704 ready connectors with 13,037 MCP tools, in 45 categories. Install one on [AnythingMCP Cloud](https://cloud.anythingmcp.com) or on your own server ([run it yourself](../../README.md#run-it-yourself)), then add one MCP server URL to Claude, ChatGPT, Microsoft Copilot, Cursor or Gemini. Each connector has its own page here, with its tools and their parameters, and a setup guide for every assistant on [anythingmcp.com/guides](https://anythingmcp.com/guides), in seven languages.
+703 ready connectors with 12,995 MCP tools, in 45 categories. Install one on [AnythingMCP Cloud](https://cloud.anythingmcp.com) or on your own server ([run it yourself](../../README.md#run-it-yourself)), then add one MCP server URL to Claude, ChatGPT, Microsoft Copilot, Cursor or Gemini. Each connector has its own page here, with its tools and their parameters, and a setup guide for every assistant on [anythingmcp.com/guides](https://anythingmcp.com/guides), in seven languages.
 
 | Category | Connectors | Examples |
 |---|---|---|
@@ -19,7 +19,7 @@
 | [Finance](finance.md) | 23 | [TradingView](connectors/tradingview.md), [Massive](connectors/massive.md), [Alpha Vantage](connectors/alpha-vantage.md), [Moss](connectors/moss.md), [Tidely](connectors/tidely.md) |
 | [Payments](payments.md) | 23 | [Paddle Billing](connectors/paddle.md), [Clover](connectors/clover.md), [Zuora](connectors/zuora.md), [Square](connectors/square.md), [PayPal](connectors/paypal.md) |
 | [File Storage](storage.md) | 22 | [Cloudinary](connectors/cloudinary.md), [SharePoint (Microsoft 365)](connectors/microsoft-sharepoint.md), [OneDrive (Microsoft 365)](connectors/microsoft-onedrive.md), [Yandex Disk](connectors/yandex-disk.md), [pCloud](connectors/pcloud.md) |
-| [HR](hr.md) | 22 | [Connecteam](connectors/connecteam.md), [HR WORKS](connectors/hrworks.md), [Deputy](connectors/deputy.md), [Recruitee](connectors/recruitee.md), [HiBob](connectors/hibob.md) |
+| [HR](hr.md) | 21 | [Connecteam](connectors/connecteam.md), [HR WORKS](connectors/hrworks.md), [Deputy](connectors/deputy.md), [Recruitee](connectors/recruitee.md), [HiBob](connectors/hibob.md) |
 | [Monitoring](monitoring.md) | 22 | [Better Stack](connectors/better-stack.md), [incident.io](connectors/incident-io.md), [Rootly](connectors/rootly.md), [Statuspage](connectors/statuspage.md), [Rollbar](connectors/rollbar.md) |
 | [Databases](database.md) | 18 | [Databricks](connectors/databricks.md), [Supabase](connectors/supabase.md), [Firebase](connectors/firebase.md), [Neon](connectors/neon.md), [Pinecone](connectors/pinecone.md) |
 | [Logistics](logistics.md) | 18 | [QLS](connectors/qls.md), [EasyPost](connectors/easypost.md), [Shippo](connectors/shippo.md), [ShipStation](connectors/shipstation.md), [JTL Fulfillment Network](connectors/jtl-ffn.md) |
