@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { DeploymentService } from '../common/deployment.service';
 import { PrismaService } from '../common/prisma.service';
@@ -49,7 +49,7 @@ export interface UsageAnalyticsContext {
   userId?: string;
 }
 
-interface Person {
+export interface Person {
   id: string;
   name: string | null;
   email: string;
@@ -102,7 +102,7 @@ export class UsageAnalyticsEngine {
     try {
       return await work();
     } catch (e) {
-      if (e instanceof UsageAnalyticsError) throw e;
+      if (e instanceof UsageAnalyticsError || e instanceof HttpException) throw e;
       this.logger.error(`Usage report failed: ${(e as Error)?.message ?? e}`);
       throw new UsageAnalyticsUnavailableError('The usage report could not be computed. Try again later.');
     }
@@ -463,7 +463,7 @@ export class UsageAnalyticsEngine {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
-  private async wholeMonths(organizationId: string, params: Record<string, unknown>, report: string) {
+  async wholeMonths(organizationId: string, params: Record<string, unknown>, report: string) {
     const workspaceDays = await this.settings.workspaceRetentionDays(organizationId);
     return parseWholeMonths(params, report, callRetentionDays(this.deployment.isCloud(), workspaceDays));
   }
@@ -473,7 +473,7 @@ export class UsageAnalyticsEngine {
    * across processes through a lock in PostgreSQL. A query that does not get
    * the lock gives its connection back before it tries again.
    */
-  private query<T>(organizationId: string, sql: Prisma.Sql): Promise<T[]> {
+  query<T>(organizationId: string, sql: Prisma.Sql): Promise<T[]> {
     return this.gate.run(organizationId, async () => {
       const giveUp = Date.now() + LOCK_WAIT_MS;
       for (;;) {
@@ -499,7 +499,7 @@ export class UsageAnalyticsEngine {
   }
 
   /** The members of the workspace, plus the people behind `userIds` who left it. */
-  private async people(organizationId: string, userIds: Array<string | null>): Promise<Map<string, Person>> {
+  async people(organizationId: string, userIds: Array<string | null>): Promise<Map<string, Person>> {
     const members = await this.prisma.organizationMember.findMany({
       where: { organizationId },
       select: { role: true, deactivatedAt: true, user: { select: { id: true, name: true, email: true } } },
@@ -577,7 +577,7 @@ export class UsageAnalyticsEngine {
     );
   }
 
-  private async storedSince(organizationId: string, from: string) {
+  async storedSince(organizationId: string, from: string) {
     const [row] = await this.query<{ day: string | null }>(organizationId, oldestCallQuery(organizationId));
     const day = row?.day ?? null;
     return {

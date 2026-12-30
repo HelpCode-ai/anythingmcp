@@ -494,6 +494,70 @@
     }
   },
   "analytics": {
+    "tabs": {
+      "label": "Pagine di analisi",
+      "overview": "Panoramica",
+      "report": "Report"
+    },
+    "usageReport": {
+      "title": "Report di utilizzo",
+      "subtitle": "Chi usa cosa, e quanto. Giorni in UTC.",
+      "off": "I report di utilizzo sono disattivati in questo workspace.",
+      "offLink": "Attivali nella pagina Analisi",
+      "adminsOnly": "Solo gli admin del workspace possono vedere i report di utilizzo.",
+      "loading": "Caricamento…",
+      "loadFailed": "Impossibile caricare il report.",
+      "exportFailed": "Impossibile esportare il report.",
+      "period": "Periodo",
+      "from": "Dal",
+      "to": "Al",
+      "presets": {
+        "7": "Ultimi 7 giorni",
+        "30": "Ultimi 30 giorni",
+        "90": "Ultimi 90 giorni",
+        "thisMonth": "Questo mese",
+        "lastMonth": "Mese scorso",
+        "custom": "Personalizzato"
+      },
+      "badPeriod": "Il primo giorno non può essere dopo l'ultimo e il periodo può durare al massimo 366 giorni.",
+      "people": "Persone",
+      "allPeople": "Tutte le persone",
+      "connectors": "Connettori",
+      "allConnectors": "Tutti i connettori",
+      "namesOff": "I nomi degli utenti sono disattivati: il report non mostra nomi e non si può limitare a singole persone. L'elenco delle persone copre solo mesi di calendario completi, per esempio con \"Mese scorso\".",
+      "calls": "Chiamate",
+      "errors": "Chiamate fallite",
+      "activeUsers": "Utenti attivi",
+      "errorShare": "{percent}% di tutte le chiamate",
+      "perDay": "Chiamate al giorno",
+      "perWeek": "Chiamate a settimana",
+      "view": "Righe",
+      "views": {
+        "person": "Per persona",
+        "connector": "Per connettore",
+        "detail": "In dettaglio"
+      },
+      "personNeedsNames": "Finché i nomi sono disattivati, l'elenco delle persone copre solo mesi di calendario completi e non si può limitare ai connettori.",
+      "columns": {
+        "day": "Giorno",
+        "person": "Persona",
+        "connector": "Connettore",
+        "calls": "Chiamate",
+        "errors": "Fallite",
+        "activeDays": "Giorni attivi",
+        "activeUsers": "Utenti attivi"
+      },
+      "noUser": "(senza utente)",
+      "empty": "Nessuna chiamata in questo periodo.",
+      "range": "{from}–{to} di {total}",
+      "previous": "Precedente",
+      "next": "Successiva",
+      "exportLabel": "Esporta",
+      "exportComma": "CSV, virgola",
+      "exportSemicolon": "CSV, punto e virgola (per Excel in italiano)",
+      "storedSince": "La chiamata più vecchia salvata è del {day}. Per i giorni precedenti non ci sono dati.",
+      "privacy": "Questo report contiene dati dei dipendenti. Mostra solo numeri, mai il contenuto di una chiamata. Ogni esportazione viene registrata nel log di sicurezza."
+    },
     "usageConnector": {
       "cardTitle": "Report di utilizzo",
       "enabledLabel": "Report di utilizzo",

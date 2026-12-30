@@ -47,7 +47,7 @@ On an MCP server's page, the **Share this server** card gives you "Add to Cursor
 | [API reference](api-reference.md) | Full REST API for connectors, tools, auth, audit |
 | [Tool definition format](tool-definition.md) | Parameters, endpoint mapping, response mapping |
 | [Knowledge Graph &amp; AI skills](knowledge-graph.md) | Per-workspace data-relationship map served over MCP, plus AI skills composed into server instructions |
-| [Usage Analytics over MCP](usage-analytics.md) | Usage reports from your AI client: calls and active users by connector, role, period and person (every plan; an administrator adds the connector, and names are off by default) |
+| [Usage Analytics](usage-analytics.md) | Usage reports on a page with CSV export and from your AI client: calls and active users by connector, role, period and person (every plan; for administrators, who can add the connector for others; names are off by default) |
 | [Workspace memory](memory.md) | Personal and company memory AI clients save and search over MCP (Enterprise) |
 | [Learning projects](learning-projects.md) | Keep what one colleague teaches the AI on an MCP server as skills for everyone (Team and Enterprise) |
 | [MCP resources](mcp-resources.md) | Read-only resources on per-server endpoints: URIs, role visibility, fail-closed rules |

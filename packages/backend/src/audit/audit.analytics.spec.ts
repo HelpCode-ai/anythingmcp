@@ -50,20 +50,20 @@ describe('AuditService.getAnalytics', () => {
 
   it('keeps the response shape and numbers of the in-memory version', async () => {
     queryRaw.mockResolvedValue([
-      // The partial UTC day the 7-day window starts on: in the totals, not in `daily`.
-      day('2026-10-16', { calls: 2n, success: 2n, duration: 100n, row_count: 2n }),
+      // The first day of the 7-day window.
+      day('2026-10-17', { calls: 2n, success: 2n, duration: 100n, row_count: 2n }),
       // 3 stored rows standing for 5 calls (a failure repeated 3 times).
       day('2026-10-20', { calls: 5n, success: 2n, error: 3n, duration: 900n, row_count: 3n }),
       day('2026-10-23', { calls: 4n, success: 3n, timeout: 1n, duration: 1001n, row_count: 4n }),
       tool('crm_search', { calls: 6n, error: 3n, duration: 1200n, row_count: 4n }),
-      tool('erp_order', { calls: 5n, error: 0n, duration: 801n, row_count: 5n }),
+      tool('erp_order', { calls: 5n, error: 0n, timeout: 1n, duration: 801n, row_count: 5n }),
     ]);
 
     const result = await service.getAnalytics('org-1', 7);
 
     expect(result).toEqual({
       daily: [
-        { date: '2026-10-17', success: 0, error: 0, timeout: 0, avgDuration: 0 },
+        { date: '2026-10-17', success: 2, error: 0, timeout: 0, avgDuration: 50 },
         { date: '2026-10-18', success: 0, error: 0, timeout: 0, avgDuration: 0 },
         { date: '2026-10-19', success: 0, error: 0, timeout: 0, avgDuration: 0 },
         // Per day the average is per stored row: 900 / 3.
@@ -75,7 +75,7 @@ describe('AuditService.getAnalytics', () => {
       // Per tool the average is per call: 1200 / 6 and 801 / 5.
       topTools: [
         { name: 'crm_search', count: 6, errors: 3, avgDuration: 200 },
-        { name: 'erp_order', count: 5, errors: 0, avgDuration: 160 },
+        { name: 'erp_order', count: 5, errors: 1, avgDuration: 160 },
       ],
       totalInvocations: 11,
       successRate: Math.round((7 / 11) * 100),
@@ -123,7 +123,8 @@ describe('AuditService.getAnalytics', () => {
 
     expect(queryRaw).toHaveBeenCalledTimes(1);
     const sql = queryRaw.mock.calls[0][0];
-    expect(sql.values).toEqual(['org-1', '2026-10-16T14:27:00.000Z']);
+    // Seven whole UTC days ending today.
+    expect(sql.values).toEqual(['org-1', '2026-10-17T00:00:00.000Z']);
     expect(sql.text).toMatch(/c\.organization_id = \$1/);
     expect(sql.text).toMatch(/ti\.created_at >= \(\$2::timestamptz AT TIME ZONE 'UTC'\)/);
     expect(sql.text).toMatch(/GROUPING SETS \(\(day\), \(tool_name\)\)/);
@@ -134,7 +135,7 @@ describe('AuditService.getAnalytics', () => {
     const result = await service.getAnalytics('org-1', 365);
     expect(result.daily).toHaveLength(ANALYTICS_MAX_DAYS);
     expect(queryRaw.mock.calls[0][0].values[1]).toBe(
-      new Date(NOW.getTime() - ANALYTICS_MAX_DAYS * 86_400_000).toISOString(),
+      new Date(Date.parse('2026-10-24T00:00:00.000Z') - ANALYTICS_MAX_DAYS * 86_400_000).toISOString(),
     );
 
     expect((await service.getAnalytics('org-1', NaN)).daily).toHaveLength(7);

@@ -494,6 +494,70 @@
     }
   },
   "analytics": {
+    "tabs": {
+      "label": "Analyse-Seiten",
+      "overview": "Übersicht",
+      "report": "Bericht"
+    },
+    "usageReport": {
+      "title": "Nutzungsbericht",
+      "subtitle": "Wer nutzt was, und wie viel. Tage in UTC.",
+      "off": "Nutzungsberichte sind in diesem Workspace ausgeschaltet.",
+      "offLink": "In den Analysen einschalten",
+      "adminsOnly": "Nur Admins des Workspace können Nutzungsberichte sehen.",
+      "loading": "Wird geladen…",
+      "loadFailed": "Der Bericht konnte nicht geladen werden.",
+      "exportFailed": "Der Bericht konnte nicht exportiert werden.",
+      "period": "Zeitraum",
+      "from": "Von",
+      "to": "Bis",
+      "presets": {
+        "7": "Letzte 7 Tage",
+        "30": "Letzte 30 Tage",
+        "90": "Letzte 90 Tage",
+        "thisMonth": "Dieser Monat",
+        "lastMonth": "Letzter Monat",
+        "custom": "Eigener Zeitraum"
+      },
+      "badPeriod": "Der erste Tag darf nicht nach dem letzten liegen, und der Zeitraum umfasst höchstens 366 Tage.",
+      "people": "Personen",
+      "allPeople": "Alle Personen",
+      "connectors": "Konnektoren",
+      "allConnectors": "Alle Konnektoren",
+      "namesOff": "Benutzernamen sind ausgeschaltet. Der Bericht zeigt daher keine Namen und lässt sich nicht auf Personen einschränken. Die Liste der Personen gibt es nur für ganze Kalendermonate, zum Beispiel mit „Letzter Monat“.",
+      "calls": "Tool-Aufrufe",
+      "errors": "Fehlgeschlagen",
+      "activeUsers": "Aktive Benutzer",
+      "errorShare": "{percent} % aller Aufrufe",
+      "perDay": "Aufrufe pro Tag",
+      "perWeek": "Aufrufe pro Woche",
+      "view": "Zeilen",
+      "views": {
+        "person": "Nach Person",
+        "connector": "Nach Konnektor",
+        "detail": "Im Detail"
+      },
+      "personNeedsNames": "Solange Benutzernamen ausgeschaltet sind, gibt es die Liste der Personen nur für ganze Kalendermonate und nicht für einzelne Konnektoren.",
+      "columns": {
+        "day": "Tag",
+        "person": "Person",
+        "connector": "Konnektor",
+        "calls": "Aufrufe",
+        "errors": "Fehlgeschlagen",
+        "activeDays": "Aktive Tage",
+        "activeUsers": "Aktive Benutzer"
+      },
+      "noUser": "(ohne Benutzer)",
+      "empty": "Keine Aufrufe in diesem Zeitraum.",
+      "range": "{from} bis {to} von {total}",
+      "previous": "Zurück",
+      "next": "Weiter",
+      "exportLabel": "Exportieren",
+      "exportComma": "CSV, Komma",
+      "exportSemicolon": "CSV, Semikolon (für deutsches Excel)",
+      "storedSince": "Der älteste gespeicherte Aufruf ist vom {day}. Für frühere Tage gibt es keine Zahlen.",
+      "privacy": "Dieser Bericht enthält Beschäftigtendaten. Er zeigt nur Zahlen, nie den Inhalt eines Aufrufs. Jeder Export wird im Sicherheitsprotokoll festgehalten."
+    },
     "usageConnector": {
       "cardTitle": "Nutzungsberichte",
       "enabledLabel": "Nutzungsberichte",

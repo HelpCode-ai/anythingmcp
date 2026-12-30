@@ -1,14 +1,24 @@
-# Usage Analytics over MCP
+# Usage Analytics
 
-The **Usage Analytics** connector lets an AI client read how your AnythingMCP
-workspace is used: calls, errors and active users per connector, tool, MCP
-role, period and person. Ask Claude or ChatGPT for a monthly usage report and
+See how your AnythingMCP workspace is used, in two ways with the same numbers:
+
+- the [report page](#report-page) of the dashboard, with filters and a CSV
+  export, for administrators;
+- the **Usage Analytics** connector, for reports from your AI client.
+
+An administrator can [switch both off](#the-two-switches), and decides whether
+they show user names.
+
+The connector lets an AI client read calls, errors and active users per
+connector, tool, MCP role, period and person. Ask Claude or ChatGPT for a monthly usage report and
 it takes the numbers from here.
 
 The connector is built in. It needs no credentials, sends no request to any
-other service and cannot change anything. It is available on every Cloud plan,
-where it does not count towards the connector limit, and in every self-hosted
-edition. It works the same way on Cloud and self-hosted.
+other service and cannot change anything. On Cloud it does not count towards the
+connector limit.
+
+The report page and the connector are available on every Cloud plan and in every
+self-hosted edition, and work the same way on both.
 
 ## The two switches
 
@@ -31,12 +41,12 @@ an administrator switches it on again on the connector page.
 
 | Switch | While it is off |
 |---|---|
-| **Usage reports** | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
-| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](#roles-without-figures-per-person), `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](#roles-without-figures-per-person) for administrators too |
+| **Usage reports** | The report page and its export are closed, the tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
+| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](#roles-without-figures-per-person), `usage_trend` refuses `person`, the report page has no filter for people, and `usage_by_role` works [without figures per person](#roles-without-figures-per-person) for administrators too |
 
-"On" gives nobody access by itself: the connector exists only after an
-administrator [adds it](#add-it), and other members need an MCP role that lists
-its tools. User names are off by default because a report about people is
+"On" opens the report page for administrators and for nobody else. The connector
+exists only after an administrator [adds it](#add-the-connector), and other
+members need an MCP role that lists its tools. User names are off by default because a report about people is
 employee data. A workspace that needs only totals never has to show a user's
 name.
 
@@ -56,10 +66,40 @@ the other panels of the Analytics page show calls by user name whatever the
 switches say; who can open them follows
 [member visibility](operations/member-visibility.md).
 
-## Add it
+## Report page
 
-With usage reports on, an administrator clicks **Add connector** on the same
-card. The connector joins that administrator's
+**Analytics → Report**, for administrators of the workspace only. Choose a
+period (at most 366 days), people and connectors. The page shows the calls,
+failed calls and active users of that choice, a chart, and a table:
+
+| Rows | Columns |
+|---|---|
+| By person | Name, e-mail address, calls, failed calls, active days |
+| By connector | Connector, calls, failed calls, active users |
+| In detail | Day, person, connector, calls, failed calls |
+
+**Export** downloads every row of the chosen table as CSV, with commas or, for
+Excel where the decimal sign is a comma, with semicolons. An export holds at
+most 50,000 rows; a larger one is refused, not cut. A name that a spreadsheet
+would run as a formula gets a leading apostrophe. Every export is written to the
+security log (`USAGE_REPORT_EXPORTED`) with the administrator, the period, the
+kind of table and the number of rows and filters. Opening the page is written
+there as well (`USAGE_REPORT_VIEWED`), at most once an hour per administrator.
+
+While **User names** is off, the list of people shows "Person 1", "Person 2" and
+so on, covers [complete calendar months](#roles-without-figures-per-person) only
+and cannot be limited to connectors, and the detailed table has no person.
+
+A report during which a switch was changed, or the administrator lost that role,
+is refused.
+
+The overview on the Analytics page counts the same way: whole UTC days, and a
+timeout is a failed call. Its *Last 24 hours* figures are a moving window.
+
+## Add the connector
+
+With usage reports on, an administrator clicks **Add connector** on the card
+*Usage reports*. The connector joins that administrator's
 default MCP server; add it to other servers like any connector. There is one
 per workspace. Exports leave it out and imports skip it, so after a move to
 another server an administrator adds it there again.
@@ -70,7 +110,7 @@ Then ask your AI client, for example:
 - "Which connectors does the Sales role use, and how intensively?"
 - "Group the usage by department with the org chart I attached."
 
-## Tools
+## Tools of the connector
 
 | Tool | What it returns |
 |---|---|
@@ -84,7 +124,7 @@ Every tool takes `from` and `to` (`YYYY-MM-DD`, both included, UTC). The
 default is the last 30 days; one call covers at most 366 days and ends tomorrow
 at the latest.
 
-## Who can use it
+## Who can use the connector
 
 | User | Access |
 |---|---|
@@ -181,7 +221,7 @@ numbers to its members in the *Restricted* mode too.
 
 ## Privacy
 
-The tools return numbers only: how many calls, by whom, with which connector and
+The report page and the tools return numbers only: how many calls, by whom, with which connector and
 tool, and when. They never read or return what a call contained: no arguments, no
 answers, no error texts and no user requests.
 
@@ -201,8 +241,11 @@ Administrators only:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/usage-analytics/settings` | The two switches: `{ "enabled": false, "names": false }` |
+| GET | `/api/usage-analytics/settings` | The two switches: `{ "enabled": true, "names": false }` |
 | PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. |
+| GET | `/api/usage-analytics/report` | The report page. `from`, `to`, `view` (`person`, `connector`, `detail`), `people` and `connectors` (ids, comma-separated, at most 100), `limit` (at most 200), `offset`. `view=person` without user names takes complete calendar months only. 409 while usage reports are off. |
+| GET | `/api/usage-analytics/report/options` | The connectors and people to filter by |
+| GET | `/api/usage-analytics/report/export` | All rows as CSV. The filters above and `separator` (`comma`, `semicolon`) |
 | GET | `/api/usage-analytics/connector` | The connector of the workspace, or `null`. `needsOwner` is true when its owner is no administrator any more. |
 | POST | `/api/usage-analytics/connector` | Add it, or take it over when `needsOwner` is true. 409 while usage reports are off. |
 | PUT | `/api/connectors/{id}` | `isActive: true` for this connector answers 409 while usage reports are off. |

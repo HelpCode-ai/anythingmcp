@@ -2516,6 +2516,36 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "hasBody": false
   },
   {
+    "resource": "usage-analytics/report",
+    "action": "report",
+    "method": "GET",
+    "path": "/api/usage-analytics/report",
+    "summary": "Usage report: calls per day and a full table by person, connector or both (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics/report",
+    "action": "export",
+    "method": "GET",
+    "path": "/api/usage-analytics/report/export",
+    "summary": "Download the usage report as CSV (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics/report",
+    "action": "options",
+    "method": "GET",
+    "path": "/api/usage-analytics/report/options",
+    "summary": "The connectors and people a usage report can be limited to (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
     "resource": "usage-analytics",
     "action": "getSettings",
     "method": "GET",

@@ -3208,10 +3208,62 @@ export interface UsageAnalyticsSettings {
   names: boolean;
 }
 
+export type UsageReportView = 'person' | 'connector' | 'detail';
+
+export interface UsageReportFilter {
+  from: string;
+  to: string;
+  view: UsageReportView;
+  /** User ids and connector ids; empty means all. */
+  people: string[];
+  connectors: string[];
+}
+
+export interface UsageReportRow {
+  day?: string;
+  /** `null`: calls made without a user. A rank such as "Person 1" while user names are off. */
+  person?: { id?: string; name: string; email?: string } | null;
+  connector?: { id: string | null; name: string };
+  calls: number;
+  errors: number;
+  activeDays?: number;
+  activeUsers?: number;
+}
+
+export interface UsageReport {
+  period: { from: string; to: string; days: number };
+  names: boolean;
+  view: UsageReportView;
+  totals: { calls: number; errors: number; activeUsers: number };
+  daily: Array<{ day: string; calls: number; errors: number; activeUsers: number }>;
+  rows: UsageReportRow[];
+  totalRows: number;
+  callsStoredSince: string | null;
+}
+
+export interface UsageReportOptions {
+  names: boolean;
+  connectors: Array<{ id: string; name: string }>;
+  people: Array<{ id: string; name: string; email: string }>;
+}
+
+function usageReportQuery(filter: UsageReportFilter, more: Record<string, string>): URLSearchParams {
+  const qs = new URLSearchParams({ from: filter.from, to: filter.to, view: filter.view, ...more });
+  if (filter.people.length) qs.set('people', filter.people.join(','));
+  if (filter.connectors.length) qs.set('connectors', filter.connectors.join(','));
+  return qs;
+}
+
 export const usageAnalytics = {
   settings: (token: string) => request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { token }),
   saveSettings: (token: string, settings: UsageAnalyticsSettings) =>
     request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { method: 'PUT', token, body: settings }),
+  report: (token: string, filter: UsageReportFilter, page: { limit: number; offset: number }) =>
+    request<UsageReport>(`/api/usage-analytics/report?${usageReportQuery(filter, { limit: String(page.limit), offset: String(page.offset) })}`, { token }),
+  reportOptions: (token: string, period: { from: string; to: string }) =>
+    request<UsageReportOptions>(`/api/usage-analytics/report/options?${new URLSearchParams(period)}`, { token }),
+  exportReport: (token: string, filter: UsageReportFilter, separator: 'comma' | 'semicolon') =>
+    downloadExport(`/api/usage-analytics/report/export?${usageReportQuery(filter, { separator })}`, token),
   connector: (token: string) =>
     request<{ connector: UsageAnalyticsConnector | null }>('/api/usage-analytics/connector', { token }),
   addConnector: (token: string) =>
