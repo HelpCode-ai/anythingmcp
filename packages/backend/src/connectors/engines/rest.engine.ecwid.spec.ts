@@ -169,6 +169,7 @@ describe('Ecwid: images, prices, stock and promotions', () => {
       ['switches to unlimited stock', { unlimited: true }],
       ['sets the low-stock warning to 0', { warningLimit: 0 }],
       ['hides a sold-out product', { outOfStockVisibilityBehaviour: 'HIDE' }],
+      ['sets the weight', { weight: 0.5 }],
       ['changes only the name', { name: 'Mug' }],
     ])('%s and sends no other field', async (_what, fields) => {
       reply.body = { updateCount: 1 };
@@ -180,6 +181,22 @@ describe('Ecwid: images, prices, stock and promotions', () => {
       await expect(async () =>
         run('ecwid_update_product', { productId: 1, outOfStockVisibilityBehaviour: 'GONE' }),
       ).rejects.toThrow();
+      expect(requests).toHaveLength(0);
+    });
+
+    it('sends the package size as one complete object and nothing else', async () => {
+      await run('ecwid_set_product_dimensions', { productId: 39766764, length: 30, width: 20.5, height: 0 });
+      expect(sent()).toEqual({
+        method: 'PUT',
+        path: '/products/39766764',
+        body: { dimensions: { length: 30, width: 20.5, height: 0 } },
+      });
+    });
+
+    // Ecwid does not say what happens to a dimension left out of the object.
+    it.each(['length', 'width', 'height'])('refuses a package size without %s', async (missing) => {
+      const { [missing]: _left, ...rest } = { length: 30, width: 20, height: 10 } as Record<string, number>;
+      await expect(async () => run('ecwid_set_product_dimensions', { productId: 1, ...rest })).rejects.toThrow();
       expect(requests).toHaveLength(0);
     });
 
@@ -196,7 +213,7 @@ describe('Ecwid: images, prices, stock and promotions', () => {
       discountBase: 'ITEM',
       discountType: 'PERCENT',
       amount: 10,
-      triggers: { all: true, startDate: '2027-03-06 00:00:00 +0000' },
+      triggers: { startDate: '2027-03-06 00:00:00 +0000', endDate: '2027-03-30 23:00:00 +0000' },
       targets: { categories: [9691094] },
     };
 

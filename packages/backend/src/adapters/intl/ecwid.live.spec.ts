@@ -75,6 +75,13 @@ describe('ecwid adapter — static spec conformance', () => {
     expect(wholesalePrices.description).toContain('COMPLETE list');
   });
 
+  it('points to the units of the store for weight and package size', () => {
+    const { weight } = tool('ecwid_update_product').parameters.properties as Record<string, { description?: string }>;
+    expect(weight.description).toContain('formatsAndUnits.weightUnit');
+    expect(tool('ecwid_set_product_dimensions').description).toContain('formatsAndUnits.dimensionsUnit');
+    expect(tool('ecwid_set_product_dimensions').parameters.required).toEqual(['productId', 'length', 'width', 'height']);
+  });
+
   it('names the promotion scopes', () => {
     for (const scope of ['read_promotion', 'create_promotion', 'update_promotion', 'delete_promotion']) {
       expect(a.instructions).toContain(scope);
