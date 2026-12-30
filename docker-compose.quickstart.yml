@@ -51,6 +51,10 @@ services:
       - MCP_ALLOW_ANONYMOUS=false
       # Invite-only after the first admin registers.
       - ALLOW_OPEN_REGISTRATION=false
+      # Security log: days until entries are deleted, and entries of a deleted
+      # workspace. Empty = keep everything (docs/operations/security-log.md).
+      - SECURITY_EVENT_RETENTION_DAYS=${SECURITY_EVENT_RETENTION_DAYS:-}
+      - SECURITY_EVENT_DETACHED_RETENTION_DAYS=${SECURITY_EVENT_DETACHED_RETENTION_DAYS:-}
       # Optional email (SMTP) for verification codes and invitations: add the
       # values to .env. Empty SMTP_HOST = no instance-wide mail.
       - SMTP_HOST=${SMTP_HOST:-}

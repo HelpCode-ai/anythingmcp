@@ -105,6 +105,10 @@ services:
       - TOOL_LARGE_RESULT_BYTES=${TOOL_LARGE_RESULT_BYTES:-}
       # Public IPs this server calls APIs from (see .env.example). Empty = not shown.
       - EGRESS_IPS=${EGRESS_IPS:-}
+      # Security log: days until entries are deleted, and entries of a deleted
+      # workspace. Empty = keep everything (docs/operations/security-log.md).
+      - SECURITY_EVENT_RETENTION_DAYS=${SECURITY_EVENT_RETENTION_DAYS:-}
+      - SECURITY_EVENT_DETACHED_RETENTION_DAYS=${SECURITY_EVENT_DETACHED_RETENTION_DAYS:-}
       # Per-user values for API key and token connectors (Enterprise): off unless true.
       - USER_VARIABLE_CREDENTIALS=${USER_VARIABLE_CREDENTIALS:-}
       # V8 heap cap for the backend, in MB. 2048 suits a ~4 GB server.

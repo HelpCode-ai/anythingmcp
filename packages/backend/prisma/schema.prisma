@@ -1435,10 +1435,20 @@ model SecurityEvent {
 
   createdAt DateTime @default(now()) @map("created_at")
 
+  // When the row lost what it belonged to: its workspace was deleted or, for a
+  // row written without a workspace, the last account it points at. Null while
+  // that still exists, and for rows that never had either (a sign-in with an
+  // unknown address). Set by the trigger security_events_mark_detached, next to
+  // the SET NULL that cuts the link, so every way of deleting a workspace is
+  // covered. SecurityEventRetentionService deletes by it.
+  detachedAt DateTime? @map("detached_at")
+
   @@index([organizationId, createdAt])
   @@index([event, createdAt])
   @@index([actorUserId, createdAt])
   @@index([targetUserId, createdAt])
+  @@index([createdAt])
+  @@index([detachedAt])
   @@map("security_events")
 }
 

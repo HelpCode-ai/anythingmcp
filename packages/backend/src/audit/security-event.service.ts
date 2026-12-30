@@ -215,6 +215,8 @@ const MAX_STRING = 512;
  *
  * Writes are best-effort and NEVER throw: failing to record an event must not
  * be able to break a login or deny a legitimate request.
+ *
+ * How long events are kept: SecurityEventRetentionService.
  */
 @Injectable()
 export class SecurityEventService {
@@ -239,9 +241,13 @@ export class SecurityEventService {
       } catch (error: any) {
         // P2003: a referenced user or organization no longer exists, e.g. a
         // token rejected because its user was deleted. That is exactly the
-        // event worth keeping, so store it without the links and keep the
-        // ids in the metadata instead of losing the row.
+        // event worth keeping, so store it without the broken links and keep
+        // the ids in the metadata instead of losing the row.
         if (error?.code !== 'P2003') throw error;
+        // A workspace that still exists keeps its event. Otherwise the event
+        // belongs to nothing any more and is marked for the retention job:
+        // the database trigger only sees links that are cut later.
+        const organizationId = await this.existingOrganizationId(data.organizationId);
         const unresolved = {
           organizationId: data.organizationId,
           actorUserId: data.actorUserId,
@@ -250,9 +256,10 @@ export class SecurityEventService {
         await this.prisma.securityEvent.create({
           data: {
             ...data,
-            organizationId: null,
+            organizationId,
             actorUserId: null,
             targetUserId: null,
+            detachedAt: organizationId ? null : new Date(),
             metadata: { ...((data.metadata as Record<string, unknown>) ?? {}), unresolved },
           },
         });
@@ -265,6 +272,12 @@ export class SecurityEventService {
         `Failed to persist security event '${input.event}': ${error?.message}`,
       );
     }
+  }
+
+  private async existingOrganizationId(id: string | null): Promise<string | null> {
+    if (!id) return null;
+    const found = await this.prisma.organization.findUnique({ where: { id }, select: { id: true } });
+    return found?.id ?? null;
   }
 
   /**

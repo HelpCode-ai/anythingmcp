@@ -3,12 +3,15 @@ import { PrismaService } from '../common/prisma.service';
 
 describe('SecurityEventService', () => {
   let service: SecurityEventService;
-  let prisma: { securityEvent: { create: jest.Mock } };
+  let prisma: { securityEvent: { create: jest.Mock }; organization: { findUnique: jest.Mock } };
 
   const dataOf = () => prisma.securityEvent.create.mock.calls[0][0].data;
 
   beforeEach(() => {
-    prisma = { securityEvent: { create: jest.fn().mockResolvedValue({}) } };
+    prisma = {
+      securityEvent: { create: jest.fn().mockResolvedValue({}) },
+      organization: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
     service = new SecurityEventService(prisma as unknown as PrismaService);
   });
 
@@ -67,6 +70,27 @@ describe('SecurityEventService', () => {
       expect(retried.metadata).toMatchObject({
         reason: 'user_deleted',
         unresolved: { organizationId: 'org-gone', actorUserId: 'user-gone', targetUserId: null },
+      });
+      // Belongs to nothing any more: the retention job counts from now.
+      expect(retried.detachedAt).toBeInstanceOf(Date);
+    });
+
+    it('keeps the event with its workspace when only the user was deleted', async () => {
+      const fk = Object.assign(new Error('Foreign key constraint violated'), { code: 'P2003' });
+      prisma.securityEvent.create.mockRejectedValueOnce(fk).mockResolvedValueOnce({});
+      prisma.organization.findUnique.mockResolvedValue({ id: 'org-1' });
+
+      await service.log({
+        event: SecurityEvents.API_KEY_DEACTIVATED,
+        actorType: 'USER',
+        organizationId: 'org-1',
+        actorUserId: 'user-gone',
+      });
+
+      expect(prisma.securityEvent.create.mock.calls[1][0].data).toMatchObject({
+        organizationId: 'org-1',
+        actorUserId: null,
+        detachedAt: null,
       });
     });
 
