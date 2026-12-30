@@ -497,7 +497,8 @@
     "usageConnector": {
       "cardTitle": "Usage reports",
       "enabledLabel": "Usage reports",
-      "enabledHint": "Calls, errors and active users by connector, role, person and period. Only numbers, never what a call contained. While this is off, the Usage Analytics tools are hidden and refuse to run. The call log and the other panels of this page do not depend on it. On by default.",
+      "enabledHint": "Calls, errors and active users by connector, role, person and period. Only numbers, never what a call contained. While this is off, the Usage Analytics tools are hidden and refuse to run. The call log and the other panels of this page do not depend on it.",
+      "offNote": "Usage reports are off in this workspace. By switching them on, you instruct AnythingMCP to compute figures from the call log of this workspace: calls, errors and active users. Administrators can see them, and members whose MCP role lists the report tools. User names stay off until you switch them on separately. You can switch the reports off again at any time.",
       "namesLabel": "User names",
       "namesHint": "Show the names and e-mail addresses of users in the reports. While this is off, users are not named, and roles with few active users are shown together. Names of connectors, tools and roles always appear as you wrote them; only an e-mail address in one is hidden. Off by default.",
       "privacy": "A report about people is employee data. Check with your data protection officer, and the works council if you have one, before you switch names on. Every change is recorded in the security log.",

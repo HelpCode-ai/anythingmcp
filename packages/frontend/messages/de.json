@@ -497,7 +497,8 @@
     "usageConnector": {
       "cardTitle": "Nutzungsberichte",
       "enabledLabel": "Nutzungsberichte",
-      "enabledHint": "Aufrufe, Fehler und aktive Benutzer nach Konnektor, Rolle, Person und Zeitraum. Nur Zahlen, nie der Inhalt eines Aufrufs. Solange dies ausgeschaltet ist, sind die Tools von Usage Analytics ausgeblendet und laufen nicht. Das Aufrufprotokoll und die übrigen Bereiche dieser Seite hängen nicht davon ab. Standardmäßig eingeschaltet.",
+      "enabledHint": "Aufrufe, Fehler und aktive Benutzer nach Konnektor, Rolle, Person und Zeitraum. Nur Zahlen, nie der Inhalt eines Aufrufs. Solange dies ausgeschaltet ist, sind die Tools von Usage Analytics ausgeblendet und laufen nicht. Das Aufrufprotokoll und die übrigen Bereiche dieser Seite hängen nicht davon ab.",
+      "offNote": "Nutzungsberichte sind in diesem Workspace ausgeschaltet. Mit dem Einschalten weisen Sie AnythingMCP an, aus dem Aufrufprotokoll dieses Workspaces Zahlen zu berechnen: Aufrufe, Fehler und aktive Benutzer. Sehen können sie Admins und Mitglieder, deren MCP-Rolle die Tools für Berichte enthält. Benutzernamen bleiben ausgeschaltet, bis Sie sie eigens einschalten. Sie können die Berichte jederzeit wieder ausschalten.",
       "namesLabel": "Benutzernamen",
       "namesHint": "Namen und E-Mail-Adressen der Benutzer in den Berichten zeigen. Solange dies ausgeschaltet ist, werden Benutzer nicht genannt, und Rollen mit wenigen aktiven Benutzern werden zusammengefasst. Die Namen von Konnektoren, Tools und Rollen erscheinen immer so, wie Sie sie vergeben haben; nur eine E-Mail-Adresse darin wird ausgeblendet. Standardmäßig ausgeschaltet.",
       "privacy": "Ein Bericht über Personen enthält Beschäftigtendaten. Klären Sie ihn mit Ihrem Datenschutzbeauftragten und, falls vorhanden, mit dem Betriebsrat, bevor Sie Namen einschalten. Jede Änderung wird im Sicherheitsprotokoll festgehalten.",

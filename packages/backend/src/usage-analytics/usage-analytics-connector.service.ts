@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { McpServerService } from '../mcp-server/mcp-server.service';
@@ -9,7 +9,7 @@ import {
   USAGE_ANALYTICS_METHODS,
   buildUsageAnalyticsTools,
 } from './usage-analytics-builtins';
-import { lockUsageAnalytics, readUsageAnalyticsSettings } from './usage-analytics-settings';
+import { lockUsageAnalytics, readUsageAnalyticsSettings, usageReportsDefault } from './usage-analytics-settings';
 
 export interface UsageAnalyticsConnectorView {
   id: string;
@@ -28,12 +28,37 @@ export interface EnsuredUsageAnalyticsConnector {
 
 /** The Usage Analytics connector (#2249): one per workspace, added by an administrator. */
 @Injectable()
-export class UsageAnalyticsConnectorService {
+export class UsageAnalyticsConnectorService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(UsageAnalyticsConnectorService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly mcpServer: McpServerService,
     private readonly mcpServers: McpServersService,
   ) {}
+
+  /**
+   * The default can change between two starts (USAGE_REPORTS_DEFAULT). Hides the
+   * connectors of workspaces whose reports are off by it, as an administrator's
+   * "off" does. Never keeps the server from starting: the engine refuses anyway.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    const value = process.env.USAGE_REPORTS_DEFAULT?.trim();
+    if (value && usageReportsDefault(value) === 'off' && value.toLowerCase() !== 'off') {
+      this.logger.warn('USAGE_REPORTS_DEFAULT is neither "on" nor "off". Usage reports stay off until an administrator switches them on.');
+    }
+    try {
+      // Every workspace on purpose; followSwitch works on one at a time.
+      const active = await this.prisma.connector.findMany({
+        where: { ...USAGE_ANALYTICS_CONNECTOR, isActive: true },
+        select: { organizationId: true },
+        distinct: ['organizationId'],
+      });
+      for (const { organizationId } of active) await this.followSwitch(organizationId, false);
+    } catch (e) {
+      this.logger.error(`Could not check the Usage Analytics connectors: ${(e as Error)?.message ?? e}`);
+    }
+  }
 
   async find(organizationId: string): Promise<UsageAnalyticsConnectorView | null> {
     return (await this.read(this.prisma, organizationId))?.view ?? null;

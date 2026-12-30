@@ -90,11 +90,13 @@ test('an administrator switches reports and user names on and off', async ({ pag
   await page.goto('/analytics');
   await expect(reports(page)).not.toBeChecked();
   await expect(names(page)).toBeDisabled();
+  await expect(card(page)).toContainText('Usage reports are off in this workspace. By switching them on, you instruct AnythingMCP');
   await expect(card(page).getByRole('button', { name: 'Add connector' })).toHaveCount(0);
   await card(page).screenshot({ path: testInfo.outputPath('usage-off.png') });
 
   await reports(page).click();
   await expect(reports(page)).toBeChecked();
+  await expect(card(page)).not.toContainText('Usage reports are off');
   await expect(names(page)).not.toBeChecked();
   await expect(card(page).getByRole('button', { name: 'Add connector' })).toBeVisible();
   await names(page).click();

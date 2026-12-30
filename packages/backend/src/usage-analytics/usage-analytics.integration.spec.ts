@@ -229,6 +229,52 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     expect(await settings.get(otherOrg)).toEqual({ enabled: false, names: false });
   });
 
+  it('off by the default of the server is an "off" like any other: hidden, refused, and one click brings it back', async () => {
+    const key = { organizationId_key: { organizationId: org, key: 'usage_analytics' } };
+    const active = async () => (await prisma.connector.findUniqueOrThrow({ where: { id: usageConnector } })).isActive;
+    const { value } = await prisma.orgSettings.findUniqueOrThrow({ where: key });
+    await prisma.orgSettings.delete({ where: key });
+    try {
+      await connectors.onApplicationBootstrap();
+      expect(await active()).toBe(true);
+      process.env.USAGE_REPORTS_DEFAULT = 'off';
+      await connectors.onApplicationBootstrap();
+      expect(await active()).toBe(false);
+      expect(mcpServer.reloadConnectorTools).toHaveBeenLastCalledWith(usageConnector);
+      await expect(call('admin', 'usage_overview')).rejects.toThrow(/switched off/);
+      await expect(connectors.ensure({ sub: users.admin, organizationId: org })).rejects.toThrow(/switched off/);
+
+      const { before, after } = await settings.set(org, { enabled: true, names: false });
+      expect(before.enabled).toBe(false);
+      await connectors.followSwitch(org, !before.enabled && after.enabled);
+      await connectors.onApplicationBootstrap();
+      expect(await active()).toBe(true);
+      expect((await call('admin', 'usage_overview')).current.calls).toBe(30);
+    } finally {
+      delete process.env.USAGE_REPORTS_DEFAULT;
+      await store(org, JSON.parse(value));
+      await prisma.connector.update({ where: { id: usageConnector }, data: { isActive: true } });
+    }
+  });
+
+  it('on Cloud, the day a workspace was created decides', async () => {
+    const older = await prisma.organization.create({ data: { name: `usage-older-${run}`, createdAt: new Date('2026-12-31T22:59:59Z') } });
+    const newer = await prisma.organization.create({ data: { name: `usage-newer-${run}`, createdAt: new Date('2026-12-31T23:00:00Z') } });
+    const mode = process.env.DEPLOYMENT_MODE;
+    process.env.DEPLOYMENT_MODE = 'cloud';
+    try {
+      expect(await settings.get(older.id)).toEqual({ enabled: false, names: false });
+      expect(await settings.get(newer.id)).toEqual({ enabled: true, names: false });
+      await expect(connectors.ensure({ sub: users.admin, organizationId: older.id })).rejects.toThrow(/switched off/);
+      await settings.set(older.id, { enabled: true, names: false });
+      expect((await settings.get(older.id)).enabled).toBe(true);
+    } finally {
+      if (mode === undefined) delete process.env.DEPLOYMENT_MODE;
+      else process.env.DEPLOYMENT_MODE = mode;
+      await prisma.organization.deleteMany({ where: { id: { in: [older.id, newer.id] } } });
+    }
+  });
+
   describe('reports', () => {
     it('overview counts November only, in this workspace only', async () => {
       const r = await call('admin', 'usage_overview');

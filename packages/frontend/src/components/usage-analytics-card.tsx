@@ -81,6 +81,7 @@ export function UsageAnalyticsCard() {
       {error && <p role="alert" className="mt-3 text-[13px] text-[var(--danger)]">{error}</p>}
       {settings && (
         <div className="mt-3 flex flex-col gap-4">
+          {!settings.enabled && <p className="max-w-[80ch] text-[13px] text-[var(--text)]">{t('offNote')}</p>}
           <SwitchRow
             label={t('enabledLabel')}
             hint={t('enabledHint')}

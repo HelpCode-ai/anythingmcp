@@ -497,7 +497,8 @@
     "usageConnector": {
       "cardTitle": "Report di utilizzo",
       "enabledLabel": "Report di utilizzo",
-      "enabledHint": "Chiamate, errori e utenti attivi per connettore, ruolo, persona e periodo. Solo numeri, mai il contenuto di una chiamata. Finché è disattivato, gli strumenti di Usage Analytics sono nascosti e non funzionano. Il registro delle chiamate e gli altri riquadri di questa pagina non dipendono da questa opzione. Attivo per impostazione predefinita.",
+      "enabledHint": "Chiamate, errori e utenti attivi per connettore, ruolo, persona e periodo. Solo numeri, mai il contenuto di una chiamata. Finché è disattivato, gli strumenti di Usage Analytics sono nascosti e non funzionano. Il registro delle chiamate e gli altri riquadri di questa pagina non dipendono da questa opzione.",
+      "offNote": "I report di utilizzo sono disattivati in questo workspace. Attivandoli, incarichi AnythingMCP di calcolare dei numeri dal registro delle chiamate di questo workspace: chiamate, errori e utenti attivi. Possono vederli gli admin e i membri il cui ruolo MCP elenca gli strumenti dei report. I nomi degli utenti restano disattivati finché non li attivi a parte. Puoi disattivare di nuovo i report in qualsiasi momento.",
       "namesLabel": "Nomi degli utenti",
       "namesHint": "Mostra nomi e indirizzi e-mail degli utenti nei report. Finché è disattivato, gli utenti non vengono nominati e i ruoli con pochi utenti attivi sono raggruppati. I nomi di connettori, strumenti e ruoli compaiono sempre come li hai scritti; viene nascosto solo un eventuale indirizzo e-mail al loro interno. Disattivato per impostazione predefinita.",
       "privacy": "Un report sulle persone contiene dati dei dipendenti. Prima di attivare i nomi, verifica con il responsabile della protezione dei dati e, se presente, con la rappresentanza dei lavoratori. Ogni modifica viene registrata nel log di sicurezza.",

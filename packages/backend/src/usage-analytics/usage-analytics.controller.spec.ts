@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { UsageAnalyticsController } from './usage-analytics.controller';
-import { UsageAnalyticsSettingsService, parseUsageAnalyticsSettings } from './usage-analytics-settings';
+import { USAGE_REPORTS_CLOUD_START, UsageAnalyticsSettingsService, parseUsageAnalyticsSettings, usageReportsDefault } from './usage-analytics-settings';
 import { USAGE_ANALYTICS_METHODS, buildUsageAnalyticsTools, isUsageAnalyticsConnector } from './usage-analytics-builtins';
 
 const req = (role: string) => ({ user: { sub: 'u1', role, organizationId: 'org' } });
@@ -16,7 +16,9 @@ describe('UsageAnalyticsController', () => {
     findUnique: jest.fn(async () => (stored === null ? null : { value: stored })),
     upsert: jest.fn(async (q: { update: { value: string } }) => { stored = q.update.value; }),
   };
-  const prisma = { orgSettings, $executeRaw: jest.fn(), $transaction: (work: (tx: unknown) => unknown) => work(prisma) };
+  let createdAt: Date | null;
+  const organization = { findUnique: jest.fn(async () => createdAt && { createdAt }) };
+  const prisma = { orgSettings, organization, $executeRaw: jest.fn(), $transaction: (work: (tx: unknown) => unknown) => work(prisma) };
   const events = { log: jest.fn().mockResolvedValue(undefined) };
   const controller = new UsageAnalyticsController(
     service as never,
@@ -26,6 +28,15 @@ describe('UsageAnalyticsController', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     stored = null;
+    createdAt = new Date('2020-01-01T00:00:00Z');
+  });
+  const env = { ...process.env };
+  beforeEach(() => {
+    delete process.env.DEPLOYMENT_MODE;
+    delete process.env.USAGE_REPORTS_DEFAULT;
+  });
+  afterAll(() => {
+    process.env = env;
   });
 
   it.each(['EDITOR', 'VIEWER'])('refuses a workspace %s', async (role) => {
@@ -36,6 +47,63 @@ describe('UsageAnalyticsController', () => {
     expect(orgSettings.upsert).not.toHaveBeenCalled();
     expect(service.find).not.toHaveBeenCalled();
     expect(service.ensure).not.toHaveBeenCalled();
+  });
+
+  describe('without a choice of an administrator', () => {
+    const enabled = async () => {
+      const { enabled, names } = await controller.getSettings(req('ADMIN'));
+      expect(names).toBe(false);
+      return enabled;
+    };
+
+    it('starts on Cloud on 1 January 2027 in Berlin', () => {
+      expect(USAGE_REPORTS_CLOUD_START.toISOString()).toBe('2026-12-31T23:00:00.000Z');
+    });
+
+    it.each([
+      ['2026-12-31T22:59:59.999Z', false],
+      ['2026-12-31T23:00:00.000Z', true],
+      ['2027-06-01T00:00:00.000Z', true],
+    ])('on Cloud, a workspace created at %s: %s', async (at, expected) => {
+      process.env.DEPLOYMENT_MODE = 'cloud';
+      createdAt = new Date(at);
+      expect(await enabled()).toBe(expected);
+      // The variable can only switch off, never an older workspace on.
+      process.env.USAGE_REPORTS_DEFAULT = 'on';
+      expect(await enabled()).toBe(expected);
+      process.env.USAGE_REPORTS_DEFAULT = 'off';
+      expect(await enabled()).toBe(false);
+    });
+
+    it('is off on Cloud when the workspace is not found', async () => {
+      process.env.DEPLOYMENT_MODE = 'cloud';
+      createdAt = null;
+      expect(await enabled()).toBe(false);
+    });
+
+    it.each([[undefined, true], ['', true], [' ON ', true], ['off', false], ['OFF', false], ['false', false], ['0', false], ['of', false]])(
+      'self-hosted with USAGE_REPORTS_DEFAULT=%j: %s',
+      async (value, expected) => {
+        if (value !== undefined) process.env.USAGE_REPORTS_DEFAULT = value;
+        expect(usageReportsDefault()).toBe(expected ? 'builtin' : 'off');
+        expect(await enabled()).toBe(expected);
+      },
+    );
+
+    it('a choice always wins over it', async () => {
+      process.env.DEPLOYMENT_MODE = 'cloud';
+      process.env.USAGE_REPORTS_DEFAULT = 'off';
+      await controller.setSettings(req('ADMIN'), { enabled: true, names: false });
+      expect(await enabled()).toBe(true);
+      expect(events.log).toHaveBeenCalledWith(expect.objectContaining({ metadata: { from: { enabled: false, names: false }, to: { enabled: true, names: false } } }));
+      expect(service.followSwitch).toHaveBeenLastCalledWith('org', true);
+      delete process.env.USAGE_REPORTS_DEFAULT;
+      createdAt = new Date('2028-01-01T00:00:00Z');
+      stored = '{"enabled":false,"names":false}';
+      expect(await enabled()).toBe(false);
+      stored = '{"enabled":';
+      expect(await enabled()).toBe(false);
+    });
   });
 
   it('is on, without names, until an administrator changes it', async () => {
@@ -67,11 +135,7 @@ describe('UsageAnalyticsController', () => {
     expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false });
   });
 
-  it.each([null, undefined])('reads %j, nothing stored, as reports on and names off', (value) => {
-    expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: true, names: false });
-  });
-
-  it.each(['null', '', 'on', '{"enabled":', {}, { enabled: 'true', names: true }, { enabled: 1 }, { names: true }])('reads a damaged value %j as off', (value) => {
+  it.each([null, undefined, 'null', '', 'on', '{"enabled":', {}, { enabled: 'true', names: true }, { enabled: 1 }, { names: true }])('reads a damaged value %j as off', (value) => {
     expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: false, names: false });
   });
 

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { DeploymentService } from '../common/deployment.service';
 import { PrismaService } from '../common/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { positiveDays } from './usage-period';
@@ -15,17 +16,35 @@ export interface UsageAnalyticsSettings {
   names: boolean;
 }
 
-/** Where no administrator has set the switches: reports, without anybody's name. */
-export const USAGE_ANALYTICS_DEFAULTS: UsageAnalyticsSettings = { enabled: true, names: false };
+/**
+ * On Cloud, only workspaces created from this moment on start with usage
+ * reports on. The published legal texts name the same day: move both together.
+ */
+export const USAGE_REPORTS_CLOUD_START = new Date('2027-01-01T00:00:00+01:00');
+
+/** `builtin`: the variable is not set, or `on`, which changes nothing. Any other value counts as `off`. */
+export function usageReportsDefault(value = process.env.USAGE_REPORTS_DEFAULT): 'builtin' | 'off' {
+  return ['', 'on'].includes((value ?? '').trim().toLowerCase()) ? 'builtin' : 'off';
+}
 
 /**
- * `null` or `undefined`: nothing is stored, so the defaults apply. In a stored
- * value only `true` counts, so a damaged one reads as off, the reports too: it
- * may have been a "no". Names are never on while the feature is off, so that
- * switching it on again does not show them unasked.
+ * Whether usage reports are on in a workspace whose administrators have not
+ * chosen. No setting switches them on for a Cloud workspace from before the
+ * start: that takes one of its administrators.
+ */
+async function onByDefault(db: SettingsReader, organizationId: string): Promise<boolean> {
+  if (usageReportsDefault() === 'off') return false;
+  if (!new DeploymentService().isCloud()) return true;
+  const org = await db.organization.findUnique({ where: { id: organizationId }, select: { createdAt: true } });
+  return !!org && org.createdAt >= USAGE_REPORTS_CLOUD_START;
+}
+
+/**
+ * The stored switches. Only `true` counts, so a damaged value reads as off, the
+ * reports too: it may have been a "no". Names are never on while the feature is
+ * off, so that switching it on again does not show them unasked.
  */
 export function parseUsageAnalyticsSettings(value: unknown): UsageAnalyticsSettings {
-  if (value === null || value === undefined) return { ...USAGE_ANALYTICS_DEFAULTS };
   const v = (read(value) ?? {}) as { enabled?: unknown; names?: unknown };
   const enabled = v.enabled === true;
   return { enabled, names: enabled && v.names === true };
@@ -46,11 +65,13 @@ export async function lockUsageAnalytics(tx: Prisma.TransactionClient, organizat
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`usage-analytics-connector:${organizationId}`}, 0))`;
 }
 
-export async function readUsageAnalyticsSettings(
-  db: Pick<Prisma.TransactionClient, 'orgSettings'>,
-  organizationId: string,
-): Promise<UsageAnalyticsSettings> {
-  return parseUsageAnalyticsSettings(await readSetting(db, organizationId, USAGE_ANALYTICS_SETTINGS_KEY));
+type SettingsReader = Pick<Prisma.TransactionClient, 'orgSettings' | 'organization'>;
+
+/** What an administrator chose; without a choice the default, always without names. */
+export async function readUsageAnalyticsSettings(db: SettingsReader, organizationId: string): Promise<UsageAnalyticsSettings> {
+  const stored = await readSetting(db, organizationId, USAGE_ANALYTICS_SETTINGS_KEY);
+  if (stored !== null) return parseUsageAnalyticsSettings(stored);
+  return { enabled: await onByDefault(db, organizationId), names: false };
 }
 
 async function readSetting(db: Pick<Prisma.TransactionClient, 'orgSettings'>, organizationId: string, key: string) {

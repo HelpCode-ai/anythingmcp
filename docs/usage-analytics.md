@@ -12,14 +12,25 @@ edition. It works the same way on Cloud and self-hosted.
 
 ## The two switches
 
-Usage reports are **on** in every workspace, and user names in them are
-**off**. An administrator changes both on the card *Usage reports* of the
-**Analytics** page:
+An administrator sets both on the card *Usage reports* of the **Analytics**
+page. What an administrator chose always counts. Until then:
 
-| Switch | Default | While it is off |
+| Where | Usage reports | User names |
 |---|---|---|
-| **Usage reports** | On | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
-| **User names** | Off | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](#roles-without-figures-per-person), `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](#roles-without-figures-per-person) for administrators too |
+| Self-hosted | On | Off |
+| Cloud, workspace created on or after 1 January 2027 (Central European Time) | On | Off |
+| Cloud, workspace created before that | Off | Off |
+| Any server with `USAGE_REPORTS_DEFAULT=off` | Off | Off |
+
+`USAGE_REPORTS_DEFAULT` is a [variable of the backend](deployment.md#environment-variables)
+for whoever runs the server. `off` switches the reports off until an
+administrator of the workspace switches them on; `on` is the same as not setting
+it, and any other value counts as `off`. It applies from the next start.
+
+| Switch | While it is off |
+|---|---|
+| **Usage reports** | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
+| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](#roles-without-figures-per-person), `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](#roles-without-figures-per-person) for administrators too |
 
 "On" gives nobody access by itself: the connector exists only after an
 administrator [adds it](#add-it), and other members need an MCP role that lists
