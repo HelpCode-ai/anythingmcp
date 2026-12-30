@@ -680,7 +680,6 @@ import * as rfms from './intl/rfms.json';
 import * as ringcentral from './intl/ringcentral.json';
 import * as ringostat from './intl/ringostat.json';
 import * as ripley from './intl/ripley.json';
-import * as rippling from './intl/rippling.json';
 import * as rivile from './intl/rivile.json';
 import * as roApp from './intl/ro-app.json';
 import * as rocketreach from './intl/rocketreach.json';
@@ -2040,7 +2039,6 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   ringcentral as unknown as AdapterDefinition,
   ringostat as unknown as AdapterDefinition,
   ripley as unknown as AdapterDefinition,
-  rippling as unknown as AdapterDefinition,
   rivile as unknown as AdapterDefinition,
   roApp as unknown as AdapterDefinition,
   rocketreach as unknown as AdapterDefinition,

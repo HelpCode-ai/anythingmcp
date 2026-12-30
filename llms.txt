@@ -1,6 +1,6 @@
 # AnythingMCP
 
-> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 1024 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
+> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 1023 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
 
 ## Getting started
 
@@ -70,7 +70,7 @@
 
 ## Optional
 
-- [AnythingMCP connector catalog](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/README.md): 704 ready connectors with 13,037 MCP tools, in 45 categories.
+- [AnythingMCP connector catalog](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/README.md): 703 ready connectors with 12,995 MCP tools, in 45 categories.
 - [Accounting MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/accounting.md): 38 accounting connectors for AnythingMCP.
 - [Advertising MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/advertising.md): 10 advertising connectors for AnythingMCP.
 - [Analytics MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/analytics.md): 25 analytics connectors for AnythingMCP.
@@ -92,7 +92,7 @@
 - [Forms & Surveys MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/forms.md): 6 forms & surveys connectors for AnythingMCP.
 - [Government MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/government.md): 10 government connectors for AnythingMCP.
 - [Healthcare MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/healthcare.md): 2 healthcare connectors for AnythingMCP.
-- [HR MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/hr.md): 22 HR connectors for AnythingMCP.
+- [HR MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/hr.md): 21 HR connectors for AnythingMCP.
 - [Infrastructure MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/infrastructure.md): 32 infrastructure connectors for AnythingMCP.
 - [IT Service Management MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/itsm.md): 6 IT service management connectors for AnythingMCP.
 - [Knowledge Base MCP connectors](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/catalog/knowledge.md): 6 knowledge base connectors for AnythingMCP.
