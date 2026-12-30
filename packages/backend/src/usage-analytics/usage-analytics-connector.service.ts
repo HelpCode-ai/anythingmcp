@@ -47,16 +47,24 @@ export class UsageAnalyticsConnectorService implements OnApplicationBootstrap {
     if (value && usageReportsDefault(value) === 'off' && value.toLowerCase() !== 'off') {
       this.logger.warn('USAGE_REPORTS_DEFAULT is neither "on" nor "off". Usage reports stay off until an administrator switches them on.');
     }
-    try {
+    await this.logged('Could not check the Usage Analytics connectors', async () => {
       // Every workspace on purpose; followSwitch works on one at a time.
       const active = await this.prisma.connector.findMany({
         where: { ...USAGE_ANALYTICS_CONNECTOR, isActive: true },
         select: { organizationId: true },
         distinct: ['organizationId'],
       });
-      for (const { organizationId } of active) await this.followSwitch(organizationId, false);
+      for (const { organizationId } of active) {
+        await this.logged(`Could not check the Usage Analytics connector of workspace ${organizationId}`, () => this.followSwitch(organizationId, false));
+      }
+    });
+  }
+
+  private async logged(failure: string, work: () => Promise<void>): Promise<void> {
+    try {
+      await work();
     } catch (e) {
-      this.logger.error(`Could not check the Usage Analytics connectors: ${(e as Error)?.message ?? e}`);
+      this.logger.error(`${failure}: ${(e as Error)?.message ?? e}`);
     }
   }
 

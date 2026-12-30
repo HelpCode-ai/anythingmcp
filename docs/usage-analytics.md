@@ -25,7 +25,9 @@ page. What an administrator chose always counts. Until then:
 `USAGE_REPORTS_DEFAULT` is a [variable of the backend](deployment.md#environment-variables)
 for whoever runs the server. `off` switches the reports off until an
 administrator of the workspace switches them on; `on` is the same as not setting
-it, and any other value counts as `off`. It applies from the next start.
+it, and any other value counts as `off`. It applies from the next start. A
+connector that `off` has hidden stays paused when the variable is removed, until
+an administrator switches it on again on the connector page.
 
 | Switch | While it is off |
 |---|---|

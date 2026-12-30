@@ -1,4 +1,5 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, Logger } from '@nestjs/common';
+import { UsageAnalyticsConnectorService } from './usage-analytics-connector.service';
 import { UsageAnalyticsController } from './usage-analytics.controller';
 import { USAGE_REPORTS_CLOUD_START, UsageAnalyticsSettingsService, parseUsageAnalyticsSettings, usageReportsDefault } from './usage-analytics-settings';
 import { USAGE_ANALYTICS_METHODS, buildUsageAnalyticsTools, isUsageAnalyticsConnector } from './usage-analytics-builtins';
@@ -157,6 +158,23 @@ describe('UsageAnalyticsController', () => {
     expect(await controller.ensure(req('ADMIN'))).toEqual({ id: 'c' });
     expect(events.log).toHaveBeenCalledTimes(1);
     expect(events.log).toHaveBeenCalledWith(expect.objectContaining({ event, organizationId: 'org', actorUserId: 'u1', metadata }));
+  });
+});
+
+describe('at server start', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('a workspace that fails does not keep the connectors of the others visible, or the server from starting', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const findMany = jest.fn().mockResolvedValue([{ organizationId: 'broken' }, { organizationId: 'org' }]);
+    const service = new UsageAnalyticsConnectorService({ connector: { findMany } } as never, {} as never, {} as never);
+    const follow = jest.spyOn(service, 'followSwitch').mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(undefined);
+    await service.onApplicationBootstrap();
+    expect(follow.mock.calls).toEqual([['broken', false], ['org', false]]);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/workspace broken: timeout/));
+    findMany.mockRejectedValueOnce(new Error('no database'));
+    await expect(service.onApplicationBootstrap()).resolves.toBeUndefined();
   });
 });
 
