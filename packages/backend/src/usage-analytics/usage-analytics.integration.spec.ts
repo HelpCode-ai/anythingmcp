@@ -121,6 +121,10 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     await calls(foreign, users.stranger, '2026-11-10T12:00:00Z', 7777, 'SUCCESS', otherOrg);
     await prisma.organizationMember.deleteMany({ where: { userId: users.left } });
 
+    // A workspace without a stored setting: reports on, names off, and no connector by itself.
+    expect(await settings.get(org)).toEqual({ enabled: true, names: false });
+    expect(await connectors.find(org)).toBeNull();
+    await settings.set(org, { enabled: false, names: false });
     await expect(connectors.ensure({ sub: users.admin, organizationId: org })).rejects.toThrow(/switched off in this workspace/);
     await settings.set(org, { enabled: true, names: true });
     usageConnector = (await connectors.ensure({ sub: users.admin, organizationId: org })).connector.id;

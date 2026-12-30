@@ -15,13 +15,17 @@ export interface UsageAnalyticsSettings {
   names: boolean;
 }
 
+/** Where no administrator has set the switches: reports, without anybody's name. */
+export const USAGE_ANALYTICS_DEFAULTS: UsageAnalyticsSettings = { enabled: true, names: false };
+
 /**
- * Both switches are off until an administrator turns them on: the reports are
- * employee data. Only a stored `true` counts, so a missing or damaged value
- * reads as off. Names are never on while the feature is off, so that switching
- * it on again does not show them unasked.
+ * `null` or `undefined`: nothing is stored, so the defaults apply. In a stored
+ * value only `true` counts, so a damaged one reads as off, the reports too: it
+ * may have been a "no". Names are never on while the feature is off, so that
+ * switching it on again does not show them unasked.
  */
 export function parseUsageAnalyticsSettings(value: unknown): UsageAnalyticsSettings {
+  if (value === null || value === undefined) return { ...USAGE_ANALYTICS_DEFAULTS };
   const v = (read(value) ?? {}) as { enabled?: unknown; names?: unknown };
   const enabled = v.enabled === true;
   return { enabled, names: enabled && v.names === true };

@@ -72,7 +72,20 @@ const card = (page: Page) => page.getByRole('region', { name: 'Usage reports' })
 const reports = (page: Page) => card(page).getByRole('switch', { name: 'Usage reports' });
 const names = (page: Page) => card(page).getByRole('switch', { name: 'User names' });
 
-test('usage reports and user names are off until an administrator switches them on', async ({ page }, testInfo) => {
+test('reports start on and user names off, without a connector', async ({ page }, testInfo) => {
+  const { saved, calls } = await fakeSession(page);
+  await page.goto('/analytics');
+  await expect(reports(page)).toBeChecked();
+  await expect(names(page)).not.toBeChecked();
+  await expect(names(page)).toBeEnabled();
+  await expect(card(page).getByRole('button', { name: 'Add connector' })).toBeVisible();
+  await card(page).screenshot({ path: testInfo.outputPath('usage-default.png') });
+  // Opening the page neither stores a setting nor adds the connector.
+  expect(saved).toEqual([]);
+  expect(calls).not.toContain('POST');
+});
+
+test('an administrator switches reports and user names on and off', async ({ page }, testInfo) => {
   const { saved } = await fakeSession(page, { settings: { enabled: false, names: false } });
   await page.goto('/analytics');
   await expect(reports(page)).not.toBeChecked();

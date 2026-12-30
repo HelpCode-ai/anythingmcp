@@ -10,18 +10,24 @@ other service and cannot change anything. It is available on every Cloud plan,
 where it does not count towards the connector limit, and in every self-hosted
 edition. It works the same way on Cloud and self-hosted.
 
-## Switch it on
+## The two switches
 
-Usage reports are **off** in every workspace until an administrator switches
-them on, on the card *Usage reports* of the **Analytics** page:
+Usage reports are **on** in every workspace, and user names in them are
+**off**. An administrator changes both on the card *Usage reports* of the
+**Analytics** page:
 
 | Switch | Default | While it is off |
 |---|---|---|
-| **Usage reports** | Off | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
+| **Usage reports** | On | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
 | **User names** | Off | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](#roles-without-figures-per-person), `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](#roles-without-figures-per-person) for administrators too |
 
-Both are off by default because a report about people is employee data. A
-workspace that needs only totals never has to show a user's name.
+"On" gives nobody access by itself: the connector exists only after an
+administrator [adds it](#add-it), and other members need an MCP role that lists
+its tools. User names are off by default because a report about people is
+employee data. A workspace that needs only totals never has to show a user's
+name.
+
+If the stored setting cannot be read, both count as off.
 
 A switch works at once. Switching usage reports off also switches user names
 off, so they do not come back unasked. Every change is written to the security

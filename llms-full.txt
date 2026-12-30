@@ -1060,7 +1060,7 @@ On an MCP server's page, the **Share this server** card gives you "Add to Cursor
 | [API reference](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/api-reference.md>) | Full REST API for connectors, tools, auth, audit |
 | [Tool definition format](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md>) | Parameters, endpoint mapping, response mapping |
 | [Knowledge Graph &amp; AI skills](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/knowledge-graph.md>) | Per-workspace data-relationship map served over MCP, plus AI skills composed into server instructions |
-| [Usage Analytics over MCP](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) | Usage reports from your AI client: calls and active users by connector, role, period and person (every plan, off until an administrator switches it on) |
+| [Usage Analytics over MCP](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) | Usage reports from your AI client: calls and active users by connector, role, period and person (every plan; an administrator adds the connector, and names are off by default) |
 | [Workspace memory](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/memory.md>) | Personal and company memory AI clients save and search over MCP (Enterprise) |
 | [Learning projects](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/learning-projects.md>) | Keep what one colleague teaches the AI on an MCP server as skills for everyone (Team and Enterprise) |
 | [MCP resources](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/mcp-resources.md>) | Read-only resources on per-server endpoints: URIs, role visibility, fail-closed rules |
@@ -10574,7 +10574,7 @@ See [Tool Definition Format](<https://github.com/HelpCode-ai/anythingmcp/blob/ma
 | GET | `/api/audit/invocations` | List invocations (with filters) |
 | GET | `/api/audit/stats` | Get invocation stats (24h, 7d, total) |
 | GET | `/api/audit/tool-performance` | Per-tool latency percentiles, failure rates and last recorded errors |
-| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>), and user names in them, on or off (both off by default) |
+| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>), and user names in them, on or off (by default reports are on and names are off) |
 | GET | `/api/usage-analytics/connector` | Admin: the built-in [Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) connector of the workspace, or `null` |
 | POST | `/api/usage-analytics/connector` | Admin: add that connector, or take it over when its owner is no administrator any more |
 
@@ -11372,18 +11372,24 @@ other service and cannot change anything. It is available on every Cloud plan,
 where it does not count towards the connector limit, and in every self-hosted
 edition. It works the same way on Cloud and self-hosted.
 
-## Switch it on
+## The two switches
 
-Usage reports are **off** in every workspace until an administrator switches
-them on, on the card *Usage reports* of the **Analytics** page:
+Usage reports are **on** in every workspace, and user names in them are
+**off**. An administrator changes both on the card *Usage reports* of the
+**Analytics** page:
 
 | Switch | Default | While it is off |
 |---|---|---|
-| **Usage reports** | Off | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
+| **Usage reports** | On | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
 | **User names** | Off | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>), `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) for administrators too |
 
-Both are off by default because a report about people is employee data. A
-workspace that needs only totals never has to show a user's name.
+"On" gives nobody access by itself: the connector exists only after an
+administrator [adds it](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#add-it>), and other members need an MCP role that lists
+its tools. User names are off by default because a report about people is
+employee data. A workspace that needs only totals never has to show a user's
+name.
+
+If the stored setting cannot be read, both count as off.
 
 A switch works at once. Switching usage reports off also switches user names
 off, so they do not come back unasked. Every change is written to the security

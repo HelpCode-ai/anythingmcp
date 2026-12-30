@@ -38,11 +38,14 @@ describe('UsageAnalyticsController', () => {
     expect(service.ensure).not.toHaveBeenCalled();
   });
 
-  it('is off, without names, until an administrator turns it on', async () => {
-    expect(await controller.getSettings(req('ADMIN'))).toEqual({ enabled: false, names: false });
+  it('is on, without names, until an administrator changes it', async () => {
+    expect(await controller.getSettings(req('ADMIN'))).toEqual({ enabled: true, names: false });
+    // On, but nothing is added by that.
+    expect(service.ensure).not.toHaveBeenCalled();
   });
 
   it('records every change in the security log, and pauses or resumes the connector', async () => {
+    stored = '{"enabled":false,"names":false}';
     expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false });
     expect(events.log).toHaveBeenCalledWith(expect.objectContaining({
       event: 'USAGE_ANALYTICS_SETTINGS_CHANGED', organizationId: 'org', actorUserId: 'u1',
@@ -64,7 +67,11 @@ describe('UsageAnalyticsController', () => {
     expect(await controller.setSettings(req('ADMIN'), { enabled: true, names: false })).toEqual({ enabled: true, names: false });
   });
 
-  it.each([null, 'on', '{"enabled":', {}, { enabled: 'true', names: true }, { enabled: 1 }, { names: true }])('reads a damaged value %j as off', (value) => {
+  it.each([null, undefined])('reads %j, nothing stored, as reports on and names off', (value) => {
+    expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: true, names: false });
+  });
+
+  it.each(['null', '', 'on', '{"enabled":', {}, { enabled: 'true', names: true }, { enabled: 1 }, { names: true }])('reads a damaged value %j as off', (value) => {
     expect(parseUsageAnalyticsSettings(value)).toEqual({ enabled: false, names: false });
   });
 

@@ -48,7 +48,7 @@ export class UsageAnalyticsController {
   @ApiOperation({
     summary: 'Switch usage reports, and user names in them, on or off (admin only)',
     description:
-      'Both are off until an administrator turns them on. `enabled: false` stops the Usage Analytics tools at once ' +
+      'Reports are on and names are off until an administrator changes it. `enabled: false` stops the Usage Analytics tools at once ' +
       'and also switches `names` off. A change writes a `USAGE_ANALYTICS_SETTINGS_CHANGED` security event.',
   })
   async setSettings(@Req() req: AuthedRequest, @Body() dto: UsageAnalyticsSettingsDto) {
