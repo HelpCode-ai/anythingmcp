@@ -38,7 +38,7 @@ const ERASURE_PREFIX = 'account_erasure:';
  * workspaces deleted before this existed. A row is deleted once the site has
  * confirmed (or does not know the key); a refusal is logged and left alone.
  *
- * The same pass tells the site about people who deleted their own account
+ * The same pass tells the site about people whose account was deleted
  * (accountErasureRequest): it then removes their name and address from the
  * licence record and the email log, and keeps what belongs to invoices and a
  * hash that stops a second free trial.
@@ -136,14 +136,19 @@ export class LicenseReleaseService {
 
   /**
    * The site_settings row that asks the licence site to forget this address,
-   * for deleteSelf to write in the transaction that deletes the account: the
-   * request then exists exactly when the account is gone. Null on a
-   * self-hosted install, which has no records there.
+   * for users/account-deletion.ts to write in the transaction that deletes the
+   * account: the request then exists exactly when the account is gone. Null on
+   * a self-hosted install, which has no records there.
    */
   accountErasureRequest(email: string): { key: string; value: string } | null {
     if (!this.deployment.isCloud()) return null;
     const key = `${ERASURE_PREFIX}${randomUUID()}`;
     return { key, value: encrypt(email, process.env.ENCRYPTION_KEY ?? '', key) };
+  }
+
+  /** Account deletions the licence site has not confirmed yet. */
+  pendingAccountErasures(): Promise<number> {
+    return this.prisma.siteSettings.count({ where: { key: { startsWith: ERASURE_PREFIX } } });
   }
 
   /** One pass at a time; a call during a pass waits for it. */
