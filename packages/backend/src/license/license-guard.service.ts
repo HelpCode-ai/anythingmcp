@@ -1,5 +1,7 @@
 import { Injectable, ForbiddenException, Logger } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../common/prisma.service';
+import { USAGE_ANALYTICS_CONNECTOR } from '../usage-analytics/usage-analytics-builtins';
 import { LicenseService } from './license.service';
 import { DeploymentService } from '../common/deployment.service';
 import { cardTrialEnd } from './license-checkout';
@@ -62,10 +64,15 @@ export interface TrialState {
 /**
  * The connectors and MCP servers that count against a plan's limits: active
  * ones only (a paused one can be swapped back in), and File Search folders
- * apart, since File Search has its own limits per plan. `PlanFitService`
- * counts the same way.
+ * apart, since File Search has its own limits per plan. The built-in Usage
+ * Analytics connector is free on every plan. `PlanFitService` counts the same
+ * way.
  */
-const PLAN_COUNTED_CONNECTOR = { isActive: true, type: { not: 'FILE_SEARCH' as const } };
+const PLAN_COUNTED_CONNECTOR = {
+  isActive: true,
+  type: { not: 'FILE_SEARCH' as const },
+  NOT: USAGE_ANALYTICS_CONNECTOR,
+} satisfies Prisma.ConnectorWhereInput;
 const PLAN_COUNTED_SERVER = { isActive: true };
 
 @Injectable()

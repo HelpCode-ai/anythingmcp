@@ -241,7 +241,7 @@ describe('GET :id/export', () => {
     const { controller, prisma } = buildController();
     await controller.exportAll(req('ADMIN', 'org1') as any);
     expect(prisma.connector.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { organizationId: 'org1' } }),
+      expect.objectContaining({ where: { organizationId: 'org1', NOT: { type: 'WEBHOOK', baseUrl: 'usage-analytics:' } } }),
     );
   });
 

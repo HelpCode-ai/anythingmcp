@@ -371,6 +371,9 @@ See [Tool Definition Format](tool-definition.md) for the full schema.
 | GET | `/api/audit/invocations` | List invocations (with filters) |
 | GET | `/api/audit/stats` | Get invocation stats (24h, 7d, total) |
 | GET | `/api/audit/tool-performance` | Per-tool latency percentiles, failure rates and last recorded errors |
+| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](usage-analytics.md), and user names in them, on or off ([defaults](usage-analytics.md#the-two-switches)) |
+| GET | `/api/usage-analytics/connector` | Admin: the built-in [Usage Analytics](usage-analytics.md) connector of the workspace, or `null` |
+| POST | `/api/usage-analytics/connector` | Admin: add that connector, or take it over when its owner is no administrator any more |
 
 ### Query Invocations
 

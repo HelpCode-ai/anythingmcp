@@ -61,6 +61,10 @@ services:
       - SMTP_FROM_NAME=${SMTP_FROM_NAME:-}
       - SMTP_REPLY_TO=${SMTP_REPLY_TO:-}
       - SMTP_SECURE=${SMTP_SECURE:-}
+      # Usage reports where no administrator has chosen: empty = on, off = off (docs/usage-analytics.md).
+      - USAGE_REPORTS_DEFAULT=${USAGE_REPORTS_DEFAULT:-}
+      # Days after which a job of your own deletes old calls; empty = none (docs/deployment.md).
+      - INVOCATION_RETENTION_DAYS=${INVOCATION_RETENTION_DAYS:-}
     depends_on:
       postgres:
         condition: service_healthy

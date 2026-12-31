@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { formatAuthorizationParams, parseAuthorizationParams } from '@/lib/authorization-params';
-import { ApiError, connectors, tools, withSecretsNotice, withImportNotice, isMachineGrant, planLimitOf, type ToolTestResult, type CatalogDiff, type OAuthGrant } from '@/lib/api';
+import { ApiError, connectors, tools, withSecretsNotice, withImportNotice, isMachineGrant, isUsageAnalyticsConnector, planLimitOf, type ToolTestResult, type CatalogDiff, type OAuthGrant } from '@/lib/api';
 import { atPlanCap, pausedByPlanSets, usePlanUsage } from '@/lib/use-plan-fit';
 import { PausedByPlanBadge, PlanSwapDialog, type SwapAxis } from '@/components/plan-swap-dialog';
 import { findDemoByTool } from '@/lib/demo-connectors';
@@ -284,6 +284,7 @@ export default function ConnectorDetailPage() {
   const tg = useTranslations('grpc');
   const tt = useTranslations('connectorTools');
   const tfs = useTranslations('fileSearch');
+  const tua = useTranslations('analytics.usageConnector');
   const locale = useLocale();
   const authTypeLabel = useAuthTypeLabel();
   const params = useParams();
@@ -1555,7 +1556,11 @@ export default function ConnectorDetailPage() {
   // and tools, none of its settings.
   const memberView = connector.memberView === true;
   const canManage = canManageConnector(user, connector);
-  const canUseProxy = proxyAvailable && connector.type !== 'FILE_SEARCH' && connector.type !== 'GRPC';
+  const isUsageAnalytics = isUsageAnalyticsConnector(connector);
+  // Built in: no address, credentials or variables, and tools that can be
+  // switched off but not edited, added or deleted.
+  const isBuiltIn = connector.type === 'FILE_SEARCH' || isUsageAnalytics;
+  const canUseProxy = proxyAvailable && !isBuiltIn && connector.type !== 'GRPC';
   // Who may sign in per user (the server decides; this only picks the card).
   const oauthPerUserCapable =
     connector.authType === 'OAUTH2' && (connector.type === 'MCP' || !isMachineGrant(loadedOauthGrant));
@@ -1610,7 +1615,7 @@ export default function ConnectorDetailPage() {
           </Button>
           )}
           {/* File Search is edited on its Files panel (source, selection, description). */}
-          {canManage && connector?.type !== 'FILE_SEARCH' && (
+          {canManage && !isBuiltIn && (
           <Button variant="secondary" size="md" onClick={() => {
             setGrpcTls({});
             setEditing(!editing);
@@ -1618,7 +1623,7 @@ export default function ConnectorDetailPage() {
             {editing ? t('actions.cancel') : t('actions.edit')}
           </Button>
           )}
-          {!memberView && connector?.type !== 'FILE_SEARCH' && (
+          {!memberView && !isBuiltIn && (
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
               <Button variant="secondary" size="md" title={t('actions.exportTitle')}>
@@ -1935,6 +1940,17 @@ export default function ConnectorDetailPage() {
           </Card>
         )}
 
+        {!memberView && isUsageAnalytics && (
+          <Card className="p-[22px]">
+            <h3 className="text-sm font-semibold">{tua('title')}</h3>
+            <p className="mt-1 max-w-[80ch] text-[13px] text-[var(--text-2)]">{tua('body')}</p>
+            <p className="mt-2 max-w-[80ch] text-xs text-[var(--text-3)]">{tua('access')}</p>
+            <Link href="/settings/roles" className="mt-3 inline-flex h-9 items-center rounded-[9px] border border-[var(--border)] px-3.5 text-[13px] font-semibold text-[var(--text-2)] hover:text-[var(--text)]">
+              {tua('roles')}
+            </Link>
+          </Card>
+        )}
+
         {/* The reduced view: say why the page shows so little. */}
         {memberView && (
           <Card className="p-[22px]" data-testid="member-view-note">
@@ -1944,7 +1960,7 @@ export default function ConnectorDetailPage() {
         )}
 
         {/* Connector Details */}
-        {!memberView && connector.type !== 'FILE_SEARCH' && (
+        {!memberView && !isBuiltIn && (
         <Card id="connector-details" className="scroll-mt-6 p-[22px]">
           <h3 className="text-sm font-semibold mb-4">{t('details.title')}</h3>
           {editing ? (
@@ -2729,7 +2745,7 @@ export default function ConnectorDetailPage() {
         )}
 
         {/* Environment Variables */}
-        {canManage && connector.type !== 'FILE_SEARCH' && (
+        {canManage && !isBuiltIn && (
         <Card id="connector-variables" className="scroll-mt-6 p-[22px]">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -2809,7 +2825,7 @@ export default function ConnectorDetailPage() {
         )}
 
         {/* For whoever sets the connector up, not for the reduced view. */}
-        {!memberView && (
+        {!memberView && !isUsageAnalytics && (
           <NetworkNote
             ips={egressIps}
             name={connector.name}
@@ -2827,7 +2843,7 @@ export default function ConnectorDetailPage() {
             {canManage && (
             <div className="flex gap-2 flex-wrap">
               {/* An email connector's tools are its built-ins: nothing to import. */}
-              {connector.type !== 'EMAIL' && connector.type !== 'FILE_SEARCH' && (
+              {connector.type !== 'EMAIL' && !isBuiltIn && (
                 <Button variant="secondary" size="md" onClick={() => {
                   setGrpcSource({ mode: 'reflection' });
                   setShowImport(!showImport);
@@ -2851,7 +2867,7 @@ export default function ConnectorDetailPage() {
                   {discovering ? tt('discovering') : tt('discover')}
                 </Button>
               )}
-              {connector.type !== 'FILE_SEARCH' && (
+              {!isBuiltIn && (
               <Button variant="primary" size="md" onClick={() => setShowNewTool(!showNewTool)}>
                 {showNewTool ? tt('cancel') : tt('addTool')}
               </Button>
@@ -3127,7 +3143,7 @@ export default function ConnectorDetailPage() {
                           </button>
                           {/* File Search tools are built in: their definition comes from the
                               connector, so they can be switched off but not edited or deleted. */}
-                          {connector?.type !== 'FILE_SEARCH' && (
+                          {!isBuiltIn && (
                           <button
                             onClick={() => {
                               setEditingToolId(tool.id);
@@ -3167,7 +3183,7 @@ export default function ConnectorDetailPage() {
                               {tt('card.proxy')}
                             </label>
                           )}
-                          {connector?.type !== 'FILE_SEARCH' && (
+                          {!isBuiltIn && (
                           <button
                             onClick={() => handleDeleteTool(tool.id, tool.name)}
                             className="inline-flex items-center justify-center rounded-[7px] border border-[var(--danger)] bg-transparent text-[var(--danger)] px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--t-danger-bg)]"

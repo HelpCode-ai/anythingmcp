@@ -23,7 +23,7 @@ const SECTIONS = [
   ['Connectors', ['docs/connectors/*.md', 'docs/tool-definition.md']],
   ['AI clients', ['docs/integrations/*.md']],
   ['Operations and security', ['docs/operations/*.md', 'docs/sso.md', 'docs/scim-entra-setup.md', 'docs/code-mode.md', 'docs/license-faq.md', 'docs/cloud-invoices.md', 'docs/cloud-plans.md']],
-  ['Reference', ['docs/api-reference.md', 'docs/mcp-resources.md', 'docs/knowledge-graph.md', 'docs/memory.md', 'docs/learning-projects.md']],
+  ['Reference', ['docs/api-reference.md', 'docs/mcp-resources.md', 'docs/knowledge-graph.md', 'docs/usage-analytics.md', 'docs/memory.md', 'docs/learning-projects.md']],
   ['Contributing', ['.github/CONTRIBUTING.md', 'AGENTS.md']],
   ['Optional', ['docs/catalog/*.md', 'docs/guides/*.md', 'docs/ROADMAP.md', 'docs/ADOPTERS.md']],
 ];
@@ -35,6 +35,7 @@ const DESCRIPTIONS = {
   'docs/tool-definition.md': 'Define MCP tool parameters, endpoint mappings, response transforms, and adapter metadata.',
   'docs/operations/observability.md': 'Configure structured logging, Sentry error reporting, and Prometheus metrics for your deployment.',
   'docs/operations/member-visibility.md': 'Limit what members who are not admins see in the dashboard and the API to their own calls and what their MCP roles reach.',
+  'docs/usage-analytics.md': 'Let AI clients report how a workspace uses AnythingMCP: calls and active users by connector, role, period and person.',
   'docs/ROADMAP.md': 'Review current development priorities, planned features, and contribution opportunities.',
   'docs/guides/connect-sorare-to-chatgpt.md': 'Connect Sorare fantasy football tools to ChatGPT through AnythingMCP.',
   'docs/guides/connect-sorare-to-claude.md': 'Connect Sorare fantasy football tools to Claude Desktop and Claude Code.',

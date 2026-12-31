@@ -37,7 +37,9 @@ describe('RolesService', () => {
       },
       mcpTool: {
         count: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
       },
+      connector: { findFirst: jest.fn().mockResolvedValue(null) },
       organizationMember: {
         findUnique: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
@@ -472,9 +474,35 @@ describe('RolesService', () => {
 
         expect(mockPrisma.toolRoleAccess.findFirst).toHaveBeenCalledTimes(1);
         expect(mockPrisma.toolRoleAccess.findFirst).toHaveBeenCalledWith({
-          where: { role: { organizationId: 'org-1' } },
+          where: {
+            role: { organizationId: 'org-1' },
+            // Granting only the usage report must not take every other tool
+            // from the members without a role (#2249).
+            tool: { connector: { NOT: { type: 'WEBHOOK', baseUrl: 'usage-analytics:' } } },
+          },
           select: { id: true },
         });
+      });
+
+      it('is not limited by a Usage Analytics connector: the engine and the listing keep its tools away', async () => {
+        memberWithNoRole();
+        mockPrisma.toolRoleAccess.findFirst.mockResolvedValue(null);
+
+        expect(await service.getAllowedToolIds('user-1', 'org-1')).toBeNull();
+        expect(await service.isWorkspaceAdmin('user-1', 'org-1')).toBe(false);
+      });
+
+      it.each([
+        [{ role: 'ADMIN', deactivatedAt: null }, true],
+        [{ role: 'ADMIN', deactivatedAt: new Date() }, false],
+        [{ role: 'EDITOR', deactivatedAt: null }, false],
+        [null, false],
+      ])('isWorkspaceAdmin reads the membership %j', async (membership, expected) => {
+        mockPrisma.organizationMember.findUnique.mockResolvedValue(membership);
+        expect(await service.isWorkspaceAdmin('user-1', 'org-1')).toBe(expected);
+        expect(mockPrisma.organizationMember.findUnique).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { userId_organizationId: { userId: 'user-1', organizationId: 'org-1' } } }),
+        );
       });
 
       it('does not probe when the user holds a role', async () => {

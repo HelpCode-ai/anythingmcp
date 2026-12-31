@@ -26,6 +26,7 @@ import { MemoryModule } from './memory/memory.module';
 import { FileUploadsModule } from './file-uploads/file-uploads.module';
 import { KnowledgeFoldersModule } from './knowledge-folders/knowledge-folders.module';
 import { McpServersModule } from './mcp-servers/mcp-servers.module';
+import { UsageAnalyticsModule } from './usage-analytics/usage-analytics.module';
 import { FileSearchModule } from './file-search/file-search.module';
 import { LicenseModule } from './license/license.module';
 import { PrismaModule } from './common/prisma.module';
@@ -200,6 +201,7 @@ if (useOAuth) {
     KnowledgeFoldersModule,
     McpServersModule,
     FileSearchModule,
+    UsageAnalyticsModule,
     LicenseModule,
     PlanCapsModule,
     LicensingModule,

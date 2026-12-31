@@ -60,7 +60,7 @@ const params = { order_id: SENTINEL };
 
 type Program = (bridge: CodeRunInput['bridge']) => Promise<unknown>;
 
-function build(tools: RegisteredTool[], opts: { program?: Program; limiter?: unknown; workspace?: unknown; createFails?: boolean } = {}) {
+function build(tools: RegisteredTool[], opts: { program?: Program; limiter?: unknown; workspace?: unknown; usage?: unknown; createFails?: boolean } = {}) {
   let create = jest.fn().mockResolvedValue({ id: 'row1' });
   if (opts.createFails) {
     create = jest.fn().mockRejectedValueOnce(new Error('tool_invocations_user_id_fkey')).mockResolvedValue({ id: 'row1' });
@@ -103,6 +103,7 @@ function build(tools: RegisteredTool[], opts: { program?: Program; limiter?: unk
     engine as any, engine as any, engine as any, engine as any, engine as any,
     kg as any, {} as any, undefined, undefined, undefined, runner as any,
     undefined, undefined, opts.limiter as any, undefined, opts.workspace as any,
+    undefined, opts.usage as any,
   );
   const rows = () => create.mock.calls.map((c: any[]) => c[0].data);
   /** Everything written anywhere, as one text. */
@@ -155,6 +156,78 @@ describe('calls recorded without content', () => {
       expect(t.written()).not.toContain(SENTINEL);
     },
   );
+
+  // Usage Analytics (#2249) names people; the call log is open to more members.
+  const usageTool = tool({
+    id: 't-usage', connectorId: 'c-usage', name: 'usage_by_person', connectorType: 'WEBHOOK',
+    connectorConfig: { baseUrl: 'usage-analytics:', authType: 'NONE' },
+    endpointMapping: { method: 'usage_by_person', path: '' },
+    responseMapping: undefined,
+  });
+
+  it('runs a Usage Analytics tool for the caller and stores none of its answer', async () => {
+    const usage = { execute: jest.fn().mockResolvedValue({ people: [{ email: SENTINEL }] }) };
+    const t = build([usageTool], { usage });
+    const res = await t.executor.executeTool('usage_by_person', { from: '2026-11-01' }, context);
+
+    expect(res.isError).toBeUndefined();
+    expect(res.content[0].text).toContain(SENTINEL);
+    expect(usage.execute).toHaveBeenCalledWith(
+      'usage_by_person',
+      { from: '2026-11-01' },
+      { organizationId: 'org1', connectorId: 'c-usage', toolId: 't-usage', toolName: 'usage_by_person', userId: 'u1' },
+    );
+    expect(t.engine.execute).not.toHaveBeenCalled();
+    expect(t.rows()).toEqual([
+      expect.objectContaining({ toolId: 't-usage', status: 'SUCCESS', input: { _amcp_not_stored: true }, learnable: false }),
+    ]);
+    expect(t.written()).not.toContain(SENTINEL);
+  });
+
+  it('tells the caller why a Usage Analytics call was refused, not the log', async () => {
+    const usage = { execute: jest.fn().mockRejectedValue(new Error(`Access denied: ${SENTINEL}`)) };
+    const t = build([usageTool], { usage });
+    const res = await t.executor.executeTool('usage_by_person', {}, context);
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain(`Access denied: ${SENTINEL}`);
+    expect(t.rows()[0]).toMatchObject({ status: 'ERROR' });
+    expect(t.written()).not.toContain(SENTINEL);
+  });
+
+  it.each([
+    ['answered', jest.fn().mockResolvedValue({ people: [{ email: SENTINEL }] }), { ok: true, result: { people: [{ email: SENTINEL }] } }, 'SUCCESS'],
+    ['refused', jest.fn().mockRejectedValue(new Error(`Access denied: ${SENTINEL}`)), { ok: false, error: `Access denied: ${SENTINEL}` }, 'ERROR'],
+  ])('a test run in the dashboard is logged like a call, without content: %s', async (_label, execute, answer, status) => {
+    const t = build([usageTool], { usage: { execute } });
+    const usage = { organizationId: 'org1', connectorId: 'c-usage', toolId: 't-usage', toolName: 'usage_by_person', userId: 'u1' };
+    const res = await t.executor.testUsageAnalytics(usageTool.endpointMapping, { from: '2026-11-01' }, usage);
+
+    expect(res).toMatchObject(answer);
+    expect(execute).toHaveBeenCalledWith('usage_by_person', { from: '2026-11-01' }, usage);
+    expect(t.rows()).toEqual([
+      expect.objectContaining({
+        toolId: 't-usage', connectorId: 'c-usage', organizationId: 'org1', userId: 'u1', status,
+        input: { _amcp_not_stored: true }, learnable: false,
+      }),
+    ]);
+    expect(t.written()).not.toContain(SENTINEL);
+    expect(t.written()).not.toContain('2026-11-01');
+  });
+
+  it('a tool of the same name on another connector goes to that connector, and is recorded like its other tools', async () => {
+    const usage = { execute: jest.fn() };
+    const bridged = tool({
+      id: 't-mcp', connectorId: 'c-mcp', name: 'usage_by_person', connectorType: 'MCP',
+      connectorConfig: { baseUrl: 'https://mcp.example.test/mcp', authType: 'NONE' },
+      endpointMapping: { method: 'usage_by_person', path: '/mcp' },
+      responseMapping: undefined,
+    });
+    const t = build([bridged], { usage });
+    await t.executor.executeTool('usage_by_person', { from: '2026-11-01' }, context);
+    expect(usage.execute).not.toHaveBeenCalled();
+    expect(t.engine.execute).toHaveBeenCalledTimes(1);
+    expect(t.rows()[0]).toMatchObject({ toolId: 't-mcp', input: { from: '2026-11-01' } });
+  });
 
   it('keeps HTTP status and error number of a refused call, for the row and the alert', async () => {
     const t = build([tool()]);
