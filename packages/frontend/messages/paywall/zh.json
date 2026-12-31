@@ -64,6 +64,13 @@
     "switchWorkspace": "切换到其他工作区",
     "alreadyPurchased": "已经购买？",
     "enterKey": "输入许可证密钥",
+    "export": {
+      "action": "导出你的连接器和工具",
+      "busy": "正在导出…",
+      "note": "文件中不包含密码、密钥和令牌。",
+      "done": "文件已下载，其中不包含密码、密钥和令牌。",
+      "failed": "导出失败。请重试或联系支持团队。"
+    },
     "notContinuing": "不再继续使用？",
     "deleteAccount": "删除你的账户"
   },

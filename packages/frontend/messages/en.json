@@ -4132,6 +4132,13 @@
     "switchWorkspace": "Switch to another workspace",
     "alreadyPurchased": "Already purchased?",
     "enterKey": "Enter your license key",
+    "export": {
+      "action": "Export your connectors and tools",
+      "busy": "Exporting…",
+      "note": "Passwords, keys and tokens are not in the file.",
+      "done": "The file was downloaded. Passwords, keys and tokens are not in it.",
+      "failed": "The export did not work. Please try again or contact support."
+    },
     "notContinuing": "Not continuing?",
     "deleteAccount": "Delete your account"
   },

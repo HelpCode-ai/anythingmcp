@@ -4132,6 +4132,13 @@
     "switchWorkspace": "Zu einem anderen Workspace wechseln",
     "alreadyPurchased": "Bereits gekauft?",
     "enterKey": "Lizenzschlüssel eingeben",
+    "export": {
+      "action": "Konnektoren und Tools exportieren",
+      "busy": "Wird exportiert…",
+      "note": "Passwörter, Schlüssel und Tokens sind nicht in der Datei.",
+      "done": "Die Datei wurde heruntergeladen. Passwörter, Schlüssel und Tokens sind nicht darin.",
+      "failed": "Der Export hat nicht funktioniert. Bitte versuchen Sie es erneut oder schreiben Sie dem Support."
+    },
     "notContinuing": "Sie möchten nicht weitermachen?",
     "deleteAccount": "Konto löschen"
   },

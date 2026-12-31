@@ -25,6 +25,7 @@ import {
 } from '@/lib/card-trial';
 import { PlanPicker } from '@/components/plan-picker';
 import { PaywallIntl } from '@/components/paywall-intl';
+import { WallExport } from '@/components/wall-export';
 import { LogoIcon } from '@/components/logo-icon';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -320,6 +321,10 @@ function LicenseWallContent() {
   // exempt route.
   if (!token || !reason || isExemptRoute) return null;
 
+  // A plan or trial that ran and ended, so there may be connectors to take along.
+  const hadPlan =
+    reason === 'trial-ended' || reason === 'expired' || reason === 'lapsed' || reason === 'payment-failed';
+
   // The ended trial of an admin: the new wall (the workspace's own numbers,
   // trust line) unless the workspace is in the control group, which keeps
   // the earlier one. Nothing is shown until the variant is known.
@@ -564,6 +569,7 @@ function LicenseWallContent() {
               </Link>
             </p>
           )}
+          {hadPlan && isAdmin && <WallExport token={token} />}
           <p className={cn('text-[var(--text-3)]', trustWall ? 'pt-2 text-[11px]' : 'text-xs')}>
             {tw('notContinuing')}{' '}
             <Link

@@ -4132,6 +4132,13 @@
     "switchWorkspace": "Passa a un altro workspace",
     "alreadyPurchased": "Hai già acquistato?",
     "enterKey": "Inserisci la chiave di licenza",
+    "export": {
+      "action": "Esporta connettori e strumenti",
+      "busy": "Esportazione in corso…",
+      "note": "Password, chiavi e token non sono nel file.",
+      "done": "Il file è stato scaricato. Password, chiavi e token non sono inclusi.",
+      "failed": "L’esportazione non è riuscita. Riprova o contatta l’assistenza."
+    },
     "notContinuing": "Non vuoi continuare?",
     "deleteAccount": "Elimina il tuo account"
   },

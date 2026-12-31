@@ -64,6 +64,13 @@
     "switchWorkspace": "Cambiar a otro workspace",
     "alreadyPurchased": "¿Ya has comprado?",
     "enterKey": "Introduce tu clave de licencia",
+    "export": {
+      "action": "Exportar tus conectores y herramientas",
+      "busy": "Exportando…",
+      "note": "El archivo no contiene contraseñas, claves ni tokens.",
+      "done": "El archivo se ha descargado. No contiene contraseñas, claves ni tokens.",
+      "failed": "La exportación no ha funcionado. Inténtalo de nuevo o contacta con soporte."
+    },
     "notContinuing": "¿No vas a continuar?",
     "deleteAccount": "Eliminar tu cuenta"
   },

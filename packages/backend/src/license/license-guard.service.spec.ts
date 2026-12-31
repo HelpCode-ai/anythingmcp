@@ -13,6 +13,30 @@ describe('LicenseGuardService.checkLicenseActive (cloud)', () => {
     return new LicenseGuardService({} as any, licenseService as any, deployment as any);
   }
 
+  describe('hasNoRunningPlan', () => {
+    const past = new Date(Date.now() - day);
+
+    it('is false while a plan or trial runs, and always on self-hosted', async () => {
+      await expect(make({ plan: 'team', status: 'active', expiresAt: null }).hasNoRunningPlan('o1')).resolves.toBe(false);
+      await expect(
+        make({ plan: 'trial', status: 'active', expiresAt: new Date(Date.now() + day) }).hasNoRunningPlan('o1'),
+      ).resolves.toBe(false);
+      await expect(make(null, null, false).hasNoRunningPlan('o1')).resolves.toBe(false);
+    });
+
+    it('is true once the plan or trial has ended', async () => {
+      await expect(make({ plan: 'trial', status: 'active', expiresAt: past }).hasNoRunningPlan('o1')).resolves.toBe(true);
+      await expect(make(null, { plan: 'trial', status: 'expired', expiresAt: past }).hasNoRunningPlan('o1')).resolves.toBe(true);
+      await expect(make(null, { plan: 'team', status: 'expired', expiresAt: past }).hasNoRunningPlan('o1')).resolves.toBe(true);
+    });
+
+    it('does not take a failed check for an answer', async () => {
+      const guard = make(null);
+      jest.spyOn(guard, 'checkLicenseActive').mockRejectedValue(new Error('database down'));
+      await expect(guard.hasNoRunningPlan('o1')).rejects.toThrow('database down');
+    });
+  });
+
   it('lets an active paid licence without expiry through', async () => {
     await expect(make({ plan: 'starter', status: 'active', expiresAt: null }).checkLicenseActive('o1')).resolves.toBeUndefined();
   });

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { connectors, planLimitOf, withSecretsNotice, withImportNotice } from '@/lib/api';
+import { downloadConnectors } from '@/lib/download-connectors';
 import { atPlanCap, pausedByPlanSets, usePlanUsage } from '@/lib/use-plan-fit';
 import { PausedByPlanBadge, PlanSwapDialog, type SwapAxis } from '@/components/plan-swap-dialog';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -214,15 +215,7 @@ export default function ConnectorsPage() {
   const handleExportAll = async () => {
     if (!token) return;
     try {
-      const data = await connectors.exportAll(token);
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `anythingmcp-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      // Revoke later: some browsers start the download after click() returns.
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      const data = await downloadConnectors(token);
       setMsg(
         data.secretsIncluded === false ? t('exportedWithoutSecrets') : t('exported'),
       );

@@ -6,6 +6,7 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import * as yaml from 'js-yaml';
+import { encrypt } from '../common/crypto/encryption.util';
 import { ConnectorsController } from './connectors.controller';
 import { exportFileName } from './connector-export.util';
 
@@ -90,6 +91,7 @@ function buildController(over: { stored?: any; licenseGuard?: any } = {}) {
   const mcpServer = { reloadConnectorTools: jest.fn().mockResolvedValue(undefined) };
   const licenseGuard = over.licenseGuard ?? {
     checkCanCreateConnector: jest.fn().mockResolvedValue(undefined),
+    hasNoRunningPlan: jest.fn().mockResolvedValue(false),
   };
   const configService = { get: jest.fn(() => VALID_ENCRYPTION_KEY) };
 
@@ -250,6 +252,74 @@ describe('GET :id/export', () => {
     await expect(
       controller.exportOne(req('ADMIN', 'org1'), 'missing', 'json', fakeRes() as any),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  describe('when the workspace has no running plan', () => {
+    const ended = (over: Record<string, unknown> = {}) =>
+      buildController({ licenseGuard: { hasNoRunningPlan: jest.fn().mockResolvedValue(true) }, ...over });
+
+    it.each(['EDITOR', 'VIEWER'])('refuses %s, before reading anything', async (role) => {
+      const { controller, prisma } = ended();
+      await expect(controller.exportAll(req(role, 'org1') as any)).rejects.toThrow(ForbiddenException);
+      await expect(
+        controller.exportOne(req(role, 'org1'), 'c1', 'json', fakeRes() as any),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.connector.findMany).not.toHaveBeenCalled();
+      expect(prisma.connector.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('gives an administrator the connectors and tools without any credential', async () => {
+      const stored = oauthConnector({
+        // As stored: encrypted. Its secret was typed into a tool as well.
+        authConfig: encrypt(JSON.stringify({ clientId: 'acme-client', clientSecret: CLIENT_SECRET }), VALID_ENCRYPTION_KEY),
+        config: { region: 'eu', note: CLIENT_SECRET },
+      });
+      const { controller, licenseGuard } = ended({ stored });
+      const res = fakeRes();
+      const one = (await controller.exportOne(req('ADMIN', 'org1'), 'c1', 'json', res as any)) as string;
+      const all: any = await controller.exportAll(req('ADMIN', 'org1') as any);
+
+      expect(licenseGuard.hasNoRunningPlan).toHaveBeenCalledWith('org1');
+      expect(res.headers['X-Secrets-Included']).toBe('false');
+      for (const text of [one, JSON.stringify(all)]) {
+        for (const secret of [TOKEN, CLIENT_SECRET, 'test-header-key', 'authConfig']) expect(text).not.toContain(secret);
+      }
+      expect(all.secretsIncluded).toBe(false);
+      expect(all.connectors[0]).toMatchObject({
+        name: 'Acme CRM (EU)',
+        baseUrl: 'https://api.acme.test/v2',
+        config: { region: 'eu' },
+        envVars: { ACME_ACCESS_TOKEN: '', ACME_TENANT_ID: '' },
+        maskedEnvVars: ['ACME_ACCESS_TOKEN', 'ACME_TENANT_ID'],
+        maskedHeaders: ['X-Api-Key'],
+      });
+      expect(all.connectors[0].tools).toHaveLength(1);
+      expect(JSON.parse(one).connectors).toEqual(all.connectors);
+    });
+
+    it('writes a file that can be imported again', async () => {
+      const { controller } = ended();
+      const text = (await controller.exportOne(req('ADMIN', 'org1'), 'c1', 'yaml', fakeRes() as any)) as string;
+      const { result } = await importText(text);
+      expect(result).toMatchObject({ created: 1, tools: 1 });
+    });
+
+    it('does not find a connector of another workspace', async () => {
+      const { controller, prisma } = ended();
+      await expect(
+        controller.exportOne(req('ADMIN', 'org2'), 'c1', 'json', fakeRes() as any),
+      ).rejects.toThrow(NotFoundException);
+      await controller.exportAll(req('ADMIN', 'org2') as any);
+      expect(prisma.connector.findMany.mock.calls[0][0].where).toMatchObject({ organizationId: 'org2' });
+    });
+
+    it('exports nothing when the plan cannot be checked', async () => {
+      const { controller, prisma } = buildController({
+        licenseGuard: { hasNoRunningPlan: jest.fn().mockRejectedValue(new Error('database down')) },
+      });
+      await expect(controller.exportAll(req('ADMIN', 'org1') as any)).rejects.toThrow('database down');
+      expect(prisma.connector.findMany).not.toHaveBeenCalled();
+    });
   });
 
   it('builds a safe ASCII file name', () => {
