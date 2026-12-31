@@ -53,16 +53,16 @@ describe('UsageQueryGate', () => {
   });
 
   it('refuses a workspace with too many waiting, not the others', async () => {
-    const j = jobs(new UsageQueryGate(50));
+    // The usual wait, far longer than this test: nobody is refused for waiting.
+    const j = jobs(new UsageQueryGate());
     const waiting = Array.from({ length: 22 }, (_, i) => j.start(`a${i}`, 'a').catch((e: Error) => e.name));
     expect(await waiting[21]).toBe('UsageAnalyticsUnavailableError');
     const other = j.start('b', 'b');
     await tick();
     expect(j.running).toEqual(['a0', 'b']);
-    await j.end('a0');
     await j.end('b');
     expect(await other).toBe('b');
-    await j.end('a1');
-    await Promise.all(waiting.slice(0, 2));
+    for (let i = 0; i <= 20; i++) await j.end(`a${i}`);
+    expect(await Promise.all(waiting.slice(0, 21))).toEqual(Array.from({ length: 21 }, (_, i) => `a${i}`));
   });
 });
