@@ -17,6 +17,7 @@ import { McpServerModule } from './mcp-server/mcp-server.module';
 
 import { UsersModule } from './users/users.module';
 import { AuditModule } from './audit/audit.module';
+import { WorkspaceRetentionModule } from './workspace-retention/workspace-retention.module';
 import { HealthModule } from './health/health.module';
 import { SettingsModule } from './settings/settings.module';
 import { MemberVisibilityModule } from './settings/member-visibility.module';
@@ -190,6 +191,7 @@ if (useOAuth) {
 
     OrganizationsModule,
     AuditModule,
+    WorkspaceRetentionModule,
     IdentityProvidersModule,
     HealthModule,
     SettingsModule,

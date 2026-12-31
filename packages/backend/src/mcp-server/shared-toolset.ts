@@ -249,10 +249,10 @@ export const GENERATIVE_MEDIA_TOOLS: Record<string, string[]> = {
 };
 /**
  * Domains of services built for image, video or audio generation: those of the
- * catalog connectors in GENERATIVE_MEDIA_ADAPTERS, plus fal and Suno, which
- * workspaces reach through connectors they made by hand. A connector that
- * comes from no catalog adapter and calls one of them is withheld like the
- * catalog ones (see {@link handMadeGenerationKind}).
+ * catalog connectors in GENERATIVE_MEDIA_ADAPTERS, plus fal, Giggy and Suno,
+ * which workspaces can reach through connectors they made by hand. A connector
+ * that comes from no catalog adapter and calls one of them is withheld like
+ * the catalog ones (see {@link handMadeGenerationKind}).
  */
 export const GENERATIVE_MEDIA_DOMAINS = [
   'elevenlabs.io',
@@ -260,6 +260,7 @@ export const GENERATIVE_MEDIA_DOMAINS = [
   'fal.run',
   'fish.audio',
   'gen-api.ru',
+  'giggy.ai',
   'heygen.com',
   'higgsfield.ai',
   'kie.ai',

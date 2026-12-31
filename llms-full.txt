@@ -1061,7 +1061,7 @@ On an MCP server's page, the **Share this server** card gives you "Add to Cursor
 | [API reference](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/api-reference.md>) | Full REST API for connectors, tools, auth, audit |
 | [Tool definition format](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md>) | Parameters, endpoint mapping, response mapping |
 | [Knowledge Graph &amp; AI skills](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/knowledge-graph.md>) | Per-workspace data-relationship map served over MCP, plus AI skills composed into server instructions |
-| [Usage Analytics over MCP](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) | Usage reports from your AI client: calls and active users by connector, role, period and person (every plan; an administrator adds the connector, and names are off by default) |
+| [Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) | Usage reports on a page with CSV export and from your AI client: calls and active users by connector, role, period and person (every plan; for administrators, who can add the connector for others; names are off by default) |
 | [Workspace memory](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/memory.md>) | Personal and company memory AI clients save and search over MCP (Enterprise) |
 | [Learning projects](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/learning-projects.md>) | Keep what one colleague teaches the AI on an MCP server as skills for everyone (Team and Enterprise) |
 | [MCP resources](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/mcp-resources.md>) | Read-only resources on per-server endpoints: URIs, role visibility, fail-closed rules |
@@ -1735,7 +1735,8 @@ selection** and **Resume**. A paused folder is checked again once a day and
 resumes by itself when it fits.
 
 When no plan includes File Search any more (a trial ended), syncing stops and
-the tools answer that a licence is needed. The index is kept for 30 days.
+the tools answer that a licence is needed. The index is kept for 30 days from
+the first pause and then removed; with a new plan the folder is indexed again.
 
 ## File Share
 
@@ -7976,6 +7977,7 @@ Documents that exist for the people running AnythingMCP in production rather tha
 | [`observability.md`](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/operations/observability.md>) | Logs (always on), Sentry (opt-in), OpenTelemetry (opt-in), and the cloud host's uptime probe and weekly stuck-users report. |
 | [`signup-attribution.md`](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/operations/signup-attribution.md>) | Cloud: which channel brings sign-ups, verified sign-ups and paying customers (SQL), and the `sign_up_verified` GTM event. |
 | [`card-trial-offer.md`](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/operations/card-trial-offer.md>) | Cloud: the card-trial offer after a workspace's first successful tool call (in-app and one email), the checkout source every Cloud checkout carries to Stripe (`metadata.checkout_source`, per entry point) and the weekly funnel (SQL + Stripe). |
+| [`workspace-retention.md`](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/operations/workspace-retention.md>) | Cloud: the daily count of workspaces whose contract or trial ended, the safety check and the keep list. Counts only. |
 
 If you just installed AnythingMCP, read these in order.
 
@@ -10576,6 +10578,9 @@ See [Tool Definition Format](<https://github.com/HelpCode-ai/anythingmcp/blob/ma
 | GET | `/api/audit/stats` | Get invocation stats (24h, 7d, total) |
 | GET | `/api/audit/tool-performance` | Per-tool latency percentiles, failure rates and last recorded errors |
 | GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>), and user names in them, on or off ([defaults](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#the-two-switches>)) |
+| GET | `/api/usage-analytics/report` | Admin: calls per day and a paged table by person, by connector or in detail (`from`, `to`, `view`, `people`, `connectors`, `limit`, `offset`); 409 while usage reports are off |
+| GET | `/api/usage-analytics/report/options` | Admin: the connectors and people the report can be limited to |
+| GET | `/api/usage-analytics/report/export` | Admin: that table as CSV (`separator`: `comma` or `semicolon`), at most 50,000 rows |
 | GET | `/api/usage-analytics/connector` | Admin: the built-in [Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) connector of the workspace, or `null` |
 | POST | `/api/usage-analytics/connector` | Admin: add that connector, or take it over when its owner is no administrator any more |
 
@@ -11361,17 +11366,27 @@ optional enrichment and skill-generation passes on top.
 
 Source: https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/usage-analytics.md
 
-# Usage Analytics over MCP
+# Usage Analytics
 
-The **Usage Analytics** connector lets an AI client read how your AnythingMCP
-workspace is used: calls, errors and active users per connector, tool, MCP
-role, period and person. Ask Claude or ChatGPT for a monthly usage report and
+See how your AnythingMCP workspace is used, in two ways with the same numbers:
+
+- the [report page](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#report-page>) of the dashboard, with filters and a CSV
+  export, for administrators;
+- the **Usage Analytics** connector, for reports from your AI client.
+
+An administrator can [switch both off](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#the-two-switches>), and decides whether
+they show user names.
+
+The connector lets an AI client read calls, errors and active users per
+connector, tool, MCP role, period and person. Ask Claude or ChatGPT for a monthly usage report and
 it takes the numbers from here.
 
 The connector is built in. It needs no credentials, sends no request to any
-other service and cannot change anything. It is available on every Cloud plan,
-where it does not count towards the connector limit, and in every self-hosted
-edition. It works the same way on Cloud and self-hosted.
+other service and cannot change anything. On Cloud it does not count towards the
+connector limit.
+
+The report page and the connector are available on every Cloud plan and in every
+self-hosted edition, and work the same way on both.
 
 ## The two switches
 
@@ -11394,12 +11409,12 @@ an administrator switches it on again on the connector page.
 
 | Switch | While it is off |
 |---|---|
-| **Usage reports** | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
-| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>), `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) for administrators too |
+| **Usage reports** | The report page and its export are closed, the tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
+| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>), `usage_trend` refuses `person`, the report page has no filter for people, and `usage_by_role` works [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) for administrators too |
 
-"On" gives nobody access by itself: the connector exists only after an
-administrator [adds it](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#add-it>), and other members need an MCP role that lists
-its tools. User names are off by default because a report about people is
+"On" opens the report page for administrators and for nobody else. The connector
+exists only after an administrator [adds it](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#add-the-connector>), and other
+members need an MCP role that lists its tools. User names are off by default because a report about people is
 employee data. A workspace that needs only totals never has to show a user's
 name.
 
@@ -11419,10 +11434,45 @@ the other panels of the Analytics page show calls by user name whatever the
 switches say; who can open them follows
 [member visibility](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/operations/member-visibility.md>).
 
-## Add it
+## Report page
 
-With usage reports on, an administrator clicks **Add connector** on the same
-card. The connector joins that administrator's
+**Analytics → Report**, for administrators of the workspace only. Choose a
+period (at most 366 days), people and connectors. The page shows the calls,
+failed calls and active users of that choice, a chart, and a table:
+
+| Rows | Columns |
+|---|---|
+| By person | Name, e-mail address, calls, failed calls, active days |
+| By connector | Connector, calls, failed calls, active users |
+| In detail | Day, person, connector, calls, failed calls |
+
+**Export** downloads every row of the chosen table as CSV, with commas or, for
+Excel where the decimal sign is a comma, with semicolons. An export holds at
+most 50,000 rows; a larger one is refused, not cut. A name that a spreadsheet
+would run as a formula gets an apostrophe before it, and a line break in a name
+becomes a space. Every export is written to the security log
+(`USAGE_REPORT_EXPORTED`) with the administrator, the period, the kind of table
+and the number of rows and filters; when that is not possible, there is no file.
+Opening the page is written there as well (`USAGE_REPORT_VIEWED`), at most once
+an hour per administrator without names and once with names.
+
+While **User names** is off, the list of people shows "Person 1", "Person 2" and
+so on, covers [complete calendar months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) only
+and cannot be limited to connectors, and the detailed table has no person. The
+numbers are those of `usage_by_person`. For several connectors together, the
+page does not say how many people were active: compared with each connector
+alone, that would show which connectors belong to the same person.
+
+A report during which a switch was changed, or the administrator lost that role,
+is refused.
+
+The overview on the Analytics page counts the same way: whole UTC days, and a
+timeout is a failed call. Its *Last 24 hours* figures are a moving window.
+
+## Add the connector
+
+With usage reports on, an administrator clicks **Add connector** on the card
+*Usage reports*. The connector joins that administrator's
 default MCP server; add it to other servers like any connector. There is one
 per workspace. Exports leave it out and imports skip it, so after a move to
 another server an administrator adds it there again.
@@ -11433,7 +11483,7 @@ Then ask your AI client, for example:
 - "Which connectors does the Sales role use, and how intensively?"
 - "Group the usage by department with the org chart I attached."
 
-## Tools
+## Tools of the connector
 
 | Tool | What it returns |
 |---|---|
@@ -11447,7 +11497,7 @@ Every tool takes `from` and `to` (`YYYY-MM-DD`, both included, UTC). The
 default is the last 30 days; one call covers at most 366 days and ends tomorrow
 at the latest.
 
-## Who can use it
+## Who can use the connector
 
 | User | Access |
 |---|---|
@@ -11544,7 +11594,7 @@ numbers to its members in the *Restricted* mode too.
 
 ## Privacy
 
-The tools return numbers only: how many calls, by whom, with which connector and
+The report page and the tools return numbers only: how many calls, by whom, with which connector and
 tool, and when. They never read or return what a call contained: no arguments, no
 answers, no error texts and no user requests.
 
@@ -11564,8 +11614,11 @@ Administrators only:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/usage-analytics/settings` | The two switches: `{ "enabled": false, "names": false }` |
+| GET | `/api/usage-analytics/settings` | The two switches: `{ "enabled": true, "names": false }` |
 | PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. |
+| GET | `/api/usage-analytics/report` | The report page. `from`, `to`, `view` (`person`, `connector`, `detail`), `people` and `connectors` (ids, comma-separated, at most 100), `limit` (at most 200), `offset`. `view=person` without user names takes complete calendar months only. 409 while usage reports are off. |
+| GET | `/api/usage-analytics/report/options` | The connectors and people to filter by |
+| GET | `/api/usage-analytics/report/export` | All rows as CSV. The filters above and `separator` (`comma`, `semicolon`) |
 | GET | `/api/usage-analytics/connector` | The connector of the workspace, or `null`. `needsOwner` is true when its owner is no administrator any more. |
 | POST | `/api/usage-analytics/connector` | Add it, or take it over when `needsOwner` is true. 409 while usage reports are off. |
 | PUT | `/api/connectors/{id}` | `isActive: true` for this connector answers 409 while usage reports are off. |

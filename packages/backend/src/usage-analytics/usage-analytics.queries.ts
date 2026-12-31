@@ -12,15 +12,26 @@ import type { UsagePeriod } from './usage-period';
  * `::date` is a comparison in UTC whatever the session time zone is. A stored
  * row stands for `repeat_count` calls.
  */
-function scope(organizationId: string, period: UsagePeriod, only: { connectorId?: string; userId?: string } = {}): Prisma.Sql {
+export interface UsageFilter {
+  connectorId?: string;
+  userId?: string;
+  connectorIds?: string[];
+  userIds?: string[];
+}
+
+function scope(organizationId: string, period: UsagePeriod, only: UsageFilter = {}): Prisma.Sql {
   const connector = only.connectorId === undefined ? Prisma.empty : Prisma.sql`AND ti.connector_id = ${only.connectorId}`;
   const user = only.userId === undefined ? Prisma.empty : Prisma.sql`AND ti.user_id = ${only.userId}`;
+  const connectors = only.connectorIds === undefined ? Prisma.empty : Prisma.sql`AND ti.connector_id = ANY(${only.connectorIds}::text[])`;
+  const users = only.userIds === undefined ? Prisma.empty : Prisma.sql`AND ti.user_id = ANY(${only.userIds}::text[])`;
   return Prisma.sql`
     ti.organization_id = ${organizationId}
     AND ti.created_at >= ${period.from}::date
     AND ti.created_at < (${period.to}::date + 1)
     ${connector}
-    ${user}`;
+    ${user}
+    ${connectors}
+    ${users}`;
 }
 
 const CALLS = Prisma.sql`COALESCE(SUM(ti.repeat_count), 0)::int AS calls`;
@@ -136,7 +147,7 @@ export function usageTrendQuery(
   organizationId: string,
   period: UsagePeriod,
   interval: UsageInterval,
-  only: { connectorId?: string; userId?: string } = {},
+  only: UsageFilter = {},
 ): Prisma.Sql {
   return Prisma.sql`
     SELECT to_char(b.bucket, 'YYYY-MM-DD') AS start, b.calls, b.errors, b.active_users
@@ -148,6 +159,54 @@ export function usageTrendQuery(
       GROUP BY 1
     ) b
     ORDER BY b.bucket`;
+}
+
+export function usageTotalsQuery(organizationId: string, period: UsagePeriod, only: UsageFilter = {}): Prisma.Sql {
+  return Prisma.sql`
+    SELECT ${CALLS}, ${ERRORS}, COUNT(DISTINCT ti.user_id)::int AS active_users
+    FROM tool_invocations ti
+    WHERE ${scope(organizationId, period, only)}`;
+}
+
+export interface UsageReportRow {
+  day: string | null;
+  user_id: string | null;
+  connector_id: string | null;
+  connector_name: string | null;
+  calls: number;
+  errors: number;
+  active_users: number;
+  active_days: number;
+  /** Rows of the whole report, not of this page. */
+  total_rows: number;
+}
+
+/** The table of the report page: one row per chosen combination of day, person and connector. */
+export function usageReportQuery(
+  organizationId: string,
+  period: UsagePeriod,
+  opts: { by: { day: boolean; person: boolean; connector: boolean }; only: UsageFilter; limit: number; offset: number },
+): Prisma.Sql {
+  const { by } = opts;
+  const day = by.day ? Prisma.sql`ti.created_at::date` : Prisma.sql`NULL::date`;
+  const person = by.person ? Prisma.sql`ti.user_id` : Prisma.sql`NULL::text`;
+  const connector = by.connector ? Prisma.sql`ti.connector_id` : Prisma.sql`NULL::text`;
+  return Prisma.sql`
+    SELECT to_char(u.day, 'YYYY-MM-DD') AS day, u.user_id, u.connector_id, c.name AS connector_name,
+      u.calls, u.errors, u.active_users, u.active_days, u.total_rows
+    FROM (
+      SELECT ${day} AS day, ${person} AS user_id, ${connector} AS connector_id, ${CALLS}, ${ERRORS},
+        COUNT(DISTINCT ti.user_id)::int AS active_users,
+        COUNT(DISTINCT ti.created_at::date)::int AS active_days,
+        COUNT(*) OVER ()::int AS total_rows
+      FROM tool_invocations ti
+      WHERE ${scope(organizationId, period, opts.only)}
+      GROUP BY 1, 2, 3
+      ORDER BY 1 DESC, calls DESC, 2, 3
+      LIMIT ${opts.limit} OFFSET ${opts.offset}
+    ) u
+    LEFT JOIN connectors c ON c.id = u.connector_id AND c.organization_id = ${organizationId}
+    ORDER BY u.day DESC, u.calls DESC, u.user_id, u.connector_id`;
 }
 
 /** The day of the oldest stored call (Cloud deletes old ones). */

@@ -5,7 +5,7 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { UserLifecycleService, LifecycleContext } from './user-lifecycle.service';
 import { SecurityEventService, SecurityEvents } from '../audit/security-event.service';
 import { LicenseReleaseService } from '../license/license-release.service';
-import { findUserByEmail, findUsersByEmail, normalizeEmail } from '../common/email.util';
+import { emailLookupWhere, findUserByEmail, findUsersByEmail, normalizeEmail, sameEmail } from '../common/email.util';
 import { CASCADE_DELETE_TRANSACTION } from '../common/cascade-delete-transaction';
 
 @Injectable()
@@ -300,17 +300,47 @@ export class UsersService {
     // A subscription is cancelled in Stripe, not by deleting the account.
     await this.licenseRelease.assertNoLiveSubscription(cascadableOrgIds);
 
+    const signInProfileIds = await this.signInProfilesOf(user);
+    const erasure = this.licenseRelease.accountErasureRequest(user.email);
+
     await this.prisma.$transaction([
       ...cascadableOrgIds.map((orgId) =>
         this.prisma.organization.delete({ where: { id: orgId } }),
       ),
       this.prisma.oAuthAuthorizationCode.deleteMany({ where: { userId } }),
+      this.prisma.oAuthUserProfile.deleteMany({ where: { id: { in: signInProfileIds } } }),
       this.prisma.user.delete({ where: { id: userId } }),
+      ...(erasure ? [this.prisma.siteSettings.create({ data: erasure })] : []),
     ], CASCADE_DELETE_TRANSACTION);
 
-    // The deleted workspaces' licences are left without one; end them on the
-    // licence site, which stops the trial emails.
-    if (cascadableOrgIds.length > 0) this.licenseRelease.releaseInBackground();
+    // The licence site ends the licences the deleted workspaces leave behind,
+    // which stops the trial emails, and removes the person's name and address
+    // from its own records.
+    this.licenseRelease.releaseInBackground();
+  }
+
+  /**
+   * The oauth_user_profiles rows (name, email) an MCP sign-in left for this
+   * person. The table has no relation to users, so nothing cascades to it.
+   * Rows are found by the account id, and by the address for an earlier
+   * account of the same person; never one that belongs to another account.
+   */
+  private async signInProfilesOf(user: Pick<User, 'id' | 'email'>): Promise<string[]> {
+    const rows = await this.prisma.oAuthUserProfile.findMany({
+      where: { OR: [{ externalId: user.id }, ...emailLookupWhere(user.email).OR] },
+      select: { id: true, externalId: true, email: true },
+    });
+    const byAddress = rows.filter((r) => r.externalId !== user.id && sameEmail(r.email, user.email));
+    const others = byAddress.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: byAddress.map((r) => r.externalId) } },
+          select: { id: true },
+        })
+      : [];
+    const taken = new Set(others.map((o) => o.id));
+    return rows
+      .filter((r) => r.externalId === user.id || (sameEmail(r.email, user.email) && !taken.has(r.externalId)))
+      .map((r) => r.id);
   }
 
   /**
