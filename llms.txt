@@ -42,6 +42,7 @@
 ## Operations and security
 
 - [Operations](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/README.md): Documents that exist for the people running AnythingMCP in production rather than the people building it.
+- [Deleting an account](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/account-deletion.md): An account is deleted in three ways.
 - [Backup & restore](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/backup-restore.md): AnythingMCP stores all state in PostgreSQL.
 - [Disaster recovery](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/disaster-recovery.md): Targets we hold ourselves to for AnythingMCP-the-managed-product.
 - [Member visibility](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/member-visibility.md): Limit what members who are not admins see in the dashboard and the API to their own calls and what their MCP roles reach.

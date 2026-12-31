@@ -93,6 +93,12 @@ export const SecurityEvents = {
   USER_REACTIVATED: 'USER_REACTIVATED',
   /** An admin removed a multi-workspace user from ONE workspace (account kept). */
   MEMBERSHIP_REMOVED: 'MEMBERSHIP_REMOVED',
+  /**
+   * An operator deleted an account on request (users/delete-account.cli.ts).
+   * Metadata: the operator's handle and how many workspaces went with it,
+   * never who the account belonged to.
+   */
+  ACCOUNT_DELETED_BY_OPERATOR: 'ACCOUNT_DELETED_BY_OPERATOR',
   /** A sign-in rewrote the user's roles from the directory's claims. */
   ROLE_SYNC_APPLIED: 'ROLE_SYNC_APPLIED',
   /** Claims were incomplete, so roles were deliberately left untouched. */
