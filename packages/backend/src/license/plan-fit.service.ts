@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
+import { isUsageAnalyticsConnector } from '../usage-analytics/usage-analytics-builtins';
 import { FileSearchRepository } from '../file-search/file-search.repository';
 import { startOfUtcMonth } from './code-run-quotas';
 import { evaluatePlanFit, FIT_PLANS, type FitItem, type FitPlan, type FitSnapshot, type PlanFit } from './plan-fit';
@@ -32,7 +33,7 @@ export class PlanFitService {
     const [connectors, servers, users, byConnector, byServer, codeTools, runs, files] = await Promise.all([
       this.prisma.connector.findMany({
         where: { organizationId, isActive: true },
-        select: { id: true, name: true, type: true, config: true, updatedAt: true },
+        select: { id: true, name: true, type: true, baseUrl: true, config: true, updatedAt: true },
       }),
       this.prisma.mcpServerConfig.findMany({
         where: { organizationId, isActive: true },
@@ -76,7 +77,7 @@ export class PlanFitService {
     const isFileShare = (c: { config: unknown }) => !!(c.config as { fileShare?: unknown } | null)?.fileShare;
 
     return {
-      connectors: connectors.filter((c) => !isFileSearch(c)).map(item(connectorCalls)),
+      connectors: connectors.filter((c) => !isFileSearch(c) && !isUsageAnalyticsConnector(c)).map(item(connectorCalls)),
       mcpServers: servers.map(item(serverCalls)),
       users,
       fileSearchConnectors: connectors.filter((c) => isFileSearch(c) && !isFileShare(c)).map(item(connectorCalls)),

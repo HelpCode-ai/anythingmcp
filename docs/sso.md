@@ -153,6 +153,8 @@ mode under **Settings → Organization → Security**.
 role at all gets depends on the workspace: in a workspace that has never
 created a tool whitelist they are **unrestricted**; once any role in the
 workspace has a tool whitelist, a user with no role is **denied every tool**.
+(The built-in [Usage Analytics](usage-analytics.md) tools are apart: they always
+need a role, and allowing them does not count as a whitelist here.)
 "Revoke everything" written the obvious way would therefore grant full access
 in a workspace that is still setting up its roles. The fallback assigns a real
 role with an empty whitelist instead, which denies everything regardless. You

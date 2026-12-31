@@ -3193,6 +3193,36 @@ export const fileUploads = {
     }),
 };
 
+/** The built-in connector that reports this workspace's usage over MCP (#2249). */
+export interface UsageAnalyticsConnector {
+  id: string;
+  name: string;
+  isActive: boolean;
+  /** Its owner is no longer an administrator, so its tools refuse to run. */
+  needsOwner: boolean;
+}
+
+/** Both off until an administrator turns them on; `names` is always off while `enabled` is. */
+export interface UsageAnalyticsSettings {
+  enabled: boolean;
+  names: boolean;
+}
+
+export const usageAnalytics = {
+  settings: (token: string) => request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { token }),
+  saveSettings: (token: string, settings: UsageAnalyticsSettings) =>
+    request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { method: 'PUT', token, body: settings }),
+  connector: (token: string) =>
+    request<{ connector: UsageAnalyticsConnector | null }>('/api/usage-analytics/connector', { token }),
+  addConnector: (token: string) =>
+    request<UsageAnalyticsConnector>('/api/usage-analytics/connector', { method: 'POST', token }),
+};
+
+/** The same rule as the backend's isUsageAnalyticsConnector. */
+export function isUsageAnalyticsConnector(connector: { type: string; baseUrl?: string } | null | undefined): boolean {
+  return connector?.type === 'WEBHOOK' && connector.baseUrl === 'usage-analytics:';
+}
+
 export const fileShare = {
   list: (token: string, opts: { page?: number; pageSize?: number; q?: string; access?: 'public' | 'internal'; mine?: boolean } = {}) => {
     const qs = new URLSearchParams();

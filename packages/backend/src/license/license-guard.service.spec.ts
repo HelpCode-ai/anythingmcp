@@ -177,7 +177,7 @@ describe('LicenseGuardService.getUsage', () => {
     const { guard, prisma } = make({ maxConnectors: 5, maxMcpServers: 3, maxUsers: 1 });
     await guard.getUsage('u1', 'org_2');
     expect(prisma.connector.count).toHaveBeenCalledWith({
-      where: { organizationId: 'org_2', isActive: true, type: { not: 'FILE_SEARCH' } },
+      where: { organizationId: 'org_2', isActive: true, type: { not: 'FILE_SEARCH' }, NOT: { type: 'WEBHOOK', baseUrl: 'usage-analytics:' } },
     });
     expect(prisma.mcpServerConfig.count).toHaveBeenCalledWith({ where: { organizationId: 'org_2', isActive: true } });
   });

@@ -8,6 +8,7 @@ import { AppShell } from '@/components/app-shell';
 import { Card } from '@/components/ui/card';
 import { StatCard } from '@/components/ui/stat-card';
 import { ToolPerformanceCard } from '@/components/tool-performance-card';
+import { UsageAnalyticsCard } from '@/components/usage-analytics-card';
 import { cn } from '@/lib/utils';
 import { useMemberVisibility } from '@/lib/use-member-visibility';
 
@@ -16,7 +17,7 @@ type Analytics = Awaited<ReturnType<typeof audit.analytics>>;
 const RANGES = [7, 30, 90];
 
 export default function AnalyticsPage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const t = useTranslations('analytics');
   // A restricted member's numbers cover their own calls only, so the
   // "by user" panel would only ever hold their own row.
@@ -160,6 +161,7 @@ export default function AnalyticsPage() {
           </>
         )}
         <ToolPerformanceCard />
+        {user?.role === 'ADMIN' && <UsageAnalyticsCard />}
       </div>
     </AppShell>
   );

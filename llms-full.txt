@@ -750,6 +750,8 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | `MCP_GRANT_SERVER_SCOPE` | No | Whether what a person allowed an AI client while connecting it also limits which MCP servers that client opens by their own URL (`/mcp/<serverId>`). `enforce` (default): a client connected to one server, or to the servers picked on the authorization page, gets a 401 on any other server of the workspace and runs the authorization again for that URL; allowing it adds the server to what the client may reach. `report`: nothing is refused, the backend logs one warning (`MCP grant scope (report only)…`) for each client, user and server it would refuse, at most once in ten minutes. `off`: no check. It applies to OAuth connections only: API keys, the static credentials and connections without a stored choice (made before September 2026, or through single sign-on before this version) are not affected. Same on Cloud and self-hosted; a change needs a restart of the backend. |
 | `TOOL_MAX_RESPONSE_BYTES` | No | Largest upstream response body, in bytes after decompression, that one tool call reads from a REST, JSON-RPC, OData, GraphQL or SOAP API (default: `10485760`, 10 MB, on Cloud and self-hosted). A bigger response fails the call with code `TOOL_RESPONSE_TOO_LARGE` and a message that asks the model to narrow the request. The same limit applies to the text sent to the MCP client, for every connector type (database and MCP connectors too): a result over it is sent as compact JSON, and if that is still too big the call fails with the same code |
 | `TOOL_LARGE_RESULT_BYTES` | No | API responses of at least this many bytes (REST, JSON-RPC, OData, GraphQL and SOAP connectors) are processed one at a time per backend process, so that several large ones arriving together do not stall every other request. A tool call waits up to 15 s for its turn and then goes on; no call fails because of it. Default: `1048576` (1 MB) on Cloud and self-hosted; `0` switches it off |
+| `INVOCATION_RETENTION_DAYS` | No | Days after which tool calls are deleted from the call log. On `DEPLOYMENT_MODE=cloud` the nightly maintenance deletes them (default: 90; `0` keeps them); `docker-compose.cloud.yml` does not pass the variable, so the default applies there. Self-hosted: it starts no deletion. Set it when you delete old calls with a job of your own, so that [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) refuse a month that is being deleted |
+| `USAGE_REPORTS_DEFAULT` | No | Whether [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#the-two-switches>) are on in a workspace whose administrators have not chosen. `off`: off until an administrator switches them on. Not set, or `on`: on, except in Cloud workspaces created before 1 January 2027. Any other value counts as `off`. An administrator's choice always wins, and user names always start off. A value in `.env` reaches the backend only when the compose file passes it on, and `update.sh` keeps an older compose file that has local changes. Setting it in `docker-compose.override.yml`, under `services.app.environment`, works with every version; check it with `docker compose exec app printenv USAGE_REPORTS_DEFAULT` |
 | `DISPOSABLE_EMAIL_CHECK` | No | `on` / `off`: refuse throwaway inboxes (yopmail, mailinator and the rest of the vendored [disposable-email-domains](<https://github.com/disposable-email-domains/disposable-email-domains>) list) when a new account is created: sign-up, a new account from an invitation and, on Cloud, social sign-in. Forwarding services that deliver to a real inbox (Apple Hide My Email, SimpleLogin, Firefox Relay, DuckDuckGo) are not on the list. Default: `on` on Cloud, `off` on self-hosted |
 | `PWNED_PASSWORD_CHECK` | No | `on` / `off`: refuse a new password (sign-up, a new account from an invitation, password change, password reset) that appears in the [Have I Been Pwned](<https://haveibeenpwned.com/Passwords>) Pwned Passwords list. Only the first 5 characters of the password's SHA-1 are sent to `api.pwnedpasswords.com` (k-anonymity, with padding); the password itself never leaves the server. Without an answer within 1.5 s, or on any error, the password is accepted and a warning is logged. Needs outbound HTTPS to `api.pwnedpasswords.com`. Default: `on` on Cloud, `off` on self-hosted |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | No | Turn on [Cloudflare Turnstile](<https://developers.cloudflare.com/turnstile/>) on the dashboard's password sign-in, sign-up and forgot-password forms. Off unless both are set. Create a widget in the Cloudflare dashboard (mode **Managed**, the dashboard's hostname in its hostname list) and copy its two keys; the site key reaches the forms through `/health/server-info`, so no frontend rebuild is needed. When on, `POST /api/auth/login`, `/api/auth/register` and `/api/auth/forgot-password` need a `turnstileToken` from the widget: scripts that sign in with a password stop working, use an API key instead. If Cloudflare cannot be reached or cannot give a verdict, the request goes through and a warning is logged. The MCP authorization pages (`/auth/*`, used when Claude, ChatGPT and other clients connect) and social and single sign-on are not affected. Same on Cloud and self-hosted |
@@ -1059,6 +1061,7 @@ On an MCP server's page, the **Share this server** card gives you "Add to Cursor
 | [API reference](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/api-reference.md>) | Full REST API for connectors, tools, auth, audit |
 | [Tool definition format](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md>) | Parameters, endpoint mapping, response mapping |
 | [Knowledge Graph &amp; AI skills](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/knowledge-graph.md>) | Per-workspace data-relationship map served over MCP, plus AI skills composed into server instructions |
+| [Usage Analytics over MCP](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) | Usage reports from your AI client: calls and active users by connector, role, period and person (every plan; an administrator adds the connector, and names are off by default) |
 | [Workspace memory](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/memory.md>) | Personal and company memory AI clients save and search over MCP (Enterprise) |
 | [Learning projects](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/learning-projects.md>) | Keep what one colleague teaches the AI on an MCP server as skills for everyone (Team and Enterprise) |
 | [MCP resources](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/mcp-resources.md>) | Read-only resources on per-server endpoints: URIs, role visibility, fail-closed rules |
@@ -8220,7 +8223,7 @@ workspace until an admin switches it.
 | Plan fit (`GET /api/license/plan-fit`, Cloud) | Any member | Admins only (403): it names every connector and MCP server of the workspace. |
 | Catalog (`/api/adapters/popular-connectors`, `/starter-pack`) | `installed` for every connector of the workspace | `installed` only for connectors the member can see. |
 | Members, invitations, roles, identity providers (`/api/users`, `/api/roles`, ...) | Admins only | Admins only (unchanged) |
-| MCP endpoint (`/mcp`, `/mcp/<serverId>`) | Tools filtered by MCP roles | Unchanged: roles already decide what an AI client can list and call. The server links the workspace connection hands to the model (`anythingmcp_get_configuration_url`) list only the member's own servers. |
+| MCP endpoint (`/mcp`, `/mcp/<serverId>`) | Tools filtered by MCP roles | Unchanged: roles already decide what an AI client can list and call. The server links the workspace connection hands to the model (`anythingmcp_get_configuration_url`) list only the member's own servers. The [Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) tools show workspace-wide usage to a member whose role lists them, in both modes. |
 | Tool names inside tools (`kg_how_to_obtain`, the knowledge-graph resource, `amcp.search` in code mode) | Every tool of the connectors in reach | Only the tools the member's roles allow, in both modes whenever roles limit tools: a connector is in reach with one allowed tool, and these answers named all of its tools. An entity only denied tools reach is left out. |
 | Connector status in the chat (`setup_get_status` on the workspace connection, EDITOR and ADMIN) | Up to 50 connectors of the workspace, with links to finish or fix a setup and the provider's last error | The connectors the member can see. One they own: as in Open. One shared with them: its name and status only, no link and no error text. |
 
@@ -9199,6 +9202,8 @@ mode under **Settings → Organization → Security**.
 role at all gets depends on the workspace: in a workspace that has never
 created a tool whitelist they are **unrestricted**; once any role in the
 workspace has a tool whitelist, a user with no role is **denied every tool**.
+(The built-in [Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) tools are apart: they always
+need a role, and allowing them does not count as a whitelist here.)
 "Revoke everything" written the obvious way would therefore grant full access
 in a workspace that is still setting up its roles. The fallback assigns a real
 role with an empty whitelist instead, which denies everything regardless. You
@@ -10147,7 +10152,8 @@ self-hosted installations: entering one under **Settings → License** (or
 installations".
 
 Only **active** connectors and MCP servers count. A File Search folder counts
-against the File Search folders, not against the connectors.
+against the File Search folders, not against the connectors. The built-in
+[Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) connector never counts.
 
 [Inbound webhooks](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/operations/observability.md#7-inbound-webhook-ingestion-opt-in-per-connector>)
 count the active connectors that receive them. Turning them on above the limit
@@ -10569,6 +10575,9 @@ See [Tool Definition Format](<https://github.com/HelpCode-ai/anythingmcp/blob/ma
 | GET | `/api/audit/invocations` | List invocations (with filters) |
 | GET | `/api/audit/stats` | Get invocation stats (24h, 7d, total) |
 | GET | `/api/audit/tool-performance` | Per-tool latency percentiles, failure rates and last recorded errors |
+| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>), and user names in them, on or off ([defaults](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#the-two-switches>)) |
+| GET | `/api/usage-analytics/connector` | Admin: the built-in [Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) connector of the workspace, or `null` |
+| POST | `/api/usage-analytics/connector` | Admin: add that connector, or take it over when its owner is no administrator any more |
 
 ### Query Invocations
 
@@ -11345,6 +11354,221 @@ with empty defaults, so setting them in `.env` is enough.
 The graph itself (static + observational layers, manual editing, the
 `kg_how_to_obtain` tool) works with **no LLM key** — the AI flags only add the
 optional enrichment and skill-generation passes on top.
+
+---
+
+## docs/usage-analytics.md
+
+Source: https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/usage-analytics.md
+
+# Usage Analytics over MCP
+
+The **Usage Analytics** connector lets an AI client read how your AnythingMCP
+workspace is used: calls, errors and active users per connector, tool, MCP
+role, period and person. Ask Claude or ChatGPT for a monthly usage report and
+it takes the numbers from here.
+
+The connector is built in. It needs no credentials, sends no request to any
+other service and cannot change anything. It is available on every Cloud plan,
+where it does not count towards the connector limit, and in every self-hosted
+edition. It works the same way on Cloud and self-hosted.
+
+## The two switches
+
+An administrator sets both on the card *Usage reports* of the **Analytics**
+page. What an administrator chose always counts. Until then:
+
+| Where | Usage reports | User names |
+|---|---|---|
+| Self-hosted | On | Off |
+| Cloud, workspace created on or after 1 January 2027 (Central European Time) | On | Off |
+| Cloud, workspace created before that | Off | Off |
+| Any server with `USAGE_REPORTS_DEFAULT=off` | Off | Off |
+
+`USAGE_REPORTS_DEFAULT` is a [variable of the backend](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/deployment.md#environment-variables>)
+for whoever runs the server. `off` switches the reports off until an
+administrator of the workspace switches them on; `on` is the same as not setting
+it, and any other value counts as `off`. It applies from the next start. A
+connector that `off` has hidden stays paused when the variable is removed, until
+an administrator switches it on again on the connector page.
+
+| Switch | While it is off |
+|---|---|
+| **Usage reports** | The tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
+| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>), `usage_trend` refuses `person`, and `usage_by_role` works [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) for administrators too |
+
+"On" gives nobody access by itself: the connector exists only after an
+administrator [adds it](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#add-it>), and other members need an MCP role that lists
+its tools. User names are off by default because a report about people is
+employee data. A workspace that needs only totals never has to show a user's
+name.
+
+If the stored setting cannot be read, both count as off.
+
+A switch works at once. Switching usage reports off also switches user names
+off, so they do not come back unasked. Every change is written to the security
+log (`USAGE_ANALYTICS_SETTINGS_CHANGED`) with the old and the new state and the
+administrator who made it.
+
+**Names of connectors, tools and roles are shown as you wrote them**, also with
+user names off. Only an e-mail address in one is replaced by
+"(e-mail address)". A connector called "CRM Jane Doe" names Jane Doe.
+
+The switches cover the reports described here, nothing else. The call log and
+the other panels of the Analytics page show calls by user name whatever the
+switches say; who can open them follows
+[member visibility](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/operations/member-visibility.md>).
+
+## Add it
+
+With usage reports on, an administrator clicks **Add connector** on the same
+card. The connector joins that administrator's
+default MCP server; add it to other servers like any connector. There is one
+per workspace. Exports leave it out and imports skip it, so after a move to
+another server an administrator adds it there again.
+
+Then ask your AI client, for example:
+
+- "Write a report on our AnythingMCP usage in November, compared with October."
+- "Which connectors does the Sales role use, and how intensively?"
+- "Group the usage by department with the org chart I attached."
+
+## Tools
+
+| Tool | What it returns |
+|---|---|
+| `usage_overview` | Calls, errors, set-up and active users, calls per active user, people active on 15 or more days and bulk use, compared with a second period (by default the one just before) |
+| `usage_by_connector` | Calls, errors and active users per connector or per tool |
+| `usage_by_role` | People, active users, calls and errors per MCP role, optionally split by connector |
+| `usage_trend` | Calls, errors and active users per day, week or month, optionally for one connector or one person (`person`: e-mail address or exact name) |
+| `usage_by_person` | **Personal data**: name, e-mail address, roles, calls, errors, active days, last active day and bulk days per person, optionally with the connectors used. Without names while **User names** is off |
+
+Every tool takes `from` and `to` (`YYYY-MM-DD`, both included, UTC). The
+default is the last 30 days; one call covers at most 366 days and ends tomorrow
+at the latest.
+
+## Who can use it
+
+| User | Access |
+|---|---|
+| Administrator of the workspace | All five tools |
+| Member whose MCP role lists a tool of this connector | Only the tools the role lists |
+| Any other member, also in a workspace without role limits | None |
+| A connection without a user (static token, client credentials) | None |
+
+This applies while usage reports are switched on. Choosing one `person` in
+`usage_trend` needs access to `usage_by_person` as well.
+
+To give one group the reports with names and another without, switch user names
+on and, for the second group, allow every tool except
+`usage_by_person` in **Settings → Roles**. For them, `usage_by_role` works
+without figures per person, as described next.
+
+### Roles without figures per person
+
+A caller who may not see figures per person, and everybody while user names are
+off, gets a coarser role report, so that a role does not stand for one person:
+
+- Each person counts once, in the smallest of their roles.
+- It covers complete calendar months, by default the last one.
+- Roles with fewer than 5 **active** people in a month of the period are shown
+  together, with the next smallest role if they are still too few.
+- `by_connector` lists only connectors that at least 5 people of the role used,
+  with their share of the role's calls to the nearest 5 percent, and none for
+  the roles shown together.
+- Where calls are deleted, a month is refused from the day before the deletion
+  reaches its first day, because it then loses a day of calls every day: on
+  Cloud after 89 days by default. A self-hosted server deletes no calls by
+  itself. **If you delete them with your own job, set
+  `INVOCATION_RETENTION_DAYS` to its number of days** in the environment of the
+  backend. On a self-hosted server the variable starts no deletion; it only
+  tells the reports about yours.
+
+This makes it hard to single out a person. It does not make the reports
+anonymous:
+
+- A connector, a tool or a day that only one person used shows that person's figures in
+  `usage_by_connector` and `usage_trend`, without saying who it was. Someone who
+  knows who works with that connector knows it.
+- `usage_by_person` with user names off still lists the figures of each person,
+  without a name. It covers complete calendar months only, by default the last
+  one, so that nobody can be followed from day to day. "Person 1" is only a rank
+  in one answer, but the figures themselves can tell which rows of two answers
+  belong to the same person, and someone who knows how a colleague works may
+  recognize them.
+- When someone changes role between two reports, their figures move with them.
+  Leaving the workspace, being deactivated and deleting the account do the same.
+- In a workspace with fewer than 5 active people, all of them are one group.
+
+Two things to know about roles:
+
+- A member who has a role can use only the tools their roles list. Add the
+  usage tools to a role the member already has. A new role that lists nothing
+  else would, for a member without any role, replace access to everything else.
+- Members without a role keep the tools they had. Allowing usage tools in a
+  role does not switch a workspace to role limits.
+
+The connector works only while its owner is an administrator, because an owner
+can edit the tools of a connector. When the owner loses that role, another
+administrator clicks **Take over** on the card. This sets the tools and the
+settings of the connector back to how they ship, and roles have to allow the
+tools again. The calls in the log stay. Adding the connector and taking it over
+are written to the security log (`USAGE_ANALYTICS_CONNECTOR_ADDED`,
+`USAGE_ANALYTICS_CONNECTOR_TAKEN_OVER`).
+
+[Member visibility](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/operations/member-visibility.md>) controls the dashboard and
+the REST API, not these tools: a role that lists them shows workspace-wide
+numbers to its members in the *Restricted* mode too.
+
+## What the numbers mean
+
+- **A call is one tool call made through AnythingMCP.** Chats, messages, seats
+  and costs of the AI client are not in here. One question can lead to ten
+  calls or to none.
+- **Compare groups by calls per active user**, not by total calls.
+- **Bulk use** is more than 300 calls by one person on one day, usually an
+  automated job. Look at it before you call a rise in calls a rise in use.
+- **Roles are the ones assigned today**, not those at the time of the calls.
+  Someone with several roles counts in each of them, except in the report
+  [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>).
+- **People who left** are listed as "Former member", without a name or address.
+- **AnythingMCP does not know departments.** To report by department, give the
+  AI client your org chart: it groups the people `usage_by_person` returns.
+- **Old calls are deleted** where a log retention applies: on Cloud after 90
+  days. A self-hosted server deletes none by itself. Every answer has
+  `calls_stored_since`, and says so when a period starts earlier.
+- **One report at a time.** A workspace computes one report query at a time, and
+  each may take 5 seconds. A report that has to wait too long, or takes too
+  long, is refused with a message: try again, or choose a shorter period. So is
+  one during which a switch or the access of the caller was changed.
+
+## Privacy
+
+The tools return numbers only: how many calls, by whom, with which connector and
+tool, and when. They never read or return what a call contained: no arguments, no
+answers, no error texts and no user requests.
+
+A report per person is employee data in most companies. Check with your data
+protection officer, and the works council where there is one, before you switch
+user names on. The reports are computed from the call log when someone asks for
+them; AnythingMCP stores no copy of them. An AI client that reads a report
+processes it under its own terms.
+
+The audit log records that a usage tool was called, by whom and when, also for a
+test run on the connector page. It does not store the arguments or the answer,
+because more people can open the log than can use these tools.
+
+## API
+
+Administrators only:
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/usage-analytics/settings` | The two switches: `{ "enabled": false, "names": false }` |
+| PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. |
+| GET | `/api/usage-analytics/connector` | The connector of the workspace, or `null`. `needsOwner` is true when its owner is no administrator any more. |
+| POST | `/api/usage-analytics/connector` | Add it, or take it over when `needsOwner` is true. 409 while usage reports are off. |
+| PUT | `/api/connectors/{id}` | `isActive: true` for this connector answers 409 while usage reports are off. |
 
 ---
 
