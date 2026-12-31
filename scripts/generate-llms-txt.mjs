@@ -12,6 +12,7 @@ export const EXCLUDED_DOCS = [
   'docs/AUTHORS.md',
   'docs/operations/card-trial-offer.md',
   'docs/operations/signup-attribution.md',
+  'docs/operations/workspace-retention.md',
   'docs/plans/file-search.md',
 ];
 // Generated per-connector pages (docs/catalog/connectors/<slug>.md, 700+ of
