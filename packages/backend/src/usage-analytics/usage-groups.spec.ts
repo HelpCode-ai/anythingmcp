@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { FIRST_MONTH, GroupHistory, MAX_IMPORT_ROWS, groupName, monthsOf, parseGroupImport } from './usage-groups';
+import { FIRST_MONTH, GroupHistory, MAX_IMPORT_CHARS, MAX_IMPORT_ROWS, groupName, monthsOf, parseGroupImport } from './usage-groups';
 import { UsageGroupsController } from './usage-groups.controller';
 import { UsageAnalyticsInputError } from './usage-period';
 
@@ -38,6 +38,8 @@ describe('parseGroupImport', () => {
     [`a@example.com,${'x'.repeat(81)}`, /^Line 1: .*at most 80/],
     ['a@example.com,"Sales', /^Line 1: a quotation mark/],
     [`${'a@example.com,Sales\n'.repeat(MAX_IMPORT_ROWS + 1)}`, /5001 rows/],
+    ['x'.repeat(MAX_IMPORT_CHARS + 1), /at most 1000000 characters/],
+    [{ length: 1e9 } as unknown as string, /must be text/],
   ])('refuses the whole file for %#', (csv, message) => {
     expect(() => parseGroupImport(csv)).toThrow(message);
     expect(() => parseGroupImport(csv)).toThrow(UsageAnalyticsInputError);

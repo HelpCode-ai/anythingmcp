@@ -14,6 +14,8 @@ export const FIRST_MONTH = '2000-01';
 export const MAX_GROUPS = 500;
 export const MAX_GROUP_NAME = 80;
 export const MAX_IMPORT_ROWS = 5_000;
+/** Of the CSV text of one import. */
+export const MAX_IMPORT_CHARS = 1_000_000;
 
 export interface GroupAssignment {
   userId: string;
@@ -132,6 +134,10 @@ export interface GroupImportFile {
  * the whole file and names the line, so that nothing is applied by halves.
  */
 export function parseGroupImport(csv: string): GroupImportFile {
+  // The DTO checks this too; here it bounds the loop over the text whoever calls.
+  if (typeof csv !== 'string' || csv.length > MAX_IMPORT_CHARS) {
+    throw new UsageAnalyticsInputError(`The file must be text of at most ${MAX_IMPORT_CHARS} characters.`);
+  }
   const lines = splitCsv(csv.replace(/^\uFEFF/, ''));
   const first = lines.length && !lines[0].cells[0].includes('@') ? lines.shift()! : null;
   const header = first && first.cells.map((c) => c.trim()).join(', ').slice(0, 200);

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { MAX_IMPORT_CHARS } from './usage-groups';
 
 const EARLIER_MONTHS =
   'Also for all earlier months, instead of from the current calendar month on. Replaces the groups these people had ' +
@@ -39,7 +40,7 @@ export class ImportUsageGroupsDto {
     example: 'email,group\nana@example.com,Sales',
   })
   @IsString()
-  @MaxLength(1_000_000)
+  @MaxLength(MAX_IMPORT_CHARS)
   csv: string;
 
   @ApiPropertyOptional({ description: 'Default false: only say what the import would change.' })
