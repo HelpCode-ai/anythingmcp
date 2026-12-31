@@ -64,12 +64,14 @@ export async function deleteAccount(
   organizationIds: string[] = [],
 ): Promise<void> {
   const signInProfileIds = await signInProfilesOf(prisma, user);
+  const invitationIds = await spentInvitationsOf(prisma, user);
   const erasure = licenseRelease.accountErasureRequest(user.email);
 
   await prisma.$transaction([
     ...organizationIds.map((id) => prisma.organization.delete({ where: { id } })),
     prisma.oAuthAuthorizationCode.deleteMany({ where: { userId: user.id } }),
     prisma.oAuthUserProfile.deleteMany({ where: { id: { in: signInProfileIds } } }),
+    prisma.invitationToken.deleteMany({ where: { id: { in: invitationIds } } }),
     prisma.user.delete({ where: { id: user.id } }),
     ...(erasure ? [prisma.siteSettings.create({ data: erasure })] : []),
   ], CASCADE_DELETE_TRANSACTION);
@@ -97,4 +99,19 @@ async function signInProfilesOf(prisma: PrismaService, user: AccountRow): Promis
   return rows
     .filter((r) => r.externalId === user.id || (sameEmail(r.email, user.email) && !taken.has(r.externalId)))
     .map((r) => r.id);
+}
+
+/**
+ * Invitations to this address that were used or have expired: they do nothing
+ * any more and still name the person in a workspace that goes on. One that is
+ * still valid stays, it is another workspace's open invitation.
+ */
+async function spentInvitationsOf(prisma: PrismaService, user: AccountRow): Promise<string[]> {
+  const rows = await prisma.invitationToken.findMany({
+    where: {
+      AND: [emailLookupWhere(user.email), { OR: [{ usedAt: { not: null } }, { expiresAt: { lt: new Date() } }] }],
+    },
+    select: { id: true, email: true },
+  });
+  return rows.filter((r) => sameEmail(r.email, user.email)).map((r) => r.id);
 }

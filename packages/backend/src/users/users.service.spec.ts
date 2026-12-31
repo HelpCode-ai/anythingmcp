@@ -40,6 +40,7 @@ describe('UsersService', () => {
       oAuthAuthorizationCode: { deleteMany: jest.fn() },
       oAuthUserProfile: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
       siteSettings: { create: jest.fn() },
+      invitationToken: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
       userRoleAssignment: { deleteMany: jest.fn() },
       mcpApiKey: { deleteMany: jest.fn() },
       memoryItem: { deleteMany: jest.fn() },
@@ -229,7 +230,7 @@ describe('UsersService', () => {
       expect(mockPrisma.oAuthAuthorizationCode.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
       expect(mockPrisma.siteSettings.create).toHaveBeenCalledWith({ data: request });
       // One transaction: the request exists exactly when the account is gone.
-      expect(mockPrisma.$transaction.mock.calls[0][0]).toHaveLength(4);
+      expect(mockPrisma.$transaction.mock.calls[0][0]).toHaveLength(5);
       expect(licenseRelease.releaseInBackground).toHaveBeenCalledTimes(1);
     });
 
@@ -330,7 +331,7 @@ describe('UsersService', () => {
       expect(licenseRelease.accountErasureRequest).toHaveBeenCalledWith(mockUser.email);
       expect(mockPrisma.siteSettings.create).toHaveBeenCalledWith({ data: request });
       const [ops] = mockPrisma.$transaction.mock.calls[0];
-      expect(ops).toHaveLength(4);
+      expect(ops).toHaveLength(5);
       expect(licenseRelease.releaseInBackground).toHaveBeenCalledTimes(1);
     });
 

@@ -14,6 +14,7 @@ Deleting a workspace, a deprovisioning through SCIM and a removal from an identi
 
 - The account with its sign-in data, memberships, roles and API keys, and the workspaces nobody else belongs to.
 - The name and address stored when the person signed in from an MCP client (`oauth_user_profiles`).
+- Invitations to the address that were used or have expired. An invitation that is still valid stays.
 - AnythingMCP Cloud only: the licence site is asked to remove the name and address from its records. The request is stored in the same transaction, with the address encrypted, so it exists exactly when the account is gone. A failed request never brings the account back: it stays stored and is sent again with every run of the onboarding cron.
 
 In a workspace that goes on, the address stays in the tool call records until their retention period ends.

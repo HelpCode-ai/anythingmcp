@@ -96,10 +96,29 @@ const url = process.env.AUDIT_TEST_DATABASE_URL;
     await person('member', { team: 'EDITOR' });
     const ctx = { reason: 'admin' as const, actor: { type: 'USER' as const, userId: id('boss') } };
 
+    const invite = (name: string, email: string, over: { usedAt?: Date; expiresAt?: Date }) =>
+      prisma.invitationToken.create({
+        data: {
+          id: id(name),
+          token: id(name),
+          email,
+          invitedBy: id('boss'),
+          organizationId: id('team'),
+          expiresAt: new Date(Date.now() + 86_400_000),
+          ...over,
+        },
+      });
+    await invite('used', address('member').toUpperCase(), { usedAt: new Date() });
+    await invite('expired', address('member'), { expiresAt: new Date(0) });
+    await invite('open', address('member'), {});
+    await invite('other', address('boss'), { usedAt: new Date() });
+
     // The licence site is down: the account goes all the same, and the request waits.
     post.mockRejectedValue({ response: { status: 503 } });
     expect(await users.deleteInOrg(id('member'), id('team'), ctx)).toBe(true);
     expect(await left('member')).toEqual({ account: 0, profile: 0 });
+    const invitations = await prisma.invitationToken.findMany({ where: { organizationId: id('team') }, orderBy: { id: 'asc' } });
+    expect(invitations.map((i) => i.id)).toEqual([id('open'), id('other')]);
     await licenseRelease.releaseOrphanedLicenses();
     expect(await licenseRelease.pendingAccountErasures()).toBe(1);
     const [waiting] = await prisma.siteSettings.findMany({ where: { key: { startsWith: 'account_erasure:' } } });

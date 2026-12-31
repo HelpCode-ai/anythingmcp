@@ -26,6 +26,7 @@ function setup(over: { users?: unknown[]; admin?: unknown[]; otherAdmins?: numbe
     oAuthAuthorizationCode: { deleteMany: jest.fn() },
     oAuthUserProfile: { findMany: jest.fn(async () => []), deleteMany: jest.fn() },
     siteSettings: { create: jest.fn() },
+    invitationToken: { findMany: jest.fn(async () => []), deleteMany: jest.fn() },
     $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
   };
   const licenseRelease: any = {
