@@ -171,6 +171,9 @@ describe('vikunja adapter: static spec conformance', () => {
       expect(t.description.length).toBeGreaterThanOrEqual(40);
     }
     expect(new Set(a.tools.map((t) => t.name)).size).toBe(a.tools.length);
+    for (const t of a.tools) {
+      expect(t.parameters).toMatchObject({ type: 'object', properties: expect.any(Object) });
+    }
     expect(a.tools.map(remoteName).sort()).toEqual([...READ_TOOLS, ...SWITCHED_OFF_TOOLS].sort());
   });
 

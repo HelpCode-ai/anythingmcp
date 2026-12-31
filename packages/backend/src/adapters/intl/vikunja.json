@@ -158,6 +158,7 @@
       "description": "Show the filter syntax for finding tasks: the fields you can filter on, the operators, relative dates such as now+7d, and examples like done = false && due_date < now+7d. Read it before building a filter for vikunja_tasks_list. Read-only.",
       "parameters": {
         "type": "object",
+        "properties": {},
         "additionalProperties": false
       },
       "endpointMapping": {
