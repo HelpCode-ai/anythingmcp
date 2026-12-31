@@ -38,7 +38,9 @@ import { cn } from '@/lib/utils';
 // a new purchase would bill a second subscription.
 // 'payment-processing' is a payment the bank has not confirmed yet: nothing
 // failed, so the wall only says to wait.
-type BlockReason = 'no-license' | 'trial-ended' | 'expired' | 'lapsed' | 'payment-failed' | 'payment-processing';
+// 'new-workspace' is the empty one an account got because its earlier one was
+// deleted: it has no licence either, but no free trial to start.
+type BlockReason = 'no-license' | 'new-workspace' | 'trial-ended' | 'expired' | 'lapsed' | 'payment-failed' | 'payment-processing';
 
 /** The licence wall, in the visitor's language among the website's seven. */
 export function LicenseWall() {
@@ -226,7 +228,7 @@ function LicenseWallContent() {
     if (status.paymentFailed) return 'payment-failed';
     if (status.paymentProcessing) return 'payment-processing';
     // No license at all means the org is not allowed to use the product.
-    if (!status.plan) return 'no-license';
+    if (!status.plan) return status.freeTrial === false ? 'new-workspace' : 'no-license';
     // Block when trial is expired
     if (status.plan === 'trial' && status.trialDaysLeft !== undefined && status.trialDaysLeft <= 0) {
       return 'trial-ended';
@@ -346,6 +348,8 @@ function LicenseWallContent() {
         ? tw('reasons.paymentProcessing.title')
       : reason === 'no-license'
         ? tw('reasons.noLicense.title')
+        : reason === 'new-workspace'
+          ? tw('reasons.newWorkspace.title')
         : reason === 'trial-ended'
           ? tw('reasons.trialEnded.title')
           : reason === 'lapsed'
@@ -360,6 +364,8 @@ function LicenseWallContent() {
         ? tw('reasons.paymentProcessing.body')
       : reason === 'no-license'
         ? tw('reasons.noLicense.body')
+        : reason === 'new-workspace'
+          ? tw('reasons.newWorkspace.body')
         : reason === 'trial-ended'
           ? tw('reasons.trialEnded.body')
           : reason === 'lapsed'

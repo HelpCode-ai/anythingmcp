@@ -4097,6 +4097,10 @@
         "title": "License Required",
         "body": "This workspace doesn’t have an active license. Start a trial or purchase a plan to continue."
       },
+      "newWorkspace": {
+        "title": "Choose a plan for your new workspace",
+        "body": "Your earlier workspace was deleted, so we created a new, empty one for you. Choose a plan to use it. If you don’t need it, you can delete your account below."
+      },
       "trialEnded": {
         "title": "Your Trial Has Expired",
         "body": "Your 7-day trial period has ended. Purchase a license to continue using AnythingMCP Cloud. Your connectors and configurations are preserved."

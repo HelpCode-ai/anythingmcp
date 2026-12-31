@@ -29,6 +29,10 @@
         "title": "Licencia necesaria",
         "body": "Este workspace no tiene una licencia activa. Inicia una prueba o compra un plan para continuar."
       },
+      "newWorkspace": {
+        "title": "Elige un plan para tu nuevo workspace",
+        "body": "Tu workspace anterior se eliminó, así que hemos creado uno nuevo y vacío para ti. Elige un plan para usarlo. Si no lo necesitas, puedes eliminar tu cuenta más abajo."
+      },
       "trialEnded": {
         "title": "Tu prueba ha terminado",
         "body": "Tu prueba de 7 días ha terminado. Compra una licencia para seguir usando AnythingMCP Cloud. Tus conectores y ajustes se conservan."

@@ -120,7 +120,8 @@ function setup(opts: {
     ensureCloudTrial: jest.fn(async () => {
       calls.push('trial');
     }),
-    loginResponse: jest.fn(async (u: any) => ({ accessToken: 'jwt', user: { id: u.id } })),
+    loginResponse: jest.fn(async (u: any) => ({ accessToken: 'jwt', user: { id: u.id, organizationId: u.organizationId } })),
+    ensureWorkspace: jest.fn(async (_id: string): Promise<any> => null),
   };
   const securityEvents = { log: jest.fn(async () => undefined) };
   const ssoEnforcement = { isPasswordLoginBlocked: jest.fn(async () => false) };
@@ -281,6 +282,40 @@ describe('SocialAuthService — account resolution', () => {
     });
     await expect(complete(service)).resolves.toMatchObject({ kind: 'LOGIN' });
     expect(accounts.createPasswordlessAccount).not.toHaveBeenCalled();
+  });
+
+  describe('an account whose last workspace was deleted', () => {
+    const homeless = makeUser({ organizationId: null, role: 'EDITOR' });
+    const withWorkspace = makeUser({ organizationId: 'new-org' });
+
+    it.each([
+      ['a known provider account', { identity: { id: 'i1', user: homeless } }],
+      ['the first sign-in with this provider', { owners: [homeless] }],
+    ])('gets a new one: %s', async (_name, opts) => {
+      const { service, prisma, accounts, securityEvents } = setup(opts);
+      prisma.organizationMember.findFirst.mockResolvedValue(null);
+      accounts.ensureWorkspace.mockResolvedValue(withWorkspace);
+      prisma.user.findUnique.mockResolvedValue(withWorkspace);
+      await expect(complete(service)).resolves.toMatchObject({ kind: 'LOGIN' });
+      expect(accounts.ensureWorkspace).toHaveBeenCalledWith('u1');
+      expect(accounts.ensureCloudTrial).not.toHaveBeenCalled();
+      const success = securityEvents.log.mock.calls.map((c: any[]) => c[0]).find((e: any) => e.event.endsWith('LOGIN_SUCCESS') || /login.*success/i.test(e.event));
+      expect(success).toMatchObject({ organizationId: 'new-org' });
+    });
+
+    it('is still refused when none is made for it (deactivated by an administrator)', async () => {
+      const { service, prisma } = setup({ identity: { id: 'i1', user: homeless } });
+      prisma.organizationMember.findFirst.mockResolvedValue(null);
+      await expect(complete(service)).rejects.toMatchObject({ reason: 'no_active_workspace' });
+    });
+
+    it('gets none while its organization requires single sign-on', async () => {
+      const { service, prisma, accounts, ssoEnforcement } = setup({ identity: { id: 'i1', user: homeless } });
+      prisma.organizationMember.findFirst.mockResolvedValue(null);
+      ssoEnforcement.isPasswordLoginBlocked.mockResolvedValue(true);
+      await expect(complete(service)).rejects.toMatchObject({ reason: 'idp_enforced' });
+      expect(accounts.ensureWorkspace).not.toHaveBeenCalled();
+    });
   });
 
   it('refuses a known account that its organization keeps on SSO', async () => {

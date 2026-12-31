@@ -369,6 +369,24 @@ describe('LoginController', () => {
     const okReq = () =>
       makeReq({ signedCookies: { login_csrf: 'tok' }, headers: { host: 'mcp.test' } });
 
+    // An account whose last workspace was deleted connects an AI client.
+    it('makes sure the account has a workspace, once the password is right', async () => {
+      const ensureWorkspace = jest.fn(async () => null);
+      Object.assign(controller, { cloudAccounts: { ensureWorkspace } });
+      prisma.user.findMany.mockResolvedValue([{ id: 'u1', email: 'a@b.com', name: 'A', passwordHash: 'hash' }]);
+      const body = { email: 'a@b.com', password: 'pw', csrf: 'tok', action: 'approve' };
+
+      authService.comparePassword.mockResolvedValue(false);
+      await controller.handleLogin(okReq(), body, makeRes());
+      expect(ensureWorkspace).not.toHaveBeenCalled();
+
+      authService.comparePassword.mockResolvedValue(true);
+      const res = makeRes();
+      await controller.handleLogin(okReq(), body, res);
+      expect(ensureWorkspace).toHaveBeenCalledWith('u1');
+      expect(res._redirect).toBe('http://mcp.test/callback');
+    });
+
     it('sets login_user and redirects to /callback on valid credentials', async () => {
       prisma.user.findMany.mockResolvedValue([{
         id: 'u1',

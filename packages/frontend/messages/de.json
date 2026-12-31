@@ -4097,6 +4097,10 @@
         "title": "Lizenz erforderlich",
         "body": "Dieser Workspace hat keine aktive Lizenz. Starten Sie eine Testphase oder kaufen Sie einen Tarif, um fortzufahren."
       },
+      "newWorkspace": {
+        "title": "Wählen Sie einen Tarif für Ihren neuen Workspace",
+        "body": "Ihr früherer Workspace wurde gelöscht. Wir haben deshalb einen neuen, leeren für Sie angelegt. Wählen Sie einen Tarif, um ihn zu nutzen. Wenn Sie ihn nicht brauchen, können Sie unten Ihr Konto löschen."
+      },
       "trialEnded": {
         "title": "Ihre Testphase ist abgelaufen",
         "body": "Ihre 7-tägige Testphase ist beendet. Kaufen Sie eine Lizenz, um AnythingMCP Cloud weiter zu nutzen. Ihre Connectors und Einstellungen bleiben erhalten."
