@@ -763,12 +763,20 @@ describe('McpEndpointController — same tool name in several connectors', () =>
         config: { adapterSlug: 'elevenlabs' },
       }),
       generation('my_text_to_video', 'c3', { baseUrl: 'https://api.higgsfield.ai' }),
+      generation('speak', 'c4', { baseUrl: 'https://giggy.ai/mcp' }),
     ]);
     expect(entries.map((e: any) => e.name)).toEqual([
       'gemini_generate_image',
       'elevenlabs_create_speech',
       'my_text_to_video',
+      'speak',
     ]);
+    await registered.get('speak')!.handler({ prompt: 'hello' });
+    expect(toolExecutor.executeTool).toHaveBeenCalledWith(
+      'speak',
+      { prompt: 'hello' },
+      expect.objectContaining({ connectorIds: ['c4'], mcpServerId: 'srv-A' }),
+    );
     await registered.get('gemini_generate_image')!.handler({ prompt: 'a red door' });
     expect(toolExecutor.executeTool).toHaveBeenCalledWith(
       'gemini_generate_image',

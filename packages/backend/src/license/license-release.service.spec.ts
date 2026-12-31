@@ -18,9 +18,19 @@ function httpError(status?: number, error?: string) {
   };
 }
 
-function makeService(opts: { isCloud?: boolean; orphans?: any[]; paid?: any[] } = {}) {
+function makeService(opts: { isCloud?: boolean; orphans?: any[]; paid?: any[]; accounts?: string[] } = {}) {
   const isCloud = opts.isCloud ?? true;
+  const pending: Array<{ key: string; value: string }> = [];
   const prisma = {
+    siteSettings: {
+      findMany: jest.fn(async () => [...pending]),
+      deleteMany: jest.fn(async ({ where }: any) => {
+        const at = pending.findIndex((r) => r.key === where.key);
+        if (at >= 0) pending.splice(at, 1);
+        return { count: at >= 0 ? 1 : 0 };
+      }),
+    },
+    user: { findMany: jest.fn(async () => (opts.accounts ?? []).map((email, i) => ({ id: `u${i}`, email }))) },
     license: {
       findMany: jest.fn(async (args: any) =>
         args?.where?.organizationId === null ? (opts.orphans ?? []) : (opts.paid ?? []),
@@ -37,7 +47,7 @@ function makeService(opts: { isCloud?: boolean; orphans?: any[]; paid?: any[] } 
   const siteSettings = { get: jest.fn(async (k: string) => (k === 'instance_id' ? 'cloud-1' : null)) };
   const deployment = { isCloud: () => isCloud, isSelfHosted: () => !isCloud };
   const svc = new LicenseReleaseService(prisma as any, deployment as any, siteSettings as any);
-  return { svc, prisma };
+  return { svc, prisma, pending };
 }
 
 const orphan = (n: number) => ({ id: `lic-${n}`, licenseKey: `AMCP-0000-0000-0000-000${n}`, plan: 'trial' });
@@ -151,6 +161,81 @@ describe('LicenseReleaseService', () => {
     await a;
 
     expect(prisma.license.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  describe('deleted accounts', () => {
+    const originalKey = process.env.ENCRYPTION_KEY;
+    const ADDRESS = 'ann@example.com';
+    beforeEach(() => (process.env.ENCRYPTION_KEY = 'account-erasure-spec-key-0123456789'));
+    afterAll(() => {
+      if (originalKey === undefined) delete process.env.ENCRYPTION_KEY;
+      else process.env.ENCRYPTION_KEY = originalKey;
+    });
+
+    const queued = (opts: Parameters<typeof makeService>[0] = {}) => {
+      const made = makeService(opts);
+      made.pending.push(made.svc.accountErasureRequest(ADDRESS)!);
+      return made;
+    };
+
+    it('keeps the address encrypted until the site has confirmed, then drops the request', async () => {
+      mockedAxios.post.mockResolvedValue({ data: { erased: true } });
+      const { svc, pending } = queued();
+      expect(pending[0].key).toMatch(/^account_erasure:/);
+      expect(JSON.stringify(pending[0])).not.toContain('ann');
+
+      await svc.releaseOrphanedLicenses();
+
+      const [url, body, config] = mockedAxios.post.mock.calls[0] as any[];
+      expect(url).toMatch(/\/api\/account\/erase$/);
+      expect(body).toEqual({ email: ADDRESS });
+      expect(config.headers['x-amcp-service-token']).toBe(process.env.LICENSE_SERVICE_TOKEN);
+      expect(pending).toEqual([]);
+    });
+
+    it('asks again in the next pass after a failure, also when the site does not have the route yet', async () => {
+      for (const err of [httpError(500), httpError(503), httpError(429), httpError(403), httpError(404), httpError(undefined)]) {
+        mockedAxios.post.mockRejectedValueOnce(err);
+        const { svc, pending } = queued();
+        await svc.releaseOrphanedLicenses();
+        expect(pending).toHaveLength(1);
+        mockedAxios.post.mockResolvedValueOnce({ data: { erased: true } });
+        await svc.releaseOrphanedLicenses();
+        expect(pending).toEqual([]);
+      }
+    });
+
+    it('never asks for someone who has an account again', async () => {
+      const { svc, pending } = queued({ accounts: ['Ann@example.com'] });
+      await svc.releaseOrphanedLicenses();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(pending).toEqual([]);
+    });
+
+    it('drops a request that can never succeed', async () => {
+      mockedAxios.post.mockRejectedValueOnce(httpError(400));
+      const refused = queued();
+      await refused.svc.releaseOrphanedLicenses();
+      expect(refused.pending).toEqual([]);
+
+      const unreadable = queued();
+      process.env.ENCRYPTION_KEY = 'another-key-after-a-rotation-0123456789';
+      mockedAxios.post.mockClear();
+      await unreadable.svc.releaseOrphanedLicenses();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(unreadable.pending).toEqual([]);
+    });
+
+    it('a failure here does not hide what was released', async () => {
+      mockedAxios.post.mockResolvedValue({ data: { released: true } });
+      const { svc, prisma } = makeService({ orphans: [orphan(1)] });
+      prisma.siteSettings.findMany.mockRejectedValue(new Error('database gone'));
+      expect((await svc.releaseOrphanedLicenses()).released).toBe(1);
+    });
+
+    it('does nothing on a self-hosted install', () => {
+      expect(makeService({ isCloud: false }).svc.accountErasureRequest(ADDRESS)).toBeNull();
+    });
   });
 
   describe('assertNoLiveSubscription', () => {

@@ -1,5 +1,8 @@
+import { randomUUID } from 'crypto';
 import { ConflictException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import axios from 'axios';
+import { decrypt, encrypt } from '../common/crypto/encryption.util';
+import { findUserByEmail } from '../common/email.util';
 import { PrismaService } from '../common/prisma.service';
 import { DeploymentService } from '../common/deployment.service';
 import { SiteSettingsService } from '../settings/site-settings.service';
@@ -7,6 +10,13 @@ import { LICENSE_API_URL, licenseServiceHeaders, parseLicenseBilling } from './l
 
 /** Subscription states Stripe will charge again (unless set to cancel). */
 const LIVE_SUBSCRIPTION = new Set(['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused']);
+
+/**
+ * site_settings keys of the account deletions the licence site has not
+ * confirmed yet. The value is the address, encrypted: it is the only thing the
+ * site can find its records by, and the row goes as soon as the site answers.
+ */
+const ERASURE_PREFIX = 'account_erasure:';
 
 /**
  * Tells the licence site that a Cloud workspace was deleted, so the licence it
@@ -27,6 +37,11 @@ const LIVE_SUBSCRIPTION = new Set(['active', 'trialing', 'past_due', 'unpaid', '
  * onboarding cron, which retries what the site did not confirm and covers the
  * workspaces deleted before this existed. A row is deleted once the site has
  * confirmed (or does not know the key); a refusal is logged and left alone.
+ *
+ * The same pass tells the site about people who deleted their own account
+ * (accountErasureRequest): it then removes their name and address from the
+ * licence record and the email log, and keeps what belongs to invoices and a
+ * hash that stops a second free trial.
  */
 @Injectable()
 export class LicenseReleaseService {
@@ -119,14 +134,81 @@ export class LicenseReleaseService {
     );
   }
 
+  /**
+   * The site_settings row that asks the licence site to forget this address,
+   * for deleteSelf to write in the transaction that deletes the account: the
+   * request then exists exactly when the account is gone. Null on a
+   * self-hosted install, which has no records there.
+   */
+  accountErasureRequest(email: string): { key: string; value: string } | null {
+    if (!this.deployment.isCloud()) return null;
+    const key = `${ERASURE_PREFIX}${randomUUID()}`;
+    return { key, value: encrypt(email, process.env.ENCRYPTION_KEY ?? '', key) };
+  }
+
   /** One pass at a time; a call during a pass waits for it. */
   releaseOrphanedLicenses(limit = 50): Promise<ReleaseSummary> {
     if (!this.running) {
-      this.running = this.runPass(limit).finally(() => {
-        this.running = null;
-      });
+      this.running = this.runPass(limit)
+        .then(async (summary) => {
+          await this.sendAccountErasures(limit).catch((err) =>
+            this.logger.warn(`Reporting deleted accounts failed: ${err?.message ?? err}`),
+          );
+          return summary;
+        })
+        .finally(() => {
+          this.running = null;
+        });
     }
     return this.running;
+  }
+
+  /** Never logs the address. What the site does not confirm stays for the next pass. */
+  private async sendAccountErasures(limit: number): Promise<void> {
+    if (!this.deployment.isCloud()) return;
+    const headers = licenseServiceHeaders();
+    if (!headers['x-amcp-service-token']) return; // runPass has logged it.
+
+    const rows = await this.prisma.siteSettings.findMany({
+      where: { key: { startsWith: ERASURE_PREFIX } },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+    let erased = 0;
+    let failed = 0;
+    for (const row of rows) {
+      const done = () => this.prisma.siteSettings.deleteMany({ where: { key: row.key } });
+      let email: string;
+      try {
+        email = decrypt(row.value, process.env.ENCRYPTION_KEY ?? '', row.key);
+      } catch {
+        this.logger.error(`Account erasure ${row.key} cannot be read (ENCRYPTION_KEY changed?); dropped.`);
+        await done();
+        continue;
+      }
+      // The person signed up again before the site answered: these are the
+      // records of a living account now.
+      if (await findUserByEmail(this.prisma, email)) {
+        this.logger.log('Account erasure dropped: the address has an account again.');
+        await done();
+        continue;
+      }
+      try {
+        await axios.post(`${LICENSE_API_URL}/api/account/erase`, { email }, { timeout: 15000, headers });
+        await done();
+        erased++;
+      } catch (err: any) {
+        const status: number | undefined = err?.response?.status;
+        if (status === 400) {
+          this.logger.error(`Account erasure ${row.key}: the licence site does not accept the address; dropped.`);
+          await done();
+          continue;
+        }
+        failed++;
+        this.logger.warn(`Account erasure ${row.key} failed (${status ?? 'no response'}); it is tried again.`);
+      }
+    }
+    if (rows.length > 0) this.logger.log(`Account erasure: erased=${erased} failed=${failed}`);
   }
 
   private async runPass(limit: number): Promise<ReleaseSummary> {

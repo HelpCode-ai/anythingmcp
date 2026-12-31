@@ -322,6 +322,10 @@ x-backend: &backend
     - RETENTION_SMTP_PASS=${RETENTION_SMTP_PASS:-}
     - RETENTION_SMTP_FROM=${RETENTION_SMTP_FROM:-}
     - RETENTION_SMTP_REPLY_TO=${RETENTION_SMTP_REPLY_TO:-}
+    # Daily count of workspaces whose contract or trial ended ("on" = run it).
+    # Counts only: docs/operations/workspace-retention.md.
+    - WORKSPACE_RETENTION_COUNT=${WORKSPACE_RETENTION_COUNT:-}
+    - WORKSPACE_RETENTION_INTERNAL_DOMAINS=${WORKSPACE_RETENTION_INTERNAL_DOMAINS:-anythingmcp.com,helpcode.ai}
     # Live support chat (Libredesk). Unset = no widget, no triage webhook.
     - SUPPORT_CHAT_URL=${SUPPORT_CHAT_URL:-}
     - SUPPORT_CHAT_INBOX_ID=${SUPPORT_CHAT_INBOX_ID:-}

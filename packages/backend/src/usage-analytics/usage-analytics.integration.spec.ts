@@ -5,6 +5,7 @@ import { RolesService } from '../roles/roles.service';
 import { UsageAnalyticsConnectorService } from './usage-analytics-connector.service';
 import { UsageAnalyticsEngine } from './usage-analytics.engine';
 import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
+import { UsageReportService, type ReportRow } from './usage-report.service';
 import type { UsageAnalyticsMethod } from './usage-analytics-builtins';
 
 /**
@@ -23,6 +24,14 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
   let engine: UsageAnalyticsEngine;
   let connectors: UsageAnalyticsConnectorService;
   let settings: UsageAnalyticsSettingsService;
+  let page: {
+    report: (organizationId: string, q: Parameters<UsageReportService['report']>[1]) => ReturnType<UsageReportService['report']>;
+    options: (organizationId: string, q: Parameters<UsageReportService['options']>[1]) => ReturnType<UsageReportService['options']>;
+    export: (organizationId: string, q: Parameters<UsageReportService['export']>[1]) => ReturnType<UsageReportService['export']>;
+  };
+  let crmId: string;
+  let shopId: string;
+  let foreignId: string;
   let org: string;
   let otherOrg: string;
   let usageConnector: string;
@@ -63,6 +72,13 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     roles = new RolesService(prisma as never);
     settings = new UsageAnalyticsSettingsService(prisma as never);
     engine = new UsageAnalyticsEngine(prisma as never, roles, settings, { isCloud: () => cloud } as never);
+    const pages = new UsageReportService(prisma as never, engine, settings, roles);
+    const admin = (organizationId: string) => ({ sub: users.admin, organizationId });
+    page = {
+      report: (o, q) => pages.report(admin(o), q),
+      options: (o, q) => pages.options(admin(o), q),
+      export: (o, q) => pages.export(admin(o), q),
+    };
     connectors = new UsageAnalyticsConnectorService(prisma as never, mcpServer as never, mcpServers as never);
 
     org = (await prisma.organization.create({ data: { name: `usage-${run}` } })).id;
@@ -96,6 +112,7 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     const shop = await connector('Shop', org, users.admin, 'shop_orders');
     const foreign = await connector('CRM', otherOrg, users.stranger, 'crm_find');
     crmTool = crm.toolId;
+    [crmId, shopId, foreignId] = [crm.connectorId, shop.connectorId, foreign.connectorId];
 
     const calls = (
       where: { connectorId: string; toolId: string },
@@ -451,6 +468,138 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
     });
   });
 
+  describe('report page', () => {
+    afterEach(() => settings.set(org, { enabled: true, names: true }));
+    const flat = (rows: ReportRow[]) =>
+      rows.map((r) => [r.day, r.person === undefined ? undefined : (r.person?.name ?? null), r.connector?.name, r.calls, r.errors]);
+
+    it('shows the numbers of the tools', async () => {
+      const r = await page.report(org, PERIOD);
+      const overview = await call('admin', 'usage_overview');
+      expect(r.totals).toEqual({ calls: 30, errors: 5, activeUsers: 3 });
+      expect(r.totals.calls).toBe(overview.current.calls);
+      const trend = await call('admin', 'usage_trend');
+      expect(r.daily.map((d) => [d.day, d.calls, d.errors, d.activeUsers])).toEqual(
+        trend.rows.map((d: any) => [d.start, d.calls, d.errors, d.active_users]),
+      );
+      expect(r).toMatchObject({ view: 'person', names: true, totalRows: 4, callsStoredSince: '2026-10-31' });
+      expect(r.rows).toEqual([
+        { person: { id: users.sales1, name: 'sales1', email: `sales1-${run}@example.invalid` }, calls: 18, errors: 5, activeDays: 3 },
+        { person: null, calls: 6, errors: 0, activeDays: 1 },
+        expect.objectContaining({ person: expect.objectContaining({ name: 'Former member', email: '' }), calls: 4 }),
+        expect.objectContaining({ person: expect.objectContaining({ name: 'sales2' }), calls: 2 }),
+      ]);
+      expect((await page.report(org, { ...PERIOD, view: 'connector' })).rows).toEqual([
+        { connector: { id: crmId, name: 'CRM' }, calls: 17, errors: 5, activeUsers: 2 },
+        { connector: { id: shopId, name: 'Shop' }, calls: 13, errors: 0, activeUsers: 2 },
+      ]);
+    });
+
+    it('in detail: a row per day, person and connector, newest day first', async () => {
+      const r = await page.report(org, { ...PERIOD, view: 'detail' });
+      expect(flat(r.rows)).toEqual([
+        ['2026-11-30', 'sales1', 'CRM', 5, 5],
+        ['2026-11-12', null, 'Shop', 6, 0],
+        ['2026-11-11', 'Former member', 'Shop', 4, 0],
+        ['2026-11-10', 'sales1', 'Shop', 3, 0],
+        ['2026-11-10', 'sales2', 'CRM', 2, 0],
+        ['2026-11-01', 'sales1', 'CRM', 10, 0],
+      ]);
+      const second = await page.report(org, { ...PERIOD, view: 'detail', limit: 2, offset: 2 });
+      expect(second.rows).toEqual(r.rows.slice(2, 4));
+      expect(second.totalRows).toBe(6);
+      expect(await page.report(org, { ...PERIOD, view: 'detail', offset: 50 })).toMatchObject({ rows: [], totalRows: 6 });
+    });
+
+    it('filters apply to totals, days and rows', async () => {
+      const r = await page.report(org, { ...PERIOD, view: 'detail', people: [users.sales1, users.sales2], connectors: [crmId] });
+      expect(r.totals).toEqual({ calls: 17, errors: 5, activeUsers: 2 });
+      expect(r.daily.reduce((n, d) => n + d.calls, 0)).toBe(17);
+      expect(r.rows.reduce((n, d) => n + d.calls, 0)).toBe(17);
+      expect((await page.report(org, { from: '2025-02-01', to: '2025-02-02' })).totals).toEqual({ calls: 0, errors: 0, activeUsers: 0 });
+    });
+
+    it('never leaves the workspace, whatever the filter', async () => {
+      const r = await page.report(org, { ...PERIOD, view: 'detail', people: [users.stranger] });
+      expect(r).toMatchObject({ totals: { calls: 0 }, rows: [], totalRows: 0 });
+      expect((await page.report(org, { ...PERIOD, view: 'connector', connectors: [foreignId] })).rows).toEqual([]);
+      const options = await page.options(org, PERIOD);
+      expect(options.connectors.map((c) => c.name)).toEqual(['CRM', 'Shop', 'Usage Analytics']);
+      expect(options.people.map((p) => p.name)).toContain('sales1');
+      expect(JSON.stringify(options.people)).not.toMatch(/left|Former/);
+      expect(options.people.map((p) => p.name)).not.toContain('stranger');
+    });
+
+    it('exports every row of the view', async () => {
+      const { csv, fileName, log } = await page.export(org, { ...PERIOD, view: 'detail', separator: 'semicolon' });
+      expect(fileName).toBe('usage-report-detail-2026-11-01-to-2026-11-30.csv');
+      expect(csv.split('\r\n').slice(0, 3)).toEqual([
+        '\uFEFFday;name;email;connector;calls;errors',
+        `2026-11-30;sales1;sales1-${run}@example.invalid;CRM;5;5`,
+        '2026-11-12;(without a user);;Shop;6;0',
+      ]);
+      expect(log).toEqual({ from: '2026-11-01', to: '2026-11-30', view: 'detail', names: true, rows: 6 });
+    });
+
+    it('names off: neither page, filters nor file identify a person', async () => {
+      await settings.set(org, { enabled: true, names: false });
+      const answers = [
+        await page.options(org, PERIOD),
+        await page.report(org, { ...PERIOD, view: 'person' }),
+        await page.report(org, { ...PERIOD, view: 'connector', connectors: [crmId] }),
+        await page.report(org, { ...PERIOD, view: 'detail' }),
+        await page.export(org, { ...PERIOD, view: 'person' }),
+        await page.export(org, { ...PERIOD, view: 'detail' }),
+      ];
+      const text = JSON.stringify(answers);
+      expect(text).not.toMatch(/example\.invalid|sales\d|reporter|manager|"left"|Former/);
+      for (const id of Object.values(users)) expect(text).not.toContain(id);
+      expect((answers[1] as { rows: ReportRow[] }).rows.map((r) => r.person?.name ?? null)).toEqual(['Person 1', 'Person 2', 'Person 3', null]);
+      // The same person has the same number in the tool, also on a later page.
+      const { people } = await call('admin', 'usage_by_person');
+      const figuresOf = (rows: ReportRow[]) => rows.filter((r) => r.person).map((r) => [r.person!.name, r.calls, r.errors, r.activeDays]);
+      const ofTool = people.map((p: any) => [p.person, p.calls, p.errors, p.active_days]);
+      expect(figuresOf((answers[1] as { rows: ReportRow[] }).rows)).toEqual(ofTool);
+      const second = await page.report(org, { ...PERIOD, limit: 2, offset: 2 });
+      expect(second.totalRows).toBe(4);
+      expect(figuresOf(second.rows)).toEqual(ofTool.slice(2));
+      expect((answers[3] as { rows: ReportRow[] }).rows[0]).toEqual({
+        day: '2026-11-30', connector: { id: crmId, name: 'CRM' }, calls: 5, errors: 5,
+      });
+      // With free days, a row could be followed from one day to the next.
+      const days = { from: '2026-11-01', to: '2026-11-04' };
+      await expect(page.report(org, days)).rejects.toThrow(/list of people covers complete calendar months only/);
+      await expect(page.export(org, { ...days, view: 'person' })).rejects.toThrow(/complete calendar months only/);
+      expect((await page.report(org, { ...days, view: 'connector' })).totals.calls).toBe(10);
+      await expect(page.report(org, { ...PERIOD, people: [users.sales1] })).rejects.toThrow(/cannot be limited to people/);
+      await expect(page.export(org, { ...PERIOD, view: 'person', connectors: [crmId] })).rejects.toThrow(/cannot be limited to connectors/);
+    });
+
+    it('names off: how many people use several connectors together is not shown', async () => {
+      const both = { ...PERIOD, view: 'connector' as const, connectors: [crmId, shopId] };
+      const users = (r: { totals: { activeUsers: number | null }; daily: Array<{ activeUsers: number | null }> }) =>
+        [...new Set([r.totals, ...r.daily].map((x) => x.activeUsers))];
+      expect((await page.report(org, both)).totals.activeUsers).toBe(3);
+      await settings.set(org, { enabled: true, names: false });
+      for (const connectors of [[crmId, shopId], [crmId, 'no-such-id'], [crmId, crmId]]) {
+        for (const view of ['connector', 'detail'] as const) {
+          expect(users(await page.report(org, { ...both, view, connectors }))).toEqual([null]);
+        }
+      }
+      const r = await page.report(org, both);
+      expect(r.totals).toMatchObject({ calls: 30, errors: 5 });
+      expect((await page.report(org, { ...both, connectors: [crmId] })).totals.activeUsers).toBe(2);
+      expect((await page.report(org, { ...both, connectors: [] })).totals.activeUsers).toBe(3);
+    });
+
+    it('off: nothing answers', async () => {
+      await settings.set(org, { enabled: false, names: false });
+      for (const read of [page.options(org, PERIOD), page.report(org, PERIOD), page.export(org, PERIOD)]) {
+        await expect(read).rejects.toMatchObject({ status: 409 });
+      }
+    });
+  });
+
   describe('access', () => {
     it('a member without a role keeps every other tool and gets none of these', async () => {
       expect(await roles.getAllowedToolIds(users.editor, org)).toBeNull();
@@ -526,6 +675,15 @@ const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
         const key = { organizationId: org, key: 'invocation_retention_days' };
         await prisma.orgSettings.create({ data: { ...key, value: '40' } });
         await expect(call('admin', 'usage_by_person', longAgo)).rejects.toThrow(/deleted after 40 days/);
+        await expect(page.report(org, longAgo)).rejects.toThrow(/deleted after 40 days/);
+        await expect(page.export(org, longAgo)).rejects.toThrow(/deleted after 40 days/);
+        // Not a number of days: nobody knows which months are complete.
+        for (const value of ['0', '-5', 'thirty', '', 'null']) {
+          await prisma.orgSettings.updateMany({ where: key, data: { value } });
+          await expect(call('admin', 'usage_by_person')).rejects.toThrow(/not known which months are complete/);
+          await expect(page.report(org, PERIOD)).rejects.toMatchObject({ status: 503 });
+        }
+        expect((await call('admin', 'usage_overview')).current.calls).toBe(30);
         await prisma.orgSettings.deleteMany({ where: key });
       } finally {
         cloud = false;

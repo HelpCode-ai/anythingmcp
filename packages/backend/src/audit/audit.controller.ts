@@ -185,7 +185,7 @@ export class AuditController {
     summary: 'Get analytics data with daily time-series and top tools',
     description:
       'Returns a daily breakdown (UTC days, last `days`, default 7) of invocations by status, ' +
-      'top 10 most-used tools, success rate, and average duration.\n\n' +
+      'top 10 most-used tools (`errors` includes timeouts), success rate, and average duration.\n\n' +
       '```bash\namcp api GET "/api/audit/analytics?days=30"\n```\n\n' +
       'In a workspace with restricted member visibility, a member who is not an admin gets only their own calls.',
   })
@@ -193,7 +193,7 @@ export class AuditController {
     name: 'days',
     required: false,
     type: Number,
-    description: `Window in days, 1 to ${ANALYTICS_MAX_DAYS} (default ${ANALYTICS_DEFAULT_DAYS})`,
+    description: `Window in whole UTC days ending today, 1 to ${ANALYTICS_MAX_DAYS} (default ${ANALYTICS_DEFAULT_DAYS})`,
   })
   async getAnalytics(@Req() req: any, @Query() query: AnalyticsQueryDto) {
     const scope = await this.visibility.scopeFor(req.user);
@@ -240,8 +240,8 @@ export class AuditController {
   @ApiOperation({
     summary: 'Usage & cost breakdowns by connector / MCP server / user',
     description:
-      'Aggregates the last N days (default 30) of tool calls per connector, per ' +
-      'MCP server and per user, with error counts, proxy-call metering and a ' +
+      'Aggregates the last N whole UTC days, today included (default 30), of tool calls per connector, per ' +
+      'MCP server and per user, with error counts (timeouts included), proxy-call metering and a ' +
       'volume-based cost estimate. Each list holds the top 20 by calls; `estCostMicros` is 0 unless the ' +
       'instance sets per-call rates.' +
       ' In a workspace with restricted member visibility, a member who is not an admin gets only their own calls: every list and total counts only their calls, and `byUser` holds only their own row.',
