@@ -2,6 +2,7 @@ import type { PrismaService } from '../common/prisma.service';
 import { emailLookupWhere, sameEmail } from '../common/email.util';
 import { CASCADE_DELETE_TRANSACTION } from '../common/cascade-delete-transaction';
 import type { LicenseReleaseService } from '../license/license-release.service';
+import { optOutToKeep } from './erased-opt-out';
 
 /**
  * Deleting an account, for every caller that does it: the person in the
@@ -54,8 +55,9 @@ export async function planAccountDeletion(prisma: PrismaService, userId: string)
  * records without a relation to `users`, in one transaction. On Cloud the same
  * transaction stores the request for the licence site
  * (LicenseReleaseService.accountErasureRequest), so it exists exactly when the
- * account is gone. The caller has that request sent afterwards: a failure
- * there keeps the request for the next try and never brings the account back.
+ * account is gone, and keeps an unsubscribe as a hash (erased-opt-out.ts). The
+ * caller has that request sent afterwards: a failure there keeps the request
+ * for the next try and never brings the account back.
  */
 export async function deleteAccount(
   prisma: PrismaService,
@@ -66,6 +68,7 @@ export async function deleteAccount(
   const signInProfileIds = await signInProfilesOf(prisma, user);
   const invitationIds = await spentInvitationsOf(prisma, user);
   const erasure = licenseRelease.accountErasureRequest(user.email);
+  const optOut = await optOutToKeep(prisma, user);
 
   await prisma.$transaction([
     ...organizationIds.map((id) => prisma.organization.delete({ where: { id } })),
@@ -74,6 +77,7 @@ export async function deleteAccount(
     prisma.invitationToken.deleteMany({ where: { id: { in: invitationIds } } }),
     prisma.user.delete({ where: { id: user.id } }),
     ...(erasure ? [prisma.siteSettings.create({ data: erasure })] : []),
+    ...optOut,
   ], CASCADE_DELETE_TRANSACTION);
 }
 

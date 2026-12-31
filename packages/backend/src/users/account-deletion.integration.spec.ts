@@ -9,6 +9,7 @@ import { LicenseReleaseService } from '../license/license-release.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { SiteSettingsService } from '../settings/site-settings.service';
 import { runDeleteAccountCli } from './delete-account.cli';
+import { ERASED_OPT_OUT_PREFIX, erasedOptOutKey } from './erased-opt-out';
 import { UsersService } from './users.service';
 
 jest.mock('axios');
@@ -83,6 +84,7 @@ const url = process.env.AUDIT_TEST_DATABASE_URL;
 
   afterAll(async () => {
     await prisma.siteSettings.deleteMany({ where: { key: { startsWith: 'account_erasure:' } } });
+    await prisma.siteSettings.deleteMany({ where: { key: { startsWith: ERASED_OPT_OUT_PREFIX } } });
     await prisma.securityEvent.deleteMany({ where: { metadata: { path: ['operator'], equals: run } } });
     await prisma.oAuthUserProfile.deleteMany({ where: { id: { startsWith: run } } });
     await prisma.organization.deleteMany({ where: { id: { startsWith: run } } });
@@ -153,5 +155,46 @@ const url = process.env.AUDIT_TEST_DATABASE_URL;
     expect(events.map((e) => [e.event, e.metadata])).toEqual([
       ['ACCOUNT_DELETED_BY_OPERATOR', { operator: run, workspacesDeleted: 1 }],
     ]);
+  });
+
+  it('an unsubscribe outlives the account, until the person switches the emails on again', async () => {
+    const email = address('reader');
+    const signUp = () =>
+      users.create({ email: email.toUpperCase(), passwordHash: 'x', name: 'reader', organizationId: id('reading') });
+    const kept = () => prisma.siteSettings.findMany({ where: { key: erasedOptOutKey(email) } });
+    await prisma.organization.create({ data: { id: id('reading'), name: 'reading' } });
+
+    // Never unsubscribed: nothing is kept, and a new account gets the emails.
+    const first = await signUp();
+    await users.deleteSelf(first.id);
+    expect(await kept()).toEqual([]);
+
+    const second = await signUp();
+    expect(second.emailMarketingOptOut).toBe(false);
+    await users.updateOnboardingState(second.id, { emailMarketingOptOut: true });
+    await users.deleteSelf(second.id);
+    const [row] = await kept();
+    expect(JSON.stringify(row)).not.toContain(run);
+
+    // The same address starts unsubscribed; somebody else does not.
+    const third = await signUp();
+    expect(third.emailMarketingOptOut).toBe(true);
+    const other = await users.create({
+      email: address('other-reader'),
+      passwordHash: 'x',
+      name: 'other',
+      organizationId: id('reading'),
+    });
+    expect(other.emailMarketingOptOut).toBe(false);
+    await prisma.user.delete({ where: { id: other.id } });
+
+    // Switched on again: stays on, also in the account after this one.
+    await users.updateOnboardingState(third.id, { emailMarketingOptOut: false });
+    expect((await users.getOnboardingState(third.id)).emailMarketingOptOut).toBe(false);
+    await users.deleteSelf(third.id);
+    expect(await kept()).toEqual([]);
+    const fourth = await signUp();
+    expect(fourth.emailMarketingOptOut).toBe(false);
+    await users.deleteSelf(fourth.id);
   });
 });

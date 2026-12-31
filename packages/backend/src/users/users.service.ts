@@ -7,6 +7,7 @@ import { SecurityEventService, SecurityEvents } from '../audit/security-event.se
 import { LicenseReleaseService } from '../license/license-release.service';
 import { findUserByEmail, findUsersByEmail, normalizeEmail } from '../common/email.util';
 import { deleteAccount, planAccountDeletion } from './account-deletion';
+import { rememberedOptOut } from './erased-opt-out';
 
 @Injectable()
 export class UsersService {
@@ -41,7 +42,8 @@ export class UsersService {
     role?: UserRole;
     organizationId: string;
   }): Promise<User> {
-    return this.prisma.user.create({ data: { ...data, email: normalizeEmail(data.email) } });
+    const email = normalizeEmail(data.email);
+    return this.prisma.user.create({ data: { ...data, email, ...(await rememberedOptOut(this.prisma, email)) } });
   }
 
   /** Whether the user can sign in with Google, Microsoft or GitHub (Cloud). */
