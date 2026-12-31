@@ -94,12 +94,13 @@ describePostgres('security event retention (PostgreSQL)', () => {
         ('kept-token-anon', 'TOKEN_REJECTED', 'ANONYMOUS', NULL, NULL, NULL, '{"reason":"unresolvable_subject"}', '2026-10-01 10:00'),
         ('kept-sessions-other', 'SESSIONS_REVOKED', 'USER', NULL, NULL, NULL, '{"reason":"deactivation"}', '2026-10-01 10:00'),
         ('kept-role', 'ROLE_CHANGED', 'SYSTEM', NULL, NULL, NULL, NULL, '2026-10-01 10:00'),
+        ('kept-operator', 'ACCOUNT_DELETED_BY_OPERATOR', 'SYSTEM', NULL, NULL, NULL, '{"operator":"ann","workspacesDeleted":1}', '2026-10-01 10:00'),
         ('kept-new-type', 'AN_EVENT_ADDED_LATER', 'USER', NULL, NULL, NULL, NULL, '2026-10-01 10:00');
     `);
-    await pool.query(migration('20261230170000_security_events_detached_at'));
-    await pool.query(migration('20261230170100_security_events_backfill_detached_at'));
-    await pool.query(migration('20261230170200_add_security_events_created_at_idx'));
-    await pool.query(migration('20261230170300_add_security_events_detached_at_idx'));
+    await pool.query(migration('20261231130000_security_events_detached_at'));
+    await pool.query(migration('20261231130100_security_events_backfill_detached_at'));
+    await pool.query(migration('20261231130200_add_security_events_created_at_idx'));
+    await pool.query(migration('20261231130300_add_security_events_detached_at_idx'));
     prisma = new PrismaClient({ adapter: new PrismaPg(pool, { schema: SCHEMA }) });
   });
 
@@ -124,7 +125,7 @@ describePostgres('security event retention (PostgreSQL)', () => {
       'gone-wrong-pw',
     ]);
     // Everything of a living workspace or account, and everything of unclear origin.
-    expect(rows.filter((r) => !r.detachedAt)).toHaveLength(15);
+    expect(rows.filter((r) => !r.detachedAt)).toHaveLength(16);
     // Counted from the event itself: never later than the deletion.
     for (const r of rows) if (r.detachedAt) expect(r.detachedAt).toEqual(r.createdAt);
   });
@@ -133,11 +134,11 @@ describePostgres('security event retention (PostgreSQL)', () => {
     const at = new Date('2026-12-31T12:00:00.000Z');
 
     await expect(cloudService('count').sweep(at)).resolves.toMatchObject({ due: { detached: 6, expired: 0 } });
-    expect(await remaining()).toHaveLength(21);
+    expect(await remaining()).toHaveLength(22);
 
     await expect(cloudService('delete').sweep(at)).resolves.toMatchObject({ deleted: { detached: 6, expired: 0 } });
     const left = await remaining();
-    expect(left).toHaveLength(15);
+    expect(left).toHaveLength(16);
     expect(left.every((id) => id.startsWith('kept-'))).toBe(true);
   });
 
@@ -185,15 +186,20 @@ describePostgres('security event retention (PostgreSQL)', () => {
       await event('expired-none', { event: 'SOCIAL_LOGIN_FAILED', createdAt: daysAgo(366) });
       await event('kept-ws', { org: 'org-b', actor: 'ben', createdAt: daysAgo(364) });
       await event('kept-none', { event: 'SOCIAL_LOGIN_FAILED', createdAt: daysAgo(364) });
+      // The record that an operator deleted an account: no account, no workspace.
+      const byOperator = { event: 'ACCOUNT_DELETED_BY_OPERATOR', actorType: 'SYSTEM', metadata: { operator: 'ann' } };
+      await event('expired-operator', { ...byOperator, createdAt: daysAgo(366) });
+      await event('kept-operator', { ...byOperator, createdAt: daysAgo(300) });
       await event('deleted-ws', { org: 'org-a', actor: 'ann' });
       await pool.query(`DELETE FROM organizations WHERE id = 'org-a'`);
       const service = cloudService('delete');
 
-      await expect(service.sweep(NOW)).resolves.toMatchObject({ deleted: { expired: 2, detached: 0 } });
-      expect(await remaining()).toEqual(['deleted-ws', 'kept-none', 'kept-ws']);
+      await expect(service.sweep(NOW)).resolves.toMatchObject({ deleted: { expired: 3, detached: 0 } });
+      expect(await remaining()).toEqual(['deleted-ws', 'kept-none', 'kept-operator', 'kept-ws']);
 
       await expect(service.sweep(new Date(NOW.getTime() + 29 * DAY_MS))).resolves.toMatchObject({ deleted: { detached: 1 } });
       expect(await remaining()).not.toContain('deleted-ws');
+      expect(await remaining()).toContain('kept-operator');
     });
   });
 });

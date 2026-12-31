@@ -38,8 +38,15 @@ database cuts the link and sets `detached_at`.
 - An entry is deleted when the first of the two periods ends.
 - The 28 days leave time to look into abuse, for example a workspace deleted from
   a hijacked account, and two days of margin below 30.
+- An entry belongs to its workspace. When the workspace is deleted, its entries
+  go with it, also those of people whose account goes on.
 - An account deleted while its workspace stays: the entries stay with the
-  workspace, without the link to the person.
+  workspace, without the link to the person. It makes no difference whether the
+  person, an administrator or an operator deleted the account
+  ([`account-deletion.md`](./account-deletion.md)).
+- `ACCOUNT_DELETED_BY_OPERATOR`, the record that an operator deleted an account,
+  names neither the person nor a workspace. It is the proof of the deletion, so
+  only the first period applies to it, never the second.
 
 ## The deletion job
 
