@@ -183,6 +183,7 @@ function matches(row: any, where: any, rel: { connectorsById: Map<string, any> }
   return Object.entries(where).every(([key, value]: [string, any]) => {
     if (key === 'AND') return value.every((w: any) => matches(row, w, rel));
     if (key === 'OR') return value.some((w: any) => matches(row, w, rel));
+    if (key === 'NOT') return !matches(row, value, rel);
     if (key === 'tools') return row.tools.some((t: any) => matches(t, value.some, rel));
     if (key === 'connectors') {
       return row.connectorIds.some((cid: string) => {

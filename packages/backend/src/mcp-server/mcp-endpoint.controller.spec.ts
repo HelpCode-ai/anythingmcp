@@ -763,16 +763,47 @@ describe('McpEndpointController — same tool name in several connectors', () =>
         config: { adapterSlug: 'elevenlabs' },
       }),
       generation('my_text_to_video', 'c3', { baseUrl: 'https://api.higgsfield.ai' }),
+      generation('speak', 'c4', { baseUrl: 'https://giggy.ai/mcp' }),
     ]);
     expect(entries.map((e: any) => e.name)).toEqual([
       'gemini_generate_image',
       'elevenlabs_create_speech',
       'my_text_to_video',
+      'speak',
     ]);
+    await registered.get('speak')!.handler({ prompt: 'hello' });
+    expect(toolExecutor.executeTool).toHaveBeenCalledWith(
+      'speak',
+      { prompt: 'hello' },
+      expect.objectContaining({ connectorIds: ['c4'], mcpServerId: 'srv-A' }),
+    );
     await registered.get('gemini_generate_image')!.handler({ prompt: 'a red door' });
     expect(toolExecutor.executeTool).toHaveBeenCalledWith(
       'gemini_generate_image',
       { prompt: 'a red door' },
+      expect.objectContaining({ connectorIds: ['c1'], mcpServerId: 'srv-A' }),
+    );
+  });
+
+  it('runs generation options of text tools on a server\'s own URL', async () => {
+    const { registered, toolExecutor } = plan([
+      {
+        id: 'c1:openai_create_response',
+        connectorId: 'c1',
+        connectorName: 'OpenAI',
+        name: 'openai_create_response',
+        description: 'Ask a model',
+        parameters: { type: 'object', properties: { input: { type: 'string' }, tools: { type: 'array' } } },
+        connectorType: 'REST',
+        connectorConfig: { baseUrl: 'https://api.openai.com/v1', config: { adapterSlug: 'openai' } },
+        endpointMapping: { method: 'POST', path: '/responses' },
+      },
+    ]);
+    const args = { input: 'a red door', tools: [{ type: 'image_generation' }] };
+    await registered.get('openai_create_response')!.handler(args);
+    expect(toolExecutor.executeTool).toHaveBeenCalledWith(
+      'openai_create_response',
+      args,
       expect.objectContaining({ connectorIds: ['c1'], mcpServerId: 'srv-A' }),
     );
   });
@@ -1269,6 +1300,7 @@ describe('McpEndpointController — resources and instructions follow the tool p
     },
     // Same tenant, but assigned to another server.
     'c-srv2': { id: 'c-srv2', organizationId: ORG_A, name: 'Other', instructions: 'SRV2-GUIDANCE' },
+    'c-usage': { id: 'c-usage', organizationId: ORG_A, name: 'Usage Analytics', instructions: 'USAGE-GUIDANCE' },
   };
   const SERVERS: Record<string, any> = {
     'srv-1': {
@@ -1279,6 +1311,7 @@ describe('McpEndpointController — resources and instructions follow the tool p
       organizationId: ORG_A,
       instructions: 'SERVER-GUIDANCE',
     },
+    'srv-3': { id: 'srv-3', name: 'Reports', version: '1.0.0', isActive: true, organizationId: ORG_A, instructions: null },
     'srv-2': {
       id: 'srv-2',
       name: 'Ops',
@@ -1293,6 +1326,8 @@ describe('McpEndpointController — resources and instructions follow the tool p
     { mcpServerId: 'srv-1', connectorId: 'c-fibu' },
     { mcpServerId: 'srv-1', connectorId: 'c-foreign' },
     { mcpServerId: 'srv-2', connectorId: 'c-srv2' },
+    { mcpServerId: 'srv-3', connectorId: 'c-crm' },
+    { mcpServerId: 'srv-3', connectorId: 'c-usage' },
   ];
   const tool = (id: string, connectorId: string) => ({
     id,
@@ -1310,6 +1345,13 @@ describe('McpEndpointController — resources and instructions follow the tool p
     tool('fibu_get', 'c-fibu'),
     tool('foreign_get', 'c-foreign'),
     tool('srv2_get', 'c-srv2'),
+    {
+      ...tool('usage_overview', 'c-usage'), connectorType: 'WEBHOOK',
+      connectorConfig: { baseUrl: 'usage-analytics:', authType: 'NONE', envVars: {} },
+      endpointMapping: { method: 'usage_overview', path: '' },
+    },
+    // The same name on another connector is an ordinary tool.
+    { ...tool('usage_by_role', 'c-crm'), connectorType: 'MCP', endpointMapping: { method: 'usage_by_role', path: '/mcp' } },
   ];
 
   let resources: any[];
@@ -1379,7 +1421,7 @@ describe('McpEndpointController — resources and instructions follow the tool p
       kgSkills as any,
       sessionManager as any,
     );
-    rolesService = { getAllowedToolIds: jest.fn() };
+    rolesService = { getAllowedToolIds: jest.fn(), isWorkspaceAdmin: jest.fn().mockResolvedValue(false) };
     kgService = {
       isEnabled: jest.fn().mockResolvedValue(true),
       captureIntentEnabled: jest.fn().mockResolvedValue(false),
@@ -1442,6 +1484,35 @@ describe('McpEndpointController — resources and instructions follow the tool p
     const err = await readFailure(client, uri);
     return { code: err.code, message: String(err.message).split(uri).join('<uri>') };
   }
+
+  describe('Usage Analytics (#2249)', () => {
+    const names = async (client: Client) => (await client.listTools()).tools.map((t) => t.name);
+
+    it('is hidden from a member without a role, who keeps every other tool', async () => {
+      const client = await connect(null, 'srv-3');
+      const listed = await names(client);
+      expect(listed).toEqual(expect.arrayContaining(['crm_get', 'usage_by_role']));
+      expect(listed).not.toContain('usage_overview');
+      expect(rolesService.isWorkspaceAdmin).toHaveBeenCalledWith('u-1', ORG_A);
+      expect(client.getInstructions()).toContain('CRM-GUIDANCE');
+      expect(client.getInstructions()).not.toContain('USAGE-GUIDANCE');
+    });
+
+    it('is listed for an administrator, and for a role that lists it', async () => {
+      rolesService.isWorkspaceAdmin.mockResolvedValue(true);
+      expect(await names(await connect(null, 'srv-3'))).toEqual(expect.arrayContaining(['crm_get', 'usage_overview']));
+      rolesService.isWorkspaceAdmin.mockClear();
+      const limited = await names(await connect(['usage_overview'], 'srv-3'));
+      expect(limited).toContain('usage_overview');
+      expect(limited).not.toContain('crm_get');
+      expect(rolesService.isWorkspaceAdmin).not.toHaveBeenCalled();
+    });
+
+    it('costs a server without it no query', async () => {
+      await connect(null, 'srv-1');
+      expect(rolesService.isWorkspaceAdmin).not.toHaveBeenCalled();
+    });
+  });
 
   it('a role-denied connector yields no resources, no instructions and not-found reads', async () => {
     const client = await connect(['crm_get']);

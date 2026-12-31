@@ -506,7 +506,7 @@ export class AuditService implements OnModuleDestroy {
       ANALYTICS_MAX_DAYS,
     );
     const now = new Date();
-    const since = new Date(now.getTime() - safeDays * 24 * 60 * 60 * 1000);
+    const since = firstDayOf(safeDays, now);
 
     const groups = organizationId
       ? await this.prisma.$queryRaw<AnalyticsGroupRow[]>(analyticsQuery(organizationId, since, onlyUserId))
@@ -530,9 +530,7 @@ export class AuditService implements OnModuleDestroy {
       storedRows += Number(g.row_count);
     }
 
-    // Daily timeline (empty days filled) across the selected window. The
-    // partial UTC day `since` falls on stays out of it, as before, but its
-    // calls count in the totals and top tools.
+    // Daily timeline (empty days filled) across the selected window.
     const daily: Array<{ date: string; success: number; error: number; timeout: number; avgDuration: number }> = [];
     for (let i = safeDays - 1; i >= 0; i--) {
       const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
@@ -556,7 +554,7 @@ export class AuditService implements OnModuleDestroy {
         return {
           name: g.tool_name as string,
           count,
-          errors: Number(g.error),
+          errors: Number(g.error) + Number(g.timeout),
           avgDuration: count > 0 ? Math.round(Number(g.duration) / count) : 0,
           firstAt: new Date(g.first_at).getTime(),
         };
@@ -650,10 +648,11 @@ export class AuditService implements OnModuleDestroy {
    */
   async getBreakdowns(organizationId: string, days = 30, onlyUserId?: string) {
     const safeDays = Math.min(Math.max(days || 30, 1), 365);
-    const since = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000);
+    const since = firstDayOf(safeDays);
     const where: Prisma.ToolInvocationWhereInput = { organizationId, createdAt: { gte: since } };
     if (onlyUserId !== undefined) where.userId = onlyUserId;
-    const errWhere = { ...where, status: 'ERROR' as InvocationStatus };
+    // A timeout is a failed call too, as in the usage report and in tool performance.
+    const errWhere = { ...where, status: { not: 'SUCCESS' as InvocationStatus } };
 
     const [
       byConnector, byConnectorErr,
@@ -763,6 +762,14 @@ export class AuditService implements OnModuleDestroy {
       ),
     };
   }
+}
+
+/**
+ * Start of a window of `days` whole UTC days ending today, the days the usage
+ * report counts, so that both pages show the same numbers.
+ */
+export function firstDayOf(days: number, now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (days - 1)));
 }
 
 /** One row of analyticsQuery: a UTC day (by_tool 0) or a tool name (by_tool 1). */

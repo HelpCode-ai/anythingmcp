@@ -115,14 +115,14 @@ describe('SecurityEventService', () => {
       });
     });
 
-    it('never throws when the write fails', async () => {
+    it('never throws when the write fails, and says that nothing was stored', async () => {
       // An audit failure must not deny a legitimate request, nor give an
       // attacker a way to break the flow by breaking the write.
       prisma.securityEvent.create.mockRejectedValue(new Error('db down'));
 
       await expect(
         service.log({ event: SecurityEvents.SSO_LOGIN_SUCCESS, actorType: 'USER' }),
-      ).resolves.toBeUndefined();
+      ).resolves.toBe(false);
     });
   });
 

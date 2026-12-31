@@ -28,7 +28,8 @@ self-hosted installations: entering one under **Settings → License** (or
 installations".
 
 Only **active** connectors and MCP servers count. A File Search folder counts
-against the File Search folders, not against the connectors.
+against the File Search folders, not against the connectors. The built-in
+[Usage Analytics](usage-analytics.md) connector never counts.
 
 [Inbound webhooks](operations/observability.md#7-inbound-webhook-ingestion-opt-in-per-connector)
 count the active connectors that receive them. Turning them on above the limit

@@ -6,7 +6,8 @@ import { UserLifecycleService, LifecycleContext } from './user-lifecycle.service
 import { SecurityEventService, SecurityEvents } from '../audit/security-event.service';
 import { LicenseReleaseService } from '../license/license-release.service';
 import { findUserByEmail, findUsersByEmail, normalizeEmail } from '../common/email.util';
-import { CASCADE_DELETE_TRANSACTION } from '../common/cascade-delete-transaction';
+import { deleteAccount, planAccountDeletion } from './account-deletion';
+import { rememberedOptOut } from './erased-opt-out';
 
 @Injectable()
 export class UsersService {
@@ -41,7 +42,8 @@ export class UsersService {
     role?: UserRole;
     organizationId: string;
   }): Promise<User> {
-    return this.prisma.user.create({ data: { ...data, email: normalizeEmail(data.email) } });
+    const email = normalizeEmail(data.email);
+    return this.prisma.user.create({ data: { ...data, email, ...(await rememberedOptOut(this.prisma, email)) } });
   }
 
   /** Whether the user can sign in with Google, Microsoft or GitHub (Cloud). */
@@ -190,10 +192,6 @@ export class UsersService {
     return this.prisma.user.findUnique({ where: { id: userId } });
   }
 
-  async delete(userId: string): Promise<void> {
-    await this.prisma.user.delete({ where: { id: userId } });
-  }
-
   /**
    * Removes a user from an organization, as that organization's admin.
    *
@@ -226,7 +224,10 @@ export class UsersService {
     if (otherMemberships === 0) {
       // Sole workspace: the account has nowhere else to live. Cascade cleans
       // memberships, roles, keys and identities.
-      await this.prisma.user.delete({ where: { id: userId } });
+      const user = await this.prisma.user.findUnique({ where: { id: userId } });
+      if (!user) return false;
+      await deleteAccount(this.prisma, this.licenseRelease, user);
+      this.licenseRelease.releaseInBackground();
       return true;
     }
 
@@ -260,36 +261,7 @@ export class UsersService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
 
-    const adminMemberships = await this.prisma.organizationMember.findMany({
-      where: { userId, role: 'ADMIN', deactivatedAt: null },
-      include: {
-        organization: {
-          select: {
-            id: true,
-            name: true,
-            _count: { select: { members: true } },
-          },
-        },
-      },
-    });
-
-    const blocking: { id: string; name: string }[] = [];
-    const cascadableOrgIds: string[] = [];
-
-    for (const m of adminMemberships) {
-      const memberCount = m.organization._count.members;
-      if (memberCount <= 1) {
-        cascadableOrgIds.push(m.organizationId);
-        continue;
-      }
-      const otherAdmins = await this.prisma.organizationMember.count({
-        where: { organizationId: m.organizationId, role: 'ADMIN', deactivatedAt: null, userId: { not: userId } },
-      });
-      if (otherAdmins === 0) {
-        blocking.push({ id: m.organization.id, name: m.organization.name });
-      }
-    }
-
+    const { soleWorkspaces, blocking } = await planAccountDeletion(this.prisma, userId);
     if (blocking.length > 0) {
       throw new ConflictException({
         error: 'You are the only admin of these organizations. Transfer admin or delete them before deleting your account.',
@@ -298,19 +270,15 @@ export class UsersService {
     }
 
     // A subscription is cancelled in Stripe, not by deleting the account.
-    await this.licenseRelease.assertNoLiveSubscription(cascadableOrgIds);
+    const workspaceIds = soleWorkspaces.map((w) => w.id);
+    await this.licenseRelease.assertNoLiveSubscription(workspaceIds);
 
-    await this.prisma.$transaction([
-      ...cascadableOrgIds.map((orgId) =>
-        this.prisma.organization.delete({ where: { id: orgId } }),
-      ),
-      this.prisma.oAuthAuthorizationCode.deleteMany({ where: { userId } }),
-      this.prisma.user.delete({ where: { id: userId } }),
-    ], CASCADE_DELETE_TRANSACTION);
+    await deleteAccount(this.prisma, this.licenseRelease, user, workspaceIds);
 
-    // The deleted workspaces' licences are left without one; end them on the
-    // licence site, which stops the trial emails.
-    if (cascadableOrgIds.length > 0) this.licenseRelease.releaseInBackground();
+    // The licence site ends the licences the deleted workspaces leave behind,
+    // which stops the trial emails, and removes the person's name and address
+    // from its own records.
+    this.licenseRelease.releaseInBackground();
   }
 
   /**

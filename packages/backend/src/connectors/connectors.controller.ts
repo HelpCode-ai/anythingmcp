@@ -14,11 +14,14 @@ import {
   Logger,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
   NotFoundException,
   ValidationPipe,
   Optional,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { USAGE_ANALYTICS_CONNECTOR, isUsageAnalyticsConnector } from '../usage-analytics/usage-analytics-builtins';
+import { UsageAnalyticsSettingsService } from '../usage-analytics/usage-analytics-settings';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiBody, ApiResponse } from '@nestjs/swagger';
 import { JwtOrManagementKeyGuard } from '../auth/jwt-or-management-key.guard';
 import { PaginationQueryDto } from '../common/pagination.dto';
@@ -990,6 +993,7 @@ export class ConnectorsController {
     // reason as `visibility`.
     @Optional() private readonly loginTokens?: LoginTokenService,
     private readonly grpcEngine?: GrpcEngine,
+    private readonly usageAnalytics?: UsageAnalyticsSettingsService,
   ) {
     this.encryptionKey = getRequiredSecret(
       'ENCRYPTION_KEY',
@@ -1653,6 +1657,7 @@ export class ConnectorsController {
       '`maskedEnvVars` / `maskedHeaders`, and a DATABASE connection string ' +
       'shows its password as `********`. A database password kept in ' +
       'authConfig is in no export, so a restored connector needs it typed in again. ' +
+      'The built-in Usage Analytics connector is left out: an administrator adds it on the Analytics page. ' +
       'In a workspace with restricted member visibility, a member who is not ' +
       'an admin exports only the connectors they own, and a VIEWER none.',
   })
@@ -1661,13 +1666,13 @@ export class ConnectorsController {
     const scope = await this.scopeFor(req);
     if (!scope.restricted) {
       const allConnectors = await this.prisma.connector.findMany({
-        where: { organizationId },
+        where: { organizationId, NOT: USAGE_ANALYTICS_CONNECTOR },
         include: { tools: true },
       });
       return toExportEnvelope(allConnectors, mayExportSecrets(req));
     }
     const owned = await this.prisma.connector.findMany({
-      where: { AND: [{ organizationId }, ownedConnectorWhere(scope)] },
+      where: { AND: [{ organizationId, NOT: USAGE_ANALYTICS_CONNECTOR }, ownedConnectorWhere(scope)] },
       include: { tools: true },
     });
     return toExportEnvelope(owned, mayExportSecrets(req));
@@ -1710,6 +1715,9 @@ export class ConnectorsController {
     });
     if (!connector) {
       throw new NotFoundException('Connector not found');
+    }
+    if (isUsageAnalyticsConnector(connector)) {
+      throw new BadRequestException('The built-in Usage Analytics connector cannot be exported. An administrator adds it on the Analytics page.');
     }
 
     const secretsIncluded = mayExportSecrets(req);
@@ -1827,8 +1835,13 @@ export class ConnectorsController {
   ) {
     const connector = await this.connectorsService.findById(id);
     this.assertCanWrite(connector, req);
-    // Switching a paused connector back on counts against the plan's cap (Cloud).
-    if (dto.isActive === true && !connector.isActive) {
+    if (dto.isActive === true && !connector.isActive && isUsageAnalyticsConnector(connector)) {
+      // Free on every plan, but its switch on the Analytics page decides.
+      if (!(await this.usageAnalytics?.get(connector.organizationId))?.enabled) {
+        throw new ConflictException('Usage reports are switched off in this workspace. An administrator switches them on under Analytics.');
+      }
+    } else if (dto.isActive === true && !connector.isActive) {
+      // Switching a paused connector back on counts against the plan's cap (Cloud).
       await this.licenseGuard.checkCanActivateConnector(connector.organizationId, connector.type as string);
     }
     // So does turning inbound webhooks on (off -> on only; turning them off is free).
@@ -2013,7 +2026,16 @@ export class ConnectorsController {
         [certificateVariable]: storableCaCertificate(dto.caCertificate, data.baseUrl ?? connector.baseUrl),
       };
     }
-    const updated = await this.connectorsService.update(id, data);
+    let updated = await this.connectorsService.update(id, data);
+    // Usage reports may have been switched off since the check above. Whoever switches
+    // them off pauses the connector afterwards, so one of the two sees the other.
+    if (
+      dto.isActive === true &&
+      isUsageAnalyticsConnector(connector) &&
+      !(await this.usageAnalytics?.get(connector.organizationId))?.enabled
+    ) {
+      updated = await this.connectorsService.update(id, { isActive: false });
+    }
 
     // webhookEnabled flipping off -> on or on -> off creates/removes the one
     // builtin tool a webhook-enabled connector ships with (webhook-builtins.ts).
@@ -2908,13 +2930,18 @@ export class ConnectorsController {
    * Shared by import-all and import; the target organization and owner
    * always come from the request, never from the file.
    */
-  private async importConnectors(body: ImportAllDto, req: any) {
-    const results = { created: 0, skipped: 0, tools: 0, errors: [] as string[] };
+  private async importConnectors(file: ImportAllDto, req: any) {
+    // An older export can hold the built-in Usage Analytics connector: only
+    // an administrator adds it, on the Analytics page.
+    const body = { ...file, connectors: file.connectors.filter((c) => !isUsageAnalyticsConnector(c)) };
+    const builtIn = file.connectors.length - body.connectors.length;
+    const results = { created: 0, skipped: builtIn, tools: 0, errors: [] as string[] };
     const moves: SecretMoveSummary[] = [];
 
     // Same base URL check as create and update, run for every connector
     // before anything is written, so a bad file imports nothing.
-    body.connectors.forEach((c, i) => {
+    file.connectors.forEach((c, i) => {
+      if (isUsageAnalyticsConnector(c)) return;
       try {
         this.assertUsableBaseUrl(c.baseUrl, c.type);
       } catch (err: any) {
@@ -3040,7 +3067,7 @@ export class ConnectorsController {
     }
 
     return {
-      message: `Imported ${results.created} connectors with ${results.tools} tools${results.skipped > 0 ? `, skipped ${results.skipped} duplicates` : ''}`,
+      message: `Imported ${results.created} connectors with ${results.tools} tools${results.skipped > builtIn ? `, skipped ${results.skipped - builtIn} duplicates` : ''}${builtIn ? ', left out the built-in Usage Analytics connector' : ''}`,
       ...results,
       ...mergeSummaries(moves),
     };

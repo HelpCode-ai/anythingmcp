@@ -42,6 +42,7 @@
 ## Operations and security
 
 - [Operations](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/README.md): Documents that exist for the people running AnythingMCP in production rather than the people building it.
+- [Deleting an account](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/account-deletion.md): An account is deleted in three ways.
 - [Backup & restore](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/backup-restore.md): AnythingMCP stores all state in PostgreSQL.
 - [Disaster recovery](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/disaster-recovery.md): Targets we hold ourselves to for AnythingMCP-the-managed-product.
 - [Member visibility](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/operations/member-visibility.md): Limit what members who are not admins see in the dashboard and the API to their own calls and what their MCP roles reach.
@@ -61,6 +62,7 @@
 - [API Reference](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/api-reference.md): REST API reference for authentication, connectors, tools, MCP servers, and administration.
 - [MCP resources](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/mcp-resources.md): Besides tools, every per-server MCP endpoint (/mcp/<serverId>) serves resources: read-only text a client can attach to the model's context (resources/list,...
 - [Knowledge Graph & AI skills](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/knowledge-graph.md): The Knowledge Graph turns the connectors in a workspace into a queryable map of entities (customers, orders, products, …) and the relationships between them...
+- [Usage Analytics](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/usage-analytics.md): Let AI clients report how a workspace uses AnythingMCP: calls and active users by connector, role, period and person.
 - [Workspace memory](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/memory.md): Workspace memory lets AI clients save facts, preferences and notes and find them again later, in any client connected to an MCP server of the workspace...
 - [Learning projects](https://raw.githubusercontent.com/HelpCode-ai/anythingmcp/main/docs/learning-projects.md): A learning project keeps what one colleague teaches the AI.
 

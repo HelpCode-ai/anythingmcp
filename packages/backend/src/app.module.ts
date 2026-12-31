@@ -17,6 +17,7 @@ import { McpServerModule } from './mcp-server/mcp-server.module';
 
 import { UsersModule } from './users/users.module';
 import { AuditModule } from './audit/audit.module';
+import { WorkspaceRetentionModule } from './workspace-retention/workspace-retention.module';
 import { HealthModule } from './health/health.module';
 import { SettingsModule } from './settings/settings.module';
 import { MemberVisibilityModule } from './settings/member-visibility.module';
@@ -26,6 +27,7 @@ import { MemoryModule } from './memory/memory.module';
 import { FileUploadsModule } from './file-uploads/file-uploads.module';
 import { KnowledgeFoldersModule } from './knowledge-folders/knowledge-folders.module';
 import { McpServersModule } from './mcp-servers/mcp-servers.module';
+import { UsageAnalyticsModule } from './usage-analytics/usage-analytics.module';
 import { FileSearchModule } from './file-search/file-search.module';
 import { LicenseModule } from './license/license.module';
 import { PrismaModule } from './common/prisma.module';
@@ -189,6 +191,7 @@ if (useOAuth) {
 
     OrganizationsModule,
     AuditModule,
+    WorkspaceRetentionModule,
     IdentityProvidersModule,
     HealthModule,
     SettingsModule,
@@ -200,6 +203,7 @@ if (useOAuth) {
     KnowledgeFoldersModule,
     McpServersModule,
     FileSearchModule,
+    UsageAnalyticsModule,
     LicenseModule,
     PlanCapsModule,
     LicensingModule,

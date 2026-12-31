@@ -155,6 +155,20 @@ describe('odooFieldAdvice', () => {
     expect(odooFieldAdvice('tax_ids', 'sale.order.line', fields)).toBeUndefined();
   });
 
+  it('names raw for ir.attachment datas, a rename no spelling rule finds', () => {
+    const attachment: OdooField[] = [
+      { name: 'name', label: 'Name', type: 'char' },
+      { name: 'raw', label: 'File Content (raw)', type: 'binary' },
+      { name: 'mimetype', label: 'Mime Type', type: 'char' },
+    ];
+    const advice = odooFieldAdvice('datas', 'ir.attachment', attachment)!;
+    expect(advice).toMatch(/close: `raw` \(binary/);
+    // The rename belongs to ir.attachment only.
+    expect(odooFieldAdvice('datas', 'x.model', attachment)).toMatch(/None of its 3 fields/);
+    // An older Odoo still has datas: no hint at all.
+    expect(odooFieldAdvice('datas', 'ir.attachment', [...attachment, { name: 'datas', type: 'binary' }])).toBeUndefined();
+  });
+
   it('never repeats a label that could break out of the hint', () => {
     const advice = odooFieldAdvice('tax_id', 'x.model', [{ name: 'tax_ids', label: 'Ta"x`es', type: 'char' }])!;
     expect(advice).toContain('"Taxes"');

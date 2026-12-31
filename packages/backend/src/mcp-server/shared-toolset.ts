@@ -8,6 +8,7 @@ import { flattenToolSchema, jsonSchemaToZodShape, stripEnvVarParams } from './to
 import type { ToolResultContent } from './dynamic-mcp-tools';
 import { isMuseHost, knownClientFor } from '../auth/auth-page';
 import { searchTerms } from '../adapters/catalog-search';
+import { generationOptionNote, generationOptionRefusal } from './shared-generation-options';
 import type { SetupCallOptions } from './shared-setup';
 import { FILE_PUBLIC_URL_TOOL, FILE_UPLOAD_LINK_TOOL, fileParamNames, withFileRefHints } from '../file-uploads/file-upload-params';
 
@@ -189,7 +190,9 @@ export function sharedEndpointMode(): 'fixed' | 'direct' {
 // The default profile does not serve connectors built for that, and withholds
 // the generation tools of general AI and media connectors. A connector made by
 // hand that calls one of those services is treated like the catalog one (see
-// handMadeGenerationKind). The ChatGPT profile serves them.
+// handMadeGenerationKind). Tools that answer with text but can be asked for
+// generation through an option stay served; only that option is refused (see
+// shared-generation-options.ts). The ChatGPT profile serves them.
 //
 // Betting odds: OpenAI's app guidelines prohibit apps that facilitate
 // sportsbook wagers, so the ChatGPT profile does not serve odds connectors.
@@ -249,10 +252,10 @@ export const GENERATIVE_MEDIA_TOOLS: Record<string, string[]> = {
 };
 /**
  * Domains of services built for image, video or audio generation: those of the
- * catalog connectors in GENERATIVE_MEDIA_ADAPTERS, plus fal and Suno, which
- * workspaces reach through connectors they made by hand. A connector that
- * comes from no catalog adapter and calls one of them is withheld like the
- * catalog ones (see {@link handMadeGenerationKind}).
+ * catalog connectors in GENERATIVE_MEDIA_ADAPTERS, plus fal, Giggy and Suno,
+ * which workspaces can reach through connectors they made by hand. A connector
+ * that comes from no catalog adapter and calls one of them is withheld like
+ * the catalog ones (see {@link handMadeGenerationKind}).
  */
 export const GENERATIVE_MEDIA_DOMAINS = [
   'elevenlabs.io',
@@ -260,6 +263,7 @@ export const GENERATIVE_MEDIA_DOMAINS = [
   'fal.run',
   'fish.audio',
   'gen-api.ru',
+  'giggy.ai',
   'heygen.com',
   'higgsfield.ai',
   'kie.ai',
@@ -1133,6 +1137,17 @@ export function registerSharedToolset(
       const out = await deps.setup.run(tool.name, parsed.data as Record<string, unknown>);
       return json(out.body, !!out.isError);
     }
+    if (profile !== 'chatgpt') {
+      const refusal = generationOptionRefusal(tool.name, parsed.data as Record<string, unknown>);
+      if (refusal) {
+        return json(
+          {
+            error: `Image, video and audio generation is not served on this shared connection. ${refusal}. To generate media, use the connector's own server URL (see anythingmcp_get_configuration_url).`,
+          },
+          true,
+        );
+      }
+    }
     return deps.execute(tool, parsed.data as Record<string, unknown>);
   };
 
@@ -1361,6 +1376,7 @@ export function registerSharedToolset(
       const t = found.tool;
       const byId = await connectorsById();
       const takesFile = !!deps.fileUploads && fileParamNames(t.endpointMapping?.bodyMapping).length > 0;
+      const limit = profile === 'chatgpt' ? undefined : generationOptionNote(t.name);
       return json({
         name: t.name,
         connector: connectorName(byId, t.connectorId),
@@ -1368,6 +1384,7 @@ export function registerSharedToolset(
         description: takesFile
           ? `${t.description ?? ''} For a file you created, run file_upload_link first (anythingmcp_run_write_tool) and pass its file_ref here.`
           : t.description,
+        ...(limit ? { limitHere: limit } : {}),
         access: access(t),
         annotations: deriveToolAnnotations(t),
         inputSchema: takesFile ? withFileRefHints(inputSchemaOf(t), t.endpointMapping?.bodyMapping) : inputSchemaOf(t),

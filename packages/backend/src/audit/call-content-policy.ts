@@ -1,5 +1,6 @@
 import { STATUS_CODES } from 'node:http';
 import { isContentFreeAddress } from '../common/content-free-hosts.util';
+import { USAGE_ANALYTICS_BASE_URL } from '../usage-analytics/usage-analytics-builtins';
 import { interpolateString } from '../common/env-interpolation.util';
 import { ebayErrorMeaning } from './ebay-error-meanings';
 
@@ -13,6 +14,9 @@ import { ebayErrorMeaning } from './ebay-error-meanings';
  * the response, the error text and the user's request are not written
  * anywhere: not to the call log, the code run log, the response cache or the
  * knowledge graph.
+ *
+ * The same holds for the built-in Usage Analytics connector (#2249): its
+ * answers name people, and the call log is open to more members than its tools.
  *
  * The rule is code, not a connector setting, and it is applied when a call is
  * made: it holds for connectors installed before it existed, and nobody can
@@ -43,6 +47,8 @@ export interface ConnectorTarget {
 /** Whether the calls of a whole connector are recorded without content. */
 export function connectorKeepsNoContent(connector: ConnectorTarget | null | undefined): boolean {
   if (!connector) return false;
+  // No other connector can have this address: nothing can be sent to it.
+  if (connector.baseUrl === USAGE_ANALYTICS_BASE_URL) return true;
   const slug = (connector.config as { adapterSlug?: unknown } | null | undefined)?.adapterSlug;
   if (typeof slug === 'string' && CONTENT_FREE_ADAPTERS.has(slug)) return true;
   return isContentFreeAddress(resolved(connector.baseUrl, connector.envVars));
@@ -79,6 +85,9 @@ const OWN_ERRORS: Record<string, string> = {
   EnvAllowlistError: 'An argument was refused before the request was sent',
   MissingDefaultArgumentError: 'A required argument was missing, no request was sent',
   PathParameterError: 'An argument was refused before the request was sent',
+  UsageAnalyticsError: 'The caller or the tool was refused',
+  UsageAnalyticsInputError: 'An argument was refused',
+  UsageAnalyticsUnavailableError: 'The report could not be computed',
   ResponseTooLargeError: 'The response is over the size limit',
   SsrfBlockedError: 'The address is not allowed, no request was sent',
   UserCredentialError: 'This user has no sign-in for the connector, no request was sent',

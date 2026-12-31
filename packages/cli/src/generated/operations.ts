@@ -2496,6 +2496,76 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "hasBody": true
   },
   {
+    "resource": "usage-analytics",
+    "action": "get",
+    "method": "GET",
+    "path": "/api/usage-analytics/connector",
+    "summary": "Get the Usage Analytics connector of the workspace (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics",
+    "action": "ensure",
+    "method": "POST",
+    "path": "/api/usage-analytics/connector",
+    "summary": "Add the Usage Analytics connector, or take it over (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics/report",
+    "action": "report",
+    "method": "GET",
+    "path": "/api/usage-analytics/report",
+    "summary": "Usage report: calls per day and a full table by person, connector or both (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics/report",
+    "action": "export",
+    "method": "GET",
+    "path": "/api/usage-analytics/report/export",
+    "summary": "Download the usage report as CSV (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics/report",
+    "action": "options",
+    "method": "GET",
+    "path": "/api/usage-analytics/report/options",
+    "summary": "The connectors and people a usage report can be limited to (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics",
+    "action": "getSettings",
+    "method": "GET",
+    "path": "/api/usage-analytics/settings",
+    "summary": "Get the usage report switches of the workspace (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics",
+    "action": "setSettings",
+    "method": "PUT",
+    "path": "/api/usage-analytics/settings",
+    "summary": "Switch usage reports, and user names in them, on or off (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": true
+  },
+  {
     "resource": "users",
     "action": "listUsers",
     "method": "GET",

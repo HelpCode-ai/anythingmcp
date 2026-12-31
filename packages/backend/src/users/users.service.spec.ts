@@ -36,6 +36,11 @@ describe('UsersService', () => {
         count: jest.fn(),
         delete: jest.fn(),
       },
+      organization: { delete: jest.fn() },
+      oAuthAuthorizationCode: { deleteMany: jest.fn() },
+      oAuthUserProfile: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
+      siteSettings: { create: jest.fn() },
+      invitationToken: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
       userRoleAssignment: { deleteMany: jest.fn() },
       mcpApiKey: { deleteMany: jest.fn() },
       memoryItem: { deleteMany: jest.fn() },
@@ -44,7 +49,11 @@ describe('UsersService', () => {
     organizations = { assertNotLastAdmin: jest.fn() };
     lifecycle = { deactivateInOrganization: jest.fn(async () => ({ status: 'deactivated' })) };
     securityEvents = { log: jest.fn() };
-    licenseRelease = { releaseInBackground: jest.fn(), assertNoLiveSubscription: jest.fn() };
+    licenseRelease = {
+      releaseInBackground: jest.fn(),
+      assertNoLiveSubscription: jest.fn(),
+      accountErasureRequest: jest.fn(() => null),
+    };
     service = new UsersService(mockPrisma, organizations, lifecycle, securityEvents, licenseRelease);
   });
 
@@ -198,9 +207,31 @@ describe('UsersService', () => {
     it('deletes the account only when this was the sole workspace', async () => {
       mockPrisma.organizationMember.findUnique.mockResolvedValue({ id: 'm1' });
       mockPrisma.organizationMember.count.mockResolvedValue(0);
+      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, id: 'u1' });
       expect(await service.deleteInOrg('u1', 'org-1', ctx)).toBe(true);
       expect(mockPrisma.user.delete).toHaveBeenCalledWith({ where: { id: 'u1' } });
       expect(lifecycle.deactivateInOrganization).not.toHaveBeenCalled();
+      // The workspace belongs to the others.
+      expect(mockPrisma.organization.delete).not.toHaveBeenCalled();
+    });
+
+    it('cleans up after an account it deletes, as a self-deletion does', async () => {
+      const request = { key: 'account_erasure:1', value: 'sealed' };
+      licenseRelease.accountErasureRequest.mockReturnValue(request);
+      mockPrisma.organizationMember.findUnique.mockResolvedValue({ id: 'm1' });
+      mockPrisma.organizationMember.count.mockResolvedValue(0);
+      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, id: 'u1' });
+      mockPrisma.oAuthUserProfile.findMany.mockResolvedValue([{ id: 'p1', externalId: 'u1', email: mockUser.email }]);
+
+      await service.deleteInOrg('u1', 'org-1', ctx);
+
+      expect(licenseRelease.accountErasureRequest).toHaveBeenCalledWith(mockUser.email);
+      expect(mockPrisma.oAuthUserProfile.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['p1'] } } });
+      expect(mockPrisma.oAuthAuthorizationCode.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+      expect(mockPrisma.siteSettings.create).toHaveBeenCalledWith({ data: request });
+      // One transaction: the request exists exactly when the account is gone.
+      expect(mockPrisma.$transaction.mock.calls[0][0]).toHaveLength(5);
+      expect(licenseRelease.releaseInBackground).toHaveBeenCalledTimes(1);
     });
 
     // The admin of one workspace must not be able to destroy a person's access
@@ -210,6 +241,8 @@ describe('UsersService', () => {
       mockPrisma.organizationMember.count.mockResolvedValue(2);
       expect(await service.deleteInOrg('u1', 'org-1', ctx)).toBe(true);
       expect(mockPrisma.user.delete).not.toHaveBeenCalled();
+      expect(licenseRelease.accountErasureRequest).not.toHaveBeenCalled();
+      expect(mockPrisma.oAuthUserProfile.deleteMany).not.toHaveBeenCalled();
       expect(lifecycle.deactivateInOrganization).toHaveBeenCalledWith('u1', 'org-1', ctx);
       expect(mockPrisma.organizationMember.delete).toHaveBeenCalledWith({
         where: { userId_organizationId: { userId: 'u1', organizationId: 'org-1' } },
@@ -235,21 +268,9 @@ describe('UsersService', () => {
     });
   });
 
-  describe('delete', () => {
-    it('should call delete with userId', async () => {
-      mockPrisma.user.delete.mockResolvedValue(mockUser);
-      await service.delete('user-1');
-      expect(mockPrisma.user.delete).toHaveBeenCalledWith({
-        where: { id: 'user-1' },
-      });
-    });
-  });
-
   describe('deleteSelf', () => {
     beforeEach(() => {
       mockPrisma.user.findUnique.mockResolvedValue(mockUser);
-      mockPrisma.organization = { delete: jest.fn() };
-      mockPrisma.oAuthAuthorizationCode = { deleteMany: jest.fn() };
     });
 
     it('ends the licence of a workspace deleted with the account', async () => {
@@ -280,13 +301,44 @@ describe('UsersService', () => {
       expect(CASCADE_DELETE_TRANSACTION.timeout).toBeGreaterThan(5_000);
     });
 
-    it('leaves licences alone when no workspace goes with the account', async () => {
+    it('deletes the sign-in profiles of the person, and nobody else\'s', async () => {
+      mockPrisma.organizationMember.findMany.mockResolvedValue([]);
+      const address = mockUser.email;
+      mockPrisma.oAuthUserProfile.findMany.mockResolvedValue([
+        { id: 'own', externalId: 'user-1', email: address },
+        { id: 'own-old-address', externalId: 'user-1', email: 'former@example.com' },
+        { id: 'earlier-account', externalId: 'user-gone', email: address.toUpperCase() },
+        { id: 'other-account-same-address', externalId: 'user-2', email: address },
+        { id: 'pattern-match-only', externalId: 'user-gone-too', email: `x${address}` },
+      ]);
+      mockPrisma.user.findMany.mockResolvedValue([{ id: 'user-2' }]);
+
+      await service.deleteSelf('user-1');
+
+      expect(mockPrisma.oAuthUserProfile.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ['own', 'own-old-address', 'earlier-account'] } },
+      });
+    });
+
+    it('asks the licence site to forget the person in the same transaction, with or without an own workspace', async () => {
+      const request = { key: 'account_erasure:1', value: 'sealed' };
+      licenseRelease.accountErasureRequest.mockReturnValue(request);
       mockPrisma.organizationMember.findMany.mockResolvedValue([]);
 
       await service.deleteSelf('user-1');
 
       expect(mockPrisma.organization.delete).not.toHaveBeenCalled();
-      expect(licenseRelease.releaseInBackground).not.toHaveBeenCalled();
+      expect(licenseRelease.accountErasureRequest).toHaveBeenCalledWith(mockUser.email);
+      expect(mockPrisma.siteSettings.create).toHaveBeenCalledWith({ data: request });
+      const [ops] = mockPrisma.$transaction.mock.calls[0];
+      expect(ops).toHaveLength(5);
+      expect(licenseRelease.releaseInBackground).toHaveBeenCalledTimes(1);
+    });
+
+    it('writes no request on a self-hosted install', async () => {
+      mockPrisma.organizationMember.findMany.mockResolvedValue([]);
+      await service.deleteSelf('user-1');
+      expect(mockPrisma.siteSettings.create).not.toHaveBeenCalled();
     });
 
     it('deletes nothing while a workspace going with the account has a live subscription', async () => {
@@ -302,6 +354,8 @@ describe('UsersService', () => {
 
       expect(licenseRelease.assertNoLiveSubscription).toHaveBeenCalledWith(['org-1']);
       expect(mockPrisma.organization.delete).not.toHaveBeenCalled();
+      expect(mockPrisma.oAuthUserProfile.deleteMany).not.toHaveBeenCalled();
+      expect(mockPrisma.siteSettings.create).not.toHaveBeenCalled();
       expect(mockPrisma.user.delete).not.toHaveBeenCalled();
     });
   });
