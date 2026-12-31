@@ -73,7 +73,7 @@
     "https-proxy-agent": "^7.0.6",
     "imapflow": "^2.12.2",
     "ioredis": "^5.11.1",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "mailparser": "^3.15.11",
     "mongodb": "^7.10.0",
     "mssql": "^12.8.3",
