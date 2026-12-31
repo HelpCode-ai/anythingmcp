@@ -59,6 +59,7 @@ services:
       - JWT_SECRET=${SERVICE_PASSWORD_64_JWT}
       - COOKIE_SECRET=${SERVICE_PASSWORD_64_COOKIE}
       - ENCRYPTION_KEY=${SERVICE_HEX_64_ENCRYPTION}
+      - CONTENT_FREE_HOSTS=${CONTENT_FREE_HOSTS:-}
       # Everything is served from the one public domain, without a port.
       # SERVER_URL drives the OAuth endpoints (issuer, /authorize, /token,
       # /register) that MCP clients redirect through. PUBLIC_URL, when set,

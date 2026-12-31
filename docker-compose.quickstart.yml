@@ -43,6 +43,7 @@ services:
       # Required. The app refuses to boot on a placeholder value, by design.
       - JWT_SECRET=${JWT_SECRET:?set JWT_SECRET in .env - openssl rand -hex 32}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env - openssl rand -hex 32}
+      - CONTENT_FREE_HOSTS=${CONTENT_FREE_HOSTS:-}
       - CORS_ORIGIN=http://localhost:${FRONTEND_PORT:-3000}
       - SERVER_URL=http://localhost:${BACKEND_PORT:-4000}
       - FRONTEND_URL=http://localhost:${FRONTEND_PORT:-3000}

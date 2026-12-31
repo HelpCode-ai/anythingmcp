@@ -452,6 +452,7 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | `DATABASE_TX_TIMEOUT_MS` | No | How long a started transaction may run before it is rolled back (default: 15000) |
 | `JWT_SECRET` | Yes | JWT signing secret (min 32 chars) |
 | `ENCRYPTION_KEY` | Yes | AES-256-GCM key (exactly 32 chars) |
+| `CONTENT_FREE_HOSTS` | No | Comma-separated additional host names whose calls are recorded without content, including their subdomains. eBay is always protected. Use ASCII names (punycode for internationalized names), without URLs, ports or wildcards. Invalid names fail startup; restart the backend after changes. Existing stored rows are unchanged. |
 | `PORT` | No | Backend port (default: 4000) |
 | `REDIS_URL` | No | Redis URL (optional — enables response caching and rate limiting) |
 | `CORS_ORIGIN` | No | Allowed origin (default: `http://localhost:3000`) |
