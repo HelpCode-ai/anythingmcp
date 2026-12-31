@@ -129,16 +129,27 @@ function closeness(wanted: string, field: OdooField): number {
 /** Below this a field is not worth naming: it would only invite another wrong guess. */
 const MIN_CLOSENESS = 0.55;
 
+/**
+ * Renames that no spelling rule can find, keyed by `model.field`: the new
+ * name shares no letters with the old one. ir.attachment `datas` became
+ * `raw` in Odoo 19.3 (60 refused calls in 3 workspaces on 30 Dec 2026).
+ */
+const KNOWN_RENAMES: Record<string, string> = {
+  'ir.attachment.datas': 'raw',
+};
+
 /** The fields of the model closest to `wanted`, best first. */
-export function rankOdooFieldSuggestions(wanted: string, fields: OdooField[], limit = 5): OdooField[] {
+export function rankOdooFieldSuggestions(wanted: string, fields: OdooField[], limit = 5, model?: string): OdooField[] {
   const target = wanted.toLowerCase();
-  return fields
-    .filter((f) => f.name.toLowerCase() !== target)
+  const renamed = model ? KNOWN_RENAMES[`${model}.${target}`] : undefined;
+  const known = renamed ? fields.find((f) => f.name === renamed) : undefined;
+  const close = fields
+    .filter((f) => f.name.toLowerCase() !== target && f !== known)
     .map((field) => ({ field, score: closeness(target, field) }))
     .filter((c) => c.score >= MIN_CLOSENESS)
     .sort((a, b) => b.score - a.score || a.field.name.length - b.field.name.length || a.field.name.localeCompare(b.field.name))
-    .slice(0, limit)
     .map((c) => c.field);
+  return (known ? [known, ...close] : close).slice(0, limit);
 }
 
 function describe(field: OdooField): string {
@@ -155,7 +166,7 @@ export function odooFieldAdvice(wanted: string, model: string, fields: OdooField
   if (fields.length === 0) return undefined;
   // Odoo refused a name the model does have: not a spelling problem, so do not suggest neighbours.
   if (fields.some((f) => f.name === wanted)) return undefined;
-  const close = rankOdooFieldSuggestions(wanted, fields);
+  const close = rankOdooFieldSuggestions(wanted, fields, 5, model);
   const head = `\`${wanted}\` is not a field of ${model} in this Odoo database (field names change between Odoo versions and with the installed apps).`;
   if (close.length === 0) {
     return (
