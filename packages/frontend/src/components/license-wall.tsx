@@ -343,6 +343,8 @@ function LicenseWallContent() {
   const canDeleteWorkspace =
     isAdmin && (reason === 'trial-ended' || reason === 'expired' || reason === 'lapsed' || reason === 'payment-failed');
 
+  const leaveLink = trustWall ? 'underline hover:text-[var(--text-2)]' : 'text-[var(--brand)] hover:underline';
+
   const title = trustWall
     ? tw('title')
     : reason === 'payment-failed'
@@ -574,14 +576,14 @@ function LicenseWallContent() {
             <Link
               href="/settings"
               onClick={() => trackWall('delete_account_clicked')}
-              className={trustWall ? 'underline hover:text-[var(--text-2)]' : 'text-[var(--brand)] hover:underline'}
+              className={leaveLink}
             >
               {tw('deleteAccount')}
             </Link>
             {canDeleteWorkspace && (
               <>
                 {' · '}
-                <WallDeleteWorkspace token={token} fallbackName={orgName ?? ''} />
+                <WallDeleteWorkspace token={token} fallbackName={orgName ?? ''} className={leaveLink} />
               </>
             )}
           </p>

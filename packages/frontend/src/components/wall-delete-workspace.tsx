@@ -10,7 +10,16 @@ import { DeleteWorkspaceDialog } from '@/components/delete-workspace-dialog';
  * trial has ended, with the confirmation of the organization settings. It
  * opens here, so no page behind the wall has to.
  */
-export function WallDeleteWorkspace({ token, fallbackName }: { token: string; fallbackName: string }) {
+export function WallDeleteWorkspace({
+  token,
+  fallbackName,
+  className,
+}: {
+  token: string;
+  fallbackName: string;
+  /** The look of the "Delete your account" link beside it. */
+  className: string;
+}) {
   const t = useTranslations('licenseWall.deleteWorkspace');
   const [name, setName] = useState<string | null>(null);
 
@@ -22,7 +31,7 @@ export function WallDeleteWorkspace({ token, fallbackName }: { token: string; fa
 
   return (
     <>
-      <button type="button" onClick={open} className="underline hover:text-[var(--text-2)]">
+      <button type="button" onClick={open} className={className}>
         {t('action')}
       </button>
       <DeleteWorkspaceDialog
