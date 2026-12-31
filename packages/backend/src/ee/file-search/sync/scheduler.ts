@@ -320,10 +320,13 @@ export class Scheduler {
       // Scan samples are only needed during setup.
       await tx.$executeRaw`UPDATE file_scans SET samples = NULL
         WHERE organization_id = ${organizationId} AND samples IS NOT NULL AND created_at < now() - interval '7 days'`;
-      // Licence pause: the index is kept 30 days, then removed.
+      // Licence pause: the index is kept 30 days, then removed. A source whose
+      // index is gone stays paused, so only those with entries are picked.
       const expired = await tx.$queryRaw<Array<{ connector_id: string }>>`
-        SELECT connector_id FROM file_sources
-        WHERE organization_id = ${organizationId} AND setup_state = 'paused_licence' AND paused_at < now() - interval '30 days' LIMIT 50`;
+        SELECT s.connector_id FROM file_sources s
+        WHERE s.organization_id = ${organizationId} AND s.setup_state = 'paused_licence' AND s.paused_at < now() - interval '30 days'
+          AND EXISTS (SELECT 1 FROM file_entries e WHERE e.organization_id = ${organizationId} AND e.connector_id = s.connector_id)
+        LIMIT 50`;
       return { drafts, expired };
     });
     if (drafts.length) {
@@ -331,6 +334,8 @@ export class Scheduler {
       await this.prisma.connector.deleteMany({ where: { id: { in: drafts.map((d) => d.connector_id) }, organizationId, isActive: false } });
       this.logger.log(`removed ${drafts.length} unfinished File Search drafts`);
     }
+    // The state changes only with the next daily sync: a workspace that bought a plan since then keeps its index.
+    if (expired.length && !(await this.sync.isLocked(organizationId))) return;
     for (const e of expired) {
       await this.repo.withTenant(organizationId, (tx) => tx.fileEntry.deleteMany({ where: { connectorId: e.connector_id, organizationId } }));
       this.logger.log(`licence pause over 30 days: removed the index of ${e.connector_id}`);

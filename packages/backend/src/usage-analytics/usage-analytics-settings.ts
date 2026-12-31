@@ -1,8 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { DeploymentService } from '../common/deployment.service';
 import { PrismaService } from '../common/prisma.service';
 import { Prisma } from '../generated/prisma/client';
-import { positiveDays } from './usage-period';
+import { UsageAnalyticsUnavailableError, positiveDays } from './usage-period';
 
 export const USAGE_ANALYTICS_SETTINGS_KEY = 'usage_analytics';
 /** Days after which the calls of this workspace are deleted, where that is sooner than on the whole server (#1971). */
@@ -82,6 +82,8 @@ async function readSetting(db: Pick<Prisma.TransactionClient, 'orgSettings'>, or
 /** Read on every call, not cached: switching off applies at once in every server process. */
 @Injectable()
 export class UsageAnalyticsSettingsService {
+  private readonly logger = new Logger(UsageAnalyticsSettingsService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   get(organizationId: string): Promise<UsageAnalyticsSettings> {
@@ -105,8 +107,21 @@ export class UsageAnalyticsSettingsService {
     return { before, after, changed: before.enabled !== after.enabled || before.names !== after.names };
   }
 
-  /** The shorter log retention of one workspace (#1971), or `null`. */
+  /**
+   * The shorter log retention of one workspace (#1971), or `null` where none is
+   * stored. A value that is no number of days is refused: calls may be deleted
+   * that a report would take for complete.
+   */
   async workspaceRetentionDays(organizationId: string): Promise<number | null> {
-    return positiveDays(await readSetting(this.prisma, organizationId, WORKSPACE_RETENTION_KEY));
+    const stored = await readSetting(this.prisma, organizationId, WORKSPACE_RETENTION_KEY);
+    if (stored === null) return null;
+    const days = positiveDays(stored);
+    if (days === null) {
+      this.logger.warn(`${WORKSPACE_RETENTION_KEY} of workspace ${organizationId} is not a positive number of days. Reports on complete months are refused.`);
+      throw new UsageAnalyticsUnavailableError(
+        'It is not known which months are complete: the number of days this workspace keeps its calls is stored wrongly. Whoever runs this server can correct it.',
+      );
+    }
+    return days;
   }
 }

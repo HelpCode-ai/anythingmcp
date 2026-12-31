@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/lib/auth-context';
 import { usageAnalytics, type UsageAnalyticsConnector, type UsageAnalyticsSettings } from '@/lib/api';
+import { useScrollToHash } from '@/lib/use-scroll-to-hash';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
@@ -36,6 +37,8 @@ export function UsageAnalyticsCard() {
       .catch(() => { if (!cancelled) setError(t('loadFailed')); });
     return () => { cancelled = true; };
   }, [token, t]);
+
+  useScrollToHash('usage-reports-title', settings !== null);
 
   const run = async (action: (token: string) => Promise<void>, fallback: string) => {
     if (!token) return;

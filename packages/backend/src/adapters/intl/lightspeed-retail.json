@@ -407,7 +407,7 @@
           },
           "sku": {
             "type": "string",
-            "description": "Return only the product with this SKU (other filters are ignored)."
+            "description": "Return only the product with this SKU (other filters are ignored). An SKU that no product has answers 404 \"product not found\": that means there is no such product, so do not retry it; check the spelling or list products without sku."
           },
           "includes": {
             "type": "array",

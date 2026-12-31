@@ -188,7 +188,8 @@ selection** and **Resume**. A paused folder is checked again once a day and
 resumes by itself when it fits.
 
 When no plan includes File Search any more (a trial ended), syncing stops and
-the tools answer that a licence is needed. The index is kept for 30 days.
+the tools answer that a licence is needed. The index is kept for 30 days from
+the first pause and then removed; with a new plan the folder is indexed again.
 
 ## File Share
 

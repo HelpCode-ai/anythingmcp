@@ -4,6 +4,8 @@ import {
   usageByUserAndConnectorQuery,
   usageByUserConnectorAndMonthQuery,
   usageByUserQuery,
+  usageReportQuery,
+  usageTotalsQuery,
   usageTrendQuery,
 } from './usage-analytics.queries';
 
@@ -18,6 +20,8 @@ describe('Usage Analytics queries', () => {
     ['by connector', usageByConnectorQuery('org', period, { byTool: false, limit: 50 })],
     ['by tool', usageByConnectorQuery('org', period, { byTool: true, connectorId: 'c', limit: 50 })],
     ['trend', usageTrendQuery('org', period, 'day', { connectorId: 'c', userId: 'u' })],
+    ['totals', usageTotalsQuery('org', period, { connectorIds: ['c'], userIds: ['u'] })],
+    ['report', usageReportQuery('org', period, { by: { day: true, person: true, connector: true }, only: {}, limit: 50, offset: 0 })],
     ['oldest call', oldestCallQuery('org')],
   ])('%s reads no call content and stays in the workspace', (_name, query) => {
     expect(query.sql).not.toMatch(/\b(input|output|error|intent)\b|ti\.\*/i);
