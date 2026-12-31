@@ -21,6 +21,8 @@ AnythingMCP Cloud keeps one thing: if the person had unsubscribed from tips and 
 
 In a workspace that goes on, the address stays in the tool call records until their retention period ends.
 
+Entries of the security log do not go at once. Those of a workspace that goes on stay there without the link to the person; the others are marked and deleted later where that is switched on ([`security-log.md`](./security-log.md)).
+
 ## Deleting an account on request
 
 First make sure the request comes from the owner of the address, for example because it was sent from it. Then, inside the backend container:

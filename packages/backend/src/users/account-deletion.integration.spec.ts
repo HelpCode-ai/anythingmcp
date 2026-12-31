@@ -86,6 +86,7 @@ const url = process.env.AUDIT_TEST_DATABASE_URL;
     await prisma.siteSettings.deleteMany({ where: { key: { startsWith: 'account_erasure:' } } });
     await prisma.siteSettings.deleteMany({ where: { key: { startsWith: ERASED_OPT_OUT_PREFIX } } });
     await prisma.securityEvent.deleteMany({ where: { metadata: { path: ['operator'], equals: run } } });
+    await prisma.securityEvent.deleteMany({ where: { id: { startsWith: run } } });
     await prisma.oAuthUserProfile.deleteMany({ where: { id: { startsWith: run } } });
     await prisma.organization.deleteMany({ where: { id: { startsWith: run } } });
     await prisma.user.deleteMany({ where: { id: { startsWith: run } } });
@@ -196,5 +197,115 @@ const url = process.env.AUDIT_TEST_DATABASE_URL;
     const fourth = await signUp();
     expect(fourth.emailMarketingOptOut).toBe(false);
     await users.deleteSelf(fourth.id);
+  });
+
+  describe('its entries in the security log', () => {
+    const day = 86_400_000;
+    /** Entries of a person who is about to be deleted, and of the people around. `ws`: workspaces by role. */
+    const entries = async (prefix: string, who: string, other: string, ws: { shared: string; own?: string }) => {
+      const row = (name: string, org: string | null, actor: string | null, target: string | null = null) =>
+        prisma.securityEvent.create({
+          data: {
+            id: id(`${prefix}-${name}`),
+            event: 'SOCIAL_LOGIN_SUCCESS',
+            actorType: 'USER',
+            organizationId: org && id(org),
+            actorUserId: actor && id(actor),
+            targetUserId: target && id(target),
+            createdAt: new Date(Date.now() - 200 * day),
+          },
+        });
+      if (ws.own) await row('own-workspace', ws.own, who);
+      await row('shared-workspace', ws.shared, who, who);
+      await row('no-workspace', null, who, who);
+      await row('no-workspace-with-other', null, other, who);
+      await row('other-no-workspace', null, other);
+      await row('other-shared-workspace', ws.shared, other);
+    };
+    /** The marked ones, by name, and that each mark is from now. */
+    const marked = async (prefix: string) => {
+      const rows = await prisma.securityEvent.findMany({
+        where: { id: { startsWith: id(`${prefix}-`) }, detachedAt: { not: null } },
+        orderBy: { id: 'asc' },
+      });
+      for (const r of rows) expect(Math.abs(Date.now() - r.detachedAt!.getTime())).toBeLessThan(5 * 60_000);
+      return rows.map((r) => r.id.slice(id(`${prefix}-`).length));
+    };
+    const linked = (prefix: string, name: string) =>
+      prisma.securityEvent.findUniqueOrThrow({ where: { id: id(`${prefix}-${name}`) } });
+
+    it('deleted in the settings: marks those of the account and of the workspace that goes with it', async () => {
+      await person('s-boss', { 's-team': 'ADMIN' });
+      await person('s-leaver', { 's-own': 'ADMIN', 's-team': 'EDITOR' });
+      await entries('s', 's-leaver', 's-boss', { own: 's-own', shared: 's-team' });
+
+      await users.deleteSelf(id('s-leaver'));
+
+      expect(await marked('s')).toEqual(['no-workspace', 'own-workspace']);
+      // The workspace goes on: its entry stays with it, without the person.
+      expect(await linked('s', 'shared-workspace')).toMatchObject({
+        organizationId: id('s-team'),
+        actorUserId: null,
+        targetUserId: null,
+      });
+      // The other person's account still exists.
+      expect(await linked('s', 'no-workspace-with-other')).toMatchObject({ actorUserId: id('s-boss'), targetUserId: null });
+    });
+
+    it('removed by an administrator, no other workspace: marks those of the account only', async () => {
+      await person('a-boss', { 'a-team': 'ADMIN' });
+      await person('a-leaver', { 'a-team': 'EDITOR' });
+      await entries('a', 'a-leaver', 'a-boss', { shared: 'a-team' });
+
+      const ctx = { reason: 'admin' as const, actor: { type: 'USER' as const, userId: id('a-boss') } };
+      expect(await users.deleteInOrg(id('a-leaver'), id('a-team'), ctx)).toBe(true);
+
+      expect(await marked('a')).toEqual(['no-workspace']);
+    });
+
+    it('deleted by an operator: marks the same, and its own record stays unmarked', async () => {
+      await person('o-boss', { 'o-team': 'ADMIN' });
+      await person('o-leaver', { 'o-own': 'ADMIN', 'o-team': 'EDITOR' });
+      await entries('o', 'o-leaver', 'o-boss', { own: 'o-own', shared: 'o-team' });
+      const operator = `${run}-op`;
+
+      const code = await runDeleteAccountCli(
+        ['--user', id('o-leaver'), '--operator', operator, '--yes'],
+        { prisma: db, licenseRelease, securityEvents: new SecurityEventService(db) },
+        { out: () => undefined, confirm: async () => false },
+      );
+      expect(code).toBe(0);
+
+      expect(await marked('o')).toEqual(['no-workspace', 'own-workspace']);
+      const records = await prisma.securityEvent.findMany({ where: { metadata: { path: ['operator'], equals: operator } } });
+      await prisma.securityEvent.deleteMany({ where: { id: { in: records.map((r) => r.id) } } });
+      // Names nobody and belongs to no workspace: only the period for every entry applies.
+      expect(records).toEqual([
+        expect.objectContaining({
+          event: 'ACCOUNT_DELETED_BY_OPERATOR',
+          organizationId: null,
+          actorUserId: null,
+          targetUserId: null,
+          detachedAt: null,
+        }),
+      ]);
+    });
+
+    it('removed from one of two workspaces: the account stays, nothing is marked', async () => {
+      await person('m-boss', { 'm-team': 'ADMIN' });
+      await person('m-member', { 'm-team': 'EDITOR', 'm-other': 'ADMIN' });
+      await entries('m', 'm-member', 'm-boss', { own: 'm-other', shared: 'm-team' });
+      const lifecycle = { deactivateInOrganization: jest.fn() };
+      const organizations = Object.create(OrganizationsService.prototype);
+      organizations.prisma = db;
+      const service = new UsersService(db, organizations, lifecycle as never, new SecurityEventService(db), licenseRelease);
+
+      const ctx = { reason: 'admin' as const, actor: { type: 'USER' as const, userId: id('m-boss') } };
+      expect(await service.deleteInOrg(id('m-member'), id('m-team'), ctx)).toBe(true);
+
+      expect(await left('m-member')).toEqual({ account: 1, profile: 1 });
+      expect(await marked('m')).toEqual([]);
+      await prisma.securityEvent.deleteMany({ where: { event: 'MEMBERSHIP_REMOVED', targetUserId: id('m-member') } });
+    });
   });
 });

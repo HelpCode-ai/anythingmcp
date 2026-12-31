@@ -228,6 +228,13 @@ x-backend: &backend
     # Public IPs the backend calls APIs from, shown on the setup and connector
     # pages and named when an IP allowlist refuses a call (see .env.example).
     - EGRESS_IPS=${EGRESS_IPS:-}
+    # Security log: days until entries are deleted, and entries of a deleted
+    # workspace. Empty = 365 and 28 (docs/operations/security-log.md).
+    - SECURITY_EVENT_RETENTION_DAYS=${SECURITY_EVENT_RETENTION_DAYS:-}
+    - SECURITY_EVENT_DETACHED_RETENTION_DAYS=${SECURITY_EVENT_DETACHED_RETENTION_DAYS:-}
+    # Empty = only count and log; "delete" = delete, at most MAX_ROWS (10000) per run.
+    - SECURITY_EVENT_RETENTION_MODE=${SECURITY_EVENT_RETENTION_MODE:-}
+    - SECURITY_EVENT_RETENTION_MAX_ROWS=${SECURITY_EVENT_RETENTION_MAX_ROWS:-}
     # Internal MOTIS instance for the Deutsche Bahn connector. When set, the
     # adapter's MOTIS_URL is filled in automatically at import (and hidden
     # from the install form), so cloud users never see or choose it.
