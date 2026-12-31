@@ -531,6 +531,45 @@ describe('shared /mcp tool set', () => {
     expect(chatgptNames).toEqual(expect.arrayContaining(['my_text_to_video', 'create_song', 'openai_generate_image']));
   });
 
+  it('withholds a connector made by hand for Giggy on the default profile only', async () => {
+    const giggy = (name: string, connectorId: string, baseUrl: string, type: string) =>
+      tool({
+        name,
+        connectorId,
+        connectorType: type,
+        endpointMapping: { method: 'POST', path: '/x' },
+        connectorConfig: { baseUrl, authType: 'BEARER_TOKEN' },
+      });
+    // The MCP server is on the domain itself, the REST API on a subdomain.
+    const VIA_MCP = giggy('speak', 'c-giggy-mcp', 'https://giggy.ai/mcp', 'MCP');
+    const VIA_API = giggy('read_aloud', 'c-giggy-api', 'https://api.giggy.ai/v1', 'REST');
+    const OTHER_DOMAIN = giggy('send_note', 'c-notes', 'https://notgiggy.ai/v1', 'REST');
+    const OTHER_SUFFIX = giggy('send_memo', 'c-memos', 'https://giggy.ai.example.org/v1', 'REST');
+    const scope = [CRM_READ, VIA_MCP, VIA_API, OTHER_DOMAIN, OTHER_SUFFIX];
+
+    const { client, deps } = await connect(scope);
+    const names = (await call(client, 'anythingmcp_search_tools', {})).body.tools.map((t: any) => t.name);
+    expect(names.sort()).toEqual(['crm_find_customer', 'send_memo', 'send_note']);
+    const list = await call(client, 'anythingmcp_list_connectors');
+    expect(list.body.notServedHere.sort()).toEqual(['c-giggy-api', 'c-giggy-mcp']);
+    for (const t of [VIA_MCP, VIA_API]) {
+      const refused = await call(client, 'anythingmcp_run_write_tool', { tool: t.name, arguments: {} });
+      expect(refused.isError).toBe(true);
+      expect(refused.body.error).toMatch(/image, video or audio generation connector/);
+    }
+    expect(deps.execute).not.toHaveBeenCalled();
+
+    // The ChatGPT profile lists and runs both.
+    const chatgpt = await connect(scope, makeDeps(), 'chatgpt');
+    const chatgptNames = (await call(chatgpt.client, 'anythingmcp_search_tools', {})).body.tools.map((t: any) => t.name);
+    expect(chatgptNames).toEqual(expect.arrayContaining(['speak', 'read_aloud']));
+    for (const t of [VIA_MCP, VIA_API]) {
+      const ran = await call(chatgpt.client, 'anythingmcp_run_write_tool', { tool: t.name, arguments: {} });
+      expect(ran.isError).toBe(false);
+      expect(chatgpt.deps.execute).toHaveBeenCalledWith(expect.objectContaining({ id: t.id }), {});
+    }
+  });
+
   it('knows the domain of every catalog generation connector', () => {
     for (const slug of GENERATIVE_MEDIA_ADAPTERS) {
       const baseUrl = getAdapter(slug)?.connector?.baseUrl ?? '';
