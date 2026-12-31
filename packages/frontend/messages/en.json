@@ -2430,7 +2430,6 @@
   "settingsOrg": {
     "updated": "Organization updated successfully",
     "updateFailed": "Failed to update organization",
-    "deleteFailed": "Failed to delete organization",
     "membersSignedOut": "{count} member(s) signed out everywhere.",
     "crossOrg": "{count} of them also belong to other workspaces and were signed out there too.",
     "keysDeactivated": "{count} MCP API key(s) deactivated.",
@@ -2524,7 +2523,8 @@
       "typeConfirm": "Type <code>{name}</code> to confirm",
       "cancel": "Cancel",
       "deleting": "Deleting…",
-      "submit": "Delete organization"
+      "submit": "Delete organization",
+      "failed": "Failed to delete organization"
     },
     "myOrgs": {
       "title": "My Organizations",
@@ -4133,7 +4133,17 @@
     "alreadyPurchased": "Already purchased?",
     "enterKey": "Enter your license key",
     "notContinuing": "Not continuing?",
-    "deleteAccount": "Delete your account"
+    "deleteAccount": "Delete your account",
+    "deleteWorkspace": {
+      "action": "Delete this workspace",
+      "title": "Delete workspace",
+      "description": "This permanently deletes <strong>{name}</strong> with all its members, connectors, MCP servers, API keys and settings. It cannot be undone. Your account stays.",
+      "typeConfirm": "Type <code>{name}</code> to confirm",
+      "cancel": "Cancel",
+      "deleting": "Deleting…",
+      "submit": "Delete workspace",
+      "failed": "The workspace could not be deleted."
+    }
   },
   "planFit": {
     "title": "What changes with {plan}",

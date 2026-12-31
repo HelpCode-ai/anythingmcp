@@ -442,6 +442,22 @@ describe('OrganizationsService', () => {
       expect(licenseRelease.releaseInBackground).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['a member who is not an administrator', { role: 'EDITOR', deactivatedAt: null }],
+      ['a deactivated administrator', { role: 'ADMIN', deactivatedAt: new Date() }],
+      ['an administrator of another workspace', null],
+    ])('refuses %s, whatever role the session carries', async (_who, membership) => {
+      prisma.organization = {
+        findUnique: jest.fn(async () => ({ id: ORG, name: 'Acme' })),
+        delete: jest.fn(),
+      };
+      prisma.organizationMember.findUnique.mockResolvedValue(membership);
+
+      await expect(service.deleteOrganization('u-1', ORG, 'Acme')).rejects.toThrow('Only org admins');
+      expect(prisma.organization.delete).not.toHaveBeenCalled();
+      expect(licenseRelease.releaseInBackground).not.toHaveBeenCalled();
+    });
+
     it('releases nothing when the deletion is refused', async () => {
       prisma.organization = { findUnique: jest.fn(async () => ({ id: ORG, name: 'Acme' })) };
 

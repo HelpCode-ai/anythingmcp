@@ -65,7 +65,17 @@
     "alreadyPurchased": "已经购买？",
     "enterKey": "输入许可证密钥",
     "notContinuing": "不再继续使用？",
-    "deleteAccount": "删除你的账户"
+    "deleteAccount": "删除你的账户",
+    "deleteWorkspace": {
+      "action": "删除此工作区",
+      "title": "删除工作区",
+      "description": "这将永久删除 <strong>{name}</strong> 及其所有成员、连接器、MCP 服务器、API 密钥和设置，且无法撤销。你的账户会保留。",
+      "typeConfirm": "请输入 <code>{name}</code> 以确认",
+      "cancel": "取消",
+      "deleting": "正在删除…",
+      "submit": "删除工作区",
+      "failed": "无法删除工作区。"
+    }
   },
   "planPicker": {
     "periodLabel": "计费周期",
@@ -184,5 +194,14 @@
       "trial": "今日 0 € · 银行卡、PayPal 等方式",
       "pay": "银行卡、PayPal 等方式"
     }
+  },
+  "activeSubscription": {
+    "title": "请先取消订阅",
+    "body": "此工作区仍有订阅，删除工作区不会取消订阅，你会继续被扣款。请先取消订阅，然后回到这里删除。",
+    "cancelButton": "取消订阅",
+    "opening": "正在打开…",
+    "after": "取消后你会回到这里。",
+    "openFailed": "无法打开取消页面。",
+    "licensePage": "打开“设置 → 许可证”"
   }
 }

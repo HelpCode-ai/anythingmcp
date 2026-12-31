@@ -65,7 +65,17 @@
     "alreadyPurchased": "すでに購入済みですか？",
     "enterKey": "ライセンスキーを入力",
     "notContinuing": "利用をやめる場合：",
-    "deleteAccount": "アカウントを削除"
+    "deleteAccount": "アカウントを削除",
+    "deleteWorkspace": {
+      "action": "このワークスペースを削除",
+      "title": "ワークスペースを削除",
+      "description": "<strong>{name}</strong> を、メンバー、コネクタ、MCP サーバー、API キー、設定とともに完全に削除します。この操作は元に戻せません。アカウントは残ります。",
+      "typeConfirm": "確認のため <code>{name}</code> と入力してください",
+      "cancel": "キャンセル",
+      "deleting": "削除中…",
+      "submit": "ワークスペースを削除",
+      "failed": "ワークスペースを削除できませんでした。"
+    }
   },
   "planPicker": {
     "periodLabel": "請求期間",
@@ -184,5 +194,14 @@
       "trial": "本日 0 € · カード、PayPal など",
       "pay": "カード、PayPal など"
     }
+  },
+  "activeSubscription": {
+    "title": "先にサブスクリプションを解約してください",
+    "body": "このワークスペースには有効なサブスクリプションがあります。ワークスペースを削除しても解約にはならず、請求が続きます。先に解約してから、ここに戻って削除してください。",
+    "cancelButton": "サブスクリプションを解約",
+    "opening": "開いています…",
+    "after": "解約が完了すると、ここに戻ります。",
+    "openFailed": "解約ページを開けませんでした。",
+    "licensePage": "設定 → ライセンスを開く"
   }
 }

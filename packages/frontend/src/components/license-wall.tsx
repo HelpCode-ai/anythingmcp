@@ -24,6 +24,7 @@ import {
   type WorkspaceUsage,
 } from '@/lib/card-trial';
 import { PlanPicker } from '@/components/plan-picker';
+import { WallDeleteWorkspace } from '@/components/wall-delete-workspace';
 import { PaywallIntl } from '@/components/paywall-intl';
 import { LogoIcon } from '@/components/logo-icon';
 import { buttonVariants } from '@/components/ui/button';
@@ -338,6 +339,10 @@ function LicenseWallContent() {
     return null;
   };
 
+  // Administrators can delete a workspace whose plan or trial ran and ended.
+  const canDeleteWorkspace =
+    isAdmin && (reason === 'trial-ended' || reason === 'expired' || reason === 'lapsed' || reason === 'payment-failed');
+
   const title = trustWall
     ? tw('title')
     : reason === 'payment-failed'
@@ -573,6 +578,12 @@ function LicenseWallContent() {
             >
               {tw('deleteAccount')}
             </Link>
+            {canDeleteWorkspace && (
+              <>
+                {' · '}
+                <WallDeleteWorkspace token={token} fallbackName={orgName ?? ''} />
+              </>
+            )}
           </p>
         </div>
       </div>

@@ -2430,7 +2430,6 @@
   "settingsOrg": {
     "updated": "Organizzazione aggiornata",
     "updateFailed": "Impossibile aggiornare l'organizzazione",
-    "deleteFailed": "Impossibile eliminare l'organizzazione",
     "membersSignedOut": "{count, plural, one {# membro disconnesso ovunque.} other {# membri disconnessi ovunque.}}",
     "crossOrg": "{count, plural, one {# di loro appartiene anche ad altri workspace ed è stato disconnesso anche lì.} other {# di loro appartengono anche ad altri workspace e sono stati disconnessi anche lì.}}",
     "keysDeactivated": "{count, plural, one {# chiave API MCP disattivata.} other {# chiavi API MCP disattivate.}}",
@@ -2524,7 +2523,8 @@
       "typeConfirm": "Digita <code>{name}</code> per confermare",
       "cancel": "Annulla",
       "deleting": "Eliminazione…",
-      "submit": "Elimina organizzazione"
+      "submit": "Elimina organizzazione",
+      "failed": "Impossibile eliminare l'organizzazione"
     },
     "myOrgs": {
       "title": "Le mie organizzazioni",
@@ -4133,7 +4133,17 @@
     "alreadyPurchased": "Hai già acquistato?",
     "enterKey": "Inserisci la chiave di licenza",
     "notContinuing": "Non vuoi continuare?",
-    "deleteAccount": "Elimina il tuo account"
+    "deleteAccount": "Elimina il tuo account",
+    "deleteWorkspace": {
+      "action": "Elimina questo workspace",
+      "title": "Elimina workspace",
+      "description": "<strong>{name}</strong> viene eliminato definitivamente, con tutti i membri, i connettori, i server MCP, le chiavi API e le impostazioni. L’operazione non può essere annullata. Il tuo account resta.",
+      "typeConfirm": "Digita <code>{name}</code> per confermare",
+      "cancel": "Annulla",
+      "deleting": "Eliminazione…",
+      "submit": "Elimina workspace",
+      "failed": "Impossibile eliminare il workspace."
+    }
   },
   "planFit": {
     "title": "Cosa cambia con {plan}",

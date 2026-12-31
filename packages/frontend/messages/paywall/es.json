@@ -65,7 +65,17 @@
     "alreadyPurchased": "¿Ya has comprado?",
     "enterKey": "Introduce tu clave de licencia",
     "notContinuing": "¿No vas a continuar?",
-    "deleteAccount": "Eliminar tu cuenta"
+    "deleteAccount": "Eliminar tu cuenta",
+    "deleteWorkspace": {
+      "action": "Eliminar este workspace",
+      "title": "Eliminar workspace",
+      "description": "Se eliminará definitivamente <strong>{name}</strong> con todos sus miembros, conectores, servidores MCP, claves API y ajustes. No se puede deshacer. Tu cuenta se conserva.",
+      "typeConfirm": "Escribe <code>{name}</code> para confirmar",
+      "cancel": "Cancelar",
+      "deleting": "Eliminando…",
+      "submit": "Eliminar workspace",
+      "failed": "No se ha podido eliminar el workspace."
+    }
   },
   "planPicker": {
     "periodLabel": "Periodo de facturación",
@@ -184,5 +194,14 @@
       "trial": "0 € hoy · tarjeta, PayPal y otros métodos",
       "pay": "Tarjeta, PayPal y otros métodos"
     }
+  },
+  "activeSubscription": {
+    "title": "Primero cancela la suscripción",
+    "body": "Este workspace todavía tiene una suscripción, y eliminar el workspace no la cancela: se te seguiría cobrando. Cancélala primero y después vuelve para eliminarlo.",
+    "cancelButton": "Cancelar la suscripción",
+    "opening": "Abriendo…",
+    "after": "Volverás aquí cuando esté cancelada.",
+    "openFailed": "No se ha podido abrir la página de cancelación.",
+    "licensePage": "Abrir Ajustes → Licencia"
   }
 }

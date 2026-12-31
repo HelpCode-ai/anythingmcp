@@ -2430,7 +2430,6 @@
   "settingsOrg": {
     "updated": "Organisation erfolgreich aktualisiert",
     "updateFailed": "Organisation konnte nicht aktualisiert werden",
-    "deleteFailed": "Organisation konnte nicht gelöscht werden",
     "membersSignedOut": "{count, plural, one {# Mitglied wurde überall abgemeldet.} other {# Mitglieder wurden überall abgemeldet.}}",
     "crossOrg": "{count, plural, one {# davon gehört auch zu anderen Workspaces und wurde dort ebenfalls abgemeldet.} other {# davon gehören auch zu anderen Workspaces und wurden dort ebenfalls abgemeldet.}}",
     "keysDeactivated": "{count, plural, one {# MCP-API-Schlüssel deaktiviert.} other {# MCP-API-Schlüssel deaktiviert.}}",
@@ -2524,7 +2523,8 @@
       "typeConfirm": "Geben Sie zur Bestätigung <code>{name}</code> ein",
       "cancel": "Abbrechen",
       "deleting": "Wird gelöscht…",
-      "submit": "Organisation löschen"
+      "submit": "Organisation löschen",
+      "failed": "Organisation konnte nicht gelöscht werden"
     },
     "myOrgs": {
       "title": "Meine Organisationen",
@@ -4133,7 +4133,17 @@
     "alreadyPurchased": "Bereits gekauft?",
     "enterKey": "Lizenzschlüssel eingeben",
     "notContinuing": "Sie möchten nicht weitermachen?",
-    "deleteAccount": "Konto löschen"
+    "deleteAccount": "Konto löschen",
+    "deleteWorkspace": {
+      "action": "Diesen Workspace löschen",
+      "title": "Workspace löschen",
+      "description": "Dadurch wird <strong>{name}</strong> endgültig gelöscht, mit allen Mitgliedern, Konnektoren, MCP-Servern, API-Schlüsseln und Einstellungen. Das lässt sich nicht rückgängig machen. Ihr Konto bleibt bestehen.",
+      "typeConfirm": "Geben Sie zur Bestätigung <code>{name}</code> ein",
+      "cancel": "Abbrechen",
+      "deleting": "Wird gelöscht…",
+      "submit": "Workspace löschen",
+      "failed": "Der Workspace konnte nicht gelöscht werden."
+    }
   },
   "planFit": {
     "title": "Was sich mit {plan} ändert",
