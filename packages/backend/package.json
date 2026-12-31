@@ -151,7 +151,6 @@
       "**/*.(t|j)s"
     ],
     "coverageDirectory": "../coverage",
-    "testEnvironment": "node",
-    "workerIdleMemoryLimit": "1GB"
+    "testEnvironment": "node"
   }
 }
