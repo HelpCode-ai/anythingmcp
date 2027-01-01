@@ -12,6 +12,7 @@ import { ConnectorsService } from '../connectors/connectors.service';
 import { UserCredentialsService } from '../connectors/user-credentials.service';
 import { WebhookEventsService } from '../connectors/webhook-events.service';
 import { EditionService } from '../ee/licensing/edition.service';
+import { LicenseGuardService } from '../license/license-guard.service';
 import { RolesService } from '../roles/roles.service';
 import { MemberVisibilityService } from './member-visibility.service';
 import { OrgSettingsService } from './org-settings.service';
@@ -147,6 +148,7 @@ const ADDRESS = 'rivile-db.internal.example.invalid';
         { provide: UserCredentialsService, useValue: { status: async () => ({ connected: false }), remove: async () => false } },
         { provide: WebhookEventsService, useValue: { recentEvents: async () => [] } },
         { provide: CatalogResyncService, useValue: { computeDiff: async () => null } },
+        { provide: LicenseGuardService, useValue: { hasNoRunningPlan: async () => false } },
       ],
     })
       .useMocker(() => ({}))

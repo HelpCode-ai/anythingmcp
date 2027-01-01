@@ -199,6 +199,12 @@ base URL (a webhook token, a key, `user:password@`) shows as `********`; see
 [Secrets typed into the base URL](connectors/rest.md#secrets-typed-into-the-base-url). Per-tool `useProxy`, annotation
 overrides and role access are not exported.
 
+On AnythingMCP Cloud, once a workspace's plan or trial has ended, only an administrator can export (both
+endpoints answer everyone else with 403), and the file holds no credential, whatever kind of key asks for it:
+every environment variable and every fixed header is empty and named in `maskedEnvVars` / `maskedHeaders`
+(a reference such as `Bearer {{API_TOKEN}}` stays), and a credential typed into an address, a setting or a tool
+shows as `********`. The licence page of such a workspace offers the same file. Self-hosted exports are unchanged.
+
 ```bash
 curl -s "http://localhost:4000/api/connectors/$ID/export?format=yaml" \
   -H "Authorization: Bearer $TOKEN" -OJ

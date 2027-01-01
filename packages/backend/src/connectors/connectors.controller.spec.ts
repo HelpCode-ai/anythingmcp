@@ -44,6 +44,7 @@ function buildController(overrides: {
     reloadConnectorTools: jest.fn().mockResolvedValue(undefined),
   };
   const licenseGuard = overrides.licenseGuard ?? {
+    hasNoRunningPlan: jest.fn().mockResolvedValue(false),
     checkCanCreateConnector: jest.fn().mockResolvedValue(undefined),
     checkCanEnableWebhook: jest.fn().mockResolvedValue(undefined),
   };

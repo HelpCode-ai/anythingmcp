@@ -1802,7 +1802,7 @@ test.describe('message files', () => {
   }
 
   // The paywall's extra languages (PaywallIntl) translate these groups in full.
-  const PAYWALL_GROUPS = ['licenseWall', 'planPicker', 'cardCheckout', 'trialBanner', 'planFit', 'startTrial'];
+  const PAYWALL_GROUPS = ['licenseWall', 'planPicker', 'cardCheckout', 'trialBanner', 'planFit', 'startTrial', 'activeSubscription'];
   const paywallEnglish = english.filter((key) => PAYWALL_GROUPS.includes(key.split('.')[0]));
 
   for (const locale of ['es', 'zh', 'ja', 'ru']) {

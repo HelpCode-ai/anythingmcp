@@ -11,10 +11,10 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { StatusPill } from '@/components/ui/badge';
-import { ActiveSubscriptionNotice, subscribedWorkspacesOf, type SubscribedWorkspace } from '@/components/active-subscription-notice';
+import { DeleteWorkspaceDialog } from '@/components/delete-workspace-dialog';
 
 export default function OrganizationSettingsPage() {
-  const { token, user, orgName, orgs, setOrgName, switchOrg, replaceSession, logout, deploymentModeLoaded } = useAuth();
+  const { token, user, orgName, orgs, setOrgName, switchOrg, logout, deploymentModeLoaded } = useAuth();
   const t = useTranslations('settingsOrg');
   const locale = useLocale();
   const [name, setName] = useState('');
@@ -34,10 +34,6 @@ export default function OrganizationSettingsPage() {
 
   // Delete organization
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteConfirmName, setDeleteConfirmName] = useState('');
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleteSubscribed, setDeleteSubscribed] = useState<SubscribedWorkspace[] | null>(null);
 
   // Security: force every member to sign in again
   const [revokeOpen, setRevokeOpen] = useState(false);
@@ -184,24 +180,6 @@ export default function OrganizationSettingsPage() {
     }
   };
 
-  const handleDeleteOrg = async () => {
-    if (!token) return;
-    if (deleteConfirmName.trim() !== name.trim()) return;
-    setDeleting(true);
-    setDeleteError(null);
-    setDeleteSubscribed(null);
-    try {
-      const result = await organizations.deleteCurrent({ confirmName: deleteConfirmName.trim() }, token);
-      replaceSession(result.accessToken, result.user, result.organization?.name ?? null);
-      window.location.href = '/';
-    } catch (err: any) {
-      const subscribed = subscribedWorkspacesOf(err);
-      if (subscribed && subscribed.length > 0) setDeleteSubscribed(subscribed);
-      else setDeleteError(err?.message || t('deleteFailed'));
-      setDeleting(false);
-    }
-  };
-
   const resetRevokeDialog = () => {
     setRevokeOpen(false);
     setRevokeConfirmName('');
@@ -239,14 +217,6 @@ export default function OrganizationSettingsPage() {
       setRevokeError(err?.message || t('revokeFailed'));
       setRevoking(false);
     }
-  };
-
-  const resetDeleteOrgDialog = () => {
-    setDeleteOpen(false);
-    setDeleteConfirmName('');
-    setDeleteError(null);
-    setDeleteSubscribed(null);
-    setDeleting(false);
   };
 
   const handleCreateOrg = async () => {
@@ -608,52 +578,13 @@ export default function OrganizationSettingsPage() {
         </Card>
       )}
 
-      <Dialog.Root open={deleteOpen} onOpenChange={(open) => { if (!open) resetDeleteOrgDialog(); }}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 bg-black/50 z-50" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[85dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow)]">
-            <Dialog.Title className="text-base font-semibold text-[var(--text)] mb-2">{t('deleteDialog.title')}</Dialog.Title>
-            <Dialog.Description className="text-sm text-[var(--text-2)] mb-4">
-              {t.rich('deleteDialog.description', { name, strong: (chunks) => <strong>{chunks}</strong> })}
-            </Dialog.Description>
-
-            <div className="space-y-3">
-              <div>
-                <label className={labelClass}>
-                  {t.rich('deleteDialog.typeConfirm', { name, code: (chunks) => <code className="font-mono">{chunks}</code> })}
-                </label>
-                <input
-                  type="text"
-                  value={deleteConfirmName}
-                  onChange={(e) => setDeleteConfirmName(e.target.value)}
-                  className={inputClass}
-                  autoComplete="off"
-                  placeholder={name}
-                />
-              </div>
-              {deleteError && (
-                <p className="text-sm text-[var(--danger)]">{deleteError}</p>
-              )}
-              {deleteSubscribed && (
-                <ActiveSubscriptionNotice workspaces={deleteSubscribed} returnPath="/settings/organization" />
-              )}
-            </div>
-
-            <div className="flex gap-2 justify-end mt-6">
-              <Dialog.Close asChild>
-                <Button variant="secondary">{t('deleteDialog.cancel')}</Button>
-              </Dialog.Close>
-              <Button
-                variant="danger"
-                onClick={handleDeleteOrg}
-                disabled={deleting || deleteConfirmName.trim() !== name.trim()}
-              >
-                {deleting ? t('deleteDialog.deleting') : t('deleteDialog.submit')}
-              </Button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <DeleteWorkspaceDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        name={name}
+        returnPath="/settings/organization"
+        texts="settingsOrg.deleteDialog"
+      />
 
       {/* My organizations list, for everyone; creating one where the member may (canCreateWorkspace) */}
       <Card className="p-5">

@@ -27,6 +27,7 @@ interface LicenseStatus {
   lastVerifiedAt: string | null;
   instanceId: string | null;
   trialDaysLeft?: number;
+  freeTrial?: boolean;
   billing?: LicenseBilling;
 }
 
@@ -281,7 +282,7 @@ export default function LicenseSettingsPage() {
             <p className="text-sm text-[var(--text-2)]">
               {t('noLicense')}
             </p>
-            {isCloud ? (
+            {isCloud ? status?.freeTrial === false ? null : (
               <Button onClick={handleActivateTrial} disabled={loading}>
                 {loading ? t('activating') : t('startTrial')}
               </Button>

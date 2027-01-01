@@ -110,6 +110,21 @@ describe('OrganizationsController with an API key', () => {
     expect(authService.generateToken).not.toHaveBeenCalled();
   });
 
+  it.each(['EDITOR', 'VIEWER'])('refuses a member who is %s, not an administrator', async (role) => {
+    const { controller, organizationsService, authService } = buildFull();
+    await expect(
+      controller.deleteCurrent({ user: { ...jwtReq.user, role } }, { confirmName: 'Org' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(organizationsService.deleteOrganization).not.toHaveBeenCalled();
+    expect(authService.generateToken).not.toHaveBeenCalled();
+  });
+
+  it('deletes only the workspace the session is in, whatever the request names', async () => {
+    const { controller, organizationsService } = buildFull();
+    await controller.deleteCurrent({ ...jwtReq, params: { id: 'org-2' } }, { confirmName: 'Org', organizationId: 'org-2' } as any);
+    expect(organizationsService.deleteOrganization.mock.calls).toEqual([['u1', 'org-1', 'Org']]);
+  });
+
   it('refuses to create a workspace', async () => {
     const { controller, organizationsService } = buildFull();
     await expect(controller.createOrg(keyReq, { name: 'New' })).rejects.toBeInstanceOf(ForbiddenException);

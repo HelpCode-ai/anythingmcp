@@ -147,6 +147,21 @@ export class LicenseGuardService {
   }
 
   /**
+   * Cloud: the workspace has no running plan or trial, so the dashboard shows
+   * only the licence page. Always false on self-hosted. A check that could not
+   * be made is an error, never an answer.
+   */
+  async hasNoRunningPlan(organizationId: string): Promise<boolean> {
+    try {
+      await this.checkLicenseActive(organizationId);
+      return false;
+    } catch (error) {
+      if (error instanceof ForbiddenException) return true;
+      throw error;
+    }
+  }
+
+  /**
    * Connector and MCP server caps (Cloud). The trial's cap on creating them is
    * hard, as it always was. On a paid plan the cap blocks only when
    * PLAN_CAPS_ENFORCE is `on` (see plan-caps.ts); in `dry-run` it logs what it

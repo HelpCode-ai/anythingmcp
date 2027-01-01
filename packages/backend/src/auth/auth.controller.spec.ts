@@ -214,6 +214,7 @@ function makeController({
     {
       getCurrentLicense: jest.fn(async () => orgLicense),
       getLatestInactiveLicense: jest.fn(async () => orgEndedLicense),
+      hasNoFreeTrial: jest.fn(async () => false),
     } as any, // licenseService
     {} as any, // securityEvents
     rolesService as any, // rolesService

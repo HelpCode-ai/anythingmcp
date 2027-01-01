@@ -278,7 +278,7 @@ function build(opts: { mode: 'open' | 'restricted'; allowed: string[] | null | E
     prisma as any,
     {} as any, // mcpServer
     configService as any,
-    {} as any, // licenseGuard
+    { hasNoRunningPlan: jest.fn(async () => false) } as any, // licenseGuard
     {} as any, // mcpServers
     { isCloud: () => false } as any,
     { recentEvents: jest.fn(async () => []) } as any,
