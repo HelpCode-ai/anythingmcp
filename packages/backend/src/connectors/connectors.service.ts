@@ -94,6 +94,7 @@ import { ResponseBodyError } from './engines/response-error.util';
 import { metaLoginFlavourOfSlug } from './engines/meta-login.util';
 import { resolveHealthcheckPath } from './healthcheck-path.util';
 import { acceptedTestAnswer, connectorHealthcheckOkWhen } from './healthcheck-ok.util';
+import { isUsageAnalyticsConnector } from '../usage-analytics/usage-analytics-builtins';
 
 /** Whether a URL has a query string (`?singleWsdl`), so `?wsdl` cannot simply be added. */
 function hasQueryString(url: string): boolean {
@@ -991,6 +992,10 @@ export class ConnectorsService implements OnApplicationBootstrap {
   }> {
     const stored = await this.findById(id);
     const connector = options.as ? { ...stored, ...options.as } : stored;
+
+    if (isUsageAnalyticsConnector(connector)) {
+      return { ok: true, kind: 'ok', message: 'Usage Analytics needs no connection.' };
+    }
 
     // File Search: the worker connects and lists the folder; this process never does.
     if ((connector.type as string) === 'FILE_SEARCH') {

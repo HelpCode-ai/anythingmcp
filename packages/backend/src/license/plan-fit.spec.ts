@@ -107,6 +107,7 @@ describe('PlanFitService.snapshot', () => {
           { id: 'c1', name: 'Shopify', type: 'REST', config: {}, updatedAt: t0 },
           { id: 'fs1', name: 'NAS', type: 'FILE_SEARCH', config: {}, updatedAt: t0 },
           { id: 'share', name: 'File Share', type: 'FILE_SEARCH', config: { fileShare: true }, updatedAt: t0 },
+          { id: 'usage', name: 'Usage Analytics', type: 'WEBHOOK', baseUrl: 'usage-analytics:', config: {}, updatedAt: t0 },
         ]),
       },
       mcpServerConfig: {
@@ -130,7 +131,7 @@ describe('PlanFitService.snapshot', () => {
     return { prisma, fileRepo, svc: new PlanFitService(prisma as any, fileRepo as any) };
   }
 
-  it('reads one workspace: active items, File Search apart, File Share left out', async () => {
+  it('reads one workspace: active items, File Search apart, File Share and Usage Analytics left out', async () => {
     const { prisma, fileRepo, svc } = make();
     const snap = await svc.snapshot('org1', new Date('2026-11-09T10:00:00Z'));
     expect(snap.connectors.map((c) => [c.id, c.calls30d])).toEqual([['c1', 12]]);

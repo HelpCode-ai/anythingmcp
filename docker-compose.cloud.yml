@@ -223,9 +223,18 @@ x-backend: &backend
     - TOOL_MAX_RESPONSE_BYTES=${TOOL_MAX_RESPONSE_BYTES:-}
     # Responses of at least this size are processed one at a time; empty = 1 MB, 0 = off.
     - TOOL_LARGE_RESULT_BYTES=${TOOL_LARGE_RESULT_BYTES:-}
+    # Usage reports where no administrator has chosen: empty = built-in default, off = off (docs/usage-analytics.md).
+    - USAGE_REPORTS_DEFAULT=${USAGE_REPORTS_DEFAULT:-}
     # Public IPs the backend calls APIs from, shown on the setup and connector
     # pages and named when an IP allowlist refuses a call (see .env.example).
     - EGRESS_IPS=${EGRESS_IPS:-}
+    # Security log: days until entries are deleted, and entries of a deleted
+    # workspace. Empty = 365 and 28 (docs/operations/security-log.md).
+    - SECURITY_EVENT_RETENTION_DAYS=${SECURITY_EVENT_RETENTION_DAYS:-}
+    - SECURITY_EVENT_DETACHED_RETENTION_DAYS=${SECURITY_EVENT_DETACHED_RETENTION_DAYS:-}
+    # Empty = only count and log; "delete" = delete, at most MAX_ROWS (10000) per run.
+    - SECURITY_EVENT_RETENTION_MODE=${SECURITY_EVENT_RETENTION_MODE:-}
+    - SECURITY_EVENT_RETENTION_MAX_ROWS=${SECURITY_EVENT_RETENTION_MAX_ROWS:-}
     # Internal MOTIS instance for the Deutsche Bahn connector. When set, the
     # adapter's MOTIS_URL is filled in automatically at import (and hidden
     # from the install form), so cloud users never see or choose it.
@@ -320,6 +329,10 @@ x-backend: &backend
     - RETENTION_SMTP_PASS=${RETENTION_SMTP_PASS:-}
     - RETENTION_SMTP_FROM=${RETENTION_SMTP_FROM:-}
     - RETENTION_SMTP_REPLY_TO=${RETENTION_SMTP_REPLY_TO:-}
+    # Daily count of workspaces whose contract or trial ended ("on" = run it).
+    # Counts only: docs/operations/workspace-retention.md.
+    - WORKSPACE_RETENTION_COUNT=${WORKSPACE_RETENTION_COUNT:-}
+    - WORKSPACE_RETENTION_INTERNAL_DOMAINS=${WORKSPACE_RETENTION_INTERNAL_DOMAINS:-anythingmcp.com,helpcode.ai}
     # Live support chat (Libredesk). Unset = no widget, no triage webhook.
     - SUPPORT_CHAT_URL=${SUPPORT_CHAT_URL:-}
     - SUPPORT_CHAT_INBOX_ID=${SUPPORT_CHAT_INBOX_ID:-}

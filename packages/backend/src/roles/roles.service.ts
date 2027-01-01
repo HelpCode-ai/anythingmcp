@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
+import { USAGE_ANALYTICS_CONNECTOR } from '../usage-analytics/usage-analytics-builtins';
 
 export interface ToolRateLimits {
   callsPerMinute: number | null;
@@ -309,7 +310,9 @@ export class RolesService {
    * Tool IDs a user may use in the given organization.
    *
    *   null = unrestricted (ADMIN of that org, or no role assigned in an
-   *          organization that does not use tool whitelists at all)
+   *          organization that does not use tool whitelists at all). For the
+   *          latter the Usage Analytics tools (#2249) are the exception:
+   *          they are not listed, and their engine refuses the call
    *   []   = the assigned role(s) grant nothing, the caller is unknown / not a
    *          member, or the caller has no role in an organization that DOES
    *          use tool whitelists — always fail closed, never `null`
@@ -473,15 +476,28 @@ export class RolesService {
    * roles: a single whitelist row on a global role would flip every
    * organization on the instance to fail-closed at once. Both sides are
    * index-covered (`roles` by organizationId, `tool_role_access` by roleId).
+   *
+   * Rows for the Usage Analytics connector do not count: its tools need a role
+   * in every workspace, and giving one person the usage report must not take
+   * all tools from every member who has no role.
    */
   private async organizationUsesToolWhitelists(
     organizationId: string,
   ): Promise<boolean> {
     const row = await this.prisma.toolRoleAccess.findFirst({
-      where: { role: { organizationId } },
+      where: { role: { organizationId }, tool: { connector: { NOT: USAGE_ANALYTICS_CONNECTOR } } },
       select: { id: true },
     });
     return row !== null;
+  }
+
+  /** An active administrator of this workspace, by the membership, not the role cached on the user or in a token. */
+  async isWorkspaceAdmin(userId: string, organizationId: string): Promise<boolean> {
+    const membership = await this.prisma.organizationMember.findUnique({
+      where: { userId_organizationId: { userId, organizationId } },
+      select: { role: true, deactivatedAt: true },
+    });
+    return membership?.role === 'ADMIN' && !membership.deactivatedAt;
   }
 
   // ── User role assignment ──────────────────────────────────────────────────

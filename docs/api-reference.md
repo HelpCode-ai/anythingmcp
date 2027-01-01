@@ -371,6 +371,12 @@ See [Tool Definition Format](tool-definition.md) for the full schema.
 | GET | `/api/audit/invocations` | List invocations (with filters) |
 | GET | `/api/audit/stats` | Get invocation stats (24h, 7d, total) |
 | GET | `/api/audit/tool-performance` | Per-tool latency percentiles, failure rates and last recorded errors |
+| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](usage-analytics.md), and user names in them, on or off ([defaults](usage-analytics.md#the-two-switches)) |
+| GET | `/api/usage-analytics/report` | Admin: calls per day and a paged table by person, by connector or in detail (`from`, `to`, `view`, `people`, `connectors`, `limit`, `offset`); 409 while usage reports are off |
+| GET | `/api/usage-analytics/report/options` | Admin: the connectors and people the report can be limited to |
+| GET | `/api/usage-analytics/report/export` | Admin: that table as CSV (`separator`: `comma` or `semicolon`), at most 50,000 rows |
+| GET | `/api/usage-analytics/connector` | Admin: the built-in [Usage Analytics](usage-analytics.md) connector of the workspace, or `null` |
+| POST | `/api/usage-analytics/connector` | Admin: add that connector, or take it over when its owner is no administrator any more |
 
 ### Query Invocations
 

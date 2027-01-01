@@ -497,19 +497,28 @@ export class SyncRunner {
     );
   }
 
+  /** Whether the workspace has no plan with File Search right now, read from the database instead of the cache. */
+  async isLocked(orgId: string): Promise<boolean> {
+    this.access.invalidate(orgId);
+    return !(await this.access.resolve(orgId)).allowed;
+  }
+
   private async pause(orgId: string, connectorId: string, state: 'paused_quota' | 'paused_licence', reason: string, connectorName: string | undefined, notifiedAt: Date | null) {
-    await this.repo.withTenant(orgId, (tx) =>
-      tx.fileSource.update({
+    await this.repo.withTenant(orgId, async (tx) => {
+      const now = await tx.fileSource.findUnique({ where: { connectorId }, select: { setupState: true, pausedAt: true } });
+      await tx.fileSource.update({
         where: { connectorId },
         data: {
           setupState: state,
           pausedReason: reason,
-          pausedAt: new Date(),
+          // The daily recheck pauses an already paused source again: keep the
+          // first date, the index is removed 30 days after it (Scheduler.sweep).
+          pausedAt: now?.setupState === state && now.pausedAt ? now.pausedAt : new Date(),
           // A paused source is listed again once a day to see whether it fits.
           nextSyncAt: new Date(Date.now() + 24 * 3600_000),
         },
-      }),
-    );
+      });
+    });
     if (!notifiedAt) {
       const name = connectorName ?? (await this.prisma.connector.findUnique({ where: { id: connectorId }, select: { name: true } }))?.name ?? 'File Search';
       const sent = await this.notifier.notify(orgId, connectorId, name, reason);

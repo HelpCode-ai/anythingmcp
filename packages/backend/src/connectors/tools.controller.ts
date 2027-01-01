@@ -14,6 +14,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { isUsageAnalyticsConnector } from '../usage-analytics/usage-analytics-builtins';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiSecurity } from '@nestjs/swagger';
 import { JwtOrManagementKeyGuard } from '../auth/jwt-or-management-key.guard';
 import {
@@ -807,6 +808,7 @@ export class ToolsController {
       connectorType: (connector as { type: string }).type,
       endpointMapping: tool.endpointMapping as { method?: string; path?: string },
       connectorConfig: {
+        baseUrl: (connector as { baseUrl?: string }).baseUrl,
         config: (connector as { config?: Record<string, unknown> | null }).config,
       },
     };
@@ -866,6 +868,7 @@ export class ToolsController {
         connectorType: (connector as { type: string }).type,
         endpointMapping: tool!.endpointMapping as { method?: string; path?: string },
         connectorConfig: {
+          baseUrl: (connector as { baseUrl?: string }).baseUrl,
           config: (connector as { config?: Record<string, unknown> | null }).config,
         },
         annotations: tool!.annotations,
@@ -1129,6 +1132,20 @@ export class ToolsController {
         durationMs: Date.now() - codeStart,
         result: codeRes.structured ?? codeRes.content,
       };
+    }
+
+    // Usage Analytics (#2249) has no engine behind its connector type. Its own
+    // access check applies here as well, and the call is logged like one from a client.
+    if (isUsageAnalyticsConnector(tool.connector)) {
+      return this.toolExecutor.testUsageAnalytics(tool.endpointMapping, inputs, {
+        organizationId: tool.connector.organizationId,
+        connectorId: tool.connectorId,
+        toolId: tool.id,
+        toolName: tool.name,
+        userId: req.user?.sub,
+        userEmail: req.user?.email,
+        apiKeyName: req.user?.apiKeyName,
+      });
     }
 
     // This runs from the admin UI, not through an authenticated MCP session,

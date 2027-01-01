@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Pause } from 'lucide-react';
 import {
   connectors as connectorsApi,
+  isUsageAnalyticsConnector,
   license,
   mcpServers as mcpServersApi,
   type PlanLimitAxis,
@@ -136,7 +137,7 @@ export function PlanSwapDialog({
             (c) =>
               c.isActive &&
               c.id !== target?.id &&
-              (axis === 'fileSearchConnectors' ? c.type === 'FILE_SEARCH' : c.type !== 'FILE_SEARCH'),
+              (axis === 'fileSearchConnectors' ? c.type === 'FILE_SEARCH' : c.type !== 'FILE_SEARCH' && !isUsageAnalyticsConnector(c)),
           )
           .map((c) => ({ id: c.id, name: c.name, calls: calls.get(c.id) ?? (haveCalls ? 0 : null) }));
       }

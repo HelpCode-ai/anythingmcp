@@ -219,7 +219,7 @@ describe('AuditService own-calls filter', () => {
       ];
       beforeEach(() => {
         prisma.toolInvocation.groupBy.mockImplementation(async (args: any) =>
-          args.by[0] === 'mcpServerId' ? rows(args.where.status === 'ERROR') : [],
+          args.by[0] === 'mcpServerId' ? rows(args.where.status?.not === 'SUCCESS') : [],
         );
         prisma.mcpServerConfig.findMany.mockResolvedValue([
           { id: 'srv-mine', name: 'Mine', userId: ME },

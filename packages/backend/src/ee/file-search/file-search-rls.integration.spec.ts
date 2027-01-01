@@ -231,6 +231,37 @@ d('File Search maintenance under Row-Level Security (real Postgres, #1418)', () 
         expect(deleted).toHaveLength(2);
       }, 60_000);
 
+      it('removes the index 30 days after the first pause, once, and never while the workspace has a plan', async () => {
+        const pausedDays = (id: string, days: number) =>
+          admin.query("UPDATE file_sources SET setup_state = 'paused_licence', paused_at = now() - make_interval(days => $2::int) WHERE connector_id = $1", [`${p}-${id}`, days]);
+        for (const [id, org] of [['a1', A], ['a2', A], ['b1', B]] as const) {
+          await admin.query("INSERT INTO file_entries (id, organization_id, connector_id, path, name, updated_at) VALUES ($1, $2, $3, 'a.txt', 'a.txt', now())", [
+            `${p}-entry-${id}`, org, `${p}-${id}`,
+          ]);
+        }
+        await pausedDays('a1', 31);
+        await pausedDays('a2', 29);
+        await pausedDays('b1', 31);
+        const left = async () =>
+          (await admin.query('SELECT connector_id FROM file_entries WHERE organization_id = ANY($1) ORDER BY 1', [[A, B]])).rows.map((r) => r.connector_id.slice(p.length + 1));
+        const s = scheduler(`${p}-w4`);
+        // B bought a plan after its last daily sync: its source still says "paused_licence".
+        s.sync.isLocked = jest.fn(async (org: string) => org === A);
+        await s.sweep([A, B]);
+        expect(await left()).toEqual(['a2', 'b1']);
+        // Next sweep: a1 has nothing left, so A is not even asked again.
+        s.sync.isLocked.mockClear();
+        await s.sweep([A]);
+        expect(s.sync.isLocked).not.toHaveBeenCalled();
+        expect(await left()).toEqual(['a2', 'b1']);
+        // An unreadable licence keeps the index.
+        s.sync.isLocked = jest.fn(async () => Promise.reject(new Error('database gone')));
+        await s.sweep([B]);
+        expect(await left()).toEqual(['a2', 'b1']);
+        await admin.query("UPDATE file_sources SET setup_state = 'active', paused_at = NULL WHERE organization_id = ANY($1)", [[A, B]]);
+        await admin.query('DELETE FROM file_entries WHERE organization_id = ANY($1)', [[A, B]]);
+      }, 60_000);
+
       it('opens a share link by its token and a signed download inside its workspace', async () => {
         const svc = shares();
         expect(await svc.describe(token)).toMatchObject({ filename: 'b'.repeat(23) + '2.txt', workspace: 'Workspace B', state: 'active' });

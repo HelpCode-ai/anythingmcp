@@ -5,6 +5,7 @@ import { AdsSignupService } from './ads-signup.service';
 import { FirstSuccessService } from './first-success.service';
 import { AuditController } from './audit.controller';
 import { SecurityEventService } from './security-event.service';
+import { SecurityEventRetentionService } from './security-event-retention.service';
 import { ProductEventService } from './product-event.service';
 import { ProductEventController } from './product-event.controller';
 import { SignupAttributionController } from './signup-attribution.controller';
@@ -20,6 +21,7 @@ import { MemberVisibilityModule } from '../settings/member-visibility.module';
   providers: [
     AuditService,
     SecurityEventService,
+    SecurityEventRetentionService,
     ProductEventService,
     AdsActivationService,
     AdsSignupService,

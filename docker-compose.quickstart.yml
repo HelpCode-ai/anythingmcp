@@ -51,6 +51,13 @@ services:
       - MCP_ALLOW_ANONYMOUS=false
       # Invite-only after the first admin registers.
       - ALLOW_OPEN_REGISTRATION=false
+      # Security log: days until entries are deleted, and entries of a deleted
+      # workspace. Empty = keep everything (docs/operations/security-log.md).
+      - SECURITY_EVENT_RETENTION_DAYS=${SECURITY_EVENT_RETENTION_DAYS:-}
+      - SECURITY_EVENT_DETACHED_RETENTION_DAYS=${SECURITY_EVENT_DETACHED_RETENTION_DAYS:-}
+      # Empty = only count and log; "delete" = delete, at most MAX_ROWS (10000) per run.
+      - SECURITY_EVENT_RETENTION_MODE=${SECURITY_EVENT_RETENTION_MODE:-}
+      - SECURITY_EVENT_RETENTION_MAX_ROWS=${SECURITY_EVENT_RETENTION_MAX_ROWS:-}
       # Optional email (SMTP) for verification codes and invitations: add the
       # values to .env. Empty SMTP_HOST = no instance-wide mail.
       - SMTP_HOST=${SMTP_HOST:-}
@@ -61,6 +68,10 @@ services:
       - SMTP_FROM_NAME=${SMTP_FROM_NAME:-}
       - SMTP_REPLY_TO=${SMTP_REPLY_TO:-}
       - SMTP_SECURE=${SMTP_SECURE:-}
+      # Usage reports where no administrator has chosen: empty = on, off = off (docs/usage-analytics.md).
+      - USAGE_REPORTS_DEFAULT=${USAGE_REPORTS_DEFAULT:-}
+      # Days after which a job of your own deletes old calls; empty = none (docs/deployment.md).
+      - INVOCATION_RETENTION_DAYS=${INVOCATION_RETENTION_DAYS:-}
     depends_on:
       postgres:
         condition: service_healthy

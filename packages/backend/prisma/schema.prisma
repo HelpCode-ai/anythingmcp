@@ -59,8 +59,28 @@ model Organization {
   fileChunks           FileChunk[]
   fileShares           FileShare[]
   fileAccessRules      FileAccessRule[]
+  keepListEntry        WorkspaceKeepListEntry?
 
   @@map("organizations")
+}
+
+/// Cloud: workspaces that are kept although their contract or trial ended, with
+/// the last day of the exemption (docs/operations/workspace-retention.md).
+/// Maintained by the operator with workspace-retention.cli; there is
+/// intentionally no API for it.
+model WorkspaceKeepListEntry {
+  organizationId String       @id @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// The last day (UTC) the workspace is exempt. Never open-ended.
+  keepUntil      DateTime     @map("keep_until") @db.Date
+  /// Short internal note.
+  reason         String
+  /// The operator who set it.
+  createdBy      String       @map("created_by")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@map("workspace_keep_list")
 }
 
 // ── Organization Membership (many-to-many with per-org role) ────────────────
@@ -1435,10 +1455,20 @@ model SecurityEvent {
 
   createdAt DateTime @default(now()) @map("created_at")
 
+  // When the row lost what it belonged to: its workspace was deleted or, for a
+  // row written without a workspace, the last account it points at. Null while
+  // that still exists, and for rows that never had either (a sign-in with an
+  // unknown address). Set by the trigger security_events_mark_detached, next to
+  // the SET NULL that cuts the link, so every way of deleting a workspace is
+  // covered. SecurityEventRetentionService deletes by it.
+  detachedAt DateTime? @map("detached_at")
+
   @@index([organizationId, createdAt])
   @@index([event, createdAt])
   @@index([actorUserId, createdAt])
   @@index([targetUserId, createdAt])
+  @@index([createdAt])
+  @@index([detachedAt])
   @@map("security_events")
 }
 
