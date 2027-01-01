@@ -492,6 +492,8 @@ export class McpOAuthCallbackController {
     if (context.view.kind !== 'ready' || !context.connector || !context.user || !this.userCredentials) {
       return this.backToConnectPage(res, connectorId);
     }
+    const planEnded = await this.planEndedError(context.connector.organizationId);
+    if (planEnded) return this.backToConnectPage(res, connectorId, { error: planEnded });
     await this.userCredentials.remove(context.connector.id, context.connector.organizationId, context.user.id, {
       via: 'connect_page',
       ip: req.ip ?? null,
@@ -520,7 +522,7 @@ export class McpOAuthCallbackController {
     return sameSecret(cookie, body?.csrf);
   }
 
-  /** Cloud: why nothing can be stored any more once the plan has ended; null while it may. */
+  /** Cloud: why nothing can be stored or removed any more once the plan has ended; null while it may. */
   private async planEndedError(organizationId: string): Promise<string | null> {
     try {
       await this.licenseGuard?.checkPlanNotEnded(organizationId);

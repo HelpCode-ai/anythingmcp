@@ -211,7 +211,7 @@ describe('connect page for per-user variables', () => {
     expect(userCredentials.storeVariables).not.toHaveBeenCalled();
   });
 
-  it('stores nothing once the plan has ended and says why; removing still works', async () => {
+  it('stores and removes nothing once the plan has ended and says why', async () => {
     const { controller, connectorsService, userCredentials, checkPlanNotEnded } = setup({ planEnded: true, connected: true });
     const res = makeRes();
     await controller.connectPageVariables('conn-1', { csrf: 'tok-1', v_WECLAPP_API_TOKEN: 'tok-abcdef' }, makeReq(), res);
@@ -221,8 +221,10 @@ describe('connect page for per-user variables', () => {
     const target = new URL(res.redirect.mock.calls[0][1], FRONTEND);
     expect(target.searchParams.get('error')).toBe(PLAN_ENDED_MESSAGE);
 
-    await controller.connectPageRemove('conn-1', { csrf: 'tok-1' }, makeReq(), makeRes());
-    expect(userCredentials.remove).toHaveBeenCalled();
+    const removal = makeRes();
+    await controller.connectPageRemove('conn-1', { csrf: 'tok-1' }, makeReq(), removal);
+    expect(userCredentials.remove).not.toHaveBeenCalled();
+    expect(new URL(removal.redirect.mock.calls[0][1], FRONTEND).searchParams.get('error')).toBe(PLAN_ENDED_MESSAGE);
   });
 
   it("removes the signed-in user's own values only", async () => {

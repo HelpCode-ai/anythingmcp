@@ -30,11 +30,9 @@ function controllerFiles(dir: string): string[] {
 jest.setTimeout(180_000);
 
 /** `<Controller>.<handler>` → HTTP method, for every route of the folders. */
-const routes = new Map<string, string>();
-beforeAll(() => {
-  jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-  jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-  for (const file of FOLDERS.flatMap((f) => controllerFiles(join(SRC, f)))) {
+function routesOf(folders: string[]): Map<string, string> {
+  const routes = new Map<string, string>();
+  for (const file of folders.flatMap((f) => controllerFiles(join(SRC, f)))) {
     for (const [name, value] of Object.entries(require(file) as Record<string, unknown>)) {
       if (typeof value !== 'function' || !Reflect.getMetadata('__controller__', value)) continue;
       for (const prop of Object.getOwnPropertyNames(value.prototype)) {
@@ -44,6 +42,17 @@ beforeAll(() => {
       }
     }
   }
+  return routes;
+}
+
+let routes: Map<string, string>;
+/** Licence and billing, the workspace, accounts and members: outside the table. */
+let elsewhere: Map<string, string>;
+beforeAll(() => {
+  jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  routes = routesOf(FOLDERS);
+  elsewhere = routesOf(['license', 'organizations', 'users']);
 });
 afterAll(() => jest.restoreAllMocks());
 
@@ -68,22 +77,47 @@ describe('after the plan has ended: a decision for every route that writes', () 
     expect([...routes].filter(([key, method]) => method === 'GET' && PLAN_ENDED_ROUTES[key] === 'blocked')).toEqual([]);
   });
 
-  it('never blocks removing a connector, a tool or a stored credential', () => {
-    for (const [key, method] of routes) {
-      if (method === 'DELETE') expect([key, PLAN_ENDED_ROUTES[key]]).toEqual([key, 'open']);
-    }
+  it('blocks removing a connector, a tool and a stored credential, and no other DELETE', () => {
+    const deletes = (decision: string) =>
+      [...routes].filter(([key, method]) => method === 'DELETE' && PLAN_ENDED_ROUTES[key] === decision).map(([key]) => key).sort();
+    expect(deletes('blocked')).toEqual([
+      'ConnectorsController.deleteMyCredential',
+      'ConnectorsController.remove',
+      'ToolsController.remove',
+    ]);
+    expect(deletes('open')).toEqual([
+      'FileSearchController.cancelScan',
+      'FileShareController.revoke',
+      'McpConnectionsController.revoke',
+      'McpServersController.delete',
+      'UsageGroupsController.remove',
+    ]);
   });
 
-  it('blocks nothing it does not know: licence, billing, workspace, account, inherited names', () => {
-    for (const [controller, handler] of [
-      ['LicenseController', 'checkoutLink'],
-      ['LicenseController', 'setLicenseKey'],
-      ['OrganizationsController', 'deleteCurrent'],
-      ['UsersController', 'deleteSelf'],
-      ['ConnectorsController', 'exportAll'],
-      ['constructor', 'name'],
+  it('blocks changing an MCP server', () => {
+    expect(blockedWhenPlanEnded('McpServersController', 'update')).toBe(true);
+    expect(blockedWhenPlanEnded('McpServersController', 'assignConnectors')).toBe(true);
+  });
+
+  it('blocks no route of the licence, the workspace and the accounts', () => {
+    for (const key of [
+      'LicenseController.checkoutLink',
+      'LicenseController.billingPortal',
+      'LicenseController.setLicenseKey',
+      'ReactivationController.checkout',
+      'OrganizationsController.deleteCurrent',
+      'UsersController.deleteSelf',
     ]) {
-      expect(blockedWhenPlanEnded(controller, handler)).toBe(false);
+      expect(elsewhere.has(key)).toBe(true);
     }
+    const blocked = [...elsewhere.keys()].filter((key) => {
+      const [controller, handler] = key.split('.');
+      return blockedWhenPlanEnded(controller, handler);
+    });
+    expect(blocked).toEqual([]);
+  });
+
+  it('blocks nothing under an inherited name', () => {
+    expect(blockedWhenPlanEnded('constructor', 'name')).toBe(false);
   });
 });

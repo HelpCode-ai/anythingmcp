@@ -20,7 +20,7 @@ const FRONTEND = 'https://aibridge.example.com';
 const start = startConnectorAuthorization as jest.Mock;
 
 function setup(opts: {
-    planEnded?: boolean;
+  planEnded?: boolean;
   credentialScope?: 'SHARED' | 'USER';
   member?: boolean;
   enterprise?: boolean;

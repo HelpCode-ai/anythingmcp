@@ -52,11 +52,12 @@ export class TrialEndedException extends ForbiddenException {
   }
 }
 
-/** What the API answers to a change of connectors or tools once the plan has ended (Cloud). */
+/** What the API answers to a change of connectors, tools or MCP servers once the plan has ended (Cloud). */
 export const PLAN_ENDED_MESSAGE =
-  'The trial or plan of this workspace has ended, so its connectors and tools can no longer be added, changed or run. ' +
+  'The trial or plan of this workspace has ended, so its connectors and tools can no longer be added, changed, removed or run, ' +
+  'and its MCP servers can no longer be changed. ' +
   'To continue, a workspace administrator can choose a plan or settle the open payment under Settings → License. ' +
-  'You can still view, export and delete them.';
+  'Connectors can still be viewed and exported, and an administrator can delete the whole workspace.';
 
 /** The 403 of LicenseGuardService.checkPlanNotEnded, told apart by `code`. */
 export class PlanEndedException extends ForbiddenException {
@@ -282,12 +283,12 @@ export class LicenseGuardService {
   }
 
   /**
-   * Cloud: refuses a change of connectors or tools once the workspace's trial
-   * or plan has ended (PlanEndedInterceptor). Not while the bank is still
-   * processing a payment (nothing failed, the plan is about to run), and not
-   * for a workspace that never had a plan: nothing has ended there, and
-   * checkCanCreateConnector refuses its first connector. A check that could
-   * not be made is an error, never an answer.
+   * Cloud: refuses a change of connectors, tools or MCP servers once the
+   * workspace's trial or plan has ended (PlanEndedInterceptor). Not while the
+   * bank is still processing a payment (nothing failed, the plan is about to
+   * run), and not for a workspace that never had a plan: nothing has ended
+   * there, and checkCanCreateConnector refuses its first connector. A check
+   * that could not be made is an error, never an answer.
    */
   async checkPlanNotEnded(organizationId?: string): Promise<void> {
     if (!this.deployment.isCloud() || !organizationId) return;

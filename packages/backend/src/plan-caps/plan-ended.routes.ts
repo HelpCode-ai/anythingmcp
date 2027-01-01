@@ -1,12 +1,17 @@
 /**
- * What the routes that handle connectors and tools do once a Cloud
- * workspace's trial or plan has ended (LicenseGuardService.checkPlanNotEnded).
+ * What the routes that handle connectors, tools and MCP servers do once a
+ * Cloud workspace's trial or plan has ended
+ * (LicenseGuardService.checkPlanNotEnded).
  *
- * - `blocked`: creates or changes a connector, a tool or one of their
- *   settings. PlanEndedInterceptor refuses it before the handler runs.
- * - `open`: works as before. Nothing is added or changed, something is only
- *   stopped or removed, or the route belongs to something else than connectors
- *   and tools.
+ * - `blocked`: creates, changes or removes a connector, a tool, one of their
+ *   settings or a stored credential, or changes an MCP server.
+ *   PlanEndedInterceptor refuses it before the handler runs.
+ * - `open`: works as before. It changes none of those, only stops something,
+ *   or the handler checks the plan itself.
+ *
+ * Deleting the whole workspace stays possible and takes its connectors, tools
+ * and credentials with it: OrganizationsService.deleteOrganization deletes in
+ * the database, not through these routes.
  *
  * Every route that is not a GET in the controllers of connectors/, adapters/,
  * file-search/, usage-analytics/ and mcp-servers/ must be listed here:
@@ -33,16 +38,15 @@ export const PLAN_ENDED_ROUTES: Readonly<Record<string, PlanEndedDecision>> = {
   'ConnectorsController.updateLoginTokenConfig': BLOCKED,
   'ConnectorsController.updateEnvVars': BLOCKED,
   'ConnectorsController.setMyCredential': BLOCKED,
+  'ConnectorsController.deleteMyCredential': BLOCKED,
   'ConnectorsController.initiateOAuth': BLOCKED,
   'ConnectorsController.discoverMcpTools': BLOCKED,
   'ConnectorsController.importSpec': BLOCKED,
   'ConnectorsController.importTools': BLOCKED,
   'ConnectorsController.resyncCatalog': BLOCKED,
+  'ConnectorsController.remove': BLOCKED,
   // Tries the stored sign-in; changes nothing.
   'ConnectorsController.test': OPEN,
-  // Taking a connector or a stored credential away stays possible.
-  'ConnectorsController.remove': OPEN,
-  'ConnectorsController.deleteMyCredential': OPEN,
 
   // ── tools ──────────────────────────────────────────────────────────────
   'ToolsController.create': BLOCKED,
@@ -51,11 +55,11 @@ export const PLAN_ENDED_ROUTES: Readonly<Record<string, PlanEndedDecision>> = {
   'ToolsController.setAnnotations': BLOCKED,
   'ToolsController.setResponseMapping': BLOCKED,
   'ToolsController.setProxy': BLOCKED,
+  'ToolsController.remove': BLOCKED,
   // Runs the tool for real and stores its output schema. AI clients cannot
   // run tools once the plan has ended either.
   'ToolsController.testTool': BLOCKED,
   'ToolsController.previewMapping': OPEN,
-  'ToolsController.remove': OPEN,
 
   // ── sign-in at a provider ──────────────────────────────────────────────
   // Starting one is blocked. What finishes one (the provider's answer, and the
@@ -76,13 +80,14 @@ export const PLAN_ENDED_ROUTES: Readonly<Record<string, PlanEndedDecision>> = {
   'WooCommerceAuthController.callback': OPEN,
   'McpOAuthCallbackController.acknowledgeNotification': OPEN,
   'McpOAuthCallbackController.complete': OPEN,
-  // The connect page has its own session, unknown to the interceptor: the two
-  // handlers that start a sign-in or store values check the plan themselves.
+  // The connect page has its own session, unknown to the interceptor: the three
+  // handlers that start a sign-in, store values or remove the stored credential
+  // check the plan themselves.
   'McpOAuthCallbackController.connectPageConnect': OPEN,
   'McpOAuthCallbackController.connectPageVariables': OPEN,
+  'McpOAuthCallbackController.connectPageRemove': OPEN,
   'McpOAuthCallbackController.connectPageSignIn': OPEN,
   'McpOAuthCallbackController.connectPageSwitch': OPEN,
-  'McpOAuthCallbackController.connectPageRemove': OPEN,
 
   // ── catalog ────────────────────────────────────────────────────────────
   'AdaptersController.importAdapter': BLOCKED,
@@ -126,9 +131,10 @@ export const PLAN_ENDED_ROUTES: Readonly<Record<string, PlanEndedDecision>> = {
   'WebhookIngestController.receive': OPEN,
   // Creating one is refused without a plan by checkCanCreateMcpServer.
   'McpServersController.create': OPEN,
-  'McpServersController.update': OPEN,
+  'McpServersController.update': BLOCKED,
+  'McpServersController.assignConnectors': BLOCKED,
   'McpServersController.delete': OPEN,
-  'McpServersController.assignConnectors': OPEN,
+  // Which servers an AI client may reach; the servers stay as they are.
   'McpConnectionsController.update': OPEN,
   'McpConnectionsController.revoke': OPEN,
 };

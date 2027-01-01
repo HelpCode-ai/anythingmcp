@@ -10562,11 +10562,12 @@ the active workspace (403 otherwise); see
 
 ### After the plan has ended (Cloud)
 
-On AnythingMCP Cloud, once a workspace's trial or plan has ended, every request that creates or changes a
-connector, a tool or one of their settings, starts a sign-in at a provider, or runs a tool as a test answers 403
-with `code: "PLAN_ENDED"`, with a dashboard session and with a management key alike. Reading, exporting, deleting
-connectors, tools and stored credentials, deleting the workspace or the account, and choosing and paying a plan
-still work. Nothing is blocked while the bank is still processing a payment. The list of routes is in
+On AnythingMCP Cloud, once a workspace's trial or plan has ended, every request that creates, changes or deletes a
+connector, a tool, one of their settings or a stored credential, starts a sign-in at a provider, runs a tool as a
+test, or changes an existing MCP server answers 403 with `code: "PLAN_ENDED"`, with a dashboard session and with a
+management key alike. Reading, exporting connectors, and choosing and paying a plan still work. So does deleting the
+account or the whole workspace; deleting the workspace also deletes its connectors, tools and stored credentials.
+Nothing is blocked while the bank is still processing a payment. The list of routes is in
 `packages/backend/src/plan-caps/plan-ended.routes.ts`. Self-hosted installations are never blocked.
 
 ### Export and Import a Connector
