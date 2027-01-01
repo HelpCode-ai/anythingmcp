@@ -2442,7 +2442,7 @@
           "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "Results to skip. Keep it small: Etsy refuses large offsets on this public endpoint, so narrow the search with keywords or filters instead of paging deep."
+            "description": "Results to skip. offset plus limit must stay at or below 100: Etsy refuses anything deeper on this public endpoint with 400 \"Offset exceeds the maximum allowed for anonymous requests\", so do not retry it. To see other listings, narrow the search with keywords, category or price filters instead of paging further."
           }
         }
       },
