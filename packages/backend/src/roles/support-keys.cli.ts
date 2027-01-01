@@ -133,12 +133,9 @@ export async function runSupportKeysCli(argv: string[], prisma: SupportKeysPrism
   return 2;
 }
 
-async function main(): Promise<void> {
-  // Fail before touching the database if ENCRYPTION_KEY is missing or weak:
-  // a key hashed with another pepper would never authenticate.
-  apiKeyPepper();
-  const prisma = new PrismaService();
-  const io: CliIo = {
+/** Prints to the terminal and asks there. */
+export function terminalIo(): CliIo {
+  return {
     out: (line) => process.stdout.write(`${line}\n`),
     // Opened only when asking: an interface opened earlier would consume piped
     // input before the question. No answer (closed input) means no.
@@ -154,9 +151,16 @@ async function main(): Promise<void> {
       }
     },
   };
+}
+
+async function main(): Promise<void> {
+  // Fail before touching the database if ENCRYPTION_KEY is missing or weak:
+  // a key hashed with another pepper would never authenticate.
+  apiKeyPepper();
+  const prisma = new PrismaService();
   try {
     await prisma.$connect();
-    process.exitCode = await runSupportKeysCli(process.argv.slice(2), prisma as unknown as SupportKeysPrisma, io);
+    process.exitCode = await runSupportKeysCli(process.argv.slice(2), prisma as unknown as SupportKeysPrisma, terminalIo());
   } catch (err) {
     process.stderr.write(`Error: ${(err as Error).message}\n`);
     process.exitCode = 1;

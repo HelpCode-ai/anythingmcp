@@ -93,6 +93,12 @@ export const SecurityEvents = {
   USER_REACTIVATED: 'USER_REACTIVATED',
   /** An admin removed a multi-workspace user from ONE workspace (account kept). */
   MEMBERSHIP_REMOVED: 'MEMBERSHIP_REMOVED',
+  /**
+   * An operator deleted an account on request (users/delete-account.cli.ts).
+   * Metadata: the operator's handle and how many workspaces went with it,
+   * never who the account belonged to.
+   */
+  ACCOUNT_DELETED_BY_OPERATOR: 'ACCOUNT_DELETED_BY_OPERATOR',
   /** A sign-in rewrote the user's roles from the directory's claims. */
   ROLE_SYNC_APPLIED: 'ROLE_SYNC_APPLIED',
   /** Claims were incomplete, so roles were deliberately left untouched. */
@@ -225,6 +231,8 @@ const MAX_STRING = 512;
  *
  * Writes are best-effort and NEVER throw: failing to record an event must not
  * be able to break a login or deny a legitimate request.
+ *
+ * How long events are kept: SecurityEventRetentionService.
  */
 @Injectable()
 export class SecurityEventService {
@@ -250,9 +258,17 @@ export class SecurityEventService {
       } catch (error: any) {
         // P2003: a referenced user or organization no longer exists, e.g. a
         // token rejected because its user was deleted. That is exactly the
-        // event worth keeping, so store it without the links and keep the
-        // ids in the metadata instead of losing the row.
+        // event worth keeping, so store it without the broken links and keep
+        // the ids in the metadata instead of losing the row.
         if (error?.code !== 'P2003') throw error;
+        // What still exists keeps its link. An event that lost its workspace,
+        // or that had none and lost every account, is marked for the retention
+        // job, as the database trigger does for links that are cut later.
+        const organizationId = await this.existingOrganizationId(data.organizationId);
+        const actorUserId = await this.existingUserId(data.actorUserId);
+        const targetUserId = await this.existingUserId(data.targetUserId);
+        const detached =
+          organizationId === null && (data.organizationId !== null || (actorUserId === null && targetUserId === null));
         const unresolved = {
           organizationId: data.organizationId,
           actorUserId: data.actorUserId,
@@ -261,9 +277,10 @@ export class SecurityEventService {
         await this.prisma.securityEvent.create({
           data: {
             ...data,
-            organizationId: null,
-            actorUserId: null,
-            targetUserId: null,
+            organizationId,
+            actorUserId,
+            targetUserId,
+            detachedAt: detached ? new Date() : null,
             metadata: { ...((data.metadata as Record<string, unknown>) ?? {}), unresolved },
           },
         });
@@ -278,6 +295,18 @@ export class SecurityEventService {
       );
       return false;
     }
+  }
+
+  private async existingOrganizationId(id: string | null): Promise<string | null> {
+    if (!id) return null;
+    const found = await this.prisma.organization.findUnique({ where: { id }, select: { id: true } });
+    return found?.id ?? null;
+  }
+
+  private async existingUserId(id: string | null): Promise<string | null> {
+    if (!id) return null;
+    const found = await this.prisma.user.findUnique({ where: { id }, select: { id: true } });
+    return found?.id ?? null;
   }
 
   /**
