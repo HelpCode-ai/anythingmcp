@@ -8,6 +8,7 @@ import { McpServersService } from '../../mcp-servers/mcp-servers.service';
 import { LicenseService } from '../../license/license.service';
 import { markWithoutTrial } from '../../license/workspace-without-trial';
 import { AuthService } from '../auth.service';
+import { rememberedOptOut } from '../../users/erased-opt-out';
 
 /** The shape `POST /api/auth/login` answers with, so the dashboard treats both the same. */
 export interface LoginResponse {
@@ -68,6 +69,7 @@ export class CloudAccountService {
           role: 'ADMIN',
           emailVerified: input.emailVerified,
           organizationId: org.id,
+          ...(await rememberedOptOut(this.prisma, email)),
         },
       });
       await this.organizations.addMember(user.id, org.id, 'ADMIN' as any);

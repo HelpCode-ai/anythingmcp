@@ -36,6 +36,11 @@ describe('UsersService', () => {
         count: jest.fn(),
         delete: jest.fn(),
       },
+      organization: { delete: jest.fn() },
+      oAuthAuthorizationCode: { deleteMany: jest.fn() },
+      oAuthUserProfile: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
+      siteSettings: { create: jest.fn() },
+      invitationToken: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
       userRoleAssignment: { deleteMany: jest.fn() },
       mcpApiKey: { deleteMany: jest.fn() },
       memoryItem: { deleteMany: jest.fn() },
@@ -202,9 +207,31 @@ describe('UsersService', () => {
     it('deletes the account only when this was the sole workspace', async () => {
       mockPrisma.organizationMember.findUnique.mockResolvedValue({ id: 'm1' });
       mockPrisma.organizationMember.count.mockResolvedValue(0);
+      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, id: 'u1' });
       expect(await service.deleteInOrg('u1', 'org-1', ctx)).toBe(true);
       expect(mockPrisma.user.delete).toHaveBeenCalledWith({ where: { id: 'u1' } });
       expect(lifecycle.deactivateInOrganization).not.toHaveBeenCalled();
+      // The workspace belongs to the others.
+      expect(mockPrisma.organization.delete).not.toHaveBeenCalled();
+    });
+
+    it('cleans up after an account it deletes, as a self-deletion does', async () => {
+      const request = { key: 'account_erasure:1', value: 'sealed' };
+      licenseRelease.accountErasureRequest.mockReturnValue(request);
+      mockPrisma.organizationMember.findUnique.mockResolvedValue({ id: 'm1' });
+      mockPrisma.organizationMember.count.mockResolvedValue(0);
+      mockPrisma.user.findUnique.mockResolvedValue({ ...mockUser, id: 'u1' });
+      mockPrisma.oAuthUserProfile.findMany.mockResolvedValue([{ id: 'p1', externalId: 'u1', email: mockUser.email }]);
+
+      await service.deleteInOrg('u1', 'org-1', ctx);
+
+      expect(licenseRelease.accountErasureRequest).toHaveBeenCalledWith(mockUser.email);
+      expect(mockPrisma.oAuthUserProfile.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['p1'] } } });
+      expect(mockPrisma.oAuthAuthorizationCode.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+      expect(mockPrisma.siteSettings.create).toHaveBeenCalledWith({ data: request });
+      // One transaction: the request exists exactly when the account is gone.
+      expect(mockPrisma.$transaction.mock.calls[0][0]).toHaveLength(5);
+      expect(licenseRelease.releaseInBackground).toHaveBeenCalledTimes(1);
     });
 
     // The admin of one workspace must not be able to destroy a person's access
@@ -214,6 +241,8 @@ describe('UsersService', () => {
       mockPrisma.organizationMember.count.mockResolvedValue(2);
       expect(await service.deleteInOrg('u1', 'org-1', ctx)).toBe(true);
       expect(mockPrisma.user.delete).not.toHaveBeenCalled();
+      expect(licenseRelease.accountErasureRequest).not.toHaveBeenCalled();
+      expect(mockPrisma.oAuthUserProfile.deleteMany).not.toHaveBeenCalled();
       expect(lifecycle.deactivateInOrganization).toHaveBeenCalledWith('u1', 'org-1', ctx);
       expect(mockPrisma.organizationMember.delete).toHaveBeenCalledWith({
         where: { userId_organizationId: { userId: 'u1', organizationId: 'org-1' } },
@@ -239,23 +268,9 @@ describe('UsersService', () => {
     });
   });
 
-  describe('delete', () => {
-    it('should call delete with userId', async () => {
-      mockPrisma.user.delete.mockResolvedValue(mockUser);
-      await service.delete('user-1');
-      expect(mockPrisma.user.delete).toHaveBeenCalledWith({
-        where: { id: 'user-1' },
-      });
-    });
-  });
-
   describe('deleteSelf', () => {
     beforeEach(() => {
       mockPrisma.user.findUnique.mockResolvedValue(mockUser);
-      mockPrisma.organization = { delete: jest.fn() };
-      mockPrisma.oAuthAuthorizationCode = { deleteMany: jest.fn() };
-      mockPrisma.oAuthUserProfile = { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() };
-      mockPrisma.siteSettings = { create: jest.fn() };
     });
 
     it('ends the licence of a workspace deleted with the account', async () => {
@@ -316,7 +331,7 @@ describe('UsersService', () => {
       expect(licenseRelease.accountErasureRequest).toHaveBeenCalledWith(mockUser.email);
       expect(mockPrisma.siteSettings.create).toHaveBeenCalledWith({ data: request });
       const [ops] = mockPrisma.$transaction.mock.calls[0];
-      expect(ops).toHaveLength(4);
+      expect(ops).toHaveLength(5);
       expect(licenseRelease.releaseInBackground).toHaveBeenCalledTimes(1);
     });
 
