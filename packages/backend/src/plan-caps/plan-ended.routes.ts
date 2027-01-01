@@ -116,6 +116,11 @@ export const PLAN_ENDED_ROUTES: Readonly<Record<string, PlanEndedDecision>> = {
   'UsageAnalyticsController.ensure': BLOCKED,
   // Whether and how usage is reported, a privacy choice of the workspace.
   'UsageAnalyticsController.setSettings': OPEN,
+  'UsageGroupsController.create': OPEN,
+  'UsageGroupsController.rename': OPEN,
+  'UsageGroupsController.remove': OPEN,
+  'UsageGroupsController.assign': OPEN,
+  'UsageGroupsController.import': OPEN,
 
   // ── webhooks, MCP servers, connections ─────────────────────────────────
   'WebhookIngestController.receive': OPEN,
