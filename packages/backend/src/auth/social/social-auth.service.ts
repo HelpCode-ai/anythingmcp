@@ -307,16 +307,16 @@ export class SocialAuthService {
     });
     if (burned.count !== 1) throw invalid;
 
-    const user = await this.prisma.user.findUnique({ where: { id: attempt.resolvedUserId } });
-    if (!user) throw invalid;
-    await this.assertMayEnter(user);
+    const account = await this.prisma.user.findUnique({ where: { id: attempt.resolvedUserId } });
+    if (!account) throw invalid;
+    const user = await this.assertMayEnter(account);
     return { ...(await this.accounts.loginResponse(user)), isNewUser: attempt.isNewUser };
   }
 
   // ── Account resolution ────────────────────────────────────────────────────
 
-  /** An account that exists but must not be entered this way. */
-  private async assertMayEnter(user: User): Promise<void> {
+  /** Refuses an account that must not be entered this way. Returns it, with a workspace. */
+  private async assertMayEnter(user: User): Promise<User> {
     if (user.passwordLoginDisabled || (await this.ssoEnforcement.isPasswordLoginBlocked(user.id))) {
       throw new SocialAuthError(
         'idp_enforced',
@@ -327,9 +327,13 @@ export class SocialAuthService {
       where: { userId: user.id, deactivatedAt: null },
       select: { userId: true },
     });
-    if (!member) {
+    if (member) return user;
+    // The last workspace was deleted: a new, empty one, as for every way to sign in.
+    const withWorkspace = await this.accounts.ensureWorkspace(user.id);
+    if (!withWorkspace) {
       throw new SocialAuthError('no_active_workspace', 'This account has no active workspace.');
     }
+    return withWorkspace;
   }
 
   private async resolveAccount(
@@ -348,8 +352,9 @@ export class SocialAuthService {
       include: { user: true },
     });
     if (identity) {
+      let user: User;
       try {
-        await this.assertMayEnter(identity.user);
+        user = await this.assertMayEnter(identity.user);
       } catch (err) {
         if (err instanceof SocialAuthError) throw fail(err.reason, err.userMessage);
         throw err;
@@ -358,7 +363,7 @@ export class SocialAuthService {
         where: { id: identity.id },
         data: { lastLoginAt: new Date(), email: profile.email },
       });
-      return { user: identity.user, isNewUser: false };
+      return { user, isNewUser: false };
     }
 
     // 2. First time with this provider account. Only an address the provider
@@ -383,7 +388,7 @@ export class SocialAuthService {
 
     // 3. The address has an account: attach to it.
     if (owners.length === 1) {
-      const owner = owners[0];
+      let owner = owners[0];
       const sameProvider = await this.prisma.socialIdentity.findUnique({
         where: { userId_provider: { userId: owner.id, provider: adapter.id } },
         select: { id: true },
@@ -397,7 +402,7 @@ export class SocialAuthService {
         );
       }
       try {
-        await this.assertMayEnter(owner);
+        owner = await this.assertMayEnter(owner);
       } catch (err) {
         if (err instanceof SocialAuthError) throw fail(err.reason, err.userMessage);
         throw err;

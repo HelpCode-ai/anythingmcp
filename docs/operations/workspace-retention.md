@@ -12,7 +12,9 @@ The job counts the workspaces whose contract or trial ended longer ago than the 
 | Counts from | the day Stripe ended the last subscription | the latest expiry date known here or on the licence site, so an extended trial counts from its new end |
 | Period | 28 days | 60 days |
 
-A workspace that never had a licence is not looked at.
+A workspace that never had a licence is not looked at. That includes the new, empty
+workspace of an account whose last workspace was deleted: it is made at the next sign-in, without a
+free trial (`packages/backend/src/license/workspace-without-trial.ts`).
 
 ## The safety check
 

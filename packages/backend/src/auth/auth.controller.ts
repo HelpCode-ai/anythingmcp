@@ -27,6 +27,7 @@ import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import { Response } from 'express';
 import { AuthService } from './auth.service';
+import { CloudAccountService } from './social/cloud-account.service';
 import { TurnstileService } from './turnstile.service';
 import { validateDashboardPayload } from './jwt.strategy';
 import { UsersService } from '../users/users.service';
@@ -290,6 +291,8 @@ export class AuthController {
     // Cloudflare Turnstile, off unless configured. Optional for the same
     // reason; when absent nothing is checked.
     @Optional() private readonly turnstile?: TurnstileService,
+    // Not @Optional: Nest refuses to boot without it. Missing only in specs that build the controller by hand.
+    private readonly cloudAccounts?: CloudAccountService,
   ) {
     // Built from this controller's own dependencies (it is stateless), so the
     // dashboard endpoints and the MCP authorization page share one
@@ -437,7 +440,7 @@ export class AuthController {
     // Before the address is looked at, so the answer says nothing about it.
     await this.turnstile?.assertHuman(dto.turnstileToken, req?.ip);
     const signIn = this.signInContext(req, 'dashboard');
-    const user = await this.usersService.findByEmail(dto.email);
+    let user = await this.usersService.findByEmail(dto.email);
 
     // Sign-in attempt limits per address: while paused, refuse before any
     // password is compared, for an address with an account or without one.
@@ -488,6 +491,9 @@ export class AuthController {
     }
     await this.signInLimiter?.succeeded(dto.email, signIn, user);
 
+    // Cloud: an account whose last workspace was deleted gets a new, empty one.
+    user = (await this.cloudAccounts?.ensureWorkspace(user.id)) ?? user;
+
     const token = this.authService.generateToken({
       sub: user.id,
       email: user.email,
@@ -521,7 +527,8 @@ export class AuthController {
         const orgId = user.organizationId ?? undefined;
         const current = orgId ? await this.licenseService.getCurrentLicense(orgId) : null;
         const ended = !current && orgId ? await this.licenseService.getLatestInactiveLicense(orgId) : null;
-        needsLicenseSetup = !current && !ended;
+        // A workspace without a free trial has nothing to start: the licence wall offers the plans.
+        needsLicenseSetup = !current && !ended && !(orgId && (await this.licenseService.hasNoFreeTrial(orgId)));
       } else {
         const licenseKey = await this.siteSettings.get('license_key');
         // Self-hosted: once the Enterprise trial has been started the choice has

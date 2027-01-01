@@ -24,7 +24,9 @@ import {
   type WorkspaceUsage,
 } from '@/lib/card-trial';
 import { PlanPicker } from '@/components/plan-picker';
+import { WallDeleteWorkspace } from '@/components/wall-delete-workspace';
 import { PaywallIntl } from '@/components/paywall-intl';
+import { WallExport } from '@/components/wall-export';
 import { LogoIcon } from '@/components/logo-icon';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -38,7 +40,9 @@ import { cn } from '@/lib/utils';
 // a new purchase would bill a second subscription.
 // 'payment-processing' is a payment the bank has not confirmed yet: nothing
 // failed, so the wall only says to wait.
-type BlockReason = 'no-license' | 'trial-ended' | 'expired' | 'lapsed' | 'payment-failed' | 'payment-processing';
+// 'new-workspace' is the empty one an account got because its earlier one was
+// deleted: it has no licence either, but no free trial to start.
+type BlockReason = 'no-license' | 'new-workspace' | 'trial-ended' | 'expired' | 'lapsed' | 'payment-failed' | 'payment-processing';
 
 /** The licence wall, in the visitor's language among the website's seven. */
 export function LicenseWall() {
@@ -226,7 +230,7 @@ function LicenseWallContent() {
     if (status.paymentFailed) return 'payment-failed';
     if (status.paymentProcessing) return 'payment-processing';
     // No license at all means the org is not allowed to use the product.
-    if (!status.plan) return 'no-license';
+    if (!status.plan) return status.freeTrial === false ? 'new-workspace' : 'no-license';
     // Block when trial is expired
     if (status.plan === 'trial' && status.trialDaysLeft !== undefined && status.trialDaysLeft <= 0) {
       return 'trial-ended';
@@ -320,6 +324,10 @@ function LicenseWallContent() {
   // exempt route.
   if (!token || !reason || isExemptRoute) return null;
 
+  // A plan or trial that ran and ended, so there may be connectors to take along.
+  const hadPlan =
+    reason === 'trial-ended' || reason === 'expired' || reason === 'lapsed' || reason === 'payment-failed';
+
   // The ended trial of an admin: the new wall (the workspace's own numbers,
   // trust line) unless the workspace is in the control group, which keeps
   // the earlier one. Nothing is shown until the variant is known.
@@ -338,6 +346,12 @@ function LicenseWallContent() {
     return null;
   };
 
+  // Administrators can delete a workspace whose plan or trial ran and ended.
+  const canDeleteWorkspace =
+    isAdmin && (reason === 'trial-ended' || reason === 'expired' || reason === 'lapsed' || reason === 'payment-failed');
+
+  const leaveLink = trustWall ? 'underline hover:text-[var(--text-2)]' : 'text-[var(--brand)] hover:underline';
+
   const title = trustWall
     ? tw('title')
     : reason === 'payment-failed'
@@ -346,6 +360,8 @@ function LicenseWallContent() {
         ? tw('reasons.paymentProcessing.title')
       : reason === 'no-license'
         ? tw('reasons.noLicense.title')
+        : reason === 'new-workspace'
+          ? tw('reasons.newWorkspace.title')
         : reason === 'trial-ended'
           ? tw('reasons.trialEnded.title')
           : reason === 'lapsed'
@@ -360,6 +376,8 @@ function LicenseWallContent() {
         ? tw('reasons.paymentProcessing.body')
       : reason === 'no-license'
         ? tw('reasons.noLicense.body')
+        : reason === 'new-workspace'
+          ? tw('reasons.newWorkspace.body')
         : reason === 'trial-ended'
           ? tw('reasons.trialEnded.body')
           : reason === 'lapsed'
@@ -564,15 +582,22 @@ function LicenseWallContent() {
               </Link>
             </p>
           )}
+          {hadPlan && isAdmin && <WallExport token={token} />}
           <p className={cn('text-[var(--text-3)]', trustWall ? 'pt-2 text-[11px]' : 'text-xs')}>
             {tw('notContinuing')}{' '}
             <Link
               href="/settings"
               onClick={() => trackWall('delete_account_clicked')}
-              className={trustWall ? 'underline hover:text-[var(--text-2)]' : 'text-[var(--brand)] hover:underline'}
+              className={leaveLink}
             >
               {tw('deleteAccount')}
             </Link>
+            {canDeleteWorkspace && (
+              <>
+                {' · '}
+                <WallDeleteWorkspace token={token} fallbackName={orgName ?? ''} className={leaveLink} />
+              </>
+            )}
           </p>
         </div>
       </div>

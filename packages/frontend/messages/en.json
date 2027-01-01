@@ -2448,7 +2448,6 @@
   "settingsOrg": {
     "updated": "Organization updated successfully",
     "updateFailed": "Failed to update organization",
-    "deleteFailed": "Failed to delete organization",
     "membersSignedOut": "{count} member(s) signed out everywhere.",
     "crossOrg": "{count} of them also belong to other workspaces and were signed out there too.",
     "keysDeactivated": "{count} MCP API key(s) deactivated.",
@@ -2542,7 +2541,8 @@
       "typeConfirm": "Type <code>{name}</code> to confirm",
       "cancel": "Cancel",
       "deleting": "Deleting…",
-      "submit": "Delete organization"
+      "submit": "Delete organization",
+      "failed": "Failed to delete organization"
     },
     "myOrgs": {
       "title": "My Organizations",
@@ -4157,6 +4157,10 @@
         "title": "License Required",
         "body": "This workspace doesn’t have an active license. Start a trial or purchase a plan to continue."
       },
+      "newWorkspace": {
+        "title": "Choose a plan for your new workspace",
+        "body": "Your earlier workspace was deleted, so we created a new, empty one for you. Choose a plan to use it. If you don’t need it, you can delete your account below."
+      },
       "trialEnded": {
         "title": "Your Trial Has Expired",
         "body": "Your 7-day trial period has ended. Purchase a license to continue using AnythingMCP Cloud. Your connectors and configurations are preserved."
@@ -4192,8 +4196,25 @@
     "switchWorkspace": "Switch to another workspace",
     "alreadyPurchased": "Already purchased?",
     "enterKey": "Enter your license key",
+    "export": {
+      "action": "Export your connectors and tools",
+      "busy": "Exporting…",
+      "note": "Passwords, keys and tokens are not in the file.",
+      "done": "The file was downloaded. Passwords, keys and tokens are not in it.",
+      "failed": "The export did not work. Please try again or contact support."
+    },
     "notContinuing": "Not continuing?",
-    "deleteAccount": "Delete your account"
+    "deleteAccount": "Delete your account",
+    "deleteWorkspace": {
+      "action": "Delete this workspace",
+      "title": "Delete workspace",
+      "description": "This permanently deletes <strong>{name}</strong> with all its members, connectors, MCP servers, API keys and settings. It cannot be undone. Your account stays.",
+      "typeConfirm": "Type <code>{name}</code> to confirm",
+      "cancel": "Cancel",
+      "deleting": "Deleting…",
+      "submit": "Delete workspace",
+      "failed": "The workspace could not be deleted."
+    }
   },
   "planFit": {
     "title": "What changes with {plan}",

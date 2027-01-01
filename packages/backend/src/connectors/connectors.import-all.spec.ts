@@ -78,6 +78,7 @@ function buildController(over: { prisma?: any; licenseGuard?: any } = {}) {
   };
   const mcpServer = { reloadConnectorTools: jest.fn().mockResolvedValue(undefined) };
   const licenseGuard = over.licenseGuard ?? {
+    hasNoRunningPlan: jest.fn().mockResolvedValue(false),
     checkCanCreateConnector: jest.fn().mockResolvedValue(undefined),
   };
   const configService = { get: jest.fn(() => VALID_ENCRYPTION_KEY) };

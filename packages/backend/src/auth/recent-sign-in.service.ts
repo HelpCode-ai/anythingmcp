@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { PrismaService } from '../common/prisma.service';
 import { DeploymentService } from '../common/deployment.service';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { CloudAccountService } from './social/cloud-account.service';
 import { AuthService, isTokenRevoked } from './auth.service';
 import { SsoEnforcementService } from './sso-enforcement.service';
 import { readRecentSignIn } from './recent-sign-in.util';
@@ -31,6 +32,8 @@ export class RecentSignInService {
     private readonly organizations: OrganizationsService,
     private readonly ssoEnforcement: SsoEnforcementService,
     private readonly deployment: DeploymentService,
+    // Not @Optional: Nest refuses to boot without it. Missing only in specs that build the service by hand.
+    private readonly cloudAccounts?: CloudAccountService,
   ) {}
 
   /**
@@ -55,7 +58,8 @@ export class RecentSignInService {
   /**
    * A dashboard session for the user, on `organizationId` when given (as the
    * workspace menu switches), otherwise on the workspace they last used, or
-   * their first active one. Null when they belong to no workspace any more.
+   * their first active one, or on Cloud a new one when their last was deleted. Null
+   * when there is none.
    */
   async session(userId: string, organizationId?: string): Promise<RecentSignInSession | null> {
     let target = organizationId;
@@ -67,7 +71,10 @@ export class RecentSignInService {
       });
       target =
         memberships.find((m) => m.organizationId === account?.organizationId)?.organizationId ??
-        memberships[0]?.organizationId;
+        memberships[0]?.organizationId ??
+        // None left: a new, empty one (Cloud), as for every way to sign in.
+        (await this.cloudAccounts?.ensureWorkspace(userId))?.organizationId ??
+        undefined;
       if (!target) return null;
     }
     const user = await this.organizations.switchOrg(userId, target);
