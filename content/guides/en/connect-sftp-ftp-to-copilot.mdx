@@ -1,0 +1,77 @@
+---
+title: "How to Connect SFTP, FTP and WebDAV File Search to GitHub Copilot"
+description: "Connect an SFTP, FTP, FTPS or WebDAV document folder to GitHub Copilot Chat with AnythingMCP File Search. Search and read PDF, Word, Excel and text files through MCP."
+category: "connectors"
+keyword: "SFTP Copilot, FTP GitHub Copilot, WebDAV Copilot, file search MCP, Copilot document search, MCP API key"
+publishedAt: "2026-12-07"
+adapterSlug: "ftp"
+lang: "en"
+---
+
+## Search your file server from GitHub Copilot
+
+AnythingMCP File Search indexes documents on SFTP, FTP/FTPS, WebDAV and self-hosted network folders. After you connect the folder to an MCP server, GitHub Copilot Chat can search by keyword or meaning, find files by name, and read only the pages needed to answer a question.
+
+### 1. Connect and index the folder
+
+1. Sign in to [AnythingMCP Cloud](https://cloud.anythingmcp.com) or your self-hosted instance.
+2. Open **Connectors → New → File Search** and choose **SFTP**, **FTP/FTPS**, **WebDAV**, or another supported source.
+3. Enter the server address, credentials and folder path. Use **Test** to verify the connection before saving.
+4. Run the scan and select the folders and file types to index.
+5. Activate the connector on an MCP server and copy that server's URL.
+6. Create an MCP API key if your AnythingMCP deployment uses API-key authentication.
+
+See the [File Search documentation](https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/file-search.md) for source-specific setup, self-hosted workers, permissions and limits.
+
+### 2. Add the MCP server to VS Code Copilot
+
+1. Open the Command Palette with `Cmd/Ctrl + Shift + P`.
+2. Run **MCP: Add Server** and choose the HTTP option.
+3. Enter your AnythingMCP MCP server URL, for example `https://cloud.anythingmcp.com/mcp`.
+4. Add the `X-API-Key` header with your MCP API key when prompted:
+
+   ```text
+   X-API-Key: YOUR_MCP_API_KEY
+   ```
+
+5. Name the server `file-search` and open Copilot Chat's tool picker to confirm its tools are available.
+
+You can also configure an HTTP MCP server in VS Code `settings.json`:
+
+```json
+{
+  "mcp.servers": {
+    "file-search": {
+      "url": "https://cloud.anythingmcp.com/mcp",
+      "transport": "http",
+      "headers": {
+        "X-API-Key": "YOUR_MCP_API_KEY"
+      }
+    }
+  }
+}
+```
+
+For a self-hosted deployment, replace the URL with the MCP endpoint of your own server. JetBrains Copilot uses the corresponding MCP server settings and the same URL and authentication header.
+
+### 3. Ask questions about the documents
+
+Try prompts such as:
+
+- "Use file search to find the current termination-notice clause in the contracts folder."
+- "Find the price list containing part number DF-UT601 and compare it with the previous revision."
+- "Search the supplier documents for 'lead time' and cite the files and pages."
+- "List the files in the Q3 reports folder and summarize the main risks from the PDF."
+
+The connector provides separate tools for search, filename lookup, folder listing, reading pages, exact-match grep, sync status and file retrieval. Tool names include the prefix configured for the connector, such as `contracts_search` or `contracts_read`.
+
+### Permissions and deployment notes
+
+Only workspace administrators configure File Search connectors. On Enterprise deployments, folder permissions can restrict which roles may search different folders; without folder rules, use separate connectors for folders that need different access. Every search and file-read call is recorded in the audit log.
+
+For self-hosted installations, start the `files` profile and configure the worker and document extractor as described in the [File Search setup guide](https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/file-search.md#self-hosted-setup).
+
+### Related guides
+
+- [Connect SFTP/FTP File Search to Claude](./connect-sftp-ftp-to-claude)
+- [File Search and File Share documentation](https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/connectors/file-search.md)
