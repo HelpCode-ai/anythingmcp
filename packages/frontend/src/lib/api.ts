@@ -3202,13 +3202,37 @@ export interface UsageAnalyticsConnector {
   needsOwner: boolean;
 }
 
-/** Both off until an administrator turns them on; `names` is always off while `enabled` is. */
+/** The report for people who get no figures per person: only one of the two. */
+export type UsageSplit = 'role' | 'group';
+
+/** `names` is always off while `enabled` is. */
 export interface UsageAnalyticsSettings {
   enabled: boolean;
   names: boolean;
+  /** The choice today; `null` when it could not be read and has to be made again. */
+  split: UsageSplit | null;
+  /** Every choice with its first month (YYYY-MM), oldest first. Before the first one: by role. `none`: neither report. */
+  splits: Array<{ from: string; split: UsageSplit | 'none' }>;
 }
 
-export type UsageReportView = 'person' | 'connector' | 'detail';
+/** A label for usage reports, for example a department. It gives no access. */
+export interface UsageGroup {
+  id: string;
+  name: string;
+}
+
+export interface UsageGroupImport {
+  applied: boolean;
+  /** The first line of the file, when it was skipped as the names of the columns. */
+  header: string | null;
+  newGroups: string[];
+  changes: Array<{ email: string; from: string | null; to: string | null }>;
+  unchanged: number;
+  /** Addresses of nobody in this workspace, skipped. */
+  unknown: string[];
+}
+
+export type UsageReportView = 'person' | 'connector' | 'group' | 'detail';
 
 export interface UsageReportFilter {
   from: string;
@@ -3217,6 +3241,8 @@ export interface UsageReportFilter {
   /** User ids and connector ids; empty means all. */
   people: string[];
   connectors: string[];
+  /** Group ids; `none` for people without one. */
+  groups: string[];
 }
 
 export interface UsageReportRow {
@@ -3224,15 +3250,21 @@ export interface UsageReportRow {
   /** `null`: calls made without a user. A rank such as "Person 1" while user names are off. */
   person?: { id?: string; name: string; email?: string } | null;
   connector?: { id: string | null; name: string };
+  /** By group: the id, `none`, `no-user`, or `null` for the small groups together. By person: `null` without a group. */
+  group?: { id: string | null; name: string } | null;
   calls: number;
   errors: number;
+  /** By group: added up over its people. */
   activeDays?: number;
   activeUsers?: number;
+  people?: number;
 }
 
 export interface UsageReport {
   period: { from: string; to: string; days: number };
   names: boolean;
+  split: UsageSplit | null;
+  splits: UsageAnalyticsSettings['splits'];
   view: UsageReportView;
   /** `activeUsers` is `null` for several connectors while user names are off. */
   totals: { calls: number; errors: number; activeUsers: number | null };
@@ -3244,6 +3276,9 @@ export interface UsageReport {
 
 export interface UsageReportOptions {
   names: boolean;
+  split: UsageSplit | null;
+  splits: UsageAnalyticsSettings['splits'];
+  groups: UsageGroup[];
   connectors: Array<{ id: string; name: string }>;
   people: Array<{ id: string; name: string; email: string }>;
 }
@@ -3252,12 +3287,14 @@ function usageReportQuery(filter: UsageReportFilter, more: Record<string, string
   const qs = new URLSearchParams({ from: filter.from, to: filter.to, view: filter.view, ...more });
   if (filter.people.length) qs.set('people', filter.people.join(','));
   if (filter.connectors.length) qs.set('connectors', filter.connectors.join(','));
+  if (filter.groups.length) qs.set('groups', filter.groups.join(','));
   return qs;
 }
 
 export const usageAnalytics = {
   settings: (token: string) => request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { token }),
-  saveSettings: (token: string, settings: UsageAnalyticsSettings) =>
+  /** Without `split` it stays as it is. */
+  saveSettings: (token: string, settings: { enabled: boolean; names: boolean; split?: UsageSplit }) =>
     request<UsageAnalyticsSettings>('/api/usage-analytics/settings', { method: 'PUT', token, body: settings }),
   report: (token: string, filter: UsageReportFilter, page: { limit: number; offset: number }) =>
     request<UsageReport>(`/api/usage-analytics/report?${usageReportQuery(filter, { limit: String(page.limit), offset: String(page.offset) })}`, { token }),
@@ -3269,6 +3306,19 @@ export const usageAnalytics = {
     request<{ connector: UsageAnalyticsConnector | null }>('/api/usage-analytics/connector', { token }),
   addConnector: (token: string) =>
     request<UsageAnalyticsConnector>('/api/usage-analytics/connector', { method: 'POST', token }),
+  /** The groups in use, and the group of each member who is in one. */
+  groups: (token: string) =>
+    request<{ groups: UsageGroup[]; members: Array<{ userId: string; groupId: string }> }>('/api/usage-analytics/groups', { token }),
+  createGroup: (token: string, name: string) =>
+    request<UsageGroup>('/api/usage-analytics/groups', { method: 'POST', token, body: { name } }),
+  renameGroup: (token: string, id: string, name: string) =>
+    request<UsageGroup>(`/api/usage-analytics/groups/${id}`, { method: 'PATCH', token, body: { name } }),
+  deleteGroup: (token: string, id: string) =>
+    request<{ people: number }>(`/api/usage-analytics/groups/${id}`, { method: 'DELETE', token }),
+  assignGroup: (token: string, change: { userIds: string[]; groupId: string | null; earlierMonths: boolean }) =>
+    request<{ people: number }>('/api/usage-analytics/groups/members', { method: 'PUT', token, body: change }),
+  importGroups: (token: string, change: { csv: string; apply: boolean; earlierMonths: boolean }) =>
+    request<UsageGroupImport>('/api/usage-analytics/groups/import', { method: 'POST', token, body: change }),
 };
 
 /** The same rule as the backend's isUsageAnalyticsConnector. */
