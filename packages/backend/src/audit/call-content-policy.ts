@@ -18,9 +18,9 @@ import { ebayErrorMeaning } from './ebay-error-meanings';
  * The same holds for the built-in Usage Analytics connector (#2249): its
  * answers name people, and the call log is open to more members than its tools.
  *
- * The rule is code, not a connector setting, and it is applied when a call is
- * made: it holds for connectors installed before it existed, and nobody can
- * turn it off for one connector.
+ * The rule is applied when a call is made, including to existing connectors.
+ * The built-in rules are mandatory; deployments can add hosts with
+ * CONTENT_FREE_HOSTS. A connector setting cannot turn the rule off.
  */
 
 /** Catalog adapters it applies to, wherever their base URL points. */

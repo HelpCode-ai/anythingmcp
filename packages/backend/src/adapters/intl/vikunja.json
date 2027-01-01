@@ -1,0 +1,2375 @@
+{
+  "slug": "vikunja",
+  "name": "Vikunja",
+  "aliases": [
+    "Vikunja tasks",
+    "Vikunja projects"
+  ],
+  "description": "Let your AI work with your Vikunja projects and tasks: find projects, list and filter tasks (for example everything unfinished that is due in the next seven days), read a task with its description, assignees and comments, and browse labels and kanban buckets. Read-only by default: the tools that create, change or delete are installed switched off.",
+  "instructions": "With this connector your AI can work with your **Vikunja** projects and tasks: find projects, list and filter tasks across all of them (for example everything unfinished that is due in the next seven days), open a task with its description, assignees and comments, browse labels, project views and kanban buckets, and look up users. AnythingMCP adds Vikunja to your MCP endpoint next to your other systems, with per-tool roles and the audit log. Every tool gets the prefix `vikunja_`.\n\n**Read-only by default.** Only the tools that read are switched on. The ones that create, change or delete projects, tasks, labels, assignees and comments are installed switched off, and so is `vikunja_do_action`, the generic tool that can run any other Vikunja action. Turn one on per tool only if the AI really needs it.\n\n**Setup (about 3 minutes)**:\n1. You need Vikunja 2.7.0 or later. Set `VIKUNJA_URL` to the address you open Vikunja at, without a trailing slash and without `/api`, for example `https://vikunja.example.com` (or `https://example.com/vikunja` if it runs under a path).\n2. In Vikunja click your username, open **Settings > MCP** and choose **Create a token**. Name it after its use, for example \"AnythingMCP\", pick the **Read only** preset and create it. Copy the token (Vikunja shows it once; it starts with `tk_`) and paste it into `VIKUNJA_API_TOKEN`. It is stored encrypted.\n3. Install. The connector checks the setup by reading the tools your token allows.\n\n**Permissions**: the token acts as the Vikunja user who created it and only reaches the projects that user can open. Vikunja also lists only what the token permits: with a read-only token the write tools do not appear at all. To let the AI change things, create a second token with the permissions you want (the **Typed tools read + write** preset covers tasks, projects, labels, assignees and comments), put it in `VIKUNJA_API_TOKEN`, click **Discover tools** in the connector and switch on only the tools you need. Delete a token in Vikunja to revoke it at once; its expiry date is set when you create it.\n\n**Where Vikunja runs**:\n- **Self-hosted AnythingMCP**: Vikunja usually lives on an internal host. The outbound SSRF guard blocks private and local addresses by default, so an administrator must allow the host through `SSRF_ALLOWED_HOSTS` or the allowlist in the admin settings.\n- **AnythingMCP Cloud**: Cloud can only reach a Vikunja instance that is public on the internet over HTTPS. A private IP or a local host name is refused, and the allowlist cannot be changed on Cloud.\n\n**Working with it**:\n1. Find a project with `vikunja_projects_list` (search with `q`) and open it with `vikunja_projects_read`. Project and task ids are numbers.\n2. List tasks with `vikunja_tasks_list`. Filters look like `done = false && due_date < now+7d`; combine conditions with `&&` and `||`, not \"and\" or \"or\", and read `vikunja_filter_syntax` first. To stay inside one project, add `project = 12` to the filter.\n3. Open a task with `vikunja_tasks_read` (the argument is called `task`), then read its comments with `vikunja_task_comments_list` and its assignees with `vikunja_task_assignees_list`.\n4. Long lists come in pages: use `page` and `per_page`. Pass `fields` (for example `[\"id\", \"title\", \"due_date\"]`) to get only the values you need, and `format: \"markdown\"` to read descriptions and comments as Markdown instead of HTML.\n\n**Limitations**: relative dates such as `now+7d` follow the timezone you pass as `filter_timezone` (for example `Europe/Madrid`), so pass it when the day boundaries matter. Attachments, task relations, teams, sharing, notifications and saved filters have no tool of their own; they are only reachable through `vikunja_find_action` and `vikunja_do_action`, which are installed switched off. When a later Vikunja version adds tools, **Discover tools** installs the ones this adapter does not know switched on, so look at the list after discovering. A token created with the Read only preset keeps the connector read-only whatever Vikunja adds.",
+  "region": "intl",
+  "category": "project-management",
+  "icon": "vikunja",
+  "docsUrl": "https://vikunja.io/help/mcp",
+  "requiredEnvVars": [
+    "VIKUNJA_URL",
+    "VIKUNJA_API_TOKEN"
+  ],
+  "envVarMeta": {
+    "VIKUNJA_URL": {
+      "label": "Vikunja URL",
+      "kind": "address",
+      "help": "The address you open Vikunja at, without a trailing slash and without /api. On AnythingMCP Cloud it must be public over HTTPS.",
+      "example": "https://vikunja.example.com",
+      "pattern": "^(?!.*/api(/|$))https?://[^\\s/@?#]+(/[^\\s?#]*[^\\s/?#])?$",
+      "patternMessage": "Enter the full address starting with https:// or http://, without credentials, query, fragment, trailing slash or /api path, e.g. https://vikunja.example.com."
+    },
+    "VIKUNJA_API_TOKEN": {
+      "label": "API token",
+      "kind": "credential",
+      "secret": true,
+      "help": "In Vikunja: click your username, Settings > MCP > Create a token, with the Read only preset. Vikunja shows the token once.",
+      "link": "https://vikunja.io/help/mcp",
+      "example": "tk_...",
+      "pattern": "^tk_[A-Za-z0-9]{8,}$",
+      "patternMessage": "A Vikunja token starts with tk_ followed by letters and digits. Paste the token alone, without \"Bearer\"."
+    }
+  },
+  "prerequisites": "- Vikunja 2.7.0 or later, reachable from AnythingMCP (on AnythingMCP Cloud: public over HTTPS).\n- A token created in Vikunja under **Settings > MCP** with the **Read only** preset. It acts as your Vikunja user and only reaches the projects that user can open.",
+  "verifyHints": {
+    "401": "Vikunja refused the token: it is wrong, expired or was deleted. Create a new token under Settings > MCP with the Read only preset and paste it into VIKUNJA_API_TOKEN.",
+    "403": "Vikunja accepted the token but it does not allow this access. Create a new token under Settings > MCP; the Read only preset includes what is needed.",
+    "404": "Nothing answered at this address, or Vikunja is older than 2.7.0. Check VIKUNJA_URL: the address you open Vikunja at, without a trailing slash and without /api."
+  },
+  "connector": {
+    "name": "Vikunja",
+    "type": "MCP",
+    "baseUrl": "{{VIKUNJA_URL}}/api/v2/mcp",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{VIKUNJA_API_TOKEN}}"
+    },
+    "config": {
+      "mcpToolPrefix": "vikunja_"
+    }
+  },
+  "tools": [
+    {
+      "name": "vikunja_buckets_list",
+      "description": "List the kanban buckets (columns such as To do, Doing and Done) of a project's kanban view, in order. Needs the project id and the id of the kanban view; use vikunja_project_views_list to find the view. Pass expand=count to get the number of tasks in each bucket. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "expand": {
+            "type": "string",
+            "description": "If set to \"count\", each bucket includes the number of tasks in it (count).",
+            "enum": [
+              "count"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "page": {
+            "type": "integer",
+            "description": "1-based page number.",
+            "default": 1,
+            "minimum": 1,
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Items per page. Defaults to the instance's configured maximum (service.maxitemsperpage, reported as max_items_per_page by /info) and is silently capped at it; asking for more is not an error.",
+            "minimum": 1,
+            "format": "int64"
+          },
+          "project": {
+            "type": "integer",
+            "description": "Id of the project (a number).",
+            "format": "int64"
+          },
+          "q": {
+            "type": "string",
+            "description": "Search query; filters the list to items matching this string."
+          },
+          "view": {
+            "type": "integer",
+            "description": "Id of the project view, for example the kanban view (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "project",
+          "view"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "buckets_list",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_do_action",
+      "description": "Run any other action Vikunja offers that has no tool of its own: for example adding a label to a task, linking related tasks, managing teams and sharing, reacting to comments, marking notifications as read or editing saved filters. It can change or delete anything the token allows, so this tool is installed switched off. Turn it on only together with vikunja_find_action, and only with a token whose permissions you have reviewed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "The action returned by find_action (e.g. task_labels_create)."
+          },
+          "arguments": {
+            "type": "object",
+            "description": "Arguments matching the action's input_schema from find_action."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "do_action",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_filter_syntax",
+      "description": "Show the filter syntax for finding tasks: the fields you can filter on, the operators, relative dates such as now+7d, and examples like done = false && due_date < now+7d. Read it before building a filter for vikunja_tasks_list. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "filter_syntax",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_find_action",
+      "description": "List the additional Vikunja actions your token allows (labels on tasks, task relations, teams, sharing, reactions, notifications, saved filters and more) and show the arguments each one takes. It only prepares vikunja_do_action, so it is installed switched off together with it. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Return the full input schema for this action (e.g. task_labels_create)."
+          },
+          "resource": {
+            "type": "string",
+            "description": "Return full schemas for actions in this area or under this action-name prefix (e.g. labels, sharing, task_labels, project_views). Areas are listed in the find_action description."
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "find_action",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_labels_create",
+      "description": "Create a label with a title, an optional description and a colour. You become its owner.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "The label description."
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "hex_color": {
+            "type": "string",
+            "description": "The color this label has in hex format.",
+            "maxLength": 7
+          },
+          "title": {
+            "type": "string",
+            "description": "The title of the label. You'll see this one on tasks associated with it.",
+            "minLength": 1,
+            "maxLength": 250
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "labels_create",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_labels_delete",
+      "description": "Delete a label by its id. Only the owner of the label can delete it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Id of the label (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "labels_delete",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_labels_list",
+      "description": "List the labels you can see: your own and the ones used on tasks you have access to. Supports search with q and paging with page and per_page. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "1-based page number.",
+            "default": 1,
+            "minimum": 1,
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Items per page. Defaults to the instance's configured maximum (service.maxitemsperpage, reported as max_items_per_page by /info) and is silently capped at it; asking for more is not an error.",
+            "minimum": 1,
+            "format": "int64"
+          },
+          "q": {
+            "type": "string",
+            "description": "Search query; filters the list to items matching this string."
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "labels_list",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_labels_read",
+      "description": "Open one label by its id and show its title, description and colour. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "description": "Id of the label (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "labels_read",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_labels_update",
+      "description": "Change the title, description or colour of a label. Only the owner of the label can change it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The label description."
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "hex_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The color this label has in hex format.",
+            "maxLength": 7
+          },
+          "id": {
+            "type": "integer",
+            "description": "Id of the label (a number).",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string",
+            "description": "The title of the label. You'll see this one on tasks associated with it.",
+            "minLength": 1,
+            "maxLength": 250
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "labels_update",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_project_views_list",
+      "description": "List the views of a project (list, table, gantt, kanban) with their ids. You need a view id to read the buckets of a kanban view. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "page": {
+            "type": "integer",
+            "description": "1-based page number.",
+            "default": 1,
+            "minimum": 1,
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Items per page. Defaults to the instance's configured maximum (service.maxitemsperpage, reported as max_items_per_page by /info) and is silently capped at it; asking for more is not an error.",
+            "minimum": 1,
+            "format": "int64"
+          },
+          "project": {
+            "type": "integer",
+            "description": "Id of the project (a number).",
+            "format": "int64"
+          },
+          "q": {
+            "type": "string",
+            "description": "Search query; filters the list to items matching this string."
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "project_views_list",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_projects_create",
+      "description": "Create a project with a title and optional description, colour, identifier or parent project. You become its owner.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "The description of the project."
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "hex_color": {
+            "type": "string",
+            "description": "The hex color of this project, without the leading #.",
+            "maxLength": 7
+          },
+          "identifier": {
+            "type": "string",
+            "description": "The project short identifier, unique among the projects its creator can access. Used to build task identifiers (e.g. PROJ-123).",
+            "minLength": 0,
+            "maxLength": 10
+          },
+          "is_archived": {
+            "type": "boolean",
+            "description": "Whether the project is archived. Archived projects are read-only."
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "Whether the project is a favorite of the requesting user. This value is per-user and depends on who makes the call."
+          },
+          "parent_project_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The id of the parent project, or 0 for a top-level project. Always present in responses. Omit it on a write to leave the parent unchanged; sending an explicit 0 detaches the project to the top level and requires admin permission.",
+            "format": "int64"
+          },
+          "position": {
+            "type": "number",
+            "description": "The position of this project when listing all projects. See the tasks.position property for how positions work.",
+            "format": "double"
+          },
+          "title": {
+            "type": "string",
+            "description": "The title of the project. You'll see this in the overview.",
+            "minLength": 1,
+            "maxLength": 250
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "projects_create",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_projects_delete",
+      "description": "Delete a project and its sub-projects by moving them to the trash. Vikunja keeps trashed projects for 30 days before removing them for good. Only project admins can do this.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Id of the project (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "projects_delete",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_projects_list",
+      "description": "List the projects you can access: your own and the ones shared with you, including sub-projects. Archived projects are left out unless you pass is_archived=true. Supports search with q and paging with page and per_page. Use fields to return only the values you need, and expand=permissions to see what you may do in each project. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "expand": {
+            "type": "string",
+            "description": "If set to \"permissions\", each returned project includes the max permission the requesting user has on it (max_permission). Currently only \"permissions\" is supported.",
+            "enum": [
+              "permissions"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "is_archived": {
+            "type": "boolean",
+            "description": "If true, also returns archived projects."
+          },
+          "page": {
+            "type": "integer",
+            "description": "1-based page number.",
+            "default": 1,
+            "minimum": 1,
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Items per page. Defaults to the instance's configured maximum (service.maxitemsperpage, reported as max_items_per_page by /info) and is silently capped at it; asking for more is not an error.",
+            "minimum": 1,
+            "format": "int64"
+          },
+          "q": {
+            "type": "string",
+            "description": "Search query; filters the list to items matching this string."
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "projects_list",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_projects_read",
+      "description": "Open one project by its id and show its title, description, owner, views and your permissions in it. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "description": "Id of the project (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "projects_read",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_projects_update",
+      "description": "Change a project: rename it, edit its description or colour, archive it, mark it as a favourite or move it under another parent project. Moving a project can remove assignments and subscriptions of people who lose access through the move.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ask_before_access_loss": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only read when the update moves the project. If any user would lose access to a project holding webhooks they own or link shares they created, fail with 409 and code 3022 without changing anything. i18n_params carries the webhooks and link_shares counts.",
+            "writeOnly": true
+          },
+          "delete_webhooks": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only read when the update moves the project. Delete the webhooks owned by users who lose access. Set to false to keep them: they transfer to you with the same destination if you can write to the project; otherwise they are disabled. Your own webhooks are deleted if you lose access.",
+            "default": true,
+            "writeOnly": true
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The description of the project."
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "hex_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The hex color of this project, without the leading #.",
+            "maxLength": 7
+          },
+          "id": {
+            "type": "integer",
+            "description": "Id of the project (a number).",
+            "format": "int64"
+          },
+          "identifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The project short identifier, unique among the projects its creator can access. Used to build task identifiers (e.g. PROJ-123).",
+            "minLength": 0,
+            "maxLength": 10
+          },
+          "is_archived": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the project is archived. Archived projects are read-only."
+          },
+          "is_favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the project is a favorite of the requesting user. This value is per-user and depends on who makes the call."
+          },
+          "parent_project_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The id of the parent project, or 0 for a top-level project. Always present in responses. Omit it on a write to leave the parent unchanged; sending an explicit 0 detaches the project to the top level and requires admin permission.",
+            "format": "int64"
+          },
+          "position": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The position of this project when listing all projects. See the tasks.position property for how positions work.",
+            "format": "double"
+          },
+          "revoke_link_shares": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only read when the update moves the project. Delete the link shares created by users who lose access. By default they keep working.",
+            "writeOnly": true
+          },
+          "title": {
+            "type": "string",
+            "description": "The title of the project. You'll see this in the overview.",
+            "minLength": 1,
+            "maxLength": 250
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "projects_update",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_task_assignees_create",
+      "description": "Assign a user to a task. The user needs access to the task's project.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "description": "The id of the user to assign to the task. The user must have access to the task's project.",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_assignees_create",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_task_assignees_delete",
+      "description": "Remove a user from the assignees of a task, identified by the user's id. The user stays in Vikunja and keeps access to the project.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          },
+          "user": {
+            "type": "integer",
+            "description": "Id of the user to remove from the task (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "task",
+          "user"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_assignees_delete",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_task_assignees_list",
+      "description": "List the people assigned to a task. Supports filtering by username with q. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "page": {
+            "type": "integer",
+            "description": "1-based page number.",
+            "default": 1,
+            "minimum": 1,
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Items per page. Defaults to the instance's configured maximum (service.maxitemsperpage, reported as max_items_per_page by /info) and is silently capped at it; asking for more is not an error.",
+            "minimum": 1,
+            "format": "int64"
+          },
+          "q": {
+            "type": "string",
+            "description": "Search query; filters the list to items matching this string."
+          },
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_assignees_list",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_task_bucket_update",
+      "description": "Move a task into a bucket of a project's kanban view. Moving a task into the view's done bucket marks it as done, and moving it out reopens it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "bucket": {
+            "type": "integer",
+            "description": "Id of the kanban bucket (a number).",
+            "format": "int64"
+          },
+          "project": {
+            "type": "integer",
+            "description": "Id of the project (a number).",
+            "format": "int64"
+          },
+          "task_id": {
+            "type": "integer",
+            "description": "The id of the task to place in the bucket.",
+            "format": "int64"
+          },
+          "view": {
+            "type": "integer",
+            "description": "Id of the project view, for example the kanban view (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "bucket",
+          "project",
+          "view"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_bucket_update",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_task_comments_create",
+      "description": "Add a comment to a task. The comment is written under your name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "description": "The comment text. May contain HTML; mentions are parsed and notify the mentioned users."
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "comment",
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_comments_create",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_task_comments_delete",
+      "description": "Delete a comment of a task. Only the author of the comment can delete it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "commentid": {
+            "type": "integer",
+            "description": "Id of the comment (a number).",
+            "format": "int64"
+          },
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "commentid",
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_comments_delete",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_task_comments_list",
+      "description": "List the comments of a task, oldest first by default; pass order_by=desc for the newest first. Supports paging with page and per_page, and format=markdown to read the text as Markdown. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "order_by": {
+            "type": "string",
+            "description": "Sort order by creation time: 'asc' (oldest first, default) or 'desc' (newest first).",
+            "default": "asc",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "page": {
+            "type": "integer",
+            "description": "1-based page number.",
+            "default": 1,
+            "minimum": 1,
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Items per page. Defaults to the instance's configured maximum (service.maxitemsperpage, reported as max_items_per_page by /info) and is silently capped at it; asking for more is not an error.",
+            "minimum": 1,
+            "format": "int64"
+          },
+          "q": {
+            "type": "string",
+            "description": "Search query; filters the list to items matching this string."
+          },
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_comments_list",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_task_comments_read",
+      "description": "Open one comment of a task by the task id and the comment id, and show its text and author. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "commentid": {
+            "type": "integer",
+            "description": "Id of the comment (a number).",
+            "format": "int64"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "commentid",
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_comments_read",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_task_comments_update",
+      "description": "Change the text of a comment on a task. Only the author of the comment can change it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The comment text. May contain HTML; mentions are parsed and notify the mentioned users."
+          },
+          "commentid": {
+            "type": "integer",
+            "description": "Id of the comment (a number).",
+            "format": "int64"
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "commentid",
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_comments_update",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_task_references_upsert",
+      "description": "Link a task to something outside Vikunja, such as a pull request or an issue, by URL and title. A reference with the same URL on that task is replaced, and fields you leave out are cleared.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What the item is within its provider, e.g. pull_request or file. Free text.",
+            "maxLength": 100
+          },
+          "mime_type": {
+            "type": "string",
+            "description": "The mime type of a file-like item, used to pick a file-type icon.",
+            "maxLength": 250
+          },
+          "provider": {
+            "type": "string",
+            "description": "The system the item lives in, e.g. github or google_drive. Free text, lowercased on write. Picks the icon in the web UI from a built-in set, with a generic fallback.",
+            "maxLength": 100
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "description": "The external state as the pushing tool names it, e.g. \"merged\" or \"failing\". Shown verbatim as a badge.",
+                "minLength": 1,
+                "maxLength": 250
+              },
+              "tone": {
+                "type": "string",
+                "description": "Picks the badge color. Presentation only: Vikunja attaches no logic to it. Defaults to neutral.",
+                "default": "neutral",
+                "enum": [
+                  "neutral",
+                  "info",
+                  "success",
+                  "warning",
+                  "danger"
+                ]
+              }
+            },
+            "description": "The external state of the item. Omit it to show no status.",
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "task": {
+            "type": "integer",
+            "description": "The id of the task to attach the reference to.",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string",
+            "description": "The display title of the external item.",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "description": "The http or https URL of the external item. Identifies the reference within its task: scheme and host are lowercased, the default port is dropped, and the path, query and fragment are kept as sent. At most 750 bytes after normalization.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "task",
+          "title",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "task_references_upsert",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_tasks_bulk_create",
+      "description": "Create up to 100 tasks in one project in a single step. If one task is invalid, none are created.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "project": {
+            "type": "integer",
+            "description": "The numeric id of the project to create the tasks in.",
+            "format": "int64"
+          },
+          "tasks": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "assignees": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "string",
+                        "description": "The user's email address. Always empty for bot users.",
+                        "maxLength": 250
+                      },
+                      "id": {
+                        "type": "integer",
+                        "description": "The unique, numeric id of this user.",
+                        "format": "int64"
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The full name of the user.",
+                        "maxLength": 250
+                      },
+                      "username": {
+                        "type": "string",
+                        "description": "The username of the user. Is always unique. For bot users it must start with the 'bot-' prefix.",
+                        "minLength": 1,
+                        "maxLength": 250
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "description": "The users assigned to this task. On write, users are matched by id and replace the current assignees."
+                },
+                "bucket_id": {
+                  "type": "integer",
+                  "description": "The bucket the task is in, for the view with buckets it is read through. Task updates do not move the task: they return its current bucket in the sent bucket's view, or 0 if it has none there. Use task-bucket-update (PUT /projects/{project}/views/{view}/buckets/{bucket}/tasks) to move it.",
+                  "format": "int64"
+                },
+                "cover_image_attachment_id": {
+                  "type": "integer",
+                  "description": "The id of the attachment used as this task's cover image, or 0 for none.",
+                  "format": "int64"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "done": {
+                  "type": "boolean"
+                },
+                "due_date": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "end_date": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "hex_color": {
+                  "type": "string",
+                  "description": "The task color as a hex string without the leading '#'.",
+                  "maxLength": 7
+                },
+                "is_favorite": {
+                  "type": "boolean",
+                  "description": "Whether the requesting user has favorited this task. Per-user, so it differs between callers."
+                },
+                "percent_done": {
+                  "type": "number",
+                  "description": "How far the task is from done, between 0 and 1.",
+                  "format": "double"
+                },
+                "priority": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "project_id": {
+                  "type": "integer",
+                  "description": "The id of the project this task belongs to. On create it is taken from the URL; on update, setting it to a different project moves the task (requires write access to the target project).",
+                  "format": "int64"
+                },
+                "reminders": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "relative_period": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "relative_to": {
+                        "type": "string"
+                      },
+                      "reminder": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "repeat_after": {
+                  "type": "integer",
+                  "description": "The interval in seconds this task repeats. When set, marking the task done re-opens it and bumps its reminders and due date by this amount.",
+                  "format": "int64"
+                },
+                "repeat_mode": {
+                  "type": "integer",
+                  "description": "How the task repeats when marked done: 0 = after repeat_after seconds, 1 = monthly (ignores repeat_after), 2 = from the current date rather than the last set date.",
+                  "format": "int64"
+                },
+                "start_date": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The task title. This is what you'll see in the project.",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "The tasks to create. Each entry accepts the same fields as the single-task create endpoint. Creation is atomic: if one task is invalid, none are created.",
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "tasks_bulk_create",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_tasks_bulk_update",
+      "description": "Change many tasks at once, picked by a list of task ids or by a project view and filter: set fields such as done, due date or priority, and add or remove labels. Can change a large number of tasks in one call.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the task fields to apply from values; only these fields are written, the rest of each task is left untouched. Besides the task columns, assignees, reminders and is_favorite may be named. Provide at least one field for a field update. When project_id is named, naming bucket_id as well chooses the bucket tasks land in (see values)."
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "label_changes": {
+            "type": "object",
+            "properties": {
+              "add": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "description": "Visible labels to attach where missing."
+              },
+              "remove": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "description": "Labels to detach where present. An ID cannot appear in both lists."
+              }
+            },
+            "description": "Label IDs to add or remove on every selected task, alone or alongside fields. Other labels are preserved.",
+            "additionalProperties": false
+          },
+          "selector": {
+            "type": "object",
+            "properties": {
+              "filter": {
+                "type": "string",
+                "description": "The filter query to match tasks by, as for the task list, e.g. \"done = false\"."
+              },
+              "filter_include_nulls": {
+                "type": "boolean",
+                "description": "If true, the selection also includes tasks whose filtered field is null."
+              },
+              "filter_timezone": {
+                "type": "string",
+                "description": "The time zone in which dates like \"now\" in the filter are resolved, e.g. Europe/Berlin."
+              },
+              "include_subprojects": {
+                "type": "boolean",
+                "description": "If true, also selects tasks from the descendant subprojects the user can access."
+              },
+              "project_id": {
+                "type": "integer",
+                "description": "The project to select tasks from. Needs read access. Saved filters are not accepted.",
+                "format": "int64"
+              },
+              "project_view_id": {
+                "type": "integer",
+                "description": "The view of that project to select tasks from. Its own filter and search apply on top of the rest of the selector.",
+                "format": "int64"
+              },
+              "s": {
+                "type": "string",
+                "description": "A search term to match tasks by their title or description, as for the task list."
+              }
+            },
+            "description": "Selects the tasks to update by what a task list request for a project view would return, across all pages. More than 1000 matching tasks are rejected. Exactly one of task_ids and selector is required. The selection is whatever matches when the request runs, and the same write checks as for task_ids apply to it. Echoed back with the resolved task_ids.",
+            "required": [
+              "project_id",
+              "project_view_id"
+            ],
+            "additionalProperties": false
+          },
+          "task_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The ids of the tasks to update. Exactly one of task_ids and selector is required. The user needs write access to every project these tasks belong to, or the whole request is rejected.",
+            "maxItems": 250
+          },
+          "values": {
+            "type": "object",
+            "properties": {
+              "assignees": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "description": "The user's email address. Always empty for bot users.",
+                      "maxLength": 250
+                    },
+                    "id": {
+                      "type": "integer",
+                      "description": "The unique, numeric id of this user.",
+                      "format": "int64"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The full name of the user.",
+                      "maxLength": 250
+                    },
+                    "username": {
+                      "type": "string",
+                      "description": "The username of the user. Is always unique. For bot users it must start with the 'bot-' prefix.",
+                      "minLength": 1,
+                      "maxLength": 250
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "description": "The users assigned to this task. On write, users are matched by id and replace the current assignees."
+              },
+              "cover_image_attachment_id": {
+                "type": "integer",
+                "description": "The id of the attachment used as this task's cover image, or 0 for none.",
+                "format": "int64"
+              },
+              "description": {
+                "type": "string"
+              },
+              "done": {
+                "type": "boolean"
+              },
+              "due_date": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "end_date": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "hex_color": {
+                "type": "string",
+                "description": "The task color as a hex string without the leading '#'.",
+                "maxLength": 7
+              },
+              "is_favorite": {
+                "type": "boolean",
+                "description": "Whether the requesting user has favorited this task. Per-user, so it differs between callers."
+              },
+              "percent_done": {
+                "type": "number",
+                "description": "How far the task is from done, between 0 and 1.",
+                "format": "double"
+              },
+              "priority": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "project_id": {
+                "type": "integer",
+                "description": "The id of the project this task belongs to. On create it is taken from the URL; on update, setting it to a different project moves the task (requires write access to the target project).",
+                "format": "int64"
+              },
+              "reminders": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "relative_period": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "relative_to": {
+                      "type": "string"
+                    },
+                    "reminder": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "repeat_after": {
+                "type": "integer",
+                "description": "The interval in seconds this task repeats. When set, marking the task done re-opens it and bumps its reminders and due date by this amount.",
+                "format": "int64"
+              },
+              "repeat_mode": {
+                "type": "integer",
+                "description": "How the task repeats when marked done: 0 = after repeat_after seconds, 1 = monthly (ignores repeat_after), 2 = from the current date rather than the last set date.",
+                "format": "int64"
+              },
+              "start_date": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "title": {
+                "type": "string",
+                "description": "The task title. This is what you'll see in the project.",
+                "minLength": 1
+              }
+            },
+            "description": "The task carrying the values to set. Only the fields named in fields are read from it and applied to every task. For a move, a non-zero bucket_id names the bucket of a kanban view with manual buckets in the target project where the moved tasks land, at the top; other kanban views of the target use their default bucket. Done tasks go to the view's done bucket, and choosing the done bucket marks open tasks done. Tasks already in the target project are not affected by bucket_id.",
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "tasks_bulk_update",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_tasks_create",
+      "description": "Create a task in a project with a title and optional description, due date, priority, assignees, reminders or repeat settings. You become its creator.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "assignees": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string",
+                  "description": "The user's email address. Always empty for bot users.",
+                  "maxLength": 250
+                },
+                "id": {
+                  "type": "integer",
+                  "description": "The unique, numeric id of this user.",
+                  "format": "int64"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The full name of the user.",
+                  "maxLength": 250
+                },
+                "username": {
+                  "type": "string",
+                  "description": "The username of the user. Is always unique. For bot users it must start with the 'bot-' prefix.",
+                  "minLength": 1,
+                  "maxLength": 250
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "The users assigned to this task. On write, users are matched by id and replace the current assignees."
+          },
+          "bucket_id": {
+            "type": "integer",
+            "description": "The bucket the task is in, for the view with buckets it is read through. Task updates do not move the task: they return its current bucket in the sent bucket's view, or 0 if it has none there. Use task-bucket-update (PUT /projects/{project}/views/{view}/buckets/{bucket}/tasks) to move it.",
+            "format": "int64"
+          },
+          "cover_image_attachment_id": {
+            "type": "integer",
+            "description": "The id of the attachment used as this task's cover image, or 0 for none.",
+            "format": "int64"
+          },
+          "description": {
+            "type": "string",
+            "description": "Description of the task. HTML unless format is markdown."
+          },
+          "done": {
+            "type": "boolean",
+            "description": "Whether the task is done."
+          },
+          "due_date": {
+            "type": "string",
+            "description": "When the task is due, as an ISO 8601 date and time, for example 2027-01-15T12:00:00Z.",
+            "format": "date-time"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "When work on the task ends, as an ISO 8601 date and time.",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "hex_color": {
+            "type": "string",
+            "description": "The task color as a hex string without the leading '#'.",
+            "maxLength": 7
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "Whether the requesting user has favorited this task. Per-user, so it differs between callers."
+          },
+          "percent_done": {
+            "type": "number",
+            "description": "How far the task is from done, between 0 and 1.",
+            "format": "double"
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Priority of the task: 0 unset, 1 low, 2 medium, 3 high, 4 urgent, 5 do now.",
+            "format": "int64"
+          },
+          "project": {
+            "type": "integer",
+            "description": "The numeric id of the project to create the task in.",
+            "format": "int64"
+          },
+          "reminders": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Reminders for the task: each one is an absolute date and time (reminder) or a period in seconds relative to the due_date, start_date or end_date (relative_period, negative for before, and relative_to).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "relative_period": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "relative_to": {
+                  "type": "string"
+                },
+                "reminder": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "repeat_after": {
+            "type": "integer",
+            "description": "The interval in seconds this task repeats. When set, marking the task done re-opens it and bumps its reminders and due date by this amount.",
+            "format": "int64"
+          },
+          "repeat_mode": {
+            "type": "integer",
+            "description": "How the task repeats when marked done: 0 = after repeat_after seconds, 1 = monthly (ignores repeat_after), 2 = from the current date rather than the last set date.",
+            "format": "int64"
+          },
+          "start_date": {
+            "type": "string",
+            "description": "When work on the task starts, as an ISO 8601 date and time.",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string",
+            "description": "The task title. This is what you'll see in the project.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "project",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "tasks_create",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_tasks_delete",
+      "description": "Delete a task by moving it to the trash. Vikunja keeps trashed tasks for 30 days before removing them for good.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "tasks_delete",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_tasks_list",
+      "description": "List tasks across all the projects you can access, filtered, searched and sorted. For example, filter=\"done = false && due_date < now+7d\" shows the unfinished tasks due within a week. Supports search with q, sorting with sort_by and order_by, paging with page and per_page, and expand for subtasks, comments or buckets. Use fields to return only the values you need. Read the syntax with vikunja_filter_syntax. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "expand": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "subtasks",
+                "buckets",
+                "reactions",
+                "comments",
+                "comment_count",
+                "time_entries_count",
+                "is_unread"
+              ]
+            },
+            "description": "Embed extra, more expensive data per task. Repeatable."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "filter": {
+            "type": "string",
+            "description": "Filter query to match tasks by, e.g. \"done = false && due_date < now+7d\". Combine conditions with && or || (not and/or) and group them with parentheses. Operators: =, !=, >, >=, <, <=, like, in, not in. See https://vikunja.io/docs/filters. Full syntax: call filter_syntax."
+          },
+          "filter_include_nulls": {
+            "type": "boolean",
+            "description": "If true, also include tasks whose filtered field is null."
+          },
+          "filter_timezone": {
+            "type": "string",
+            "description": "Timezone used to resolve relative date filters like \"now\"."
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "include_subprojects": {
+            "type": "boolean",
+            "description": "If true, also returns tasks from all descendant subprojects the user can access. Ignored outside a concrete project, in kanban views and for link shares. Their position in this view is stored separately from the one in their own project's views."
+          },
+          "order_by": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Sort order per sort_by field, asc or desc. Repeatable; defaults to asc."
+          },
+          "page": {
+            "type": "integer",
+            "description": "1-based page number.",
+            "default": 1,
+            "minimum": 1,
+            "format": "int64"
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Items per page. Defaults to the instance's configured maximum (service.maxitemsperpage, reported as max_items_per_page by /info) and is silently capped at it; asking for more is not an error.",
+            "minimum": 1,
+            "format": "int64"
+          },
+          "q": {
+            "type": "string",
+            "description": "Search query; filters the list to items matching this string."
+          },
+          "sort_by": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Fields to sort by (e.g. done, priority). Repeatable; pair positionally with order_by. The special value relevance sorts by search relevance (most relevant first, requires s; ignored when the database cannot score the query)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "tasks_list",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_tasks_read",
+      "description": "Open one task by its id and show its title, description, due date, priority, labels, assignees and progress. Pass expand to include subtasks, comments or buckets, and format=markdown to read the description as Markdown. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "expand": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "subtasks",
+                "buckets",
+                "reactions",
+                "comments",
+                "comment_count",
+                "time_entries_count",
+                "is_unread"
+              ]
+            },
+            "description": "Embed extra data per task. Repeatable."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "task": {
+            "type": "integer",
+            "description": "The numeric id of the task.",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "tasks_read",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_tasks_update",
+      "description": "Change a task: rename it, edit its description, set or move its due date, change its priority, mark it done or reopen it, update its assignees or reminders, or move it to another project.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "assignees": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string",
+                  "description": "The user's email address. Always empty for bot users.",
+                  "maxLength": 250
+                },
+                "id": {
+                  "type": "integer",
+                  "description": "The unique, numeric id of this user.",
+                  "format": "int64"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The full name of the user.",
+                  "maxLength": 250
+                },
+                "username": {
+                  "type": "string",
+                  "description": "The username of the user. Is always unique. For bot users it must start with the 'bot-' prefix.",
+                  "minLength": 1,
+                  "maxLength": 250
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "The users assigned to this task. On write, users are matched by id and replace the current assignees."
+          },
+          "cover_image_attachment_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The id of the attachment used as this task's cover image, or 0 for none.",
+            "format": "int64"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Description of the task. HTML unless format is markdown."
+          },
+          "done": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the task is done."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the task is due, as an ISO 8601 date and time, for example 2027-01-15T12:00:00Z.",
+            "format": "date-time"
+          },
+          "end_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When work on the task ends, as an ISO 8601 date and time.",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string",
+            "description": "Rich-text format for description fields: html (default) or markdown. Updates convert markdown to HTML, so use html unless you wrote the description as markdown.",
+            "enum": [
+              "html",
+              "markdown"
+            ]
+          },
+          "hex_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The task color as a hex string without the leading '#'.",
+            "maxLength": 7
+          },
+          "is_favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the requesting user has favorited this task. Per-user, so it differs between callers."
+          },
+          "percent_done": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "How far the task is from done, between 0 and 1.",
+            "format": "double"
+          },
+          "priority": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Priority of the task: 0 unset, 1 low, 2 medium, 3 high, 4 urgent, 5 do now.",
+            "format": "int64"
+          },
+          "project_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The id of the project this task belongs to. On create it is taken from the URL; on update, setting it to a different project moves the task (requires write access to the target project).",
+            "format": "int64"
+          },
+          "reminders": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Reminders for the task: each one is an absolute date and time (reminder) or a period in seconds relative to the due_date, start_date or end_date (relative_period, negative for before, and relative_to).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "relative_period": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "relative_to": {
+                  "type": "string"
+                },
+                "reminder": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "repeat_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The interval in seconds this task repeats. When set, marking the task done re-opens it and bumps its reminders and due date by this amount.",
+            "format": "int64"
+          },
+          "repeat_mode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How the task repeats when marked done: 0 = after repeat_after seconds, 1 = monthly (ignores repeat_after), 2 = from the current date rather than the last set date.",
+            "format": "int64"
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When work on the task starts, as an ISO 8601 date and time.",
+            "format": "date-time"
+          },
+          "task": {
+            "type": "integer",
+            "description": "Id of the task (a number).",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string",
+            "description": "The task title. This is what you'll see in the project.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "tasks_update",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "enabled": false
+    },
+    {
+      "name": "vikunja_user_show",
+      "description": "Show the Vikunja user the token acts as, with their settings and account details. Useful to check which account the connection uses. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "user_show",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "vikunja_users_search",
+      "description": "Search users by username, name or full email, for example to find someone to assign a task to. Names and emails only match people who made themselves discoverable, and email addresses are never shown. Read-only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Return only these response fields. Dot paths select nested fields, also inside arrays (e.g. [\"id\", \"title\", \"labels.title\"]). Omit for the full response.",
+            "minItems": 1
+          },
+          "q": {
+            "type": "string",
+            "description": "Search query matched against username, name or full email."
+          }
+        },
+        "additionalProperties": false
+      },
+      "endpointMapping": {
+        "method": "users_search",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

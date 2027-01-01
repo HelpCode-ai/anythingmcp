@@ -3,7 +3,7 @@ import { Prisma } from '../generated/prisma/client';
 import { DeploymentService } from '../common/deployment.service';
 import { PrismaService } from '../common/prisma.service';
 import { RolesService } from '../roles/roles.service';
-import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
+import { UsageAnalyticsSettingsService, splitRefusal, type UsageSplit, type UsageSplitChange } from './usage-analytics-settings';
 import {
   USAGE_ANALYTICS_BASE_URL,
   USAGE_ANALYTICS_CONNECTOR_TYPE,
@@ -25,6 +25,7 @@ import {
   type UsagePeriod,
 } from './usage-period';
 import {
+  activeDaysByUserAndMonthQuery,
   oldestCallQuery,
   usageByConnectorQuery,
   usageByUserAndConnectorQuery,
@@ -36,10 +37,13 @@ import {
   type UsageInterval,
   type UserConnectorMonthUsageRow,
   type UserConnectorUsageRow,
+  type UserMonthDaysRow,
+  type UsageFilter,
   type UserUsageRow,
 } from './usage-analytics.queries';
+import { NO_GROUP, monthsOf, readGroupHistory } from './usage-groups';
 import { UsageQueryGate } from './usage-query-gate';
-import { ADMIN_GROUP, FORMER_GROUP, NO_ROLE_GROUP, anonymousRoleGroups } from './usage-role-groups';
+import { ADMIN_GROUP, FORMER_GROUP, NO_ROLE_GROUP, anonymousGroups, anonymousRoleGroups } from './usage-role-groups';
 
 export interface UsageAnalyticsContext {
   organizationId: string;
@@ -56,11 +60,33 @@ export interface Person {
   status: 'active' | 'deactivated' | 'former';
   isAdmin: boolean;
   roles: string[];
+  /** Of the membership; not set for someone whose membership is gone. */
+  joinedAt?: Date;
+  deactivatedAt?: Date | null;
 }
 
 interface Totals {
   calls: number;
   errors: number;
+}
+
+/** What a caller sees. `seesPeople`: names are on, and this caller may see figures per person. */
+interface Access {
+  names: boolean;
+  seesPeople: boolean;
+  splits: UsageSplitChange[];
+}
+
+export interface GroupUsage extends Totals {
+  /** The id of a group, NO_GROUP, or `null` for the small groups shown together. */
+  id: string | null;
+  name: string;
+  people: number;
+  activeUsers: number;
+  /** Active days of all its people, added up. */
+  activeDays: number;
+  /** Without figures per person: only connectors enough people used. */
+  rows: UserConnectorMonthUsageRow[];
 }
 
 /** The order "Person 1", "Person 2" are numbered in. Rows that are still equal have the same figures. */
@@ -125,7 +151,7 @@ export class UsageAnalyticsEngine {
     // taken away meanwhile applies to it as well, also to a refusal: one lists
     // the e-mail addresses of people with the same name.
     const now = await this.authorize(ctx);
-    if (now.names !== access.names || now.seesPeople !== access.seesPeople) {
+    if (now.names !== access.names || now.seesPeople !== access.seesPeople || JSON.stringify(now.splits) !== JSON.stringify(access.splits)) {
       throw new UsageAnalyticsUnavailableError('What you may see was changed while the report was computed. Try again.');
     }
     return deliver();
@@ -135,7 +161,7 @@ export class UsageAnalyticsEngine {
     method: UsageAnalyticsMethod,
     params: Record<string, unknown>,
     ctx: UsageAnalyticsContext,
-    { seesPeople, names }: { seesPeople: boolean; names: boolean },
+    { seesPeople, names, splits }: Access,
   ): Promise<unknown> {
     switch (method) {
       case 'usage_overview':
@@ -143,7 +169,9 @@ export class UsageAnalyticsEngine {
       case 'usage_by_connector':
         return this.byConnector(ctx.organizationId, params, names);
       case 'usage_by_role':
-        return seesPeople ? this.byRole(ctx.organizationId, params) : this.byRoleWithoutPeople(ctx.organizationId, params, names);
+        return seesPeople ? this.byRole(ctx.organizationId, params) : this.byRoleWithoutPeople(ctx.organizationId, params, { names, splits });
+      case 'usage_by_group':
+        return this.byGroup(ctx.organizationId, params, { seesPeople, names, splits });
       case 'usage_trend':
         return this.trend(ctx.organizationId, params, { seesPeople, names });
       case 'usage_by_person':
@@ -153,8 +181,7 @@ export class UsageAnalyticsEngine {
 
   // ── Access ────────────────────────────────────────────────────────────────
 
-  /** `names`: the workspace shows user names. `seesPeople`: it does, and this caller may see figures per person. */
-  private async authorize(ctx: UsageAnalyticsContext): Promise<{ seesPeople: boolean; names: boolean }> {
+  private async authorize(ctx: UsageAnalyticsContext): Promise<Access> {
     if (!ctx.userId) {
       throw new UsageAnalyticsError(
         'Usage Analytics needs a signed-in user. Connect with OAuth or a personal MCP API key instead of a shared token.',
@@ -190,7 +217,7 @@ export class UsageAnalyticsEngine {
         'The Usage Analytics connector must belong to a workspace administrator. An administrator can take it over on the Analytics page.',
       );
     }
-    const { enabled, names } = await this.settings.get(ctx.organizationId);
+    const { enabled, names, splits } = await this.settings.get(ctx.organizationId);
     if (!enabled) {
       throw new UsageAnalyticsError('Usage reports are switched off in this workspace. An administrator can switch them on on the Analytics page.');
     }
@@ -203,7 +230,7 @@ export class UsageAnalyticsEngine {
       );
     }
     const personTool = tool.connector.tools.some((t) => allowed === null || allowed.includes(t.id));
-    return { names, seesPeople: names && personTool };
+    return { names, seesPeople: names && personTool, splits };
   }
 
   // ── Tools ─────────────────────────────────────────────────────────────────
@@ -344,8 +371,8 @@ export class UsageAnalyticsEngine {
   }
 
   /** The role report for a caller without figures per person: see anonymousRoleGroups. */
-  private async byRoleWithoutPeople(organizationId: string, params: Record<string, unknown>, names: boolean) {
-    const { months, ...period } = await this.wholeMonths(organizationId, params, 'Without figures per person, usage_by_role');
+  private async byRoleWithoutPeople(organizationId: string, params: Record<string, unknown>, { names, splits }: Pick<Access, 'names' | 'splits'>) {
+    const { months, ...period } = await this.monthsBy('role', organizationId, params, splits);
     const rows = await this.query<UserConnectorMonthUsageRow>(organizationId, usageByUserConnectorAndMonthQuery(organizationId, period));
     const people = await this.people(organizationId, rows.map((r) => r.user_id));
     const groups = anonymousRoleGroups(people.values(), rows, months);
@@ -359,13 +386,7 @@ export class UsageAnalyticsEngine {
         active_share_percent: percent(active, g.members.size),
         ...figures(own, active),
         ...(params.by_connector === true && g.name !== null
-          ? {
-              // Rounded, so that the rest of the group's calls says nothing exact about a connector that is left out.
-              connectors: connectorsOf(g.rows.filter((r) => r.connector_id !== null && g.connectorIds.has(r.connector_id))).map((c) => ({
-                connector: label(c.connector, names),
-                share_of_calls_percent_about: Math.round((c.calls / own.calls) * 20) * 5,
-              })),
-            }
+          ? { connectors: connectorShares(g.rows.filter((r) => r.connector_id !== null && g.connectorIds.has(r.connector_id)), own.calls, names) }
           : {}),
       };
     });
@@ -385,8 +406,116 @@ export class UsageAnalyticsEngine {
     };
   }
 
+  /** The period of a report by role or by group without figures per person. One split of the same people per month: see UsageSplit. */
+  private async monthsBy(split: UsageSplit, organizationId: string, params: Record<string, unknown>, splits: UsageSplitChange[]) {
+    const period = await this.wholeMonths(organizationId, params, `Without figures per person, usage_by_${split}`);
+    const refusal = splitRefusal(splits, split, period.months);
+    if (refusal) throw new UsageAnalyticsInputError(refusal.other ? `${refusal.message} Use usage_by_${refusal.other} for that month.` : refusal.message);
+    return period;
+  }
+
+  private async byGroup(organizationId: string, params: Record<string, unknown>, { seesPeople, names, splits }: Access) {
+    const byConnector = params.by_connector === true;
+    const { from, to, days } = seesPeople
+      ? parsePeriod(params)
+      : await this.monthsBy('group', organizationId, params, splits);
+    const period = { from, to, days };
+    const { groups, total, withoutUser, anyGroup } = await this.groupUsage(organizationId, period, { seesPeople, names });
+    return {
+      period,
+      rows: groups.map((g) => ({
+        group: g.name,
+        people: g.people,
+        active_users: g.activeUsers,
+        active_share_percent: percent(g.activeUsers, g.people),
+        ...figures(g, g.activeUsers),
+        average_active_days: g.activeUsers ? round1(g.activeDays / g.activeUsers) : 0,
+        ...(!byConnector || g.id === null
+          ? {}
+          : { connectors: seesPeople ? connectorsOf(g.rows) : connectorShares(g.rows, g.calls, names) }),
+      })),
+      total,
+      calls_without_user: withoutUser.calls,
+      note:
+        'In each month a person counts in the group they had at its end; who changed group in the period counts in both.' +
+        (anyGroup ? '' : ' No groups are set up in this workspace. An administrator does that under Settings, Users.') +
+        (seesPeople
+          ? ''
+          : ` This user gets no figures per person: groups with fewer than ${USAGE_MIN_GROUP} active people in a month of the period are shown together.` +
+            (byConnector
+              ? ` Connectors are listed when at least ${USAGE_MIN_GROUP} people of the group used them, with their share of its calls to the nearest 5 percent.`
+              : '')),
+      ...(await this.storedSince(organizationId, period.from)),
+    };
+  }
+
+  /**
+   * Usage per group, most used first. Without figures per person the period
+   * must be complete months, and small groups are put together by
+   * `anonymousGroups`; groups are told apart by their id there, because a new
+   * name must not change which ones are put together.
+   */
+  async groupUsage(
+    organizationId: string,
+    period: UsagePeriod,
+    { seesPeople, names, only = {} }: { seesPeople: boolean; names: boolean; only?: UsageFilter },
+  ): Promise<{ groups: GroupUsage[]; total: Totals; withoutUser: Totals; anyGroup: boolean }> {
+    const history = await readGroupHistory(this.prisma, organizationId);
+    const rows = await this.query<UserConnectorMonthUsageRow>(organizationId, usageByUserConnectorAndMonthQuery(organizationId, period, only));
+    const days = await this.query<UserMonthDaysRow>(organizationId, activeDaysByUserAndMonthQuery(organizationId, period, only));
+    const groupOf = (userId: string, month: string) => history.at(userId, month) ?? NO_GROUP;
+    const months = monthsOf(period);
+
+    const members = new Map<string, Set<string>>();
+    const byGroup = new Map<string, UserConnectorMonthUsageRow[]>();
+    const add = (group: string, userId: string) => {
+      members.set(group, (members.get(group) ?? new Set()).add(userId));
+      if (!byGroup.has(group)) byGroup.set(group, []);
+    };
+    for (const p of (await this.people(organizationId, [])).values()) {
+      for (const m of months) {
+        // As it was then, so that somebody who leaves later changes no old report.
+        if (p.joinedAt! < m.until && (!p.deactivatedAt || p.deactivatedAt >= m.from)) add(groupOf(p.id, m.month), p.id);
+      }
+    }
+    for (const r of rows) {
+      if (r.user_id === null) continue;
+      const group = groupOf(r.user_id, r.month);
+      add(group, r.user_id);
+      byGroup.get(group)!.push(r);
+    }
+    const activeDays = new Map(days.map((d) => [`${d.month} ${d.user_id}`, d.days]));
+
+    const shown = seesPeople
+      ? [...byGroup].map(([name, own]) => ({ name, members: members.get(name)!, rows: own, connectorIds: null }))
+      : anonymousGroups(members, byGroup, months.map((m) => m.month));
+    const chosen = only.groups?.chosen;
+    const groups = shown
+      .filter((g) => !chosen || (g.name !== null && chosen.includes(g.name)))
+      .map((g): GroupUsage => {
+        const personMonths = new Set(g.rows.map((r) => `${r.month} ${r.user_id}`));
+        return {
+          id: g.name,
+          name: g.name === null ? '(small groups, together)' : g.name === NO_GROUP ? '(no group)' : label(history.name(g.name) ?? '(deleted group)', names),
+          people: g.members.size,
+          activeUsers: new Set(g.rows.map((r) => r.user_id)).size,
+          ...sum(g.rows),
+          activeDays: [...personMonths].reduce((n, key) => n + (activeDays.get(key) ?? 0), 0),
+          rows: g.connectorIds ? g.rows.filter((r) => r.connector_id !== null && g.connectorIds.has(r.connector_id)) : g.rows,
+        };
+      })
+      .sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
+    return {
+      groups,
+      total: sum(rows),
+      withoutUser: sum(rows.filter((r) => r.user_id === null)),
+      anyGroup: history.groups.length > 0,
+    };
+  }
+
   private async byPerson(organizationId: string, params: Record<string, unknown>) {
     const period = parsePeriod(params);
+    const history = await readGroupHistory(this.prisma, organizationId);
     const limit = clamp(params.limit, 200, 1, 500);
     const offset = clamp(params.offset, 0, 0, 1_000_000);
     const usage = await this.query<UserUsageRow>(organizationId, usageByUserQuery(organizationId, period));
@@ -411,6 +540,8 @@ export class UsageAnalyticsEngine {
         email: person.email || null,
         status: person.status,
         roles: person.roles,
+        // At the end of the period.
+        group: history.name(history.at(person.id, period.to.slice(0, 7))),
         calls: u?.calls ?? 0,
         errors: u?.errors ?? 0,
         error_rate_percent: percent(u?.errors ?? 0, u?.calls ?? 0),
@@ -506,7 +637,7 @@ export class UsageAnalyticsEngine {
   async people(organizationId: string, userIds: Array<string | null>): Promise<Map<string, Person>> {
     const members = await this.prisma.organizationMember.findMany({
       where: { organizationId },
-      select: { role: true, deactivatedAt: true, user: { select: { id: true, name: true, email: true } } },
+      select: { role: true, joinedAt: true, deactivatedAt: true, user: { select: { id: true, name: true, email: true } } },
     });
     const people = new Map<string, Person>();
     for (const m of members) {
@@ -515,6 +646,8 @@ export class UsageAnalyticsEngine {
         status: m.deactivatedAt ? 'deactivated' : 'active',
         isAdmin: m.role === 'ADMIN',
         roles: [],
+        joinedAt: m.joinedAt,
+        deactivatedAt: m.deactivatedAt,
       });
     }
     const left = [...new Set(userIds)].filter((id): id is string => id !== null && !people.has(id));
@@ -645,6 +778,14 @@ function connectorsOf(rows: UserConnectorUsageRow[]) {
   return [...map.values()]
     .sort((a, b) => b.calls - a.calls || a.connector.localeCompare(b.connector))
     .map(({ connector, users, calls, errors }) => ({ connector, calls, errors, active_users: users.size }));
+}
+
+/** Rounded, so that the rest of the group's calls says nothing exact about a connector that is left out. */
+function connectorShares(rows: UserConnectorUsageRow[], calls: number, names: boolean) {
+  return connectorsOf(rows).map((c) => ({
+    connector: label(c.connector, names),
+    share_of_calls_percent_about: Math.round((c.calls / calls) * 20) * 5,
+  }));
 }
 
 /** First day of every interval that touches the period, as date_trunc names it. */

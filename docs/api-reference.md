@@ -377,10 +377,14 @@ See [Tool Definition Format](tool-definition.md) for the full schema.
 | GET | `/api/audit/invocations` | List invocations (with filters) |
 | GET | `/api/audit/stats` | Get invocation stats (24h, 7d, total) |
 | GET | `/api/audit/tool-performance` | Per-tool latency percentiles, failure rates and last recorded errors |
-| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](usage-analytics.md), and user names in them, on or off ([defaults](usage-analytics.md#the-two-switches)) |
-| GET | `/api/usage-analytics/report` | Admin: calls per day and a paged table by person, by connector or in detail (`from`, `to`, `view`, `people`, `connectors`, `limit`, `offset`); 409 while usage reports are off |
-| GET | `/api/usage-analytics/report/options` | Admin: the connectors and people the report can be limited to |
+| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](usage-analytics.md), and user names in them, on or off ([defaults](usage-analytics.md#the-two-switches)), and choose the report without figures per person (`split`: `role` or `group`) |
+| GET | `/api/usage-analytics/report` | Admin: calls per day and a paged table by person, by connector, by group or in detail (`from`, `to`, `view`, `people`, `connectors`, `groups`, `limit`, `offset`); 409 while usage reports are off |
+| GET | `/api/usage-analytics/report/options` | Admin: the connectors, people and groups the report can be limited to |
 | GET | `/api/usage-analytics/report/export` | Admin: that table as CSV (`separator`: `comma` or `semicolon`), at most 50,000 rows |
+| GET / POST | `/api/usage-analytics/groups` | Admin: list the [groups for usage reports](usage-analytics.md#groups-of-people) and who is in them, or create one. A group gives no access |
+| PATCH / DELETE | `/api/usage-analytics/groups/:id` | Admin: rename or delete a group |
+| PUT | `/api/usage-analytics/groups/members` | Admin: put members into a group, or into none, from the current calendar month on |
+| POST | `/api/usage-analytics/groups/import` | Admin: the same for many members from CSV text; only a preview without `apply` |
 | GET | `/api/usage-analytics/connector` | Admin: the built-in [Usage Analytics](usage-analytics.md) connector of the workspace, or `null` |
 | POST | `/api/usage-analytics/connector` | Admin: add that connector, or take it over when its owner is no administrator any more |
 
@@ -402,13 +406,17 @@ curl -s "http://localhost:4000/api/audit/invocations?search=get_user&limit=50&of
 
 Calls to eBay (the `ebay-sell` and `ebay-browse` catalog connectors, and any
 connector or tool whose address is on `ebay.com`) are recorded without their
-content, on Cloud and self-hosted alike. There is no setting for it, and it
-applies to connectors installed earlier too. Such a row has
+content, on Cloud and self-hosted alike. eBay cannot be opted out. Operators
+can add other hosts (and their subdomains) to the same policy via the
+`CONTENT_FREE_HOSTS` environment variable, without replacing eBay. Use a
+comma-separated list of host names, not URLs, ports or wildcards, and restart
+the backend. The policy also applies to connectors installed earlier. Such a row has
 `input: {"_amcp_not_stored": true}`, `output: null` and no `intent`; tool, time,
 status, duration, connector, user and client are recorded as usual, so counts,
 limits, error rates and alerts do not change. A failed call keeps the HTTP
-status, eBay's error number or code, the API and category eBay names, and known
-OAuth and GraphQL codes. eBay's message is never stored: for the most frequent
+status and the existing reduced error summary (known OAuth and GraphQL
+codes, and eBay error numbers, codes, API and category when present). The
+original error message is never stored: for the most frequent
 numbers the row has a fixed explanation of ours instead, for example
 `404 Not Found: eBay error 25713 (the offer is not available): eBay names API_INVENTORY, REQUEST. Details are not stored for this connector.`
 The failure alert carries the same text.

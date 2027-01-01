@@ -1,6 +1,6 @@
 # AnythingMCP
 
-> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 1023 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
+> Turn any REST/OpenAPI, SOAP/WSDL, GraphQL, OData or SQL API into MCP tools for Claude, ChatGPT and Copilot, no code. 1024 pre-built adapters for ERP, e-commerce and more (SAP S/4HANA, SAP Business One, Odoo, Xentral, JTL-Wawi, Shopware, WooCommerce, Amazon Seller). Self-hosted, open source (AGPL-3.0).
 
 ---
 
@@ -94,7 +94,7 @@ Tools register at runtime, without a restart. Per-connector `{{VAR}}` values are
 
 ## Connector catalog
 
-1023 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
+1024 adapters, exposing 12,000+ tools. Every one has a setup guide on [anythingmcp.com/guides](<https://anythingmcp.com/guides>), in seven languages. The [full catalog by category](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/catalog/README.md>) lists every Cloud connector with links to its guides for Claude, ChatGPT, Copilot, Cursor and Gemini, and the [connector marketplace](<https://anythingmcp.com/marketplace>) has a page for each one.
 
 | Category | Examples |
 |---|---|
@@ -731,6 +731,7 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | `DATABASE_TX_TIMEOUT_MS` | No | How long a started transaction may run before it is rolled back (default: 15000) |
 | `JWT_SECRET` | Yes | JWT signing secret (min 32 chars) |
 | `ENCRYPTION_KEY` | Yes | AES-256-GCM key (exactly 32 chars) |
+| `CONTENT_FREE_HOSTS` | No | Comma-separated additional host names whose calls are recorded without content, including their subdomains. eBay is always protected. Use ASCII names (punycode for internationalized names), without URLs, ports or wildcards. Invalid names fail startup; restart the backend after changes. Existing stored rows are unchanged. |
 | `PORT` | No | Backend port (default: 4000) |
 | `REDIS_URL` | No | Redis URL (optional — enables response caching and rate limiting) |
 | `CORS_ORIGIN` | No | Allowed origin (default: `http://localhost:3000`) |
@@ -750,7 +751,7 @@ curl -s http://localhost:4000/api/mcp-api-keys \
 | `MCP_GRANT_SERVER_SCOPE` | No | Whether what a person allowed an AI client while connecting it also limits which MCP servers that client opens by their own URL (`/mcp/<serverId>`). `enforce` (default): a client connected to one server, or to the servers picked on the authorization page, gets a 401 on any other server of the workspace and runs the authorization again for that URL; allowing it adds the server to what the client may reach. `report`: nothing is refused, the backend logs one warning (`MCP grant scope (report only)…`) for each client, user and server it would refuse, at most once in ten minutes. `off`: no check. It applies to OAuth connections only: API keys, the static credentials and connections without a stored choice (made before September 2026, or through single sign-on before this version) are not affected. Same on Cloud and self-hosted; a change needs a restart of the backend. |
 | `TOOL_MAX_RESPONSE_BYTES` | No | Largest upstream response body, in bytes after decompression, that one tool call reads from a REST, JSON-RPC, OData, GraphQL or SOAP API (default: `10485760`, 10 MB, on Cloud and self-hosted). A bigger response fails the call with code `TOOL_RESPONSE_TOO_LARGE` and a message that asks the model to narrow the request. The same limit applies to the text sent to the MCP client, for every connector type (database and MCP connectors too): a result over it is sent as compact JSON, and if that is still too big the call fails with the same code |
 | `TOOL_LARGE_RESULT_BYTES` | No | API responses of at least this many bytes (REST, JSON-RPC, OData, GraphQL and SOAP connectors) are processed one at a time per backend process, so that several large ones arriving together do not stall every other request. A tool call waits up to 15 s for its turn and then goes on; no call fails because of it. Default: `1048576` (1 MB) on Cloud and self-hosted; `0` switches it off |
-| `INVOCATION_RETENTION_DAYS` | No | Days after which tool calls are deleted from the call log. On `DEPLOYMENT_MODE=cloud` the nightly maintenance deletes them (default: 90; `0` keeps them); `docker-compose.cloud.yml` does not pass the variable, so the default applies there. Self-hosted: it starts no deletion. Set it when you delete old calls with a job of your own, so that [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) refuse a month that is being deleted |
+| `INVOCATION_RETENTION_DAYS` | No | Days after which tool calls are deleted from the call log. On `DEPLOYMENT_MODE=cloud` the nightly maintenance deletes them (default: 90; `0` keeps them); `docker-compose.cloud.yml` does not pass the variable, so the default applies there. Self-hosted: it starts no deletion. Set it when you delete old calls with a job of your own, so that [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-and-groups-without-figures-per-person>) refuse a month that is being deleted |
 | `USAGE_REPORTS_DEFAULT` | No | Whether [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#the-two-switches>) are on in a workspace whose administrators have not chosen. `off`: off until an administrator switches them on. Not set, or `on`: on, except in Cloud workspaces created before 1 January 2027. Any other value counts as `off`. An administrator's choice always wins, and user names always start off. A value in `.env` reaches the backend only when the compose file passes it on, and `update.sh` keeps an older compose file that has local changes. Setting it in `docker-compose.override.yml`, under `services.app.environment`, works with every version; check it with `docker compose exec app printenv USAGE_REPORTS_DEFAULT` |
 | `DISPOSABLE_EMAIL_CHECK` | No | `on` / `off`: refuse throwaway inboxes (yopmail, mailinator and the rest of the vendored [disposable-email-domains](<https://github.com/disposable-email-domains/disposable-email-domains>) list) when a new account is created: sign-up, a new account from an invitation and, on Cloud, social sign-in. Forwarding services that deliver to a real inbox (Apple Hide My Email, SimpleLogin, Firefox Relay, DuckDuckGo) are not on the list. Default: `on` on Cloud, `off` on self-hosted |
 | `PWNED_PASSWORD_CHECK` | No | `on` / `off`: refuse a new password (sign-up, a new account from an invitation, password change, password reset) that appears in the [Have I Been Pwned](<https://haveibeenpwned.com/Passwords>) Pwned Passwords list. Only the first 5 characters of the password's SHA-1 are sent to `api.pwnedpasswords.com` (k-anonymity, with padding); the password itself never leaves the server. Without an answer within 1.5 s, or on any error, the password is accepted and a warning is logged. Needs outbound HTTPS to `api.pwnedpasswords.com`. Default: `on` on Cloud, `off` on self-hosted |
@@ -1061,7 +1062,7 @@ On an MCP server's page, the **Share this server** card gives you "Add to Cursor
 | [API reference](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/api-reference.md>) | Full REST API for connectors, tools, auth, audit |
 | [Tool definition format](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/tool-definition.md>) | Parameters, endpoint mapping, response mapping |
 | [Knowledge Graph &amp; AI skills](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/knowledge-graph.md>) | Per-workspace data-relationship map served over MCP, plus AI skills composed into server instructions |
-| [Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) | Usage reports on a page with CSV export and from your AI client: calls and active users by connector, role, period and person (every plan; for administrators, who can add the connector for others; names are off by default) |
+| [Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) | Usage reports on a page with CSV export and from your AI client: calls and active users by connector, role, department, period and person (every plan; for administrators, who can add the connector for others; names are off by default) |
 | [Workspace memory](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/memory.md>) | Personal and company memory AI clients save and search over MCP (Enterprise) |
 | [Learning projects](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/learning-projects.md>) | Keep what one colleague teaches the AI on an MCP server as skills for everyone (Team and Enterprise) |
 | [MCP resources](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/mcp-resources.md>) | Read-only resources on per-server endpoints: URIs, role visibility, fail-closed rules |
@@ -10759,10 +10760,14 @@ See [Tool Definition Format](<https://github.com/HelpCode-ai/anythingmcp/blob/ma
 | GET | `/api/audit/invocations` | List invocations (with filters) |
 | GET | `/api/audit/stats` | Get invocation stats (24h, 7d, total) |
 | GET | `/api/audit/tool-performance` | Per-tool latency percentiles, failure rates and last recorded errors |
-| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>), and user names in them, on or off ([defaults](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#the-two-switches>)) |
-| GET | `/api/usage-analytics/report` | Admin: calls per day and a paged table by person, by connector or in detail (`from`, `to`, `view`, `people`, `connectors`, `limit`, `offset`); 409 while usage reports are off |
-| GET | `/api/usage-analytics/report/options` | Admin: the connectors and people the report can be limited to |
+| GET / PUT | `/api/usage-analytics/settings` | Admin: switch [usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>), and user names in them, on or off ([defaults](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#the-two-switches>)), and choose the report without figures per person (`split`: `role` or `group`) |
+| GET | `/api/usage-analytics/report` | Admin: calls per day and a paged table by person, by connector, by group or in detail (`from`, `to`, `view`, `people`, `connectors`, `groups`, `limit`, `offset`); 409 while usage reports are off |
+| GET | `/api/usage-analytics/report/options` | Admin: the connectors, people and groups the report can be limited to |
 | GET | `/api/usage-analytics/report/export` | Admin: that table as CSV (`separator`: `comma` or `semicolon`), at most 50,000 rows |
+| GET / POST | `/api/usage-analytics/groups` | Admin: list the [groups for usage reports](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#groups-of-people>) and who is in them, or create one. A group gives no access |
+| PATCH / DELETE | `/api/usage-analytics/groups/:id` | Admin: rename or delete a group |
+| PUT | `/api/usage-analytics/groups/members` | Admin: put members into a group, or into none, from the current calendar month on |
+| POST | `/api/usage-analytics/groups/import` | Admin: the same for many members from CSV text; only a preview without `apply` |
 | GET | `/api/usage-analytics/connector` | Admin: the built-in [Usage Analytics](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md>) connector of the workspace, or `null` |
 | POST | `/api/usage-analytics/connector` | Admin: add that connector, or take it over when its owner is no administrator any more |
 
@@ -10784,13 +10789,17 @@ curl -s "http://localhost:4000/api/audit/invocations?search=get_user&limit=50&of
 
 Calls to eBay (the `ebay-sell` and `ebay-browse` catalog connectors, and any
 connector or tool whose address is on `ebay.com`) are recorded without their
-content, on Cloud and self-hosted alike. There is no setting for it, and it
-applies to connectors installed earlier too. Such a row has
+content, on Cloud and self-hosted alike. eBay cannot be opted out. Operators
+can add other hosts (and their subdomains) to the same policy via the
+`CONTENT_FREE_HOSTS` environment variable, without replacing eBay. Use a
+comma-separated list of host names, not URLs, ports or wildcards, and restart
+the backend. The policy also applies to connectors installed earlier. Such a row has
 `input: {"_amcp_not_stored": true}`, `output: null` and no `intent`; tool, time,
 status, duration, connector, user and client are recorded as usual, so counts,
 limits, error rates and alerts do not change. A failed call keeps the HTTP
-status, eBay's error number or code, the API and category eBay names, and known
-OAuth and GraphQL codes. eBay's message is never stored: for the most frequent
+status and the existing reduced error summary (known OAuth and GraphQL
+codes, and eBay error numbers, codes, API and category when present). The
+original error message is never stored: for the most frequent
 numbers the row has a fixed explanation of ours instead, for example
 `404 Not Found: eBay error 25713 (the offer is not available): eBay names API_INVENTORY, REQUEST. Details are not stored for this connector.`
 The failure alert carries the same text.
@@ -11560,7 +11569,7 @@ An administrator can [switch both off](<https://github.com/HelpCode-ai/anythingm
 they show user names.
 
 The connector lets an AI client read calls, errors and active users per
-connector, tool, MCP role, period and person. Ask Claude or ChatGPT for a monthly usage report and
+connector, tool, MCP role, group of people, period and person. Ask Claude or ChatGPT for a monthly usage report and
 it takes the numbers from here.
 
 The connector is built in. It needs no credentials, sends no request to any
@@ -11592,7 +11601,7 @@ an administrator switches it on again on the connector page.
 | Switch | While it is off |
 |---|---|
 | **Usage reports** | The report page and its export are closed, the tools are hidden and refuse to run, for administrators too, and the connector cannot be added or switched on |
-| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>), `usage_trend` refuses `person`, the report page has no filter for people, and `usage_by_role` works [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) for administrators too |
+| **User names** | No answer has the name or e-mail address of a user. `usage_by_person` lists "Person 1", "Person 2" and so on with their figures only, for [complete months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-and-groups-without-figures-per-person>), `usage_trend` refuses `person`, the report page has no filter for people or groups, and `usage_by_role` or `usage_by_group` works [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-and-groups-without-figures-per-person>) for administrators too |
 
 "On" opens the report page for administrators and for nobody else. The connector
 exists only after an administrator [adds it](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#add-the-connector>), and other
@@ -11602,12 +11611,21 @@ name.
 
 If the stored setting cannot be read, both count as off.
 
+The card also has a choice, *Report without figures per person*: by MCP role
+(the default) or [by group of people](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#groups-of-people>). It says which of the
+two reports [readers without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-and-groups-without-figures-per-person>)
+get. A change counts from the current calendar month (UTC) on. After you choose
+groups, the first report by group comes when that month is over; earlier months
+keep the report they had. If the stored choices are damaged, readers without
+figures per person get neither report until an administrator chooses again;
+months before that choice stay closed to them.
+
 A switch works at once. Switching usage reports off also switches user names
 off, so they do not come back unasked. Every change is written to the security
 log (`USAGE_ANALYTICS_SETTINGS_CHANGED`) with the old and the new state and the
-administrator who made it.
+administrator who made it, also a change of that choice.
 
-**Names of connectors, tools and roles are shown as you wrote them**, also with
+**Names of connectors, tools, roles and groups are shown as you wrote them**, also with
 user names off. Only an e-mail address in one is replaced by
 "(e-mail address)". A connector called "CRM Jane Doe" names Jane Doe.
 
@@ -11616,17 +11634,98 @@ the other panels of the Analytics page show calls by user name whatever the
 switches say; who can open them follows
 [member visibility](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/operations/member-visibility.md>).
 
+## Groups of people
+
+A group is a label for usage reports, usually a department. It gives no access
+to anything: that is what [MCP roles](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/sso.md>) are for. An administrator sets
+the groups up in **Settings → Users**, on the card *Groups for usage reports*,
+which is there while usage reports are on or groups exist:
+
+- add, rename and delete groups (at most 500, names of at most 80 characters);
+- choose the group of one person in the dialog that edits the member;
+- import groups for many people from a CSV file (UTF-8) with two columns, e-mail
+  address and group, separated by commas or semicolons:
+
+  ```csv
+  email,group
+  ada@example.com,Sales
+  ben@example.com,Purchasing
+  ```
+
+  A first line without an e-mail address is skipped as the names of the columns.
+  The page first shows that line and what the file would change. The import creates groups
+  that do not exist yet, but no accounts: an address of nobody in the workspace is skipped.
+  An empty group takes the person out of their group, and people who are not in
+  the file keep theirs. A file holds at most 5,000 rows. When a line is unclear,
+  nothing is imported and the message names the line.
+
+A person is in one group at a time, or in none.
+
+**A change counts from the current calendar month (UTC).** For each month a
+person counts in the group they had at its end. Reports on earlier months stay
+as they are when somebody changes group, the group is deleted or the membership
+is deactivated. A new name applies to every report. Creating a group with the
+name of a deleted one brings that group back.
+
+**Removing somebody from the workspace can change old reports by group:**
+
+- Somebody who belongs to no other workspace loses their account with it. Their
+  calls then count as made without a user, and their groups are deleted.
+- Somebody who keeps an account counts in an earlier month only when they made
+  calls in it: then their calls stay in their group, otherwise the group has one
+  person less.
+
+To keep them as they are, deactivate the member instead. The report by role
+always uses the roles and members of today.
+
+While user names are on, a change can also apply to **all earlier months**, for
+example when you set up the groups for the first time. It then replaces the
+groups these people had before. While names are off this is refused: two reports
+on the same month, before and after, would show the figures of the person who
+moved. With names on, that holds for readers without figures per person too:
+who has seen the old report and compares it with the new one can work out the
+figures of the person you moved.
+
+**While usage reports are off, nothing is added.** You can still rename and
+delete groups, move people who are in one to another, and take them out.
+
+One change is saved at a time. A second one at the same moment is refused with a
+message: try again.
+
+Every change is written to the security log (`USAGE_GROUPS_CHANGED`) with the
+administrator, the action, the id of the group, the number of people and whether
+the change applied to all earlier months. Names of groups and people are not in it.
+
+**How long groups are kept.** Once a day AnythingMCP deletes what no report needs
+any more:
+
+- the earlier groups of a person, once the calls of the months they applied to
+  have been deleted. The group they are in stays. Where calls are never deleted, as on
+  a self-hosted server by default, earlier groups stay too, back to the month of
+  the oldest stored call;
+- all groups of somebody who is no longer a member, once no call of theirs is
+  stored in this workspace;
+- a deleted group, once nobody was in it in a month that is left.
+
+Deleting an account or the workspace deletes its groups at once. For months
+without a stored call, a report with user names on can afterwards show another
+group for a person and other numbers of people per group.
+
 ## Report page
 
 **Analytics → Report**, for administrators of the workspace only. Choose a
-period (at most 366 days), people and connectors. The page shows the calls,
+period (at most 366 days), people, groups and connectors. The page shows the calls,
 failed calls and active users of that choice, a chart, and a table:
 
 | Rows | Columns |
 |---|---|
-| By person | Name, e-mail address, calls, failed calls, active days |
+| By person | Name, e-mail address, group at the end of the period, calls, failed calls, active days |
+| By group | Group, people, active users, calls, failed calls, average active days per active user |
 | By connector | Connector, calls, failed calls, active users |
 | In detail | Day, person, connector, calls, failed calls |
+
+Everything about groups appears once the workspace has one. A filter for a group
+counts the calls people made while they were in it.
 
 **Export** downloads every row of the chosen table as CSV, with commas or, for
 Excel where the decimal sign is a comma, with semicolons. An export holds at
@@ -11635,13 +11734,17 @@ would run as a formula gets an apostrophe before it, and a line break in a name
 becomes a space. Every export is written to the security log
 (`USAGE_REPORT_EXPORTED`) with the administrator, the period, the kind of table
 and the number of rows and filters; when that is not possible, there is no file.
+By group, the column `active_days` of the file is the sum over the people of the
+group; divide it by `active_users` for the average the page shows.
 Opening the page is written there as well (`USAGE_REPORT_VIEWED`), at most once
 an hour per administrator without names and once with names.
 
 While **User names** is off, the list of people shows "Person 1", "Person 2" and
-so on, covers [complete calendar months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>) only
+so on, covers [complete calendar months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-and-groups-without-figures-per-person>) only
 and cannot be limited to connectors, and the detailed table has no person. The
-numbers are those of `usage_by_person`. For several connectors together, the
+table by group follows the same rules, and is there only for months in which the
+workspace [reports by group](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#the-two-switches>). The numbers are those of
+`usage_by_person` and `usage_by_group`. For several connectors together, the
 page does not say how many people were active: compared with each connector
 alone, that would show which connectors belong to the same person.
 
@@ -11663,7 +11766,7 @@ Then ask your AI client, for example:
 
 - "Write a report on our AnythingMCP usage in November, compared with October."
 - "Which connectors does the Sales role use, and how intensively?"
-- "Group the usage by department with the org chart I attached."
+- "Compare the departments in November by calls per active user."
 
 ## Tools of the connector
 
@@ -11672,8 +11775,9 @@ Then ask your AI client, for example:
 | `usage_overview` | Calls, errors, set-up and active users, calls per active user, people active on 15 or more days and bulk use, compared with a second period (by default the one just before) |
 | `usage_by_connector` | Calls, errors and active users per connector or per tool |
 | `usage_by_role` | People, active users, calls and errors per MCP role, optionally split by connector |
+| `usage_by_group` | People, active users, calls, errors and average active days per [group of people](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#groups-of-people>), optionally split by connector |
 | `usage_trend` | Calls, errors and active users per day, week or month, optionally for one connector or one person (`person`: e-mail address or exact name) |
-| `usage_by_person` | **Personal data**: name, e-mail address, roles, calls, errors, active days, last active day and bulk days per person, optionally with the connectors used. Without names while **User names** is off |
+| `usage_by_person` | **Personal data**: name, e-mail address, roles, group, calls, errors, active days, last active day and bulk days per person, optionally with the connectors used. Without names while **User names** is off |
 
 Every tool takes `from` and `to` (`YYYY-MM-DD`, both included, UTC). The
 default is the last 30 days; one call covers at most 366 days and ends tomorrow
@@ -11683,7 +11787,7 @@ at the latest.
 
 | User | Access |
 |---|---|
-| Administrator of the workspace | All five tools |
+| Administrator of the workspace | All six tools |
 | Member whose MCP role lists a tool of this connector | Only the tools the role lists |
 | Any other member, also in a workspace without role limits | None |
 | A connection without a user (static token, client credentials) | None |
@@ -11691,23 +11795,33 @@ at the latest.
 This applies while usage reports are switched on. Choosing one `person` in
 `usage_trend` needs access to `usage_by_person` as well.
 
-To give one group the reports with names and another without, switch user names
-on and, for the second group, allow every tool except
-`usage_by_person` in **Settings → Roles**. For them, `usage_by_role` works
-without figures per person, as described next.
+A connector added before `usage_by_group` existed gets the tool with the update of
+AnythingMCP. Roles have to allow it like any other tool.
 
-### Roles without figures per person
+To give some readers the reports with names and others without, switch user names
+on and, for the second kind of reader, allow every tool except
+`usage_by_person` in **Settings → Roles**. For them, `usage_by_role` or
+`usage_by_group` works without figures per person, as described next.
+
+### Roles and groups without figures per person
 
 A caller who may not see figures per person, and everybody while user names are
-off, gets a coarser role report, so that a role does not stand for one person:
+off, gets a coarser report, so that a role or a group does not stand for one
+person:
 
-- Each person counts once, in the smallest of their roles.
+- For each month they get one report, by role or by group, as chosen on the
+  Analytics page. The other one is refused. With both, a role and a group that
+  share all people but one could be subtracted down to that person. A month
+  keeps the choice it had, so changing it later opens no second report on the
+  same month, and a period must not mix the two.
+- Each person counts once: in the smallest of their roles, or in each month in
+  the group they had at its end.
 - It covers complete calendar months, by default the last one.
-- Roles with fewer than 5 **active** people in a month of the period are shown
-  together, with the next smallest role if they are still too few.
-- `by_connector` lists only connectors that at least 5 people of the role used,
-  with their share of the role's calls to the nearest 5 percent, and none for
-  the roles shown together.
+- Roles or groups with fewer than 5 **active** people in a month of the period
+  are shown together, with the next smallest one if they are still too few.
+- `by_connector` lists only connectors that at least 5 people of the role or
+  group used, with their share of its calls to the nearest 5 percent, and none
+  for those shown together.
 - Where calls are deleted, a month is refused from the day before the deletion
   reaches its first day, because it then loses a day of calls every day: on
   Cloud after 89 days by default. A self-hosted server deletes no calls by
@@ -11730,6 +11844,14 @@ anonymous:
   recognize them.
 - When someone changes role between two reports, their figures move with them.
   Leaving the workspace, being deactivated and deleting the account do the same.
+  In the report by group a deleted account does this, and a change of groups for
+  [all earlier months](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#groups-of-people>).
+- With the report by group, `usage_by_person` without names can show which
+  "Person" rows make up a small group: figures that add up to those of the group
+  belong together. "Person 7" is then one of 5 people instead of one of 24. Nobody
+  is named.
+- An administrator can switch user names on, read both reports with figures per
+  person, and switch them off again. The changes are in the security log.
 - In a workspace with fewer than 5 active people, all of them are one group.
 
 Two things to know about roles:
@@ -11762,10 +11884,13 @@ numbers to its members in the *Restricted* mode too.
   automated job. Look at it before you call a rise in calls a rise in use.
 - **Roles are the ones assigned today**, not those at the time of the calls.
   Someone with several roles counts in each of them, except in the report
-  [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-without-figures-per-person>).
+  [without figures per person](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#roles-and-groups-without-figures-per-person>).
+  Groups are the ones of each month. Someone who changed group in the period
+  counts as a person in both, and their calls in the group of the month.
 - **People who left** are listed as "Former member", without a name or address.
-- **AnythingMCP does not know departments.** To report by department, give the
-  AI client your org chart: it groups the people `usage_by_person` returns.
+- **To report by department, set up [groups](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#groups-of-people>).** Without them,
+  and with user names on, give the AI client your org chart: it groups the
+  people `usage_by_person` returns.
 - **Old calls are deleted** where a log retention applies: on Cloud after 90
   days. A self-hosted server deletes none by itself. Every answer has
   `calls_stored_since`, and says so when a period starts earlier.
@@ -11782,7 +11907,9 @@ answers, no error texts and no user requests.
 
 A report per person is employee data in most companies. Check with your data
 protection officer, and the works council where there is one, before you switch
-user names on. The reports are computed from the call log when someone asks for
+user names on. The group of a person is stored in AnythingMCP with the month it
+starts from, [as long as a report can need it](<https://github.com/HelpCode-ai/anythingmcp/blob/main/docs/usage-analytics.md#groups-of-people>), and
+administrators see it in **Settings → Users** also while user names are off. The reports are computed from the call log when someone asks for
 them; AnythingMCP stores no copy of them. An AI client that reads a report
 processes it under its own terms.
 
@@ -11796,11 +11923,16 @@ Administrators only:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/usage-analytics/settings` | The two switches: `{ "enabled": true, "names": false }` |
-| PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. |
-| GET | `/api/usage-analytics/report` | The report page. `from`, `to`, `view` (`person`, `connector`, `detail`), `people` and `connectors` (ids, comma-separated, at most 100), `limit` (at most 200), `offset`. `view=person` without user names takes complete calendar months only. 409 while usage reports are off. |
-| GET | `/api/usage-analytics/report/options` | The connectors and people to filter by |
+| GET | `/api/usage-analytics/settings` | The two switches and the choice: `{ "enabled": true, "names": false, "split": "role", "splits": [] }`. `splits` lists every choice with its first month, such as `{ "from": "2027-01", "split": "group" }`; before the first one it is `role`. `split` is `null` when the stored choices are damaged. |
+| PUT | `/api/usage-analytics/settings` | Set both. `names` is stored as `false` while `enabled` is `false`. `split` (`role`, `group`) counts from the current calendar month on and stays as it is when left out. |
+| GET | `/api/usage-analytics/report` | The report page. `from`, `to`, `view` (`person`, `connector`, `group`, `detail`), `people`, `connectors` and `groups` (ids, comma-separated, at most 100; `groups=none` for people without one), `limit` (at most 200), `offset`. Without user names, `view=person` and `view=group` take complete calendar months only, `view=group` only months from which on the workspace reports by group, and `people` and `groups` are refused. 409 while usage reports are off. |
+| GET | `/api/usage-analytics/report/options` | The connectors, people and groups to filter by |
 | GET | `/api/usage-analytics/report/export` | All rows as CSV. The filters above and `separator` (`comma`, `semicolon`) |
+| GET | `/api/usage-analytics/groups` | The groups, and the group of each member who is in one. Also while usage reports are off. The calls below answer 409 when another change is being saved at the same moment. |
+| POST | `/api/usage-analytics/groups` | Create one: `{ "name": "Sales" }`. 409 while usage reports are off. |
+| PATCH, DELETE | `/api/usage-analytics/groups/{id}` | Rename or delete it |
+| PUT | `/api/usage-analytics/groups/members` | `{ "userIds": ["…"], "groupId": "…", "earlierMonths": false }`; `groupId: null` for no group, at most 500 people. `earlierMonths: true` answers 409 while user names are off. While usage reports are off, only people who are in a group can be moved or taken out. |
+| POST | `/api/usage-analytics/groups/import` | `{ "csv": "email,group\n…", "apply": false, "earlierMonths": false }`. Without `apply: true` it only says what it would change, and which first line it skips (`header`). 409 while usage reports are off. |
 | GET | `/api/usage-analytics/connector` | The connector of the workspace, or `null`. `needsOwner` is true when its owner is no administrator any more. |
 | POST | `/api/usage-analytics/connector` | Add it, or take it over when `needsOwner` is true. 409 while usage reports are off. |
 | PUT | `/api/connectors/{id}` | `isActive: true` for this connector answers 409 while usage reports are off. |

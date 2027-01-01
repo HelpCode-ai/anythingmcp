@@ -13,6 +13,7 @@ export const USAGE_ANALYTICS_METHODS = [
   'usage_overview',
   'usage_by_connector',
   'usage_by_role',
+  'usage_by_group',
   'usage_trend',
   'usage_by_person',
 ] as const;
@@ -126,6 +127,18 @@ export function buildUsageAnalyticsTools(): UsageAnalyticsBuiltinTool[] {
         by_connector: { type: 'boolean', description: 'Also list the connectors each role used (default false).' },
       },
     ),
+    tool(
+      'usage_by_group',
+      'Calls, errors, people, active users and average active days per group of people, usually departments, optionally ' +
+        'split by connector. An administrator sets the groups; "(no group)" holds the others. In each month a person ' +
+        'counts once, in the group they had at its end. For a caller who gets no figures per person (always while user ' +
+        'names are switched off) it covers complete calendar months only (default: the last one) and shows groups with ' +
+        `few active people together. ${COUNTS}`,
+      {
+        ...PERIOD,
+        by_connector: { type: 'boolean', description: 'Also list the connectors each group used (default false).' },
+      },
+    ),
     tool('usage_trend', `Calls, errors and active users per day, week (starting Monday) or month. ${COUNTS}`, {
       ...PERIOD,
       interval: { type: 'string', enum: ['day', 'week', 'month'], description: 'Default day.' },
@@ -139,7 +152,7 @@ export function buildUsageAnalyticsTools(): UsageAnalyticsBuiltinTool[] {
     }),
     tool(
       'usage_by_person',
-      'Usage per person: name, e-mail, roles, calls, errors, active days, last active day, bulk days and, optionally, ' +
+      'Usage per person: name, e-mail, roles, group, calls, errors, active days, last active day, bulk days and, optionally, ' +
         'the connectors used. Where user names are switched off, it returns the figures without any of the identifying ' +
         'fields, and for complete calendar months only (default: the last one). Use it to group people by department with ' +
         'an org chart the user provides. This is personal ' +
@@ -155,9 +168,16 @@ export function buildUsageAnalyticsTools(): UsageAnalyticsBuiltinTool[] {
   ];
 }
 
+/** The sentence of the instructions about departments before there were groups, and the one that replaced it. */
+export const USAGE_DEPARTMENTS_BEFORE =
+  'AnythingMCP does not know departments: to report by department, take usage_by_person and group the ' +
+  'people with the org chart the user provides.';
+export const USAGE_DEPARTMENTS =
+  'To report by department, take usage_by_group; without groups in this workspace, take usage_by_person and group the ' +
+  'people with an org chart the user provides.';
+
 export const USAGE_ANALYTICS_INSTRUCTIONS =
   'Usage Analytics reports how this AnythingMCP workspace is used: calls, errors and active users per connector, role, ' +
   'day and person. Start with usage_overview. It counts tool calls made through AnythingMCP only, not chats or seats of ' +
-  'the AI client. AnythingMCP does not know departments: to report by department, take usage_by_person and group the ' +
-  'people with the org chart the user provides. If a period starts before calls_stored_since, say that its earlier days have no figures. Never try to find out who an ' +
-  'unnamed person is.';
+  `the AI client. ${USAGE_DEPARTMENTS} If a period starts before calls_stored_since, say that its earlier days have ` +
+  'no figures. Never try to find out who an unnamed person is.';

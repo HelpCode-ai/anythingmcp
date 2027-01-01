@@ -8,8 +8,8 @@ export interface RolePerson {
   roles: string[];
 }
 
-export interface AnonymousRoleGroup {
-  /** `null`: the groups shown together. */
+export interface AnonymousGroup {
+  /** The key the caller gave the group; `null`: the groups shown together. */
   name: string | null;
   members: Set<string>;
   rows: UserConnectorMonthUsageRow[];
@@ -26,19 +26,12 @@ export const NO_ROLE_GROUP = '(members without a role)';
  *
  * Each person is in exactly one group, the smallest of their roles: with a
  * person in two rows, the rows and the total could be subtracted down to them.
- *
- * What is shown alone is decided month by month. In each month, the groups with
- * fewer than USAGE_MIN_GROUP active people are put together, with the next
- * smallest one while they are still too few. A longer period puts together
- * every group that is in any of its months. So the answer for a period says
- * nothing about a month that the answer for that month alone would not say, and
- * subtracting two periods leads to no smaller group.
  */
 export function anonymousRoleGroups(
   people: Iterable<RolePerson>,
   rows: UserConnectorMonthUsageRow[],
   months: string[],
-): AnonymousRoleGroup[] {
+): AnonymousGroup[] {
   const all = [...people];
   const headcount = new Map<string, number>();
   for (const p of all) if (p.status === 'active') for (const r of p.roles) headcount.set(r, (headcount.get(r) ?? 0) + 1);
@@ -63,7 +56,25 @@ export function anonymousRoleGroups(
     members.get(g)!.add(r.user_id);
     byGroup.get(g)!.push(r);
   }
+  return anonymousGroups(members, byGroup, months);
+}
 
+/**
+ * Puts together what a caller who may not see figures per person must not see
+ * alone. In each month a person is in exactly one group.
+ *
+ * What is shown alone is decided month by month. In each month, the groups with
+ * fewer than USAGE_MIN_GROUP active people are put together, with the next
+ * smallest one while they are still too few. A longer period puts together
+ * every group that is in any of its months. So the answer for a period says
+ * nothing about a month that the answer for that month alone would not say, and
+ * subtracting two periods leads to no smaller group.
+ */
+export function anonymousGroups(
+  members: Map<string, Set<string>>,
+  byGroup: Map<string, UserConnectorMonthUsageRow[]>,
+  months: string[],
+): AnonymousGroup[] {
   const merged = new Set<string>();
   for (const month of months) {
     const active = [...byGroup].map(([name, own]) => ({ name, users: users(own.filter((r) => r.month === month)) }));
@@ -80,7 +91,7 @@ export function anonymousRoleGroups(
   }
 
   const alone = [...byGroup.keys()].filter((g) => !merged.has(g));
-  const result: AnonymousRoleGroup[] = alone.map((name) => {
+  const result: AnonymousGroup[] = alone.map((name) => {
     const own = byGroup.get(name)!;
     return { name, members: members.get(name)!, rows: own, connectorIds: commonConnectors(own, months) };
   });
