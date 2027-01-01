@@ -75,7 +75,12 @@ describe('per-tool limits in the common executor', () => {
     expect((await executor.executeTool('sap_query', {}, context)).isError).toBeUndefined();
     const refused = await executor.executeTool('sap_query', {}, { ...context, mcpServerId: 'server', connectorIds: ['connector'] });
     expect(refused.isError).toBe(true);
-    expect(JSON.parse(refused.content[0].text)).toMatchObject({ error: expect.stringContaining('1/min'), retryAfter: 60 });
+    const body = JSON.parse(refused.content[0].text);
+    expect(body).toMatchObject({ error: expect.stringContaining('1/min') });
+    // Counted from the first call's minute window, so a second boundary between
+    // the two calls gives 59: both are right.
+    expect(body.retryAfter).toBeGreaterThanOrEqual(59);
+    expect(body.retryAfter).toBeLessThanOrEqual(60);
     expect(engine.execute).toHaveBeenCalledTimes(1);
   });
 

@@ -13,6 +13,7 @@ import {
   roles,
   knowledgeGraph,
   memory as memoryApi,
+  usageAnalytics,
   type LearningMode,
   type PlanLimitError,
   type MemoryAccessLevel,
@@ -27,6 +28,8 @@ import { RoleChips } from '@/components/member-role-assignments';
 import { useEdition } from '@/lib/use-edition';
 import { useMemberVisibility } from '@/lib/use-member-visibility';
 import { EnterpriseNotice } from '@/components/enterprise-notice';
+import { EarlierMonths, UsageGroupsCard } from '@/components/usage-groups-card';
+import { useUsageGroups } from '@/lib/use-usage-groups';
 
 const ROLES = ['ADMIN', 'EDITOR', 'VIEWER'] as const;
 
@@ -110,6 +113,10 @@ export default function SettingsUsersPage() {
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editInitialName, setEditInitialName] = useState('');
+  // Group for usage reports: '' is none, null is not changed.
+  const { data: usageGroups, failed: usageGroupsFailed, reload: reloadUsageGroups } = useUsageGroups(token);
+  const [editGroup, setEditGroup] = useState<string | null>(null);
+  const [editEarlierMonths, setEditEarlierMonths] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -216,6 +223,7 @@ export default function SettingsUsersPage() {
     }
   };
 
+  const groupNames = new Map(usageGroups?.groups.map((g) => [g.id, g.name]));
   const visibleUsers = userList.filter((u) => memberMatches(u, search));
   const visibleInvitations = invitationList.filter((inv) => memberMatches({ email: inv.email }, search));
   const allVisibleSelected = visibleUsers.length > 0 && visibleUsers.every((u) => selected.has(u.id));
@@ -277,6 +285,8 @@ export default function SettingsUsersPage() {
     setEditName(u.name ?? '');
     setEditInitialName(u.name ?? '');
     setEditDescription(u.description ?? '');
+    setEditGroup(null);
+    setEditEarlierMonths(false);
     setEditError(null);
     setEditSaving(false);
   };
@@ -312,6 +322,18 @@ export default function SettingsUsersPage() {
           u.id === editTarget.id ? { ...u, name: result.name, description: result.description } : u,
         ),
       );
+      // Saved already, if the group fails and the admin tries again.
+      setEditInitialName(result.name ?? '');
+      const currentGroup = usageGroups?.groupOf.get(editTarget.id) ?? '';
+      const newGroup = editGroup ?? currentGroup;
+      if (usageGroups && (newGroup !== currentGroup || editEarlierMonths)) {
+        await usageAnalytics.assignGroup(token, {
+          userIds: [editTarget.id],
+          groupId: newGroup || null,
+          earlierMonths: usageGroups.names && editEarlierMonths,
+        });
+        await reloadUsageGroups();
+      }
       setMsg(t('memberUpdated', { email: editTarget.email }));
       closeEditDialog();
     } catch (err: any) {
@@ -467,6 +489,24 @@ export default function SettingsUsersPage() {
                 />
                 <p className="mt-1 text-xs text-[var(--text-3)]">{t('editDialog.descriptionHint')}</p>
               </div>
+              {usageGroups && usageGroups.groups.length > 0 && (usageGroups.enabled || usageGroups.groupOf.has(editTarget?.id ?? '')) && (
+                <div className="space-y-2">
+                  <div>
+                    <div className={labelClass}>{t('usageGroups.field')}</div>
+                    <AppSelect
+                      aria-label={t('usageGroups.field')}
+                      value={editGroup ?? usageGroups.groupOf.get(editTarget?.id ?? '') ?? ''}
+                      onValueChange={setEditGroup}
+                      className={selectClass}
+                      options={[
+                        { value: '', label: t('usageGroups.fieldNone') },
+                        ...usageGroups.groups.map((g) => ({ value: g.id, label: g.name })),
+                      ]}
+                    />
+                  </div>
+                  {usageGroups.names && <EarlierMonths checked={editEarlierMonths} onChange={setEditEarlierMonths} />}
+                </div>
+              )}
               {editError && (
                 <p className="text-sm text-[var(--danger)]" data-testid="edit-member-error">{editError}</p>
               )}
@@ -788,6 +828,11 @@ export default function SettingsUsersPage() {
                             {u.description}
                           </div>
                         )}
+                        {groupNames.get(usageGroups?.groupOf.get(u.id) ?? '') && (
+                          <Badge tone="neutral" className="mt-1" title={t('usageGroups.field')}>
+                            {groupNames.get(usageGroups!.groupOf.get(u.id)!)}
+                          </Badge>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -942,6 +987,9 @@ export default function SettingsUsersPage() {
         </Card>
         </>
       )}
+
+      {usageGroupsFailed && <p role="alert" className="text-xs text-[var(--danger)]">{t('usageGroups.loadFailed')}</p>}
+      {token && usageGroups?.relevant && <UsageGroupsCard token={token} data={usageGroups} reload={reloadUsageGroups} />}
 
       <p className="text-xs text-[var(--text-3)]">
         {t('footer', { users: userList.length, invites: invitationList.length })}

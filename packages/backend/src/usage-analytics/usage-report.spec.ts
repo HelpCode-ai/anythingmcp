@@ -164,7 +164,7 @@ describe('UsageReportController', () => {
     expect(await controller.export(req('ADMIN'), { people: ['u7'], connectors: ['c1', 'c2'] }, res as never)).toBe('x');
     expect(events.log).toHaveBeenCalledWith({
       event: 'USAGE_REPORT_EXPORTED', actorType: 'USER', organizationId: 'org', actorUserId: 'u1',
-      metadata: { ...file.log, people: 1, connectors: 2 }, ip: '192.0.2.1', userAgent: 'test',
+      metadata: { ...file.log, people: 1, connectors: 2, groups: 0 }, ip: '192.0.2.1', userAgent: 'test',
     });
     expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', 'attachment; filename="f.csv"');
     expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
@@ -181,7 +181,9 @@ describe('UsageReportService', () => {
   const settings = { get: jest.fn().mockResolvedValue({ enabled: true, names: true }) };
   const engine = { query: jest.fn(), people: jest.fn().mockResolvedValue(new Map()), guarded: UsageAnalyticsEngine.prototype.guarded, logger: { error: jest.fn() } };
   const roles = { isWorkspaceAdmin: jest.fn().mockResolvedValue(true) };
-  const service = new UsageReportService({} as never, engine as never, settings as never, roles as never);
+  const none = { findMany: jest.fn().mockResolvedValue([]) };
+  const groups = { memberGroup: none, memberGroupAssignment: none };
+  const service = new UsageReportService(groups as never, engine as never, settings as never, roles as never);
   const reader = { sub: 'u1', organizationId: 'org' };
   beforeEach(() => settings.get.mockReset().mockResolvedValue({ enabled: true, names: true }));
 
@@ -208,7 +210,7 @@ describe('UsageReportService', () => {
     engine.query.mockResolvedValue([{ user_id: null, connector_id: 'c', connector_name: 'CRM jane@example.com', calls: 1, errors: 0, active_users: 1, total_rows: 1 }]);
     const { csv } = await service.export(reader, { view: 'connector', from: '2026-11-01', to: '2026-11-30' });
     expect(csv).toContain('CRM (e-mail address)');
-    const prisma = { connector: { findMany: jest.fn().mockResolvedValue([{ id: 'c', name: 'CRM jane@example.com' }]) } };
+    const prisma = { ...groups, connector: { findMany: jest.fn().mockResolvedValue([{ id: 'c', name: 'CRM jane@example.com' }]) } };
     const options = await new UsageReportService(prisma as never, engine as never, settings as never, roles as never).options(reader, {});
     expect(options).toMatchObject({ names: false, connectors: [{ id: 'c', name: 'CRM (e-mail address)' }], people: [] });
   });

@@ -162,6 +162,7 @@ x-backend: &backend
     # Signs the cookies of the sign-in and connect flows; empty = JWT_SECRET.
     - COOKIE_SECRET=${COOKIE_SECRET:-}
     - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+    - CONTENT_FREE_HOSTS=${CONTENT_FREE_HOSTS:-}
     # `plaintext` only to roll back past encrypted connector variables (docs/operations/backup-restore.md)
     - ENV_VARS_AT_REST=${ENV_VARS_AT_REST:-}
     # Shared secret for the onboarding-reminders GitHub Actions cron.
@@ -524,6 +525,7 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_APP_USER:-amcp}:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}@postgres:5432/anythingmcp
       - JWT_SECRET=${JWT_SECRET}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - CONTENT_FREE_HOSTS=${CONTENT_FREE_HOSTS:-}
       - FILES_WORKER_TOKEN=${FILES_WORKER_TOKEN:-}
       - FILES_WORKER_HOST=0.0.0.0
       - FILES_WORKER_PORT=8891

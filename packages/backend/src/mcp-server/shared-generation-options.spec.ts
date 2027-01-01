@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import { getAdapter } from '../adapters/catalog';
@@ -147,8 +148,11 @@ describe('generation options of text tools on the shared endpoint', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it.each(GENERATION)('%s: refused on the default profile, runs on the ChatGPT profile', async (_what, tool, args) => {
+    const logged = jest.spyOn(Logger.prototype, 'log').mockImplementation();
     const refused = await claude.run(tool, args);
     expect(refused.isError).toBe(true);
+    expect(logged).toHaveBeenCalledWith(`Refused a generation option of '${tool}' on the shared connection`);
+    logged.mockRestore();
     expect(refused.body.error).toMatch(/generation is not served on this shared connection/);
     expect(refused.body.error).toMatch(/own server URL/);
     expect(claude.execute).not.toHaveBeenCalled();
