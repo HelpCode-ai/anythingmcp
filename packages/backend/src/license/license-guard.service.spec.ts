@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { LicenseGuardService, TrialEndedException } from './license-guard.service';
+import { LicenseGuardService, PlanEndedException, TrialEndedException } from './license-guard.service';
 
 describe('LicenseGuardService.checkLicenseActive (cloud)', () => {
   const day = 24 * 60 * 60 * 1000;
@@ -180,5 +180,61 @@ describe('LicenseGuardService.getUsage', () => {
       where: { organizationId: 'org_2', isActive: true, type: { not: 'FILE_SEARCH' }, NOT: { type: 'WEBHOOK', baseUrl: 'usage-analytics:' } },
     });
     expect(prisma.mcpServerConfig.count).toHaveBeenCalledWith({ where: { organizationId: 'org_2', isActive: true } });
+  });
+});
+
+describe('LicenseGuardService.checkPlanNotEnded', () => {
+  const past = new Date(Date.now() - 86_400_000);
+  const future = new Date(Date.now() + 86_400_000);
+
+  function make(opts: { current?: any; last?: any; open?: any; cloud?: boolean }) {
+    const licenseService = {
+      getCurrentLicense: jest.fn().mockResolvedValue(opts.current ?? null),
+      getLatestInactiveLicense: jest.fn().mockResolvedValue(opts.last ?? null),
+      getPaymentFailedLicense: jest.fn().mockResolvedValue(opts.open ?? null),
+    };
+    const deployment = { isCloud: () => opts.cloud ?? true };
+    return { guard: new LicenseGuardService({} as any, licenseService as any, deployment as any), licenseService };
+  }
+  const check = (opts: Parameters<typeof make>[0]) => make(opts).guard.checkPlanNotEnded('o1');
+  const revoked = { plan: 'team', status: 'revoked', expiresAt: null };
+
+  it('lets a running plan or trial through', async () => {
+    await expect(check({ current: { plan: 'team', status: 'active', expiresAt: null } })).resolves.toBeUndefined();
+    await expect(check({ current: { plan: 'trial', status: 'active', expiresAt: future } })).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['a trial past its end, not yet marked expired', { current: { plan: 'trial', status: 'active', expiresAt: past } }],
+    ['a trial marked expired', { last: { plan: 'trial', status: 'expired', expiresAt: past } }],
+    ['a plan that was cancelled', { last: revoked }],
+    ['a plan past its grace period', { current: { plan: 'team', status: 'active', expiresAt: past } }],
+    ['a declined payment', { last: revoked, open: { ...revoked, billing: { status: 'past_due' } } }],
+  ])('refuses after %s', async (_name, opts) => {
+    await expect(check(opts)).rejects.toThrow(PlanEndedException);
+  });
+
+  it('lets a payment the bank is still processing through, also right after a trial', async () => {
+    const open = { ...revoked, billing: { status: 'past_due', paymentProcessing: true } };
+    await expect(check({ last: revoked, open })).resolves.toBeUndefined();
+    await expect(
+      check({ current: { plan: 'trial', status: 'active', expiresAt: past }, open }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('refuses nothing where no plan ever ran: that has not ended', async () => {
+    await expect(check({})).resolves.toBeUndefined();
+  });
+
+  it('asks nothing on self-hosted', async () => {
+    const { guard, licenseService } = make({ cloud: false, last: revoked });
+    await expect(guard.checkPlanNotEnded('o1')).resolves.toBeUndefined();
+    expect(licenseService.getCurrentLicense).not.toHaveBeenCalled();
+  });
+
+  it('does not take a failed check for an answer', async () => {
+    const { guard, licenseService } = make({});
+    licenseService.getCurrentLicense.mockRejectedValue(new Error('database down'));
+    await expect(guard.checkPlanNotEnded('o1')).rejects.toThrow('database down');
   });
 });

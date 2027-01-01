@@ -41,6 +41,7 @@ import { resolveDashboardSessionUser } from '../auth/dashboard-session.util';
 import { SsoService } from '../identity-providers/sso.service';
 import { EditionService } from '../ee/licensing/edition.service';
 import { DeploymentService } from '../common/deployment.service';
+import { LicenseGuardService, PLAN_ENDED_MESSAGE, PlanEndedException } from '../license/license-guard.service';
 import { getRequiredSecret } from '../common/secrets.util';
 import {
   CONNECT_FLOW_COOKIE,
@@ -108,6 +109,8 @@ export class McpOAuthCallbackController {
     @Optional() private readonly deployment?: DeploymentService,
     // A restricted member connects only to a connector they may see.
     @Optional() private readonly visibility?: MemberVisibilityService,
+    // The connect page only: nothing new is stored once the plan has ended.
+    @Optional() private readonly licenseGuard?: LicenseGuardService,
   ) {}
 
   private frontendUrl(): string {
@@ -406,6 +409,8 @@ export class McpOAuthCallbackController {
     if (context.view.kind !== 'ready' || context.view.mode !== 'oauth' || !context.connector || !context.user) {
       return this.backToConnectPage(res, connectorId);
     }
+    const planEnded = await this.planEndedError(context.connector.organizationId);
+    if (planEnded) return this.backToConnectPage(res, connectorId, { error: planEnded });
     try {
       const started = await startConnectorAuthorization(
         {
@@ -453,6 +458,8 @@ export class McpOAuthCallbackController {
     if (context.view.kind !== 'ready' || context.view.mode !== 'variables' || !context.connector || !context.user) {
       return this.backToConnectPage(res, connectorId);
     }
+    const planEnded = await this.planEndedError(context.connector.organizationId);
+    if (planEnded) return this.backToConnectPage(res, connectorId, { error: planEnded });
     // Only the fields of this connector's per-user variables, by their
     // prefixed names; anything else in the form is ignored.
     const values: Record<string, unknown> = {};
@@ -511,6 +518,17 @@ export class McpOAuthCallbackController {
   private connectCsrfValid(req: Request, body: { csrf?: unknown } | undefined): boolean {
     const cookie = (req as Request & { signedCookies?: Record<string, unknown> }).signedCookies?.[CONNECT_CSRF_COOKIE];
     return sameSecret(cookie, body?.csrf);
+  }
+
+  /** Cloud: why nothing can be stored any more once the plan has ended; null while it may. */
+  private async planEndedError(organizationId: string): Promise<string | null> {
+    try {
+      await this.licenseGuard?.checkPlanNotEnded(organizationId);
+      return null;
+    } catch (err) {
+      if (err instanceof PlanEndedException) return PLAN_ENDED_MESSAGE;
+      throw err;
+    }
   }
 
   /** Relative: back to the page on the origin the form was posted to. */

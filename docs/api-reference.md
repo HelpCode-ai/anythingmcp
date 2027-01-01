@@ -177,6 +177,15 @@ the active workspace (403 otherwise); see
 | POST | `/api/connectors/:id/oauth/authorize` | Start OAuth2 authorization flow (returns redirect URL) |
 | GET | `/api/mcp-oauth/callback` | OAuth2 callback — exchanges code for tokens |
 
+### After the plan has ended (Cloud)
+
+On AnythingMCP Cloud, once a workspace's trial or plan has ended, every request that creates or changes a
+connector, a tool or one of their settings, starts a sign-in at a provider, or runs a tool as a test answers 403
+with `code: "PLAN_ENDED"`, with a dashboard session and with a management key alike. Reading, exporting, deleting
+connectors, tools and stored credentials, deleting the workspace or the account, and choosing and paying a plan
+still work. Nothing is blocked while the bank is still processing a payment. The list of routes is in
+`packages/backend/src/plan-caps/plan-ended.routes.ts`. Self-hosted installations are never blocked.
+
 ### Export and Import a Connector
 
 `GET /api/connectors/:id/export` writes the same envelope as `export-all` with a

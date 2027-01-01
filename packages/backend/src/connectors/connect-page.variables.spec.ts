@@ -2,6 +2,7 @@
 // imports SsoService, whose network half these tests do not exercise.
 jest.mock('openid-client', () => ({}));
 
+import { PLAN_ENDED_MESSAGE, PlanEndedException } from '../license/license-guard.service';
 import { McpOAuthCallbackController } from './mcp-oauth-callback.controller';
 import { renderConnectPage } from './connect-page';
 
@@ -19,6 +20,7 @@ function setup(
     test?: { ok: boolean; message: string; kind?: string };
     restrictedHidden?: boolean;
     flag?: boolean;
+    planEnded?: boolean;
   } = {},
 ) {
   const connector = {
@@ -73,6 +75,9 @@ function setup(
         : { restricted: false },
     ),
   };
+  const checkPlanNotEnded = jest.fn(async () => {
+    if (opts.planEnded) throw new PlanEndedException();
+  });
   process.env.USER_VARIABLE_CREDENTIALS = opts.flag === false ? 'false' : 'true';
   const controller = new McpOAuthCallbackController(
     {} as any,
@@ -88,8 +93,9 @@ function setup(
     edition,
     deployment,
     visibility,
+    { checkPlanNotEnded } as any,
   );
-  return { controller, connectorsService, userCredentials, visibility };
+  return { controller, connectorsService, userCredentials, visibility, checkPlanNotEnded };
 }
 
 function makeRes() {
@@ -203,6 +209,20 @@ describe('connect page for per-user variables', () => {
     await controller.connectPageVariables('conn-1', { csrf: 'tok-1', v_WECLAPP_API_TOKEN: 'x' }, makeReq(false), makeRes());
     expect(connectorsService.testConnection).not.toHaveBeenCalled();
     expect(userCredentials.storeVariables).not.toHaveBeenCalled();
+  });
+
+  it('stores nothing once the plan has ended and says why; removing still works', async () => {
+    const { controller, connectorsService, userCredentials, checkPlanNotEnded } = setup({ planEnded: true, connected: true });
+    const res = makeRes();
+    await controller.connectPageVariables('conn-1', { csrf: 'tok-1', v_WECLAPP_API_TOKEN: 'tok-abcdef' }, makeReq(), res);
+    expect(checkPlanNotEnded).toHaveBeenCalledWith('org-1');
+    expect(connectorsService.testConnection).not.toHaveBeenCalled();
+    expect(userCredentials.storeVariables).not.toHaveBeenCalled();
+    const target = new URL(res.redirect.mock.calls[0][1], FRONTEND);
+    expect(target.searchParams.get('error')).toBe(PLAN_ENDED_MESSAGE);
+
+    await controller.connectPageRemove('conn-1', { csrf: 'tok-1' }, makeReq(), makeRes());
+    expect(userCredentials.remove).toHaveBeenCalled();
   });
 
   it("removes the signed-in user's own values only", async () => {
