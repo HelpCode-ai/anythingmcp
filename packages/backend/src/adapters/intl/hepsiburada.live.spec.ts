@@ -1,4 +1,10 @@
+import * as http from 'http';
+import { AddressInfo } from 'net';
 import * as adapter from './hepsiburada.json';
+import { interpolateConnectorConfig, interpolateDeep } from '../../common/env-interpolation.util';
+import { LoginTokenService } from '../../connectors/engines/login-token.service';
+import { OAuth2TokenService } from '../../connectors/engines/oauth2-token.service';
+import { RestEngine } from '../../connectors/engines/rest.engine';
 /**
  * Hepsiburada merchant API adapter (orders, listings, catalog, claims,
  * customer questions, shipping profiles).
@@ -9,7 +15,11 @@ import * as adapter from './hepsiburada.json';
  * hosts = test hosts without -sit), the merchantId header of the questions
  * service, the form-data answer, the top-level array bodies, and which tools
  * install switched off (line cancellation, listing deactivate and delete,
- * claim accept and reject, question report). No tool buys labels or moves money.
+ * claim accept and reject, question report, product import and update). No tool
+ * buys labels or moves money.
+ *
+ * Product import and update run through the real RestEngine against a local HTTP
+ * server, which checks the multipart request: field name, file name, JSON content.
  *
  * Live checks run only with RUN_HEPSIBURADA_LIVE=1. Without credentials they
  * confirm the order host refuses an anonymous call; with HEPSIBURADA_MERCHANT_ID,
@@ -108,6 +118,9 @@ const ROUTES: Record<string, [string, string]> = {
   hepsiburada_list_categories: ["GET", "https://mpop.hepsiburada.com/product/api/categories/get-all-categories"],
   hepsiburada_get_category_attributes: ["GET", "https://mpop.hepsiburada.com/product/api/categories/{category_id}/attributes"],
   hepsiburada_list_attribute_values: ["GET", "https://mpop.hepsiburada.com/product/api/categories/{category_id}/attribute/{attribute_id}/values"],
+  hepsiburada_import_products: ["POST", "https://mpop.hepsiburada.com/product/api/products/import"],
+  hepsiburada_update_products: ["POST", "https://mpop.hepsiburada.com/ticket-api/api/integrator/import"],
+  hepsiburada_get_product_update_status: ["GET", "https://mpop.hepsiburada.com/ticket-api/api/integrator/status/{tracking_id}"],
   hepsiburada_get_product_import_status: ["GET", "https://mpop.hepsiburada.com/product/api/products/status/{tracking_id}"],
   hepsiburada_list_tracking_ids: ["GET", "https://mpop.hepsiburada.com/product/api/products/trackingId-history"],
   hepsiburada_list_products_by_status: ["GET", "https://mpop.hepsiburada.com/product/api/products/products-by-merchant-and-status"],
@@ -132,8 +145,10 @@ const SWITCHED_OFF = [
   "hepsiburada_cancel_order_line",
   "hepsiburada_deactivate_listing",
   "hepsiburada_delete_listing",
+  "hepsiburada_import_products",
   "hepsiburada_reject_claim",
-  "hepsiburada_report_question"
+  "hepsiburada_report_question",
+  "hepsiburada_update_products"
 ];
 const REQUIRED: Record<string, string[]> = {
   hepsiburada_list_orders: [],
@@ -175,6 +190,9 @@ const REQUIRED: Record<string, string[]> = {
   hepsiburada_list_categories: [],
   hepsiburada_get_category_attributes: ["category_id"],
   hepsiburada_list_attribute_values: ["attribute_id", "category_id"],
+  hepsiburada_import_products: ["products"],
+  hepsiburada_update_products: ["items"],
+  hepsiburada_get_product_update_status: ["tracking_id"],
   hepsiburada_get_product_import_status: ["tracking_id"],
   hepsiburada_list_tracking_ids: [],
   hepsiburada_list_products_by_status: ["product_status"],
@@ -304,7 +322,130 @@ describe('hepsiburada adapter: static contract', () => {
     expect(props.offset.default).toBe(0);
     expect(props.limit.default).toBe(100);
     expect(JSON.stringify(tool('hepsiburada_split_package').endpointMapping.bodyMapping)).not.toContain('cancelledItems');
-    expect(a.tools.map((t) => t.endpointMapping.path).join(' ')).not.toMatch(/products\/import|ticket-api|delete-process|labels|mpfinance/);
+    expect(a.tools.map((t) => t.endpointMapping.path).join(' ')).not.toMatch(/delete-process|labels|mpfinance/);
+  });
+});
+
+describe('hepsiburada adapter: product import and update as a JSON file', () => {
+  const ENV = {
+    HEPSIBURADA_MERCHANT_ID: '1a514334-5b66-45f9-9f47-7223ed8ca1db',
+    HEPSIBURADA_SERVICE_KEY: 'test-service-key',
+    HEPSIBURADA_INTEGRATOR_USERNAME: 'integrator_dev',
+  };
+  const PRODUCTS = [
+    {
+      categoryId: 18021982,
+      merchant: ENV.HEPSIBURADA_MERCHANT_ID,
+      attributes: {
+        merchantSku: 'SHIRT-RED-M',
+        VaryantGroupID: 'SHIRT',
+        UrunAdi: 'Kırmızı Gömlek',
+        price: '130,50',
+        Image1: 'https://example.com/1.jpg',
+        renk_variant_property: 'Kırmızı',
+      },
+    },
+    { categoryId: 18021982, merchant: ENV.HEPSIBURADA_MERCHANT_ID, attributes: { merchantSku: 'SHIRT-BLUE-M', VaryantGroupID: 'SHIRT' } },
+  ];
+  const saved = { guard: process.env.SSRF_GUARD, hosts: process.env.SSRF_ALLOWED_HOSTS };
+  const seen: { method?: string; url?: string; headers: http.IncomingHttpHeaders; body: Buffer }[] = [];
+  let server: http.Server;
+  let origin = '';
+
+  beforeAll(async () => {
+    process.env.SSRF_GUARD = 'enabled';
+    process.env.SSRF_ALLOWED_HOSTS = 'localhost';
+    server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        seen.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks) });
+        res.setHeader('Content-Type', 'application/json');
+        res.end('{"trackingId":"T-1"}');
+      });
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    origin = `http://localhost:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    if (saved.guard === undefined) delete process.env.SSRF_GUARD;
+    else process.env.SSRF_GUARD = saved.guard;
+    if (saved.hosts === undefined) delete process.env.SSRF_ALLOWED_HOSTS;
+    else process.env.SSRF_ALLOWED_HOSTS = saved.hosts;
+    server.closeAllConnections();
+    await new Promise<void>((ok) => server.close(() => ok()));
+  });
+
+  beforeEach(() => (seen.length = 0));
+
+  /** Runs the tool as the adapter maps it, with only the Hepsiburada host swapped for the local server. */
+  const call = async (name: string, params: Record<string, unknown>) => {
+    const mapping = tool(name).endpointMapping;
+    const { config, endpointMapping } = interpolateConnectorConfig(
+      { baseUrl: origin, headers: a.connector.headers },
+      { ...mapping, path: mapping.path.replace('https://mpop.hepsiburada.com', origin) } as never,
+      ENV,
+    );
+    const result = await new RestEngine({} as OAuth2TokenService, {} as LoginTokenService).execute(
+      { ...config, authType: a.connector.authType, authConfig: interpolateDeep(a.connector.authConfig, ENV) } as never,
+      endpointMapping as never,
+      params,
+    );
+    expect(result).toEqual({ trackingId: 'T-1' });
+    expect(seen).toHaveLength(1);
+    return seen[0];
+  };
+
+  /** The one part of the multipart body, read by a standard parser. */
+  const onlyFile = async (req: (typeof seen)[number]) => {
+    const contentType = String(req.headers['content-type']);
+    expect(contentType).toMatch(/^multipart\/form-data; boundary=/);
+    const form = await new Response(new Uint8Array(req.body), { headers: { 'content-type': contentType } }).formData();
+    const parts = [...form.entries()];
+    expect(parts.map(([field]) => field)).toEqual(['file']);
+    const file = parts[0][1] as File;
+    return { name: file.name, type: file.type, json: JSON.parse(await file.text()) as unknown };
+  };
+
+  const expectSigned = (req: (typeof seen)[number]) => {
+    const basic = Buffer.from(`${ENV.HEPSIBURADA_MERCHANT_ID}:${ENV.HEPSIBURADA_SERVICE_KEY}`).toString('base64');
+    expect(req.headers.authorization).toBe(`Basic ${basic}`);
+    expect(req.headers['user-agent']).toBe(ENV.HEPSIBURADA_INTEGRATOR_USERNAME);
+  };
+
+  it('uploads new products as a JSON array in the file field', async () => {
+    const req = await call('hepsiburada_import_products', { products: PRODUCTS });
+    expect([req.method, req.url]).toEqual(['POST', '/product/api/products/import?version=1']);
+    expectSigned(req);
+    expect(await onlyFile(req)).toEqual({ name: 'products.json', type: 'application/json', json: PRODUCTS });
+  });
+
+  it('uploads content updates with the merchant id, keeping an empty attribute (it deletes the value)', async () => {
+    const items = [{ hbSku: 'HBCV00000ABC12', productDescription: 'Yeni açıklama', attributes: { malzeme: '' } }];
+    const req = await call('hepsiburada_update_products', { items });
+    expect([req.method, req.url]).toEqual(['POST', '/ticket-api/api/integrator/import?version=1']);
+    expectSigned(req);
+    expect(await onlyFile(req)).toEqual({
+      name: 'product-updates.json',
+      type: 'application/json',
+      json: { merchantId: ENV.HEPSIBURADA_MERCHANT_ID, items },
+    });
+  });
+
+  it('reads the update result by tracking id', async () => {
+    const req = await call('hepsiburada_get_product_update_status', { tracking_id: 'T-1', page: 0, size: 100 });
+    expect([req.method, req.url]).toEqual(['GET', '/ticket-api/api/integrator/status/T-1?version=1&page=0&size=100']);
+    expectSigned(req);
+  });
+
+  it('marks both uploads as writes that need the user to agree first', () => {
+    for (const name of ['hepsiburada_import_products', 'hepsiburada_update_products']) {
+      expect(tool(name).enabled).toBe(false);
+      expect(tool(name).annotations).toEqual({ readOnlyHint: false, destructiveHint: true, idempotentHint: false });
+      expect(tool(name).description).toMatch(/show the user .* wait for an explicit yes before each call/);
+    }
+    expect(a.instructions).not.toMatch(/which this connector does not do/);
   });
 });
 
