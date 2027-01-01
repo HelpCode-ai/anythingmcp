@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/lib/auth-context';
-import { usageAnalytics, type UsageAnalyticsConnector, type UsageAnalyticsSettings } from '@/lib/api';
+import { usageAnalytics, type UsageAnalyticsConnector, type UsageAnalyticsSettings, type UsageSplit } from '@/lib/api';
 import { useScrollToHash } from '@/lib/use-scroll-to-hash';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -53,7 +53,7 @@ export function UsageAnalyticsCard() {
     }
   };
 
-  const save = (next: UsageAnalyticsSettings) =>
+  const save = (next: { enabled: boolean; names: boolean; split?: UsageSplit }) =>
     run(async (tk) => {
       setSettings(await usageAnalytics.saveSettings(tk, next));
       setDone(null);
@@ -99,6 +99,28 @@ export function UsageAnalyticsCard() {
             disabled={busy || !settings.enabled}
             onToggle={() => save({ enabled: true, names: !settings.names })}
           />
+          {settings.enabled && (
+            <fieldset disabled={busy}>
+              <legend className="text-[13px] font-medium text-[var(--text)]">{t('splitLabel')}</legend>
+              <p className="mt-0.5 max-w-[80ch] text-xs text-[var(--text-2)]">
+                {t.rich('splitHint', { link: (chunks) => <Link href="/settings/users#usage-groups-title" className="font-medium text-[var(--brand)] hover:underline">{chunks}</Link> })}
+              </p>
+              {settings.split === null && <p role="alert" className="mt-2 max-w-[80ch] text-[13px] text-[var(--danger)]">{t('splitUnknown')}</p>}
+              <div className="mt-2 flex flex-wrap gap-4">
+                {(['role', 'group'] as const).map((split) => (
+                  <label key={split} className="flex items-center gap-2 text-[13px] text-[var(--text)]">
+                    <input
+                      type="radio"
+                      name="usage-split"
+                      checked={settings.split === split}
+                      onChange={() => save({ enabled: true, names: settings.names, split })}
+                    />
+                    {t(`splits.${split}`)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <p className="max-w-[80ch] text-xs text-[var(--text-3)]">{t('privacy')}</p>
         </div>
       )}

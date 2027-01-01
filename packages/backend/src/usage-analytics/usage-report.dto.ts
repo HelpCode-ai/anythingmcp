@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 
-export const USAGE_REPORT_VIEWS = ['person', 'connector', 'detail'] as const;
+export const USAGE_REPORT_VIEWS = ['person', 'connector', 'group', 'detail'] as const;
 export type UsageReportView = (typeof USAGE_REPORT_VIEWS)[number];
 
 /** `a,b` or a repeated parameter; an empty value is no filter. */
@@ -26,7 +26,9 @@ export class UsageReportPeriodDto {
 export class UsageReportFilterDto extends UsageReportPeriodDto {
   @ApiPropertyOptional({
     enum: USAGE_REPORT_VIEWS,
-    description: 'One row per person, per connector, or per day, person and connector (`detail`). Default `person`.',
+    description:
+      'One row per person, per connector, per group of people, or per day, person and connector (`detail`). Default `person`. ' +
+      'While user names are off, `group` is there only for months from which on the workspace reports by group (`split`).',
   })
   @IsOptional()
   @IsIn(USAGE_REPORT_VIEWS as unknown as string[])
@@ -49,6 +51,18 @@ export class UsageReportFilterDto extends UsageReportPeriodDto {
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   connectors?: string[];
+
+  @ApiPropertyOptional({
+    type: String,
+    description: 'Only the calls people made while in these groups: ids, comma-separated, at most 100; `none` for people without a group. Refused while user names are off.',
+  })
+  @IsOptional()
+  @Transform(ids)
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  groups?: string[];
 }
 
 export class UsageReportQueryDto extends UsageReportFilterDto {
