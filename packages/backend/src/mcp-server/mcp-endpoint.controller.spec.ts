@@ -785,6 +785,29 @@ describe('McpEndpointController — same tool name in several connectors', () =>
     );
   });
 
+  it('runs generation options of text tools on a server\'s own URL', async () => {
+    const { registered, toolExecutor } = plan([
+      {
+        id: 'c1:openai_create_response',
+        connectorId: 'c1',
+        connectorName: 'OpenAI',
+        name: 'openai_create_response',
+        description: 'Ask a model',
+        parameters: { type: 'object', properties: { input: { type: 'string' }, tools: { type: 'array' } } },
+        connectorType: 'REST',
+        connectorConfig: { baseUrl: 'https://api.openai.com/v1', config: { adapterSlug: 'openai' } },
+        endpointMapping: { method: 'POST', path: '/responses' },
+      },
+    ]);
+    const args = { input: 'a red door', tools: [{ type: 'image_generation' }] };
+    await registered.get('openai_create_response')!.handler(args);
+    expect(toolExecutor.executeTool).toHaveBeenCalledWith(
+      'openai_create_response',
+      args,
+      expect.objectContaining({ connectorIds: ['c1'], mcpServerId: 'srv-A' }),
+    );
+  });
+
   it('routes each copy to its own connector', async () => {
     const { registered, toolExecutor } = plan([
       dbTool('c1', 'Shop MySQL'),
