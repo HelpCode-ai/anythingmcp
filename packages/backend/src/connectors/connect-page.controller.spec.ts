@@ -7,6 +7,7 @@ jest.mock('./connector-authorization', () => ({
   startConnectorAuthorization: jest.fn(),
 }));
 
+import { PlanEndedException } from '../license/license-guard.service';
 import { McpOAuthCallbackController } from './mcp-oauth-callback.controller';
 import { startConnectorAuthorization } from './connector-authorization';
 
@@ -19,6 +20,7 @@ const FRONTEND = 'https://aibridge.example.com';
 const start = startConnectorAuthorization as jest.Mock;
 
 function setup(opts: {
+  planEnded?: boolean;
   credentialScope?: 'SHARED' | 'USER';
   member?: boolean;
   enterprise?: boolean;
@@ -109,6 +111,8 @@ function setup(opts: {
     sso,
     edition,
     deployment,
+    undefined,
+    { checkPlanNotEnded: async () => { if (opts.planEnded) throw new PlanEndedException(); } } as any,
   );
   return { controller, prisma, mcpOAuthService, userCredentials, sso, edition };
 }
@@ -235,6 +239,14 @@ describe('connect page actions', () => {
     expect(start.mock.calls[0][0].callbackUrl).toBe(`${FRONTEND}/api/mcp-oauth/callback`);
     expect(res.cookie).toHaveBeenCalledWith('connect_flow', 'st-1', expect.objectContaining({ path: '/auth/connect', signed: true }));
     expect(res.redirect).toHaveBeenCalledWith(303, 'https://mcp.example.com/authorize?x');
+  });
+
+  it('starts nothing once the plan has ended', async () => {
+    const { controller } = setup({ planEnded: true });
+    const res = makeRes();
+    await controller.connectPageConnect('conn-1', { csrf: 'tok-1' }, makeReq(csrf, true), res);
+    expect(start).not.toHaveBeenCalled();
+    expect(res.redirect.mock.calls[0][1].startsWith('/auth/connect/conn-1?error=')).toBe(true);
   });
 
   it('does not start an authorization for a stranger', async () => {

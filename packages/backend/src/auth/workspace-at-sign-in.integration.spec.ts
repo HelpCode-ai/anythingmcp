@@ -9,6 +9,7 @@ import { SecurityEventService } from '../audit/security-event.service';
 import { DeploymentService } from '../common/deployment.service';
 import { PrismaService } from '../common/prisma.service';
 import { PrismaClient } from '../generated/prisma/client';
+import { LicenseGuardService, PlanEndedException } from '../license/license-guard.service';
 import { LicenseReleaseService } from '../license/license-release.service';
 import { LicenseService, NoFreeTrialError } from '../license/license.service';
 import { WITHOUT_TRIAL_PREFIX } from '../license/workspace-without-trial';
@@ -191,6 +192,51 @@ const PASSWORD = 'Correct#Horse1';
     await person('fine');
     await workspace('home', { fine: 'EDITOR' });
     await expect(accounts.ensureWorkspace(id('fine'))).resolves.toBeNull();
+  });
+
+  /** One connector with a shared credential, a tool, a member's own credential and an MCP server. */
+  const withConnector = async (name: string, owner: string) => {
+    const organizationId = id(name);
+    const connectorId = id(`connector-${name}`);
+    await prisma.connector.create({
+      data: {
+        id: connectorId, organizationId, userId: id(owner), name, type: 'REST', baseUrl: 'https://api.example.com',
+        authType: 'API_KEY', authConfig: 'encrypted',
+        tools: { create: { name: 'list', description: 'd', parameters: {}, endpointMapping: {} } },
+        userCredentials: { create: { userId: id(owner), organizationId, authConfig: 'encrypted' } },
+      },
+    });
+    await prisma.mcpServerConfig.create({
+      data: { organizationId, userId: id(owner), name, slug: id(`server-${name}`), connectors: { create: { connectorId } } },
+    });
+    return async () => ({
+      workspaces: await prisma.organization.count({ where: { id: organizationId } }),
+      connectors: await prisma.connector.count({ where: { organizationId } }),
+      tools: await prisma.mcpTool.count({ where: { connectorId } }),
+      credentials: await prisma.userConnectorCredential.count({ where: { connectorId } }),
+      servers: await prisma.mcpServerConfig.count({ where: { organizationId } }),
+    });
+  };
+  const everything = { workspaces: 1, connectors: 1, tools: 1, credentials: 1, servers: 1 };
+  const nothing = { workspaces: 0, connectors: 0, tools: 0, credentials: 0, servers: 0 };
+
+  // The routes that remove a single connector, tool or credential are refused
+  // then (plan-caps/plan-ended.routes.ts).
+  it.each([
+    ['the workspace', () => organizations.deleteOrganization(id('leaves-workspace'), id('gone-workspace'), 'gone-workspace')],
+    ['the account', () => users.deleteSelf(id('leaves-account'))],
+  ] as const)('after the trial has ended, deleting %s takes connectors, tools and credentials with it', async (what, remove) => {
+    const name = what.replace('the ', '');
+    await person(`leaves-${name}`);
+    await workspace(`gone-${name}`, { [`leaves-${name}`]: 'ADMIN' }, ended);
+    const left = await withConnector(`gone-${name}`, `leaves-${name}`);
+    const guard = new LicenseGuardService(db, licenses, new DeploymentService());
+    await expect(guard.checkPlanNotEnded(id(`gone-${name}`))).rejects.toThrow(PlanEndedException);
+    expect(await left()).toEqual(everything);
+
+    await remove();
+
+    expect(await left()).toEqual(nothing);
   });
 
   it('a wrong password makes nothing', async () => {
