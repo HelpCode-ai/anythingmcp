@@ -33,6 +33,13 @@ export function coversWholeMonths({ from, to }: Period, now = new Date()): boole
   );
 }
 
+/** The calendar months a valid period touches, as YYYY-MM. */
+export function monthsOf({ from, to }: Period): string[] {
+  const months: string[] = [];
+  for (const d = new Date(`${from.slice(0, 7)}-01T00:00:00Z`); iso(d.getTime()) <= to; d.setUTCMonth(d.getUTCMonth() + 1)) months.push(iso(d.getTime()).slice(0, 7));
+  return months;
+}
+
 /** One bar per day, or per week (starting Monday) where days would be too thin to see. */
 export function chartBars(daily: Array<{ day: string; calls: number; errors: number }>) {
   const weekly = daily.length > 92;

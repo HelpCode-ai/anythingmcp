@@ -30,10 +30,10 @@ export class UsageReportController {
 
   @Get()
   @ApiOperation({
-    summary: 'Usage report: calls per day and a full table by person, connector or both (admin only)',
+    summary: 'Usage report: calls per day and a full table by person, connector, group or day (admin only)',
     description:
       'Whole UTC days. Numbers only, never what a call contained. 409 while usage reports are switched off. While user ' +
-      'names are off, no row names a person, and `view=person` takes complete calendar months only.',
+      'names are off, no row names a person, and `view=person` and `view=group` take complete calendar months only.',
   })
   async report(@Req() req: AuthedRequest, @Query() query: UsageReportQueryDto, @Res({ passthrough: true }) res: Response) {
     this.assertAdmin(req);
@@ -44,7 +44,7 @@ export class UsageReportController {
   }
 
   @Get('options')
-  @ApiOperation({ summary: 'The connectors and people a usage report can be limited to (admin only)' })
+  @ApiOperation({ summary: 'The connectors, people and groups a usage report can be limited to (admin only)' })
   async options(@Req() req: AuthedRequest, @Query() query: UsageReportPeriodDto, @Res({ passthrough: true }) res: Response) {
     this.assertAdmin(req);
     res.setHeader('Cache-Control', 'no-store');
@@ -65,7 +65,7 @@ export class UsageReportController {
     this.assertAdmin(req);
     const { fileName, csv, log } = await this.reports.export(req.user, query);
     const recorded = await this.log(req, SecurityEvents.USAGE_REPORT_EXPORTED, {
-      ...log, people: query.people?.length ?? 0, connectors: query.connectors?.length ?? 0,
+      ...log, people: query.people?.length ?? 0, connectors: query.connectors?.length ?? 0, groups: query.groups?.length ?? 0,
     });
     if (!recorded) {
       throw new ServiceUnavailableException('The export could not be written to the security log, so there is no file. Try again later.');

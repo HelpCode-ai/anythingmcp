@@ -1,10 +1,10 @@
 import { Body, Controller, ForbiddenException, Get, Post, Put, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { IsBoolean } from 'class-validator';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { IsBoolean, IsIn, IsOptional } from 'class-validator';
 import { SecurityEvents, SecurityEventService } from '../audit/security-event.service';
 import { JwtOrManagementKeyGuard } from '../auth/jwt-or-management-key.guard';
 import { UsageAnalyticsConnectorService } from './usage-analytics-connector.service';
-import { UsageAnalyticsSettingsService } from './usage-analytics-settings';
+import { USAGE_SPLITS, UsageAnalyticsSettingsService, type UsageAnalyticsSettings, type UsageSplit } from './usage-analytics-settings';
 
 interface AuthedRequest {
   user: { sub: string; role: string; organizationId: string };
@@ -23,7 +23,23 @@ export class UsageAnalyticsSettingsDto {
   })
   @IsBoolean()
   names: boolean;
+
+  @ApiPropertyOptional({
+    enum: USAGE_SPLITS,
+    description:
+      'The report for people who get no figures per person, and for everybody while `names` is off: by MCP role or by ' +
+      'group. The other one is refused to them. A change counts from the current calendar month (UTC) on; the first ' +
+      'report by the new choice comes when that month is over, and earlier months keep theirs. `splits` in the answer ' +
+      'lists every choice with its first month; before the first one it is `role`. `split: null` in the answer: the stored ' +
+      'choices could not be read, and neither report is there until you choose again. Left out: not changed.',
+  })
+  @IsOptional()
+  @IsIn(USAGE_SPLITS as unknown as string[])
+  split?: UsageSplit;
 }
+
+/** For the security log, which has the date itself. */
+const chosen = ({ enabled, names, split }: UsageAnalyticsSettings) => ({ enabled, names, split });
 
 @ApiTags('Audit')
 @ApiBearerAuth()
@@ -58,7 +74,7 @@ export class UsageAnalyticsController {
     const { organizationId } = req.user;
     const { before, after, changed } = await this.settings.set(organizationId, dto);
     if (changed) {
-      await this.log(req, SecurityEvents.USAGE_ANALYTICS_SETTINGS_CHANGED, { from: { ...before }, to: { ...after } });
+      await this.log(req, SecurityEvents.USAGE_ANALYTICS_SETTINGS_CHANGED, { from: chosen(before), to: chosen(after) });
     }
     await this.connector.followSwitch(organizationId, !before.enabled && after.enabled);
     return after;

@@ -35,6 +35,26 @@ describe('which calls are recorded without content', () => {
     expect(connectorKeepsNoContent({ baseUrl: 'https://api.ebay.com', config })).toBe(true);
   });
 
+  it('uses configured hosts for connectors and absolute tool destinations', () => {
+    const saved = process.env.CONTENT_FREE_HOSTS;
+    process.env.CONTENT_FREE_HOSTS = 'private.example.org';
+    try {
+      jest.isolateModules(() => {
+        const { connectorKeepsNoContent: connectorPolicy, toolKeepsNoContent: toolPolicy } = require('./call-content-policy');
+        expect(connectorPolicy({ baseUrl: 'https://private.example.org/mcp' })).toBe(true);
+        expect(connectorPolicy({ baseUrl: 'https://example.org' })).toBe(false);
+        expect(toolPolicy({
+          connectorConfig: { baseUrl: 'https://example.org' },
+          endpointMapping: { path: 'https://{host}/mcp' },
+        }, { host: 'private.example.org' })).toBe(true);
+        expect(connectorPolicy({ baseUrl: 'https://example.org', config: { adapterSlug: 'ebay-sell' } })).toBe(true);
+      });
+    } finally {
+      if (saved === undefined) delete process.env.CONTENT_FREE_HOSTS;
+      else process.env.CONTENT_FREE_HOSTS = saved;
+    }
+  });
+
   it('fills a parameter in the host of an absolute address', () => {
     const mapped = { connectorConfig: { baseUrl: 'https://example.org' }, endpointMapping: { path: 'https://{host}/x' } };
     expect(toolKeepsNoContent(mapped, { host: 'api.ebay.com' })).toBe(true);

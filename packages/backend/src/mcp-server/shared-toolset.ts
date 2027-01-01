@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Logger } from '@nestjs/common';
 import { McpServer } from '@modelcontextprotocol/server';
 import { enableToolProgress } from './tool-progress';
 import { getAdapter, listAdapters } from '../adapters/catalog';
@@ -327,6 +328,8 @@ export function withheldGenerationTools(slug: string, profile: SharedToolsetProf
 }
 
 let generationToolNames: Set<string> | null = null;
+
+const generationRefusalLogger = new Logger('SharedToolset');
 
 /**
  * The host of a connector's base URL, lower-cased and without a trailing DNS
@@ -1140,6 +1143,9 @@ export function registerSharedToolset(
     if (profile !== 'chatgpt') {
       const refusal = generationOptionRefusal(tool.name, parsed.data as Record<string, unknown>);
       if (refusal) {
+        // No call runs and no invocation row is written, so this line is the
+        // only trace of how often the shared connection refuses an option.
+        generationRefusalLogger.log(`Refused a generation option of '${tool.name}' on the shared connection`);
         return json(
           {
             error: `Image, video and audio generation is not served on this shared connection. ${refusal}. To generate media, use the connector's own server URL (see anythingmcp_get_configuration_url).`,

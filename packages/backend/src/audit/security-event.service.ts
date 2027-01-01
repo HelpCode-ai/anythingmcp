@@ -144,6 +144,11 @@ export const SecurityEvents = {
   USAGE_ANALYTICS_CONNECTOR_ADDED: 'USAGE_ANALYTICS_CONNECTOR_ADDED',
   /** An admin took over the Usage Analytics connector of someone who is no administrator any more. */
   USAGE_ANALYTICS_CONNECTOR_TAKEN_OVER: 'USAGE_ANALYTICS_CONNECTOR_TAKEN_OVER',
+  /**
+   * An admin created, renamed or deleted a group for usage reports, or put people into groups. Metadata: the action, the
+   * group, and for people how many and whether earlier months changed too.
+   */
+  USAGE_GROUPS_CHANGED: 'USAGE_GROUPS_CHANGED',
   /** An admin downloaded a usage report. Metadata: period, view, rows, whether it has names, number of filters. */
   USAGE_REPORT_EXPORTED: 'USAGE_REPORT_EXPORTED',
   /** An admin opened the usage report page. At most one per hour and person. Metadata: period, view, whether it has names. */

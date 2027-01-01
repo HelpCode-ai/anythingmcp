@@ -2516,11 +2516,75 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "hasBody": false
   },
   {
+    "resource": "usage-analytics/groups",
+    "action": "list",
+    "method": "GET",
+    "path": "/api/usage-analytics/groups",
+    "summary": "List the groups for usage reports and who is in them (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics/groups",
+    "action": "create",
+    "method": "POST",
+    "path": "/api/usage-analytics/groups",
+    "summary": "Create a group for usage reports (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": true
+  },
+  {
+    "resource": "usage-analytics/groups",
+    "action": "remove",
+    "method": "DELETE",
+    "path": "/api/usage-analytics/groups/:id",
+    "summary": "Delete a group for usage reports (admin only)",
+    "admin": false,
+    "pathParams": [
+      "id"
+    ],
+    "hasBody": false
+  },
+  {
+    "resource": "usage-analytics/groups",
+    "action": "rename",
+    "method": "PATCH",
+    "path": "/api/usage-analytics/groups/:id",
+    "summary": "Rename a group for usage reports, also in reports on earlier months (admin only)",
+    "admin": false,
+    "pathParams": [
+      "id"
+    ],
+    "hasBody": true
+  },
+  {
+    "resource": "usage-analytics/groups",
+    "action": "import",
+    "method": "POST",
+    "path": "/api/usage-analytics/groups/import",
+    "summary": "Import groups for usage reports from CSV text (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": true
+  },
+  {
+    "resource": "usage-analytics/groups",
+    "action": "assign",
+    "method": "PUT",
+    "path": "/api/usage-analytics/groups/members",
+    "summary": "Put members into a group for usage reports, or into none (admin only)",
+    "admin": false,
+    "pathParams": [],
+    "hasBody": true
+  },
+  {
     "resource": "usage-analytics/report",
     "action": "report",
     "method": "GET",
     "path": "/api/usage-analytics/report",
-    "summary": "Usage report: calls per day and a full table by person, connector or both (admin only)",
+    "summary": "Usage report: calls per day and a full table by person, connector, group or day (admin only)",
     "admin": false,
     "pathParams": [],
     "hasBody": false
@@ -2540,7 +2604,7 @@ export const OPERATIONS: readonly ApiOperation[] = [
     "action": "options",
     "method": "GET",
     "path": "/api/usage-analytics/report/options",
-    "summary": "The connectors and people a usage report can be limited to (admin only)",
+    "summary": "The connectors, people and groups a usage report can be limited to (admin only)",
     "admin": false,
     "pathParams": [],
     "hasBody": false
