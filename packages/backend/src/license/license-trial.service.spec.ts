@@ -10,7 +10,7 @@
  * the service token, the retry, and the repair pass.
  */
 import axios from 'axios';
-import { LicenseService, TrialAlreadyEndedError } from './license.service';
+import { LicenseService, NoFreeTrialError, TrialAlreadyEndedError } from './license.service';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -27,7 +27,7 @@ function httpError(status?: number) {
   return { response: status === undefined ? undefined : { status }, message: `HTTP ${status}` };
 }
 
-function makeService(opts: { isCloud?: boolean; users?: any[]; workspace?: any } = {}) {
+function makeService(opts: { isCloud?: boolean; users?: any[]; workspace?: any; withoutTrial?: string[] } = {}) {
   const isCloud = opts.isCloud ?? true;
   const prisma = {
     license: { upsert: jest.fn(async () => ({})) },
@@ -37,6 +37,15 @@ function makeService(opts: { isCloud?: boolean; users?: any[]; workspace?: any }
       findUnique: jest.fn(async () =>
         'workspace' in opts ? opts.workspace : { id: 'org-1', licenses: [] },
       ),
+      // 'org-gone' is marked, but deleted.
+      findMany: jest.fn(async () => (opts.withoutTrial ?? []).filter((id) => id !== 'org-gone').map((id) => ({ id }))),
+    },
+    siteSettings: {
+      findUnique: jest.fn(async ({ where }: any) =>
+        (opts.withoutTrial ?? []).some((id) => where.key === `workspace_without_trial:${id}`) ? { key: where.key } : null,
+      ),
+      findMany: jest.fn(async () => (opts.withoutTrial ?? []).map((id) => ({ key: `workspace_without_trial:${id}` }))),
+      deleteMany: jest.fn(async (_a: any) => ({ count: 1 })),
     },
   };
   const siteSettings = {
@@ -396,5 +405,29 @@ describe('LicenseService — trial at sign-up', () => {
     await pass(10 * 60_000);
 
     expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('LicenseService — a workspace without a free trial', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('never asks the licence site, and plans no retry', async () => {
+    jest.useFakeTimers();
+    const { svc, prisma } = makeService({ withoutTrial: ['org-1'] });
+    await expect(svc.requestTrialAtSignup('user@example.com', 'User', 'org-1')).rejects.toBeInstanceOf(NoFreeTrialError);
+    await jest.advanceTimersByTimeAsync(10 * 60_000);
+    jest.useRealTimers();
+    expect(mockedAxios.post).not.toHaveBeenCalled();
+    expect(prisma.license.upsert).not.toHaveBeenCalled();
+  });
+
+  it('is left out of the hourly repair, whose query drops the marks of deleted workspaces', async () => {
+    const { svc, prisma } = makeService({ withoutTrial: ['org-1', 'org-gone'] });
+    await svc.repairMissingTrials();
+    const [query] = prisma.user.findMany.mock.calls[0] as any[];
+    expect(query.where.organizationId).toEqual({ not: null, notIn: ['org-1'] });
+    expect(prisma.siteSettings.deleteMany).toHaveBeenCalledWith({
+      where: { key: { in: ['workspace_without_trial:org-gone'] } },
+    });
   });
 });

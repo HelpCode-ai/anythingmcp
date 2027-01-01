@@ -29,6 +29,10 @@
         "title": "Licencia necesaria",
         "body": "Este workspace no tiene una licencia activa. Inicia una prueba o compra un plan para continuar."
       },
+      "newWorkspace": {
+        "title": "Elige un plan para tu nuevo workspace",
+        "body": "Tu workspace anterior se eliminó, así que hemos creado uno nuevo y vacío para ti. Elige un plan para usarlo. Si no lo necesitas, puedes eliminar tu cuenta más abajo."
+      },
       "trialEnded": {
         "title": "Tu prueba ha terminado",
         "body": "Tu prueba de 7 días ha terminado. Compra una licencia para seguir usando AnythingMCP Cloud. Tus conectores y ajustes se conservan."
@@ -64,8 +68,25 @@
     "switchWorkspace": "Cambiar a otro workspace",
     "alreadyPurchased": "¿Ya has comprado?",
     "enterKey": "Introduce tu clave de licencia",
+    "export": {
+      "action": "Exportar tus conectores y herramientas",
+      "busy": "Exportando…",
+      "note": "El archivo no contiene contraseñas, claves ni tokens.",
+      "done": "El archivo se ha descargado. No contiene contraseñas, claves ni tokens.",
+      "failed": "La exportación no ha funcionado. Inténtalo de nuevo o contacta con soporte."
+    },
     "notContinuing": "¿No vas a continuar?",
-    "deleteAccount": "Eliminar tu cuenta"
+    "deleteAccount": "Eliminar tu cuenta",
+    "deleteWorkspace": {
+      "action": "Eliminar este workspace",
+      "title": "Eliminar workspace",
+      "description": "Se eliminará definitivamente <strong>{name}</strong> con todos sus miembros, conectores, servidores MCP, claves API y ajustes. No se puede deshacer. Tu cuenta se conserva.",
+      "typeConfirm": "Escribe <code>{name}</code> para confirmar",
+      "cancel": "Cancelar",
+      "deleting": "Eliminando…",
+      "submit": "Eliminar workspace",
+      "failed": "No se ha podido eliminar el workspace."
+    }
   },
   "planPicker": {
     "periodLabel": "Periodo de facturación",
@@ -184,5 +205,14 @@
       "trial": "0 € hoy · tarjeta, PayPal y otros métodos",
       "pay": "Tarjeta, PayPal y otros métodos"
     }
+  },
+  "activeSubscription": {
+    "title": "Primero cancela la suscripción",
+    "body": "Este workspace todavía tiene una suscripción, y eliminar el workspace no la cancela: se te seguiría cobrando. Cancélala primero y después vuelve para eliminarlo.",
+    "cancelButton": "Cancelar la suscripción",
+    "opening": "Abriendo…",
+    "after": "Volverás aquí cuando esté cancelada.",
+    "openFailed": "No se ha podido abrir la página de cancelación.",
+    "licensePage": "Abrir Ajustes → Licencia"
   }
 }

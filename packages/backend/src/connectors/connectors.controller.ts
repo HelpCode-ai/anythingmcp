@@ -92,6 +92,7 @@ import {
   toExportEnvelope,
   type ExportFormat,
 } from './connector-export.util';
+import { toCredentialFreeEnvelope } from './credential-free-export.util';
 import { catalogMcpToolsFor } from '../adapters/mcp-adapter.util';
 import { interpolateDeep, interpolateString } from '../common/env-interpolation.util';
 import {
@@ -1645,6 +1646,35 @@ export class ConnectorsController {
     };
   }
 
+  /**
+   * Cloud, once the plan or trial has ended: an administrator can still take
+   * the connectors and tools along, without any stored credential
+   * (credential-free-export.util.ts); nobody else can. True when that applies.
+   */
+  private async exportsWithoutCredentials(req: any, organizationId: string): Promise<boolean> {
+    if (!(await this.licenseGuard.hasNoRunningPlan(organizationId))) return false;
+    if (req.user?.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'This workspace has no active plan. Only a workspace administrator can export its connectors.',
+      );
+    }
+    return true;
+  }
+
+  /** authConfig is in no export; decrypted here so that its values are found where they were typed in again. */
+  private credentialFreeExport(connectors: any[]) {
+    return toCredentialFreeEnvelope(
+      connectors.map((c) => {
+        if (!c.authConfig) return c;
+        try {
+          return { ...c, authConfig: JSON.parse(decrypt(c.authConfig, this.encryptionKey)) };
+        } catch {
+          return { ...c, authConfig: null };
+        }
+      }),
+    );
+  }
+
   @Get('export-all')
   @ApiOperation({
     summary: 'Export all connectors and tools as JSON for backup/migration',
@@ -1659,23 +1689,29 @@ export class ConnectorsController {
       'authConfig is in no export, so a restored connector needs it typed in again. ' +
       'The built-in Usage Analytics connector is left out: an administrator adds it on the Analytics page. ' +
       'In a workspace with restricted member visibility, a member who is not ' +
-      'an admin exports only the connectors they own, and a VIEWER none.',
+      'an admin exports only the connectors they own, and a VIEWER none. ' +
+      'On AnythingMCP Cloud, once the plan or trial has ended, only an admin can export, and the file holds no ' +
+      'credential: every environment variable and every fixed header is empty and named in `maskedEnvVars` / ' +
+      '`maskedHeaders`, and a credential typed into an address, a setting or a tool shows as `********`.',
   })
   async exportAll(@Req() req: any) {
     const organizationId = requireOrganizationId(req);
+    const withoutCredentials = await this.exportsWithoutCredentials(req, organizationId);
     const scope = await this.scopeFor(req);
     if (!scope.restricted) {
       const allConnectors = await this.prisma.connector.findMany({
         where: { organizationId, NOT: USAGE_ANALYTICS_CONNECTOR },
         include: { tools: true },
       });
-      return toExportEnvelope(allConnectors, mayExportSecrets(req));
+      return withoutCredentials
+        ? this.credentialFreeExport(allConnectors)
+        : toExportEnvelope(allConnectors, mayExportSecrets(req));
     }
     const owned = await this.prisma.connector.findMany({
       where: { AND: [{ organizationId, NOT: USAGE_ANALYTICS_CONNECTOR }, ownedConnectorWhere(scope)] },
       include: { tools: true },
     });
-    return toExportEnvelope(owned, mayExportSecrets(req));
+    return withoutCredentials ? this.credentialFreeExport(owned) : toExportEnvelope(owned, mayExportSecrets(req));
   }
 
   @Get(':id/export')
@@ -1690,7 +1726,8 @@ export class ConnectorsController {
       'and a DATABASE connection string shows its password as `********`. A database ' +
       'password kept in authConfig is in no export. ' +
       'The `X-Secrets-Included` response header says which it was. In a workspace with restricted member ' +
-      'visibility, a member who is not an admin gets 404 for a connector they do not own, and a VIEWER for every connector.\n\n' +
+      'visibility, a member who is not an admin gets 404 for a connector they do not own, and a VIEWER for every connector. ' +
+      'On AnythingMCP Cloud, once the plan or trial has ended, the same limits apply as for export-all.\n\n' +
       '```bash\ncurl -s "$AMCP_URL/api/connectors/<id>/export?format=yaml" -H "Authorization: Bearer $AMCP_API_KEY" -o acme.yaml\n```',
   })
   @ApiQuery({ name: 'format', required: false, enum: ['json', 'yaml'], description: 'File format (default json).', example: 'yaml' })
@@ -1705,6 +1742,7 @@ export class ConnectorsController {
       throw new BadRequestException('format must be "json" or "yaml"');
     }
     const organizationId = requireOrganizationId(req);
+    const withoutCredentials = await this.exportsWithoutCredentials(req, organizationId);
     const scope = await this.scopeFor(req);
     // Scoped in the query itself: a connector of another workspace (or, for a
     // restricted member, one they do not own) is simply not found, so its
@@ -1720,8 +1758,10 @@ export class ConnectorsController {
       throw new BadRequestException('The built-in Usage Analytics connector cannot be exported. An administrator adds it on the Analytics page.');
     }
 
-    const secretsIncluded = mayExportSecrets(req);
-    const data = toExportEnvelope([connector], secretsIncluded);
+    const secretsIncluded = !withoutCredentials && mayExportSecrets(req);
+    const data = withoutCredentials
+      ? this.credentialFreeExport([connector])
+      : toExportEnvelope([connector], secretsIncluded);
     res.setHeader('X-Secrets-Included', String(secretsIncluded));
     res.setHeader(
       'Content-Type',

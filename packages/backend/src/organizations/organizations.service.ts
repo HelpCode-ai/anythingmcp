@@ -4,6 +4,7 @@ import { Prisma, UserRole } from '../generated/prisma/client';
 import { SecurityEventService, SecurityEvents } from '../audit/security-event.service';
 import { LastAdminConflictException } from './last-admin.exception';
 import { LicenseReleaseService } from '../license/license-release.service';
+import { isWithoutTrial, markWithoutTrial } from '../license/workspace-without-trial';
 import { CASCADE_DELETE_TRANSACTION } from '../common/cascade-delete-transaction';
 import { DeploymentService } from '../common/deployment.service';
 
@@ -542,6 +543,7 @@ export class OrganizationsService {
 
     let autoCreated = false;
     const finalUserId = userId;
+    const newWorkspaceGetsTrial = selfNext !== null || (await this.trialGoesOn(organizationId));
 
     const result = await this.prisma.$transaction(async (tx) => {
       // Migrate orphans pre-cascade
@@ -571,6 +573,7 @@ export class OrganizationsService {
           ? `${user.name}'s Workspace`
           : `${(user?.email ?? 'My').split('@')[0]}'s Workspace`;
         const newOrg = await tx.organization.create({ data: { name: wsName } });
+        if (!newWorkspaceGetsTrial) await markWithoutTrial(tx, newOrg.id);
         await tx.organizationMember.create({
           data: { userId, organizationId: newOrg.id, role: 'ADMIN' as UserRole },
         });
@@ -612,6 +615,25 @@ export class OrganizationsService {
     this.licenseRelease.releaseInBackground();
 
     return { ...result, autoCreated };
+  }
+
+  /**
+   * Whether the workspace that replaces this one may ask for a free trial:
+   * while the trial of this one still runs (the licence site hands the rest of
+   * it over), or when it never had a licence at all. Not after a trial or a
+   * plan has ended. Only Cloud gives a trial per workspace.
+   */
+  private async trialGoesOn(organizationId: string): Promise<boolean> {
+    if (!this.deployment?.isCloud()) return true;
+    if (await isWithoutTrial(this.prisma, organizationId)) return false;
+    const licences = await this.prisma.license.findMany({
+      where: { organizationId },
+      select: { plan: true, status: true, expiresAt: true },
+    });
+    if (licences.length === 0) return true;
+    return licences.every(
+      (l) => l.plan === 'trial' && l.status === 'active' && !!l.expiresAt && l.expiresAt.getTime() > Date.now(),
+    );
   }
 
   async getMembers(organizationId: string) {

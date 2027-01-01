@@ -247,6 +247,11 @@ export class LicenseController {
           ...(last.plan === 'trial' && { trialDaysLeft: 0 }),
         };
       }
+      // A new workspace of a returning account: the app must not offer a
+      // free trial that would be refused.
+      if (organizationId && (await this.licenseService.hasNoFreeTrial(organizationId))) {
+        return { ...emptyLicenseStatus(), freeTrial: false };
+      }
       return emptyLicenseStatus();
     }
 

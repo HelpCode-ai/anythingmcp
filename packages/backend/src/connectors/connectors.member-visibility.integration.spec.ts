@@ -11,6 +11,7 @@ import { FileSearchController } from '../file-search/file-search.controller';
 import { FileSearchQueryService } from '../file-search/file-search-query.service';
 import { FileSearchRepository } from '../file-search/file-search.repository';
 import { FileSearchService } from '../file-search/file-search.service';
+import { LicenseGuardService } from '../license/license-guard.service';
 import { RolesService } from '../roles/roles.service';
 import { MemberVisibilityService } from '../settings/member-visibility.service';
 import { OrgSettingsService } from '../settings/org-settings.service';
@@ -168,6 +169,7 @@ const KEY = 'k'.repeat(48);
         { provide: UserCredentialsService, useValue: { status: async () => ({ connected: false }), remove: async () => false } },
         { provide: WebhookEventsService, useValue: { recentEvents: async () => [] } },
         { provide: CatalogResyncService, useValue: { computeDiff: async () => null } },
+        { provide: LicenseGuardService, useValue: { hasNoRunningPlan: async () => false } },
       ],
     })
       .useMocker(() => ({}))

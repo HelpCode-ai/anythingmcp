@@ -42,6 +42,7 @@ import { ProductEvents, ProductEventService } from '../audit/product-event.servi
 import { LicenseGuardService } from '../license/license-guard.service';
 import { CardTrialEligibilityService } from '../license/card-trial-eligibility.service';
 import { POST_APPROVE_SOURCE } from '../license/license-checkout';
+import { CloudAccountService } from './social/cloud-account.service';
 import { SOCIAL_BIND_COOKIE, SocialAuthError, SocialAuthService } from './social/social-auth.service';
 import { setSocialBindCookie } from './social/social-auth.controller';
 import {
@@ -531,6 +532,8 @@ export class LoginController {
     // Sign-in attempt limits per address, shared with POST /api/auth/login.
     // Optional only for specs that build the controller by hand.
     @Optional() private readonly signInLimiter?: PasswordSignInLimiter,
+    // Not @Optional, as above.
+    private readonly cloudAccounts?: CloudAccountService,
   ) {}
 
   /**
@@ -1445,6 +1448,9 @@ export class LoginController {
         `/auth/login?switch=1&error=${loginErrorParam('wrongWorkspace')}`,
       );
     }
+    // Cloud: an account whose last workspace was deleted gets a new, empty one,
+    // so there is something to connect the client to.
+    await this.cloudAccounts?.ensureWorkspace(user.id);
     // For the funnel of the pages: who signed in, and how. Not awaited.
     this.recordSignedIn(req, user.id, socialProvider ?? via ?? 'password');
     // Remembered for the setup links the AI client will hand out, so they open

@@ -2448,7 +2448,6 @@
   "settingsOrg": {
     "updated": "Organizzazione aggiornata",
     "updateFailed": "Impossibile aggiornare l'organizzazione",
-    "deleteFailed": "Impossibile eliminare l'organizzazione",
     "membersSignedOut": "{count, plural, one {# membro disconnesso ovunque.} other {# membri disconnessi ovunque.}}",
     "crossOrg": "{count, plural, one {# di loro appartiene anche ad altri workspace ed è stato disconnesso anche lì.} other {# di loro appartengono anche ad altri workspace e sono stati disconnessi anche lì.}}",
     "keysDeactivated": "{count, plural, one {# chiave API MCP disattivata.} other {# chiavi API MCP disattivate.}}",
@@ -2542,7 +2541,8 @@
       "typeConfirm": "Digita <code>{name}</code> per confermare",
       "cancel": "Annulla",
       "deleting": "Eliminazione…",
-      "submit": "Elimina organizzazione"
+      "submit": "Elimina organizzazione",
+      "failed": "Impossibile eliminare l'organizzazione"
     },
     "myOrgs": {
       "title": "Le mie organizzazioni",
@@ -4157,6 +4157,10 @@
         "title": "Licenza necessaria",
         "body": "Questo workspace non ha una licenza attiva. Avvia una prova o acquista un piano per continuare."
       },
+      "newWorkspace": {
+        "title": "Scegli un piano per il tuo nuovo workspace",
+        "body": "Il tuo workspace precedente è stato eliminato, quindi ne abbiamo creato uno nuovo e vuoto. Scegli un piano per usarlo. Se non ti serve, puoi eliminare il tuo account qui sotto."
+      },
       "trialEnded": {
         "title": "La tua prova è terminata",
         "body": "La tua prova di 7 giorni è terminata. Acquista una licenza per continuare a usare AnythingMCP Cloud. I tuoi connettori e le tue impostazioni restano."
@@ -4192,8 +4196,25 @@
     "switchWorkspace": "Passa a un altro workspace",
     "alreadyPurchased": "Hai già acquistato?",
     "enterKey": "Inserisci la chiave di licenza",
+    "export": {
+      "action": "Esporta connettori e strumenti",
+      "busy": "Esportazione in corso…",
+      "note": "Password, chiavi e token non sono nel file.",
+      "done": "Il file è stato scaricato. Password, chiavi e token non sono inclusi.",
+      "failed": "L’esportazione non è riuscita. Riprova o contatta l’assistenza."
+    },
     "notContinuing": "Non vuoi continuare?",
-    "deleteAccount": "Elimina il tuo account"
+    "deleteAccount": "Elimina il tuo account",
+    "deleteWorkspace": {
+      "action": "Elimina questo workspace",
+      "title": "Elimina workspace",
+      "description": "<strong>{name}</strong> viene eliminato definitivamente, con tutti i membri, i connettori, i server MCP, le chiavi API e le impostazioni. L’operazione non può essere annullata. Il tuo account resta.",
+      "typeConfirm": "Digita <code>{name}</code> per confermare",
+      "cancel": "Annulla",
+      "deleting": "Eliminazione…",
+      "submit": "Elimina workspace",
+      "failed": "Impossibile eliminare il workspace."
+    }
   },
   "planFit": {
     "title": "Cosa cambia con {plan}",

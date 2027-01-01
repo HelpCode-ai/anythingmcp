@@ -2764,6 +2764,8 @@ export const license = {
       lastVerifiedAt: string | null;
       instanceId: string | null;
       trialDaysLeft?: number;
+      /** Cloud: false for a workspace that gets no free trial (an account whose earlier workspace was deleted). */
+      freeTrial?: boolean;
       /** Cloud, paid licences: the Stripe subscription's state. */
       billing?: LicenseBilling;
       /**

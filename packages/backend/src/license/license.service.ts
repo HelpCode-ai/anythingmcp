@@ -2,6 +2,7 @@ import { runsBackgroundJobs } from '../common/process-role';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import axios from 'axios';
 import * as crypto from 'crypto';
+import { isWithoutTrial, workspacesWithoutTrial } from './workspace-without-trial';
 import { PrismaService } from '../common/prisma.service';
 import { normalizeEmail } from '../common/email.util';
 import { DeploymentService } from '../common/deployment.service';
@@ -260,6 +261,14 @@ export interface RemoteVerifyResponse {
  * The licence site grants one trial per address. Asked again for an address
  * whose trial has already ended, it hands that old trial back, expired.
  */
+/** The workspace was made for a returning account: no free trial (workspace-without-trial.ts). */
+export class NoFreeTrialError extends Error {
+  constructor() {
+    super('This workspace has no free trial. Choose a plan to use it.');
+    this.name = 'NoFreeTrialError';
+  }
+}
+
 export class TrialAlreadyEndedError extends Error {
   constructor() {
     super('The free trial for this email has already ended. Choose a plan to continue.');
@@ -614,6 +623,9 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
     /** `attempts`: how many times to ask the licence site before giving up (default 3). */
     opts: { attempts?: number } = {},
   ): Promise<{ licenseKey: string; plan: string; expiresAt: string; trialDaysLeft: number }> {
+    if (organizationId && this.deployment.isCloud() && (await isWithoutTrial(this.prisma, organizationId))) {
+      throw new NoFreeTrialError();
+    }
     const instanceId = await this.getInstanceId();
 
     try {
@@ -719,8 +731,9 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
     try {
       return await this.requestTrialLicense(email, name, organizationId, { attempts: 1 });
     } catch (err) {
-      // A trial that has already ended is stored as expired: nothing to retry.
-      if (!(err instanceof TrialAlreadyEndedError)) {
+      // A trial that has already ended is stored as expired, and a workspace
+      // without a free trial never gets one: nothing to retry.
+      if (!(err instanceof TrialAlreadyEndedError) && !(err instanceof NoFreeTrialError)) {
         this.retrySignupTrialLater({ email, name, organizationId }, 0);
       }
       throw err;
@@ -769,7 +782,7 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
         `Trial for org ${user.organizationId} (${maskEmail(user.email)}) obtained by background retry ${attempt + 1}.`,
       );
     } catch (err: any) {
-      if (err instanceof TrialAlreadyEndedError) {
+      if (err instanceof TrialAlreadyEndedError || err instanceof NoFreeTrialError) {
         this.signupTrialRetries.delete(user.organizationId);
         return;
       }
@@ -798,10 +811,13 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
     const out = { examined: 0, repaired: 0, failed: 0 };
     if (!this.deployment.isCloud()) return out;
 
+    // Left out of the query, not skipped in the loop: they stay without a
+    // licence for good and would fill the batch.
+    const withoutTrial = await workspacesWithoutTrial(this.prisma);
     const candidates = await this.prisma.user.findMany({
       where: {
         emailVerified: true,
-        organizationId: { not: null },
+        organizationId: { not: null, ...(withoutTrial.length > 0 && { notIn: withoutTrial }) },
         organization: { licenses: { none: {} } },
       },
       select: { id: true, email: true, name: true, organizationId: true },
@@ -1565,6 +1581,11 @@ export class LicenseService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ── Get Current License ────────────────────────────────────────────────────
+
+  /** Cloud: the workspace was made for a returning account and gets no free trial. */
+  async hasNoFreeTrial(organizationId: string): Promise<boolean> {
+    return this.deployment.isCloud() && (await isWithoutTrial(this.prisma, organizationId));
+  }
 
   /**
    * The workspace's most recent licence that is no longer active (expired,

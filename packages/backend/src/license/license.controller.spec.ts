@@ -90,10 +90,11 @@ describe('LicenseController — activate-trial is idempotent', () => {
 describe('LicenseController — status reports an ended licence', () => {
   const req = { headers: { authorization: 'Bearer t' } };
 
-  function makeController(opts: { active?: any; inactive?: any; paymentFailed?: any; cloud?: boolean }) {
+  function makeController(opts: { active?: any; inactive?: any; paymentFailed?: any; cloud?: boolean; noFreeTrial?: boolean }) {
     const licenseService = {
       getCurrentLicense: jest.fn(async () => opts.active ?? null),
       getLatestInactiveLicense: jest.fn(async () => opts.inactive ?? null),
+      hasNoFreeTrial: jest.fn(async () => opts.noFreeTrial === true),
       getPaymentFailedLicense: jest.fn(async () => opts.paymentFailed ?? null),
     };
     const controller = new LicenseController(
@@ -168,7 +169,14 @@ describe('LicenseController — status reports an ended licence', () => {
 
   it('still answers "none" for a workspace that never had a licence', async () => {
     const { controller } = makeController({});
-    expect(await controller.getStatus(req)).toMatchObject({ plan: null, status: 'none' });
+    const status = await controller.getStatus(req);
+    expect(status).toMatchObject({ plan: null, status: 'none' });
+    expect(status).not.toHaveProperty('freeTrial');
+  });
+
+  it('says when the workspace gets no free trial, so the app does not offer one', async () => {
+    const { controller } = makeController({ noFreeTrial: true });
+    expect(await controller.getStatus(req)).toMatchObject({ plan: null, status: 'none', freeTrial: false });
   });
 
   it('does not look up inactive licences on self-hosted', async () => {
@@ -355,6 +363,7 @@ describe('LicenseController — anonymous reads on self-hosted', () => {
     const licenseService = {
       getCurrentLicense: jest.fn(async () => ACTIVE),
       getLatestInactiveLicense: jest.fn(async () => null),
+      hasNoFreeTrial: jest.fn(async () => false),
       getPaymentFailedLicense: jest.fn(async () => null),
       getInstanceId: jest.fn(async () => 'inst-1234'),
     };
