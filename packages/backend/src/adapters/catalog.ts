@@ -838,6 +838,7 @@ import * as veeqo from './intl/veeqo.json';
 import * as venteUnique from './intl/vente-unique.json';
 import * as vercelAnalytics from './intl/vercel-analytics.json';
 import * as viber from './intl/viber.json';
+import * as vikunja from './intl/vikunja.json';
 import * as vimeo from './intl/vimeo.json';
 import * as vinted from './intl/vinted.json';
 import * as virustotal from './intl/virustotal.json';
@@ -2197,6 +2198,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   venteUnique as unknown as AdapterDefinition,
   vercelAnalytics as unknown as AdapterDefinition,
   viber as unknown as AdapterDefinition,
+  vikunja as unknown as AdapterDefinition,
   vimeo as unknown as AdapterDefinition,
   vinted as unknown as AdapterDefinition,
   virustotal as unknown as AdapterDefinition,

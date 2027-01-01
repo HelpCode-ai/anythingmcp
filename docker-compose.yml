@@ -61,6 +61,7 @@ services:
       # Signs the cookies of the sign-in and connect flows; empty = JWT_SECRET.
       - COOKIE_SECRET=${COOKIE_SECRET:-}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:-change-me-in-production-exactly-32}
+      - CONTENT_FREE_HOSTS=${CONTENT_FREE_HOSTS:-}
       # `plaintext` only to roll back past encrypted connector variables (docs/operations/backup-restore.md)
       - ENV_VARS_AT_REST=${ENV_VARS_AT_REST:-}
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
@@ -304,6 +305,7 @@ services:
       - DATABASE_URL=postgresql://amcp:${POSTGRES_PASSWORD:-amcp}@postgres:5432/anythingmcp
       - JWT_SECRET=${JWT_SECRET:-change-me-in-production-min-32-chars}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:-change-me-in-production-exactly-32}
+      - CONTENT_FREE_HOSTS=${CONTENT_FREE_HOSTS:-}
       - DEPLOYMENT_MODE=${DEPLOYMENT_MODE:-}
       - FILES_WORKER_TOKEN=${FILES_WORKER_TOKEN:-}
       - FILES_WORKER_HOST=0.0.0.0
