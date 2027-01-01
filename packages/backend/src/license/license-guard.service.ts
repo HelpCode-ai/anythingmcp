@@ -52,6 +52,20 @@ export class TrialEndedException extends ForbiddenException {
   }
 }
 
+/** What the API answers to a change of connectors, tools or MCP servers once the plan has ended (Cloud). */
+export const PLAN_ENDED_MESSAGE =
+  'The trial or plan of this workspace has ended, so its connectors and tools can no longer be added, changed, removed or run, ' +
+  'and its MCP servers can no longer be changed. ' +
+  'To continue, a workspace administrator can choose a plan or settle the open payment under Settings → License. ' +
+  'Connectors can still be viewed and exported, and an administrator can delete the whole workspace.';
+
+/** The 403 of LicenseGuardService.checkPlanNotEnded, told apart by `code`. */
+export class PlanEndedException extends ForbiddenException {
+  constructor() {
+    super({ statusCode: 403, code: 'PLAN_ENDED', message: PLAN_ENDED_MESSAGE });
+  }
+}
+
 /** A Cloud workspace's free trial, as the setup tools report it. */
 export interface TrialState {
   endsAt: Date;
@@ -266,6 +280,30 @@ export class LicenseGuardService {
       `Your plan includes ${max} active MCP servers. Pause one to activate this one, or upgrade the plan.`,
       license?.plan === 'trial',
     );
+  }
+
+  /**
+   * Cloud: refuses a change of connectors, tools or MCP servers once the
+   * workspace's trial or plan has ended (PlanEndedInterceptor). Not while the
+   * bank is still processing a payment (nothing failed, the plan is about to
+   * run), and not for a workspace that never had a plan: nothing has ended
+   * there, and checkCanCreateConnector refuses its first connector. A check
+   * that could not be made is an error, never an answer.
+   */
+  async checkPlanNotEnded(organizationId?: string): Promise<void> {
+    if (!this.deployment.isCloud() || !organizationId) return;
+    try {
+      await this.checkLicenseActive(organizationId);
+      return;
+    } catch (error) {
+      if (!(error instanceof ForbiddenException)) throw error;
+    }
+    const open = await this.licenseService.getPaymentFailedLicense(organizationId);
+    if (open?.billing?.paymentProcessing) return;
+    const hadPlan =
+      (await this.licenseService.getCurrentLicense(organizationId)) ??
+      (await this.licenseService.getLatestInactiveLicense(organizationId));
+    if (hadPlan) throw new PlanEndedException();
   }
 
   /**
