@@ -14,6 +14,7 @@ export const EXCLUDED_DOCS = [
   'docs/operations/signup-attribution.md',
   'docs/operations/workspace-retention.md',
   'docs/plans/file-search.md',
+  'docs/plans/webhook-wake-up.md',
 ];
 // Generated per-connector pages (docs/catalog/connectors/<slug>.md, 700+ of
 // them): the catalog's category pages, which llms.txt lists, link to each one.
