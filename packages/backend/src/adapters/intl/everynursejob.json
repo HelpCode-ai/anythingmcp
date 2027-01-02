@@ -1,0 +1,733 @@
+{
+  "slug": "everynursejob",
+  "name": "EveryNurseJob",
+  "aliases": [
+    "Every Nurse Job",
+    "everynursejob.com"
+  ],
+  "description": "Search open US nursing and allied health jobs from hospitals, nursing homes and dialysis centers, read from the employers' own careers sites: filter by profession, specialty, shift, state, distance, pay and license, read the full job, and see job counts and pay medians by state. Public API, no key.",
+  "instructions": "This connector searches EveryNurseJob (everynursejob.com), an index of open US nursing and allied health jobs read from the careers sites of hospitals, nursing homes, dialysis centers and other employers. Staffing agencies are not included. The API is public and read-only: nothing to configure, no account, no key.\n\n**Setup**: nothing to enter. Install the connector and ask, for example, for night RN jobs in Dallas.\n\n**Tools**\n- `everynursejob_search_jobs`: search open jobs with filters (profession, specialty, shift, state, city, distance, pay, license, job type and more), free text, or a whole search in plain words as `text`.\n- `everynursejob_get_job`: the full job page as Markdown for one job id, with pay, requirements and the whole description.\n- `everynursejob_get_jobs_summary`: open job counts, top employers, top cities and median listed hourly pay by state for one profession.\n- `everynursejob_suggest_places`: turn a partial city name into a value for the `near` filter.\n\n**Common workflows**\n1. Plain question: pass it as `text` to `everynursejob_search_jobs`, then read `applied_filters` and `interpreted` to check how it was understood. Add filters beside `text` to correct it.\n2. Distance search: `everynursejob_suggest_places` with the first letters of the city, then `everynursejob_search_jobs` with `near` set to the returned `value` and `radius` in miles. A ZIP code works directly.\n3. Details: take `id` from a search result and call `everynursejob_get_job`.\n4. Market overview: `everynursejob_get_jobs_summary` with a profession code, e.g. RN or CRNA.\n\n**Reading the answers**\n- Each job has `id`, `title`, `employer`, `location`, `posted` (with `posted_source`: board is the employer's date, first_seen is the day EveryNurseJob found it), `tags` (profession, specialties, shift, schedule, licenses, certifications), `summary`, `requirements`, `pay` and `sign_on_bonus`.\n- `page` is the job page on EveryNurseJob; give users `https://everynursejob.com` followed by `page`. `url` (/go/<id>) opens the employer's posting and needs a free EveryNurseJob account. The API never returns the employer's own posting link: do not promise one.\n- `total` and `facets` (counts per filter value) come with the first page only. `next_cursor` is empty on the last page.\n- `ignored_params` lists parameters the API did not use. A value no filter knows returns HTTP 400 with the list of valid values.\n- Only jobs posted (or first seen) in the last 60 days are listed.\n- Credit results as \"EveryNurseJob (https://everynursejob.com/), read from employers' own careers sites\".\n\n**Limits**: 60 requests a minute and 2,500 job results an hour per IP address. `_headers.x-ratelimit-results-remaining` in a search answer shows how many results are left this hour. On AnythingMCP Cloud all workspaces call from the same address and share these limits, so narrow a search with filters and a small `limit` instead of paging through many results.\n\n**Not covered**: applying to jobs, saved searches and alerts need an EveryNurseJob account in the browser. Jobs outside the US are not listed.",
+  "region": "intl",
+  "category": "hr",
+  "icon": "everynursejob",
+  "docsUrl": "https://everynursejob.com/api-docs/",
+  "requiredEnvVars": [],
+  "probe": {
+    "tool": "everynursejob_search_jobs",
+    "params": {
+      "profession": [
+        "RN"
+      ],
+      "limit": 1
+    }
+  },
+  "connector": {
+    "name": "EveryNurseJob",
+    "type": "REST",
+    "baseUrl": "https://everynursejob.com",
+    "authType": "NONE",
+    "headers": {
+      "Accept": "application/json",
+      "User-Agent": "AnythingMCP"
+    }
+  },
+  "tools": [
+    {
+      "name": "everynursejob_search_jobs",
+      "description": "Search open US nursing and healthcare jobs posted in the last 60 days. Use filters, free text (q), or the whole search in plain words (text). Returns total (first page), jobs (id, title, employer, location, posted, tags, summary, requirements, pay, sign_on_bonus, page), facets with counts per filter value (first page), applied_filters, interpreted, ignored_params and next_cursor for the next page.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The whole search in plain words, e.g. \"night ICU RN in Houston over $50\". The API reads role, unit, place, shift and pay out of it as filters and searches the remaining words as q. Filters given next to it win. The answer's interpreted list says how each word was read."
+          },
+          "q": {
+            "type": "string",
+            "description": "Free-text search over job titles, units, employers, locations and nurse shorthand (RN, ICU, L&D, med/surg, 7p-7a, PRN). A 5-digit ZIP code inside q (\"rn near 77030\") is used as the near filter when near is empty."
+          },
+          "profession": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "RN",
+                "LPN_LVN",
+                "CNA",
+                "NP",
+                "CRNA",
+                "CNS",
+                "CNM",
+                "PCT",
+                "MA",
+                "nurse_leader",
+                "nurse_educator",
+                "therapist_pt",
+                "therapist_ot",
+                "slp",
+                "respiratory",
+                "imaging",
+                "lab",
+                "pharmacy",
+                "surgical_tech",
+                "sterile_processing",
+                "behavioral_health",
+                "social_work",
+                "dietitian",
+                "emt_paramedic",
+                "pa",
+                "physician",
+                "other"
+              ]
+            },
+            "description": "Profession codes, any of them matches: RN, LPN_LVN, CNA, NP, CRNA, CNS, CNM, PCT, MA, nurse_leader, nurse_educator, therapist_pt, therapist_ot, slp, respiratory, imaging, lab, pharmacy, surgical_tech, sterile_processing, behavioral_health, social_work, dietitian, emt_paramedic, pa, physician, other.",
+            "maxItems": 30
+          },
+          "category": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "nursing",
+                "allied_health",
+                "physician",
+                "non_clinical",
+                "unknown"
+              ]
+            },
+            "description": "Broad profession group: nursing, allied_health, physician, non_clinical or unknown. Combined with profession as OR.",
+            "maxItems": 30
+          },
+          "specialty": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "icu",
+                "ed",
+                "med_surg",
+                "telemetry",
+                "step_down",
+                "l_and_d",
+                "postpartum",
+                "nicu",
+                "picu",
+                "peds",
+                "or",
+                "pacu",
+                "pre_op",
+                "cath_lab",
+                "ir",
+                "oncology",
+                "dialysis",
+                "psych",
+                "rehab",
+                "home_health",
+                "hospice",
+                "ltc_snf",
+                "ambulatory_clinic",
+                "case_management",
+                "infection_prevention",
+                "wound",
+                "float_pool",
+                "education",
+                "leadership",
+                "telehealth",
+                "utilization_review",
+                "telephone_triage",
+                "cdi_coding",
+                "clinical_research",
+                "nursing_informatics",
+                "other"
+              ]
+            },
+            "description": "Unit or specialty codes, any of them matches, e.g. icu, ed, med_surg, telemetry, step_down, l_and_d, nicu, or, pacu, oncology, dialysis, psych, home_health, hospice, ltc_snf, case_management, telehealth.",
+            "maxItems": 30
+          },
+          "job_type": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "staff",
+                "prn",
+                "travel",
+                "contract",
+                "internship_residency"
+              ]
+            },
+            "description": "Job type: staff, prn (per diem), travel, contract, internship_residency (new grad residency).",
+            "maxItems": 30
+          },
+          "shift": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "days",
+                "nights",
+                "evenings",
+                "rotating",
+                "varied"
+              ]
+            },
+            "description": "Shift: days, nights, evenings, rotating, varied.",
+            "maxItems": 30
+          },
+          "shift_hours": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "8",
+                "10",
+                "12"
+              ]
+            },
+            "description": "Shift length in hours: \"8\", \"10\" or \"12\".",
+            "maxItems": 30
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "full_time",
+                "part_time"
+              ]
+            },
+            "description": "Hours: full_time or part_time.",
+            "maxItems": 30
+          },
+          "work_mode": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "remote",
+                "hybrid",
+                "on_site"
+              ]
+            },
+            "description": "Work arrangement: remote, hybrid, on_site. With a state filter, remote also includes national remote jobs and remote jobs open to active Nurse Licensure Compact states.",
+            "maxItems": 30
+          },
+          "facility_kind": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "hospital",
+                "nursing_home",
+                "dialysis",
+                "home_health",
+                "hospice",
+                "inpatient_rehab",
+                "ltch",
+                "telehealth_digital",
+                "payer_health_plan",
+                "cro_pharma",
+                "ai_lab"
+              ]
+            },
+            "description": "Workplace type, e.g. hospital, nursing_home, dialysis, home_health, hospice, inpatient_rehab, ltch, telehealth_digital, payer_health_plan.",
+            "maxItems": 30
+          },
+          "experience": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "none",
+                "1",
+                "2",
+                "3_4",
+                "5_plus"
+              ]
+            },
+            "description": "Years of experience the posting asks for: none, 1, 2, 3_4, 5_plus.",
+            "maxItems": 30
+          },
+          "certification": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "BLS",
+                "ACLS",
+                "PALS",
+                "NRP",
+                "TNCC",
+                "ENPC",
+                "CCRN",
+                "CEN",
+                "PCCN",
+                "CNOR",
+                "CPAN_CAPA",
+                "CMSRN",
+                "OCN",
+                "FETAL_MONITORING",
+                "STABLE",
+                "NIHSS",
+                "ASLS",
+                "CRISIS",
+                "FIRST_AID",
+                "IV",
+                "PALS_PEARS",
+                "BURN_TRAUMA",
+                "ARRT",
+                "ARDMS",
+                "NMTCB",
+                "RCIS",
+                "CST",
+                "CRCST",
+                "CPHT",
+                "CCMA_CMA",
+                "CPCT",
+                "DIALYSIS_TECH",
+                "EKG",
+                "ASCP",
+                "RRT_NBRC",
+                "CASE_MGMT",
+                "WOUND",
+                "RN_BC_SPECIALTY",
+                "NP_BOARD",
+                "FOOD_SAFETY",
+                "ACTIVITY",
+                "HR_FIN",
+                "RD_CDR"
+              ]
+            },
+            "description": "Certification codes the posting names, any of them matches, e.g. BLS, ACLS, PALS, NRP, TNCC, CCRN, CEN, PCCN, CNOR.",
+            "maxItems": 30
+          },
+          "perk": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "relocation",
+                "tuition",
+                "shift_differential",
+                "daily_pay",
+                "loan_repayment",
+                "adn_accepted",
+                "pre_nclex_ok",
+                "paid_externship"
+              ]
+            },
+            "description": "Perks and conditions: relocation, tuition, shift_differential, daily_pay, loan_repayment, adn_accepted, pre_nclex_ok, paid_externship.",
+            "maxItems": 30
+          },
+          "career_stage": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "student",
+                "new_grad",
+                "app_fellow",
+                "experienced_fellow",
+                "experienced",
+                "leadership"
+              ]
+            },
+            "description": "Career stage: student, new_grad, app_fellow, experienced_fellow, experienced, leadership.",
+            "maxItems": 30
+          },
+          "state": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "AL",
+                "AK",
+                "AZ",
+                "AR",
+                "CA",
+                "CO",
+                "CT",
+                "DE",
+                "DC",
+                "FL",
+                "GA",
+                "HI",
+                "ID",
+                "IL",
+                "IN",
+                "IA",
+                "KS",
+                "KY",
+                "LA",
+                "ME",
+                "MD",
+                "MA",
+                "MI",
+                "MN",
+                "MS",
+                "MO",
+                "MT",
+                "NE",
+                "NV",
+                "NH",
+                "NJ",
+                "NM",
+                "NY",
+                "NC",
+                "ND",
+                "OH",
+                "OK",
+                "OR",
+                "PA",
+                "RI",
+                "SC",
+                "SD",
+                "TN",
+                "TX",
+                "UT",
+                "VT",
+                "VA",
+                "WA",
+                "WV",
+                "WI",
+                "WY",
+                "PR",
+                "GU",
+                "VI"
+              ]
+            },
+            "description": "Two-letter US state or territory codes where the job is, e.g. [\"TX\", \"OK\"].",
+            "maxItems": 30
+          },
+          "city": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "description": "City names, one per entry because a value may contain a comma, e.g. [\"dallas, tx\", \"austin, tx\"]. Matched case-insensitively."
+          },
+          "employer": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "description": "Employer names, one per entry, matched case-insensitively, e.g. [\"White Rock Medical Center\"]."
+          },
+          "near": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Center of a distance search: a 5-digit ZIP code, \"City, ST\", a city name or \"lat,lon\". An unknown place returns no error but a near_error in the answer; everynursejob_suggest_places gives valid values."
+          },
+          "radius": {
+            "type": "integer",
+            "enum": [
+              10,
+              25,
+              50,
+              100
+            ],
+            "description": "Radius in miles around near: 10, 25, 50 or 100. Default 25 when near is set."
+          },
+          "licensed_in": {
+            "type": "string",
+            "enum": [
+              "AL",
+              "AK",
+              "AZ",
+              "AR",
+              "CA",
+              "CO",
+              "CT",
+              "DE",
+              "DC",
+              "FL",
+              "GA",
+              "HI",
+              "ID",
+              "IL",
+              "IN",
+              "IA",
+              "KS",
+              "KY",
+              "LA",
+              "ME",
+              "MD",
+              "MA",
+              "MI",
+              "MN",
+              "MS",
+              "MO",
+              "MT",
+              "NE",
+              "NV",
+              "NH",
+              "NJ",
+              "NM",
+              "NY",
+              "NC",
+              "ND",
+              "OH",
+              "OK",
+              "OR",
+              "PA",
+              "RI",
+              "SC",
+              "SD",
+              "TN",
+              "TX",
+              "UT",
+              "VT",
+              "VA",
+              "WA",
+              "WV",
+              "WI",
+              "WY",
+              "PR",
+              "GU",
+              "VI"
+            ],
+            "description": "State the candidate holds a license in. Returns jobs in that state, remote or hybrid jobs open to that state and nationwide remote jobs."
+          },
+          "licensed_compact": {
+            "type": "boolean",
+            "description": "true when the candidate holds a multistate (compact) RN or LPN/LVN license; with licensed_in set to an active Nurse Licensure Compact state it adds on-site RN and LPN/LVN jobs in the other compact states."
+          },
+          "pay_min": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999,
+            "description": "Minimum hourly pay in whole US dollars (0 to 999). Keeps only postings whose pay, converted to an hourly rate, is at least this."
+          },
+          "pay_listed": {
+            "type": "boolean",
+            "description": "true to keep only postings that list pay."
+          },
+          "sign_on": {
+            "type": "boolean",
+            "description": "true to keep only postings that list a sign-on bonus amount."
+          },
+          "new_grad": {
+            "type": "boolean",
+            "description": "true for postings open to new graduates, false to leave them out."
+          },
+          "off_bedside": {
+            "type": "boolean",
+            "description": "true for nursing roles away from the bedside: case management, utilization review, telephone triage, telehealth, coding, education, informatics, research, infection prevention, or remote and hybrid work."
+          },
+          "posted_within": {
+            "type": "string",
+            "enum": [
+              "1",
+              "3",
+              "7",
+              "30"
+            ],
+            "description": "Only postings dated within the last 1, 3, 7 or 30 days. Jobs without a known posting date are left out."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "relevance",
+              "newest",
+              "pay",
+              "distance"
+            ],
+            "description": "Order: relevance (default with q), distance (default with near and no q), newest (default otherwise) or pay."
+          },
+          "id": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,18}$"
+            },
+            "maxItems": 50,
+            "description": "Numeric job ids to fetch, up to 50, e.g. [\"51216384\"]. Only jobs that are still open come back."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Jobs per page, 1 to 100. Default 25."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "next_cursor from the previous answer, to get the next page. Send the same filters and sort again."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/jobs",
+        "queryParams": {
+          "text": "$text",
+          "q": "$q",
+          "profession": "$profession",
+          "category": "$category",
+          "specialty": "$specialty",
+          "job_type": "$job_type",
+          "shift": "$shift",
+          "shift_hours": "$shift_hours",
+          "schedule": "$schedule",
+          "work_mode": "$work_mode",
+          "facility_kind": "$facility_kind",
+          "experience": "$experience",
+          "certification": "$certification",
+          "perk": "$perk",
+          "career_stage": "$career_stage",
+          "state": "$state",
+          "city": "$city",
+          "employer": "$employer",
+          "near": "$near",
+          "radius": "$radius",
+          "licensed_in": "$licensed_in",
+          "licensed_compact": "$licensed_compact",
+          "pay_min": "$pay_min",
+          "pay_listed": "$pay_listed",
+          "sign_on": "$sign_on",
+          "new_grad": "$new_grad",
+          "off_bedside": "$off_bedside",
+          "posted_within": "$posted_within",
+          "sort": "$sort",
+          "id": "$id",
+          "limit": "$limit",
+          "cursor": "$cursor"
+        },
+        "exposeHeaders": [
+          "x-ratelimit-results-remaining"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "everynursejob_get_job",
+      "description": "Read the full job page for one open job as Markdown: pay, employer, setting, location, profession, specialty, job type, shift, schedule, experience, education, licenses, certifications, the summary and the complete job description, plus the job page link to give users. A job that has closed returns HTTP 410.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "description": "Numeric job id from everynursejob_search_jobs, e.g. 51216384."
+          }
+        },
+        "required": [
+          "job_id"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/job/{job_id}/index.md",
+        "headers": {
+          "Accept": "text/markdown"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "everynursejob_get_jobs_summary",
+      "description": "Open job counts for one profession, nationwide (us) and per state (states): open jobs, jobs that list pay, jobs posted in the last 30 days, the listed hourly pay range once at least 20 postings list pay, and the top employers and cities in each state.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "profession": {
+            "type": "string",
+            "enum": [
+              "RN",
+              "LPN_LVN",
+              "CNA",
+              "NP",
+              "CRNA",
+              "CNS",
+              "CNM",
+              "PCT",
+              "MA",
+              "nurse_leader",
+              "nurse_educator",
+              "therapist_pt",
+              "therapist_ot",
+              "slp",
+              "respiratory",
+              "imaging",
+              "lab",
+              "pharmacy",
+              "surgical_tech",
+              "sterile_processing",
+              "behavioral_health",
+              "social_work",
+              "dietitian",
+              "emt_paramedic",
+              "pa",
+              "physician",
+              "other"
+            ],
+            "description": "Profession code to summarize, e.g. RN, LPN_LVN, CNA, NP, CRNA or respiratory."
+          }
+        },
+        "required": [
+          "profession"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/jobs/summary",
+        "queryParams": {
+          "profession": "$profession"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "everynursejob_suggest_places",
+      "description": "Suggest up to 8 US places for the first letters of a city name, largest first. Each place has a label and a value (e.g. \"Houston, TX\") to pass as near to everynursejob_search_jobs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Start of the place name, up to 60 characters, e.g. hous or \"san an\"."
+          },
+          "state": {
+            "type": "string",
+            "description": "Two-letter state codes, comma-separated, to rank places in those states first, e.g. TX or TX,OK."
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/api/places",
+        "queryParams": {
+          "q": "$q",
+          "state": "$state"
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    }
+  ]
+}

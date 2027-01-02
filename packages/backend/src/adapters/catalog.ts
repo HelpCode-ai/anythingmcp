@@ -302,6 +302,7 @@ import * as eventRegistry from './intl/event-registry.json';
 import * as eventbrite from './intl/eventbrite.json';
 import * as everhour from './intl/everhour.json';
 import * as everos from './intl/everos.json';
+import * as everynursejob from './intl/everynursejob.json';
 import * as evolutionApi from './intl/evolution-api.json';
 import * as exa from './intl/exa.json';
 import * as exerciseCom from './intl/exercise-com.json';
@@ -1662,6 +1663,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   eventbrite as unknown as AdapterDefinition,
   everhour as unknown as AdapterDefinition,
   everos as unknown as AdapterDefinition,
+  everynursejob as unknown as AdapterDefinition,
   evolutionApi as unknown as AdapterDefinition,
   exa as unknown as AdapterDefinition,
   exerciseCom as unknown as AdapterDefinition,
