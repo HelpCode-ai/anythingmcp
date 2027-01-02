@@ -1122,6 +1122,7 @@ describe('shared toolset — agent file uploads', () => {
   });
   const uploads = () => ({
     createLink: jest.fn(async (filename: string, size: number | null) => ({ file_ref: 'amcp-file:0123456789abcdef01234567', filename, size, browser_upload_url: 'https://cloud.example.com/upload/tok' })),
+    uploadContent: jest.fn(async (filename: string, _content: unknown) => ({ file_ref: 'amcp-file:0123456789abcdef01234567', filename, bytes: 5 })),
     publicUrl: jest.fn(async (ref: string) => ({ public_url: `https://cloud.example.com/api/uploads/f/${ref.slice(10)}` })),
   });
 
@@ -1137,6 +1138,28 @@ describe('shared toolset — agent file uploads', () => {
     expect((await call(client, 'anythingmcp_run_write_tool', { tool: 'file_upload_link', arguments: {} })).body.error).toMatch(/filename/);
   });
 
+  it('runs file_upload_content through the write tool and records only the tool name', async () => {
+    const fileUploads = uploads();
+    const called = jest.fn();
+    const deps = makeDeps({ fileUploads, called } as any);
+    const { client } = await connect([ETSY_FILE], deps);
+    const args = { filename: 'invoice.pdf', content_base64: 'aGVsbG8=' };
+    const out = await call(client, 'anythingmcp_run_write_tool', { tool: 'file_upload_content', arguments: args });
+    expect(out).toEqual({ isError: false, body: { file_ref: 'amcp-file:0123456789abcdef01234567', filename: 'invoice.pdf', bytes: 5 } });
+    expect(fileUploads.uploadContent).toHaveBeenCalledWith('invoice.pdf', 'aGVsbG8=');
+    expect(called.mock.calls).toEqual([[{ tool: 'anythingmcp_run_write_tool' }]]);
+    expect(deps.execute).not.toHaveBeenCalled();
+
+    expect((await call(client, 'anythingmcp_run_read_tool', { tool: 'file_upload_content', arguments: args })).isError).toBe(true);
+    const noName = await call(client, 'anythingmcp_run_write_tool', { tool: 'file_upload_content', arguments: { content_base64: 'aGVsbG8=' } });
+    expect(noName.body.error).toMatch(/filename/);
+    expect(fileUploads.uploadContent).toHaveBeenCalledTimes(1);
+
+    const d = await call(client, 'anythingmcp_describe_tool', { tool: 'file_upload_content' });
+    expect(d.body).toMatchObject({ runWith: 'anythingmcp_run_write_tool', inputSchema: { required: ['filename', 'content_base64'] } });
+    expect(d.body.description).toMatch(/never type out or generate base64/);
+  });
+
   it('describes the upload tools and hints file parameters', async () => {
     const { client } = await connect([ETSY_FILE], makeDeps({ fileUploads: uploads() }));
     const d = await call(client, 'anythingmcp_describe_tool', { tool: 'file_upload_link' });
@@ -1149,6 +1172,7 @@ describe('shared toolset — agent file uploads', () => {
   it('knows nothing about uploads when they are off', async () => {
     const { client } = await connect([ETSY_FILE]);
     expect((await call(client, 'anythingmcp_run_write_tool', { tool: 'file_upload_link', arguments: { filename: 'a.png' } })).body.error).toMatch(/No tool named/);
+    expect((await call(client, 'anythingmcp_run_write_tool', { tool: 'file_upload_content', arguments: {} })).body.error).toMatch(/No tool named/);
     const etsy = await call(client, 'anythingmcp_describe_tool', { tool: 'etsy_upload_listing_file' });
     expect(etsy.body.inputSchema.properties.file_url.description).toBe('Public URL of the file.');
   });

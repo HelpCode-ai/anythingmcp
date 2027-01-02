@@ -2027,6 +2027,7 @@ describe('McpEndpointController — file upload tools', () => {
     const uploads = {
       enabled: jest.fn(() => enabled),
       createLink: jest.fn().mockResolvedValue({ file_ref: 'amcp-file:0123456789abcdef01234567' }),
+      uploadContent: jest.fn().mockResolvedValue({ file_ref: 'amcp-file:0123456789abcdef01234567' }),
       publicUrl: jest.fn().mockResolvedValue({ public_url: 'https://x/f' }),
     };
     const controller = new McpEndpointController(
@@ -2100,10 +2101,35 @@ describe('McpEndpointController — file upload tools', () => {
     expect(uploads.publicUrl).toHaveBeenCalledWith('amcp-file:0123456789abcdef01234567', 'org-A');
   });
 
+  it('takes a small file as base64 for the session workspace and answers a refusal as a tool error', async () => {
+    const { controller, uploads } = make();
+    const server = fakeServer();
+    controller.planToolSet(params([fileTool])).forEach((e: any) => e.register(server));
+    const { meta, handler } = server.tools.get('file_upload_content')!;
+    expect(meta.description).toMatch(/programs and web pages/);
+    expect(meta.description).toMatch(/never type out or generate base64/);
+    const out = await handler({ filename: 'invoice.pdf', content_base64: 'aGVsbG8=', organizationId: 'org-EVIL' });
+    expect(JSON.parse(out.content[0].text)).toEqual({ file_ref: 'amcp-file:0123456789abcdef01234567' });
+    expect(uploads.uploadContent).toHaveBeenCalledWith({
+      organizationId: 'org-A',
+      userId: 'user-1',
+      mcpServerId: 'srv-1',
+      filename: 'invoice.pdf',
+      contentBase64: 'aGVsbG8=',
+    });
+    uploads.uploadContent.mockRejectedValueOnce(new Error('content_base64 is not valid base64.'));
+    expect(await handler({ filename: 'invoice.pdf', content_base64: '%' })).toEqual({
+      content: [{ type: 'text', text: 'content_base64 is not valid base64.' }],
+      isError: true,
+    });
+  });
+
   it('offers nothing on a server without file tools, or when uploads are off', () => {
     const names = (c: any, tools: any[]) => c.planToolSet(params(tools)).map((e: any) => e.name);
     expect(names(make().controller, [plainTool])).not.toContain('file_upload_link');
     expect(names(make(false).controller, [fileTool])).not.toContain('file_upload_link');
+    expect(names(make().controller, [plainTool])).not.toContain('file_upload_content');
+    expect(names(make(false).controller, [fileTool])).not.toContain('file_upload_content');
   });
 });
 

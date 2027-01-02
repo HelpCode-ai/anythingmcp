@@ -3,6 +3,9 @@ import { FileUploadService } from '../file-uploads/file-upload.service';
 import { MCP_APP_MIME, UPLOAD_UI_HTML, UPLOAD_UI_URI, uploadUiMeta } from '../file-uploads/file-upload-ui';
 import {
   FILE_PUBLIC_URL_TOOL,
+  FILE_UPLOAD_CONTENT_DESCRIPTION,
+  FILE_UPLOAD_CONTENT_PARAMS,
+  FILE_UPLOAD_CONTENT_TOOL,
   FILE_UPLOAD_LINK_TOOL,
   fileParamNames,
   withFileRefHints,
@@ -734,6 +737,14 @@ export class McpEndpointController {
                   mcpServerId: user.mcpServerId ?? null,
                   filename,
                   sizeBytes,
+                }),
+              uploadContent: (filename: string, contentBase64: unknown) =>
+                this.fileUploads!.uploadContent({
+                  organizationId: (setupOrg || organizationId) as string,
+                  userId: user.sub,
+                  mcpServerId: user.mcpServerId ?? null,
+                  filename,
+                  contentBase64,
                 }),
               publicUrl: (fileRef: string) => this.fileUploads!.publicUrl(fileRef, (setupOrg || organizationId) as string),
             },
@@ -2325,8 +2336,10 @@ export class McpEndpointController {
 
   /**
    * file_upload_link and file_public_url: how an AI client hands a file it
-   * created (in its code sandbox) to a connector tool. The workspace and the
-   * user come from the MCP session, never from the arguments.
+   * created (in its code sandbox) to a connector tool; file_upload_content is
+   * the same for a program that holds the file. The workspace and the user
+   * come from the MCP session, never from the arguments. None of them writes
+   * a call-log entry, so a file's content is stored only as the file itself.
    */
   private fileUploadEntries(invocationContext: InvocationContext, registeredNames: Set<string>): ToolEntry[] {
     const uploads = this.fileUploads;
@@ -2372,6 +2385,39 @@ export class McpEndpointController {
                   sizeBytes: args.size_bytes ?? null,
                 });
                 return { ...asText(link), structuredContent: link as unknown as Record<string, unknown> };
+              } catch (err) {
+                return asError(err);
+              }
+            },
+          ) as unknown as ToolHandle,
+      });
+    }
+    if (!registeredNames.has(FILE_UPLOAD_CONTENT_TOOL)) {
+      out.push({
+        name: FILE_UPLOAD_CONTENT_TOOL,
+        sig: `${FILE_UPLOAD_CONTENT_TOOL}|${FILE_UPLOAD_CONTENT_DESCRIPTION}`,
+        register: (mcpServer: McpServer) =>
+          mcpServer.registerTool(
+            FILE_UPLOAD_CONTENT_TOOL,
+            {
+              description: FILE_UPLOAD_CONTENT_DESCRIPTION,
+              inputSchema: {
+                filename: z.string().describe(FILE_UPLOAD_CONTENT_PARAMS.filename),
+                content_base64: z.string().describe(FILE_UPLOAD_CONTENT_PARAMS.content_base64),
+              },
+              annotations: { title: 'Upload file content (for programs)', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+            },
+            async (args: { filename: string; content_base64: string }) => {
+              try {
+                return asText(
+                  await uploads.uploadContent({
+                    organizationId: orgId,
+                    userId: invocationContext.userId ?? null,
+                    mcpServerId: invocationContext.mcpServerId ?? null,
+                    filename: args.filename,
+                    contentBase64: args.content_base64,
+                  }),
+                );
               } catch (err) {
                 return asError(err);
               }

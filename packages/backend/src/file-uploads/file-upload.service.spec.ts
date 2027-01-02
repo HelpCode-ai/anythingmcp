@@ -2,7 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { FileUploadService } from './file-upload.service';
+import { Logger } from '@nestjs/common';
+import { decodeBase64File, FileUploadService, MAX_CONTENT_BYTES } from './file-upload.service';
 import { LocalFileStorage, type FileStorage } from '../file-search/storage/file-storage';
 
 const ORG = 'org-a';
@@ -301,6 +302,121 @@ describe('FileUploadService', () => {
     const zip = await svc.createLink({ organizationId: ORG, filename: 'pack.zip' });
     await svc.receive(tokenOf(zip.upload_url), Readable.from([Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3])]), null);
     await expect(svc.publicUrl(zip.file_ref, ORG)).rejects.toThrow(/Public links are only made/);
+  });
+
+  describe('uploadContent (file_upload_content)', () => {
+    const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(300, 7)]);
+    const send = (over: Record<string, unknown> = {}) =>
+      svc.uploadContent({ organizationId: ORG, filename: 'invoice.pdf', contentBase64: PDF.toString('base64'), ...over });
+
+    it('stores the file like an uploaded one: same reference, type check, expiry and workspace isolation', async () => {
+      const res = await send({ userId: 'user-1', mcpServerId: 'srv-1' });
+      expect(res).toMatchObject({ filename: 'invoice.pdf', bytes: PDF.length, public_url_possible: true });
+      expect(res.file_ref).toMatch(/^amcp-file:[a-f0-9]{24}$/);
+      expect(prisma.fileUpload.rows[0]).toMatchObject({
+        state: 'ready', organizationId: ORG, createdByUserId: 'user-1', mcpServerId: 'srv-1', mimeType: 'application/pdf',
+      });
+      const hours = (Date.parse(res.expires_at) - Date.now()) / 3600_000;
+      expect(hours).toBeGreaterThan(7.9);
+      expect(hours).toBeLessThanOrEqual(8);
+      const file = await svc.resolveForEngine(res.file_ref, ORG);
+      expect(file.buffer.equals(PDF)).toBe(true);
+      expect(file).toMatchObject({ filename: 'invoice.pdf', contentType: 'application/pdf' });
+      await expect(svc.resolveForEngine(res.file_ref, OTHER)).rejects.toThrow(/unknown or has expired/);
+    });
+
+    it('accepts line-wrapped base64', async () => {
+      const wrapped = PDF.toString('base64').replace(/(.{76})/g, '$1\r\n');
+      await expect(send({ contentBase64: wrapped })).resolves.toMatchObject({ bytes: PDF.length });
+    });
+
+    it.each([
+      ['a missing value', undefined, /Pass content_base64/],
+      ['an empty value', ' \n', /file is empty/],
+      ['a data: URL', 'data:application/pdf;base64,JVBERi0=', /data: URL/],
+      ['other characters', 'JVBE*i0=', /not valid base64/],
+      ['the URL-safe alphabet', 'JVBE_i0=', /not valid base64/],
+      ['missing padding', 'JVBERi0', /not valid base64/],
+      ['padding in the middle', 'JV==Ri0=', /not valid base64/],
+      ['padding only', '====', /not valid base64/],
+    ])('refuses %s without using up an upload', async (_what, contentBase64, message) => {
+      await expect(send({ contentBase64 })).rejects.toThrow(message);
+      expect(prisma.fileUpload.rows).toHaveLength(0);
+    });
+
+    it('takes exactly 5 MB and refuses one byte more before decoding it', async () => {
+      const over = Buffer.alloc(MAX_CONTENT_BYTES + 1).toString('base64');
+      const from = jest.spyOn(Buffer, 'from');
+      try {
+        expect(() => decodeBase64File(over)).toThrow(/has 5242881 bytes.*up to 5 MB \(5242880 bytes\).*file_upload_link/);
+        expect(from).not.toHaveBeenCalled();
+      } finally {
+        from.mockRestore();
+      }
+      expect(decodeBase64File(Buffer.alloc(MAX_CONTENT_BYTES).toString('base64'))).toHaveLength(MAX_CONTENT_BYTES);
+    });
+
+    it('keeps every limit of an upload link', async () => {
+      await expect(send({ filename: 'setup.exe' })).rejects.toThrow(/Program files/);
+      await expect(send({ filename: 'noext' })).rejects.toThrow(/extension/);
+      make({ plan: null });
+      await expect(send()).rejects.toThrow(/active plan/);
+
+      // One daily count for both ways.
+      make({ plan: 'trial' });
+      for (let i = 0; i < 49; i++) await svc.createLink({ organizationId: ORG, filename: `f${i}.png` });
+      await send();
+      await expect(send()).rejects.toThrow(/50 uploads per day/);
+
+      make({ plan: 'trial' });
+      await send();
+      prisma.fileUpload.rows[0].bytes = 500 * 1024 * 1024;
+      await expect(send()).rejects.toThrow(/500 MB/);
+
+      make({ cloud: false, plan: null });
+      process.env.FILE_UPLOADS_MAX_FILE_BYTES = '100';
+      await expect(send()).rejects.toThrow(/uploads files up to/);
+      process.env.FILE_UPLOADS_ENABLED = 'false';
+      await expect(send()).rejects.toThrow(/switched off/);
+    });
+
+    it('asks for the same call again when busy or when storage fails, never for a link', async () => {
+      (svc as any).active = 8;
+      const busy = await send().catch((e) => e);
+      expect(busy.getStatus()).toBe(429);
+      expect(busy.message).toMatch(/call file_upload_content again/);
+      expect(prisma.fileUpload.rows).toHaveLength(0);
+
+      (svc as any).active = 0;
+      jest.spyOn((svc as any).storageInstance as FileStorage, 'putStream').mockImplementation(async (_key: string, body: Readable) => {
+        body.destroy();
+        throw new Error('reset');
+      });
+      const failed = await send().catch((e) => e);
+      expect(failed.getStatus()).toBe(503);
+      expect(failed.message).toMatch(/Call file_upload_content again/);
+      expect(failed.message).not.toMatch(/link/);
+    });
+
+    it('writes neither the content nor the file name to the log, and quotes no content in an error', async () => {
+      const lines: unknown[] = [];
+      const spies = (['log', 'warn', 'error', 'debug'] as const).map((level) =>
+        jest.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => void lines.push(args)),
+      );
+      try {
+        const secret = Buffer.from('customer secret content').toString('base64');
+        await send({ contentBase64: secret });
+        const err = await send({ contentBase64: `${secret}*` }).catch((e) => e);
+        expect(err.message).not.toContain(secret.slice(0, 8));
+        expect(lines).toHaveLength(1);
+        expect(JSON.stringify(lines)).toMatch(/bytes=23/);
+        expect(JSON.stringify(lines)).not.toContain(secret.slice(0, 8));
+        expect(JSON.stringify(lines)).not.toContain('invoice.pdf');
+        expect(JSON.stringify(prisma.fileUpload.rows)).not.toContain(secret.slice(0, 8));
+      } finally {
+        spies.forEach((s) => s.mockRestore());
+      }
+    });
   });
 
   it('sweeps expired files and dead links, and keeps live ones', async () => {
