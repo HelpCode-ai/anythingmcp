@@ -133,6 +133,7 @@ import {
   planServerResources,
 } from './mcp-resources';
 import { flattenToolSchema, jsonSchemaToZodShape, stripEnvVarParams } from './tool-schema.util';
+import { ToolSchemaCache } from './tool-schema-cache';
 import { ApiTags } from '@nestjs/swagger';
 
 function trimSlash(url: string | undefined): string {
@@ -338,6 +339,8 @@ export class McpEndpointController {
   private readonly logger = new Logger(McpEndpointController.name);
   /** Last time a duplicate tool name was logged, per `server:name`. */
   private readonly duplicateWarnedAt = new Map<string, number>();
+  /** Prepared schemas of the tools planned in this process (see ToolSchemaCache). */
+  private readonly toolSchemas = new ToolSchemaCache();
 
   private shouldWarnDuplicate(key: string, now = Date.now()): boolean {
     const last = this.duplicateWarnedAt.get(key);
@@ -2468,26 +2471,47 @@ export class McpEndpointController {
       if (registeredNames.has(exposedName)) continue;
       registeredNames.add(exposedName);
 
-      const stripped = this.stripEnvVarParams(
-        tool.parameters,
-        tool.connectorConfig.envVars,
+      // Depends only on the tool's definition: reused across requests.
+      const prepared = this.toolSchemas.get(
+        `${tool.id}:${uploadsOn ? 1 : 0}`,
+        [
+          tool,
+          tool.name,
+          tool.connectorType,
+          tool.parameters,
+          tool.outputSchema,
+          tool.annotations,
+          tool.endpointMapping,
+          tool.connectorConfig,
+          tool.connectorConfig?.envVars,
+          tool.connectorConfig?.config,
+        ],
+        () => {
+          const stripped = this.stripEnvVarParams(
+            tool.parameters,
+            tool.connectorConfig.envVars,
+          );
+          // A file parameter also takes an uploaded file's reference (amcp-file:).
+          const schema = uploadsOn
+            ? withFileRefHints(stripped, tool.endpointMapping?.bodyMapping)
+            : stripped;
+          return {
+            shape: this.jsonSchemaToZodShape(schema),
+            // Permissive output shape (only for object-shaped inferred schemas).
+            outShape: tool.outputSchema ? outputSchemaToZodShape(tool.outputSchema) : null,
+            // Advisory hints (readOnlyHint & co) so an agent can tell a
+            // probe-safe tool from a mutating one before calling it.
+            annotations: deriveToolAnnotations(tool),
+          };
+        },
       );
-      // A file parameter also takes an uploaded file's reference (amcp-file:).
-      const schema = uploadsOn
-        ? withFileRefHints(stripped, tool.endpointMapping?.bodyMapping)
-        : stripped;
-      const zodShape = this.jsonSchemaToZodShape(schema);
+      // Copies: the intent field is per caller, and the cached values are shared.
+      const zodShape = { ...prepared.shape };
       if (captureIntent) {
         zodShape._intent = z.string().optional().describe(INTENT_DESCRIPTION);
       }
-      // Permissive output shape (only for object-shaped inferred schemas).
-      const outShape = tool.outputSchema
-        ? outputSchemaToZodShape(tool.outputSchema)
-        : null;
-
-      // Advisory hints (readOnlyHint & co) so an agent can tell a probe-safe
-      // tool from a mutating one before calling it.
-      const annotations = deriveToolAnnotations(tool);
+      const outShape = prepared.outShape;
+      const annotations = { ...prepared.annotations };
 
       // The skills covering this tool, for clients that never show the
       // server's instructions to the model.
