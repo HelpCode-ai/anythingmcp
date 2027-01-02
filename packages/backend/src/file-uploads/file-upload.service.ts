@@ -18,14 +18,14 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 import { PrismaService } from '../common/prisma.service';
 import { DeploymentService } from '../common/deployment.service';
 import { fileStorageFromEnv, type FileStorage } from '../file-search/storage/file-storage';
 import { BLOCKED_EXT, mimeFor, safeFilename } from '../file-search/file-share.service';
 import { globalUploadLimits, uploadQuotaFor, type FileUploadQuota } from './file-upload-quotas';
 import { extOf, mimeForUpload, publicAllowed, sniffType, SNIFF_BYTES } from './file-upload-sniff';
-import { FILE_REF_PREFIX, FILE_REF_RE, FILE_UPLOAD_LINK_TOOL } from './file-upload-params';
+import { FILE_REF_PREFIX, FILE_REF_RE, FILE_UPLOAD_CONTENT_TOOL, FILE_UPLOAD_LINK_TOOL } from './file-upload-params';
 
 const MB = 1024 * 1024;
 /** How long an upload link can be used. */
@@ -38,6 +38,8 @@ const MAX_PUBLIC_DOWNLOADS = 50;
 const MAX_CONCURRENT_UPLOADS = 8;
 /** Seconds a client is asked to wait when every upload slot is taken. */
 export const UPLOAD_BUSY_RETRY_AFTER_S = 5;
+/** Largest file sent inside a tool call: as base64 it must fit the 10 MB request body (main.ts). */
+export const MAX_CONTENT_BYTES = 5 * MB;
 /** Tries to copy a received file to storage (Spaces/S3) before giving up. */
 const STORAGE_PUT_ATTEMPTS = 3;
 const STORAGE_RETRY_DELAY_MS = 300;
@@ -53,6 +55,13 @@ const NOT_UPLOADED_YET =
   'This file has not been uploaded yet: its upload link is still waiting for the file. ' +
   'Wait until the upload box shows it is done or the user says so, then call the tool again with the same file_ref.';
 
+interface UploadRequest {
+  organizationId: string;
+  userId?: string | null;
+  mcpServerId?: string | null;
+  filename: string;
+}
+
 export interface UploadedFile {
   buffer: Buffer;
   filename: string;
@@ -61,6 +70,34 @@ export interface UploadedFile {
 
 function sha256(s: string | Buffer): string {
   return createHash('sha256').update(s).digest('hex');
+}
+
+/**
+ * The bytes of a base64 value. Size and characters are checked on the text, so
+ * an oversized or broken value is never decoded (Buffer.from drops what it
+ * does not understand without an error). No message quotes the value.
+ */
+export function decodeBase64File(value: unknown): Buffer {
+  if (typeof value !== 'string') throw new BadRequestException('Pass content_base64: the file content as a base64 string.');
+  // Encoders such as the `base64` command wrap their lines.
+  const text = value.replace(/\s+/g, '');
+  if (!text) throw new BadRequestException('The file is empty: content_base64 has no content.');
+  const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0;
+  const bytes = Math.floor((text.length * 3) / 4) - padding;
+  if (bytes > MAX_CONTENT_BYTES) {
+    throw new PayloadTooLargeException(
+      `The file is ${(bytes / MB).toFixed(1)} MB; content_base64 takes files up to ${MAX_CONTENT_BYTES / MB} MB. Use ${FILE_UPLOAD_LINK_TOOL} for larger files.`,
+    );
+  }
+  if (/^data:/i.test(text)) {
+    throw new BadRequestException('content_base64 is a data: URL. Send only the part after "base64,".');
+  }
+  if (text.length % 4 !== 0 || /[^A-Za-z0-9+/]/.test(text.slice(0, text.length - padding))) {
+    throw new BadRequestException(
+      'content_base64 is not valid base64. Send the whole file in standard base64 (A-Z, a-z, 0-9, + and /) with its = padding.',
+    );
+  }
+  return Buffer.from(text, 'base64');
 }
 
 /**
@@ -143,14 +180,11 @@ export class FileUploadService implements OnModuleInit, OnModuleDestroy {
     return uploadQuotaFor(lic.plan, { cloud, features: lic.features });
   }
 
-  /** file_upload_link: a one-time upload URL and the reference the file will have. */
-  async createLink(input: {
-    organizationId: string;
-    userId?: string | null;
-    mcpServerId?: string | null;
-    filename: string;
-    sizeBytes?: number | null;
-  }) {
+  /**
+   * Checks the workspace's limits and the file name, then records a pending
+   * upload. Every way to upload a file starts here.
+   */
+  private async reserve(input: UploadRequest & { sizeBytes?: number | null }) {
     const cloud = this.deployment.isCloud();
     const global = globalUploadLimits(cloud);
     if (!global.enabled) throw new ForbiddenException('File uploads are switched off on this instance.');
@@ -216,6 +250,12 @@ export class FileUploadService implements OnModuleInit, OnModuleDestroy {
         uploadBy,
       },
     });
+    return { id, token, filename, uploadBy, quota };
+  }
+
+  /** file_upload_link: a one-time upload URL and the reference the file will have. */
+  async createLink(input: UploadRequest & { sizeBytes?: number | null }) {
+    const { id, token, filename, uploadBy, quota } = await this.reserve(input);
     const uploadUrl = `${this.baseUrl()}/api/uploads/u/${token}`;
     const browserUrl = `${this.frontendUrl()}/upload/${token}`;
     const host = new URL(this.baseUrl()).host;
@@ -239,6 +279,37 @@ export class FileUploadService implements OnModuleInit, OnModuleDestroy {
         `curl answering 403, "CONNECT tunnel failed" or "blocked-by-allowlist" means the sandbox cannot reach ${host}. ` +
         `On Claude Free, Pro and Max that cannot be changed (only Claude Team and Enterprise owners can allow a domain), so do not tell the user to change settings: use way (2).`,
     };
+  }
+
+  /**
+   * file_upload_content: a small file sent inside the tool call, for programs
+   * that already hold it. The same checks and limits as an upload link, whose
+   * token is used here at once and never leaves this method.
+   */
+  async uploadContent(input: UploadRequest & { contentBase64: unknown }) {
+    const content = decodeBase64File(input.contentBase64);
+    const busy = () =>
+      new HttpException(
+        `Too many uploads at the same time. Wait ${UPLOAD_BUSY_RETRY_AFTER_S} seconds and call ${FILE_UPLOAD_CONTENT_TOOL} again.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    // Before the upload is counted: a refusal must not use up the daily count.
+    if (this.active >= MAX_CONCURRENT_UPLOADS) throw busy();
+    const { token } = await this.reserve({ ...input, sizeBytes: content.length });
+    try {
+      return await this.receive(token, Readable.from([content]), content.length);
+    } catch (err) {
+      // receive() tells link users to send the file again "with the same link".
+      const status = err instanceof HttpException ? err.getStatus() : null;
+      if (status === HttpStatus.TOO_MANY_REQUESTS) throw busy();
+      if (status === HttpStatus.SERVICE_UNAVAILABLE) {
+        throw new HttpException(
+          `The file could not be stored right now. Call ${FILE_UPLOAD_CONTENT_TOOL} again in a minute.`,
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
+      throw err;
+    }
   }
 
   /**

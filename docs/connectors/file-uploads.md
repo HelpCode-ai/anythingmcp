@@ -24,11 +24,41 @@ For tools where the app downloads the file itself from a URL (an image `src` in 
 example), the AI calls **`file_public_url`** with the reference after the upload and gets a direct
 download link that works for one hour.
 
-The two tools appear on an MCP server only when one of its tools sends a file.
+The upload tools appear on an MCP server only when one of its tools sends a file.
 On the shared endpoint (`/mcp`, used by the AnythingMCP app in the Claude directory and by the
 generic connection URL) they are run through `anythingmcp_run_write_tool` with `tool:
 "file_upload_link"`, and the AI gives the user the upload page (`browser_upload_url`); the upload
 box appears only on a server's own URL (`/mcp/<id>`).
+
+## For programs and pages that already hold the file
+
+A web page or a program that calls your MCP server itself and has a small file in memory (a PDF it
+just made, for example) does not need the separate upload step. It calls **`file_upload_content`**:
+
+```json
+{ "filename": "invoice.pdf", "content_base64": "JVBERi0xLjcK…" }
+```
+
+The answer has the `file_ref` (`amcp-file:3f9c…`) to pass as the file parameter of another tool, plus
+the size, the SHA-256 and the time the file is deleted.
+
+- The file can be up to **5 MB** before encoding, or less if the plan or the instance allows less.
+  For larger files use `file_upload_link`.
+- `content_base64` is standard base64 with its padding; line breaks are fine. Leave out the
+  `data:…;base64,` prefix that a browser's `FileReader.readAsDataURL` puts in front. An empty
+  or invalid value is refused and does not count as an upload. Compare the size or SHA-256 in the
+  answer with your file to be sure that all of it arrived.
+- Every other rule is the one of `file_upload_link`: each call counts as one upload of the day, program
+  files are refused, the file is deleted after the same time, and the reference works only in the
+  workspace that sent it.
+- It is not meant for the AI itself: a model that types out base64 is slow and gets it wrong. The
+  tool's description tells it to use `file_upload_link`.
+- The call is not written to the call log and the content is not written to any server log. The upload
+  record holds the file name, size, type and SHA-256, like for every other upload.
+
+On the shared endpoint (`/mcp`) run it through `anythingmcp_run_write_tool` with `tool:
+"file_upload_content"`. Cloud and self-hosted behave the same, each with its own limits below. On
+self-hosted, a proxy in front of AnythingMCP must allow request bodies of 7 MB for a 5 MB file.
 
 ## Which AI clients can upload from their sandbox
 

@@ -133,6 +133,7 @@ function build(
           {
             enabled: () => true,
             createLink: jest.fn().mockResolvedValue({ file_ref: 'amcp-file:0123456789abcdef01234567' }),
+            uploadContent: jest.fn().mockResolvedValue({ file_ref: 'amcp-file:0123456789abcdef01234567' }),
             publicUrl: jest.fn(),
           } as any,
         ]

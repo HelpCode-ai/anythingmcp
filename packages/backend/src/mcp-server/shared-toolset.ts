@@ -11,7 +11,15 @@ import { isMuseHost, knownClientFor } from '../auth/auth-page';
 import { searchTerms } from '../adapters/catalog-search';
 import { generationOptionNote, generationOptionRefusal } from './shared-generation-options';
 import type { SetupCallOptions } from './shared-setup';
-import { FILE_PUBLIC_URL_TOOL, FILE_UPLOAD_LINK_TOOL, fileParamNames, withFileRefHints } from '../file-uploads/file-upload-params';
+import {
+  FILE_PUBLIC_URL_TOOL,
+  FILE_UPLOAD_CONTENT_DESCRIPTION,
+  FILE_UPLOAD_CONTENT_PARAMS,
+  FILE_UPLOAD_CONTENT_TOOL,
+  FILE_UPLOAD_LINK_TOOL,
+  fileParamNames,
+  withFileRefHints,
+} from '../file-uploads/file-upload-params';
 
 /**
  * The fixed tool set of the shared `/mcp` endpoint.
@@ -646,17 +654,18 @@ export interface SharedToolsetDeps {
     servers: { name: string; url: string }[];
   }>;
   /**
-   * Agent file uploads, bound to the caller's workspace: file_upload_link and
-   * file_public_url, run through anythingmcp_run_write_tool. Absent when the
+   * Agent file uploads, bound to the caller's workspace: file_upload_link,
+   * file_upload_content and file_public_url, run through anythingmcp_run_write_tool. Absent when the
    * instance has uploads switched off.
    */
   fileUploads?: {
     createLink(filename: string, sizeBytes: number | null): Promise<unknown>;
+    uploadContent(filename: string, contentBase64: unknown): Promise<unknown>;
     publicUrl(fileRef: string): Promise<unknown>;
   };
 }
 
-/** What anythingmcp_describe_tool says about the two upload tools. */
+/** What anythingmcp_describe_tool says about the upload tools. */
 const FILE_UPLOAD_TOOL_SPECS: Record<string, { description: string; inputSchema: Record<string, unknown> }> = {
   [FILE_UPLOAD_LINK_TOOL]: {
     description:
@@ -671,6 +680,17 @@ const FILE_UPLOAD_TOOL_SPECS: Record<string, { description: string; inputSchema:
         size_bytes: { type: 'integer', description: 'File size in bytes, if known.' },
       },
       required: ['filename'],
+    },
+  },
+  [FILE_UPLOAD_CONTENT_TOOL]: {
+    description: FILE_UPLOAD_CONTENT_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filename: { type: 'string', description: FILE_UPLOAD_CONTENT_PARAMS.filename },
+        content_base64: { type: 'string', description: FILE_UPLOAD_CONTENT_PARAMS.content_base64 },
+      },
+      required: ['filename', 'content_base64'],
     },
   },
   [FILE_PUBLIC_URL_TOOL]: {
@@ -1083,9 +1103,9 @@ export function registerSharedToolset(
     mode: 'read' | 'write',
     args: { tool: string; connector?: string; arguments?: Record<string, unknown> },
   ): Promise<TextResult> => {
-    if (deps.fileUploads && (args.tool === FILE_UPLOAD_LINK_TOOL || args.tool === FILE_PUBLIC_URL_TOOL)) {
+    if (deps.fileUploads && Object.hasOwn(FILE_UPLOAD_TOOL_SPECS, args.tool)) {
       if (mode !== 'write') {
-        return json({ error: `'${args.tool}' creates an upload link. Run it with anythingmcp_run_write_tool.` }, true);
+        return json({ error: `'${args.tool}' stores a file or creates a link. Run it with anythingmcp_run_write_tool.` }, true);
       }
       const a = args.arguments ?? {};
       try {
@@ -1094,6 +1114,12 @@ export function registerSharedToolset(
             return json({ error: 'Pass arguments {"filename": "<file name with extension>"}.' }, true);
           }
           return json(await deps.fileUploads.createLink(a.filename, typeof a.size_bytes === 'number' ? a.size_bytes : null));
+        }
+        if (args.tool === FILE_UPLOAD_CONTENT_TOOL) {
+          if (typeof a.filename !== 'string' || !a.filename.trim()) {
+            return json({ error: 'Pass arguments {"filename": "<file name with extension>", "content_base64": "<the file in base64>"}.' }, true);
+          }
+          return json(await deps.fileUploads.uploadContent(a.filename, a.content_base64));
         }
         if (typeof a.file_ref !== 'string' || !a.file_ref.trim()) {
           return json({ error: 'Pass arguments {"file_ref": "amcp-file:<id>"}.' }, true);

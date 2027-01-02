@@ -1362,6 +1362,8 @@ configuration error — that encoding cannot carry a file at all.
 The same parameter also accepts an uploaded file's reference, `amcp-file:<id>`. An AI client
 that created the file in its own code sandbox calls the built-in `file_upload_link` tool, sends
 the file to the one-time URL it returns with `curl`, and passes the reference instead of a URL.
+A program that already holds a small file (up to 5 MB) can send it as base64 to the built-in
+`file_upload_content` tool instead and gets the same kind of reference.
 The engine then reads the file from AnythingMCP's own storage, only for a tool of the workspace
 that uploaded it. Nothing to declare in the tool: every `__file` parameter gets this, and the
 MCP endpoint adds a sentence about it to the parameter's description. See
