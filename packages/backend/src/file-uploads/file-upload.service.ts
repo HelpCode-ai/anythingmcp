@@ -86,7 +86,7 @@ export function decodeBase64File(value: unknown): Buffer {
   const bytes = Math.floor((text.length * 3) / 4) - padding;
   if (bytes > MAX_CONTENT_BYTES) {
     throw new PayloadTooLargeException(
-      `The file is ${(bytes / MB).toFixed(1)} MB; content_base64 takes files up to ${MAX_CONTENT_BYTES / MB} MB. Use ${FILE_UPLOAD_LINK_TOOL} for larger files.`,
+      `The file has ${bytes} bytes; content_base64 takes files up to ${MAX_CONTENT_BYTES / MB} MB (${MAX_CONTENT_BYTES} bytes). Use ${FILE_UPLOAD_LINK_TOOL} for larger files.`,
     );
   }
   if (/^data:/i.test(text)) {

@@ -348,7 +348,7 @@ describe('FileUploadService', () => {
       const over = Buffer.alloc(MAX_CONTENT_BYTES + 1).toString('base64');
       const from = jest.spyOn(Buffer, 'from');
       try {
-        expect(() => decodeBase64File(over)).toThrow(/up to 5 MB.*file_upload_link/);
+        expect(() => decodeBase64File(over)).toThrow(/has 5242881 bytes.*up to 5 MB \(5242880 bytes\).*file_upload_link/);
         expect(from).not.toHaveBeenCalled();
       } finally {
         from.mockRestore();

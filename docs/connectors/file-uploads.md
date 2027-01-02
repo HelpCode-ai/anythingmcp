@@ -32,8 +32,9 @@ box appears only on a server's own URL (`/mcp/<id>`).
 
 ## For programs and pages that already hold the file
 
-A web page or a program that calls your MCP server itself and has a small file in memory (a PDF it
-just made, for example) does not need the separate upload step. It calls **`file_upload_content`**:
+A program that calls your MCP server, or a page inside an AI app that calls it through that app, and
+has a small file in memory (a PDF it just made, for example) does not need the separate upload step.
+It calls **`file_upload_content`**:
 
 ```json
 { "filename": "invoice.pdf", "content_base64": "JVBERi0xLjcK…" }
@@ -56,9 +57,18 @@ the size, the SHA-256 and the time the file is deleted.
 - The call is not written to the call log and the content is not written to any server log. The upload
   record holds the file name, size, type and SHA-256, like for every other upload.
 
-On the shared endpoint (`/mcp`) run it through `anythingmcp_run_write_tool` with `tool:
-"file_upload_content"`. Cloud and self-hosted behave the same, each with its own limits below. On
-self-hosted, a proxy in front of AnythingMCP must allow request bodies of 7 MB for a 5 MB file.
+**A web page that calls AnythingMCP directly with `fetch`** is subject to the browser's cross-origin
+rules (CORS). On self-hosted, add the page's origin to `CORS_ORIGIN`. AnythingMCP Cloud accepts no
+other websites, so there the page's own server has to make the call. Do not put an API key into a page
+that others can open. Check the file size in the page first: a request over 10 MB ends as a network
+error in the browser, without a message.
+
+On the shared endpoint (`/mcp`) with the fixed tool set (Cloud's default) run it through
+`anythingmcp_run_write_tool` with `tool: "file_upload_content"`. Self-hosted lists your own tools on
+`/mcp` by default (`MCP_SHARED_ENDPOINT_TOOLS=direct`) and the upload tools are not among them: use the
+server's own URL (`/mcp/<id>`). Otherwise Cloud and self-hosted behave the same, each with its own
+limits below. On self-hosted, a proxy in front of AnythingMCP must allow request bodies of 7 MB for a
+5 MB file.
 
 ## Which AI clients can upload from their sandbox
 
