@@ -14,7 +14,7 @@ import { StatusPill } from '@/components/ui/badge';
 import { DeleteWorkspaceDialog } from '@/components/delete-workspace-dialog';
 
 export default function OrganizationSettingsPage() {
-  const { token, user, orgName, orgs, setOrgName, switchOrg, logout, deploymentModeLoaded } = useAuth();
+  const { token, user, orgs, setOrgName, switchOrg, logout, deploymentModeLoaded } = useAuth();
   const t = useTranslations('settingsOrg');
   const locale = useLocale();
   const [name, setName] = useState('');
