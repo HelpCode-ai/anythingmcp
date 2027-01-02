@@ -802,6 +802,7 @@ import * as tezga from './intl/tezga.json';
 import * as tgstat from './intl/tgstat.json';
 import * as theKnot from './intl/the-knot.json';
 import * as theOddsApi from './intl/the-odds-api.json';
+import * as thejobsapi from './intl/thejobsapi.json';
 import * as threads from './intl/threads.json';
 import * as threataware from './intl/threataware.json';
 import * as threatlocker from './intl/threatlocker.json';
@@ -2163,6 +2164,7 @@ const RAW_ADAPTERS: AdapterDefinition[] = [
   tgstat as unknown as AdapterDefinition,
   theKnot as unknown as AdapterDefinition,
   theOddsApi as unknown as AdapterDefinition,
+  thejobsapi as unknown as AdapterDefinition,
   threads as unknown as AdapterDefinition,
   threataware as unknown as AdapterDefinition,
   threatlocker as unknown as AdapterDefinition,

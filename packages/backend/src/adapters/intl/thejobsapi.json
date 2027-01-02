@@ -1,0 +1,329 @@
+{
+  "slug": "thejobsapi",
+  "name": "The Jobs API",
+  "aliases": [
+    "thejobsapi.com"
+  ],
+  "description": "Search active job postings from employer career sites and hiring systems in 59 countries, read the full posting with its original link, and count open jobs per hiring system and region, with The Jobs API key.",
+  "instructions": "This connector lets your AI search active job postings from employer career sites and hiring systems (Workday, Greenhouse, Lever, iCIMS and others) in 59 countries through The Jobs API (thejobsapi.com). It can search jobs, read a full posting with its original link, and count open jobs per hiring system and region. Every tool only reads. Tools get the prefix `thejobsapi_`, so The Jobs API's `search_jobs` becomes `thejobsapi_search_jobs`.\n\n**Setup (about 2 minutes)**\n1. Create an account at https://thejobsapi.com/sign-up. A new organization starts a free 14-day trial.\n2. Open **API keys** in The Jobs API dashboard and create a key. Keys start with `tja_live_` and are shown once.\n3. Paste the key into `THEJOBSAPI_API_KEY` and install. It is stored encrypted and sent as `Authorization: Bearer <key>`. The install check runs one `job_stats` call, which counts as one request on your plan.\n\n**The tools come from The Jobs API.** At install AnythingMCP asks The Jobs API's server for its tools (3 on 2027-01-02), so you get the set it serves today. Open the connector and click **Discover tools** after The Jobs API adds tools.\n\n**Tools**\n- `thejobsapi_search_jobs`: active jobs in one `country` per call, newest first, with filters for keywords (`q` supports OR, \"quoted phrases\" and -excluded words), `title`, `location` (a place as a person says it), `state`, `province`, `region`, `city`, `remote`, `has_salary`, `employment_type`, hiring system (`source`) and `window` (first collected within 1h to 6m). Up to 25 jobs per call; pass `next_cursor` back as `cursor` for more.\n- `thejobsapi_get_job`: the full posting for one job `id` from a search: complete description, pay, locations, employment types, the original job link and the AI fields.\n- `thejobsapi_job_stats`: active job counts per hiring system and per province, state or region for one country.\n\n**Using it well**\n- Pass `country` on every search (GB for the United Kingdom). For a place the user names, prefer `location`; a place that cannot be found returns no jobs rather than an error.\n- Each job has an `ai` field (skills, requirements, education, pay, visa sponsorship and more, read from the posting by AI). It is filled for US, CA, GB, AU and DE only. Set `include_ai` to false for shorter answers when those details are not needed.\n- Share the original job link from `thejobsapi_get_job` when the user wants to apply.\n\n**Costs and limits**: every tool call counts toward your organization's plan, the same allowance as The Jobs API's REST API. The trial includes 10,000 jobs and 10,000 requests. Narrow searches with filters and a small `limit` rather than paging through many results.\n\n**Not covered**: The Jobs API's bulk feeds, company profiles and change feeds are part of its REST API and not of these tools.",
+  "region": "intl",
+  "category": "hr",
+  "icon": "thejobsapi",
+  "docsUrl": "https://thejobsapi.com/docs/mcp",
+  "prerequisites": "- A The Jobs API account; a new organization starts a free 14-day trial at https://thejobsapi.com/sign-up.\n- An API key from the API keys page of The Jobs API dashboard (it starts with tja_live_).\n- Every tool call counts toward your organization's plan allowance.",
+  "requiredEnvVars": [
+    "THEJOBSAPI_API_KEY"
+  ],
+  "envVarMeta": {
+    "THEJOBSAPI_API_KEY": {
+      "label": "The Jobs API key",
+      "kind": "credential",
+      "secret": true,
+      "help": "Create a key on the API keys page of The Jobs API dashboard. It is shown once.",
+      "link": "https://thejobsapi.com/dashboard/keys",
+      "example": "tja_live_..."
+    }
+  },
+  "probe": {
+    "tool": "thejobsapi_job_stats",
+    "params": {
+      "country": "US"
+    },
+    "failWhen": [
+      {
+        "matches": "Invalid or revoked API key|Send your The Jobs API key",
+        "hint": "The Jobs API refused this key. Copy an active key from the API keys page of The Jobs API dashboard and paste it again.",
+        "field": "THEJOBSAPI_API_KEY"
+      }
+    ]
+  },
+  "connector": {
+    "name": "The Jobs API",
+    "type": "MCP",
+    "baseUrl": "https://api.thejobsapi.com/mcp",
+    "authType": "BEARER_TOKEN",
+    "authConfig": {
+      "token": "{{THEJOBSAPI_API_KEY}}"
+    },
+    "config": {
+      "mcpToolPrefix": "thejobsapi_"
+    }
+  },
+  "tools": [
+    {
+      "name": "thejobsapi_search_jobs",
+      "description": "Search active job postings from employer career sites and hiring systems in 59 countries, newest first. Returns compact jobs with a short description; call get_job for the full posting. Pass next_cursor back to get more.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "type": "string",
+            "enum": [
+              "US",
+              "CA",
+              "GB",
+              "AU",
+              "DE",
+              "AE",
+              "AR",
+              "AT",
+              "BE",
+              "BG",
+              "BR",
+              "CH",
+              "CL",
+              "CN",
+              "CO",
+              "CR",
+              "CZ",
+              "DK",
+              "EG",
+              "ES",
+              "FI",
+              "FR",
+              "GR",
+              "GT",
+              "HK",
+              "HU",
+              "ID",
+              "IE",
+              "IN",
+              "IT",
+              "JP",
+              "KR",
+              "LT",
+              "LU",
+              "MA",
+              "MX",
+              "MY",
+              "NG",
+              "NL",
+              "NO",
+              "NZ",
+              "PE",
+              "PH",
+              "PK",
+              "PL",
+              "PT",
+              "QA",
+              "RO",
+              "RS",
+              "SA",
+              "SE",
+              "SG",
+              "SK",
+              "TH",
+              "TR",
+              "TW",
+              "UA",
+              "VN",
+              "ZA"
+            ],
+            "description": "One country code per request. Trials and monthly allowance plans cover 59 countries. Use GB for the UK. For example, search Paris with country FR and city Paris."
+          },
+          "q": {
+            "type": "string",
+            "description": "Words in the title, employer or description. Supports OR, \"quoted phrases\" and -excluded words."
+          },
+          "title": {
+            "type": "string",
+            "description": "Words in the job title only, e.g. registered nurse."
+          },
+          "province": {
+            "type": "string",
+            "description": "Canadian provinces, codes or names, comma-separated: ON,BC. Canada only."
+          },
+          "state": {
+            "type": "string",
+            "description": "US states, codes or names, comma-separated: NY,TX. US only."
+          },
+          "region": {
+            "type": "string",
+            "description": "Regions for GB (ENG, SCT, WLS, NIR), AU (NSW, VIC, QLD, WA, SA, TAS, ACT, NT) or DE (Länder: BY, NW, BE, HH... or names like Bayern, Bavaria), comma-separated. Not for US or CA."
+          },
+          "city": {
+            "type": "string",
+            "description": "City, optionally with region: Toronto, ON; Austin, Texas; Glasgow, Scotland; Perth, WA; München."
+          },
+          "location": {
+            "type": "string",
+            "description": "A city, a region or both in the chosen country, as a person would say it: Toronto; Ontario; Austin, TX; Bayern. A place that cannot be found returns no jobs instead of an error. Prefer this for a place the user named."
+          },
+          "remote": {
+            "type": "boolean",
+            "description": "true for remote jobs only, false to exclude them."
+          },
+          "include_ai": {
+            "type": "boolean",
+            "default": true,
+            "description": "Each job has an ai field with skills, requirements, education, pay, visa sponsorship and more, read from the posting by AI. It is null outside US, CA, GB, AU and DE and for jobs not read yet. Pass false to leave it out and get a shorter answer."
+          },
+          "has_salary": {
+            "type": "boolean",
+            "description": "true for jobs that publish pay."
+          },
+          "employment_type": {
+            "type": "string",
+            "description": "FULL_TIME, PART_TIME, CONTRACTOR, TEMPORARY, INTERN, VOLUNTEER or PER_DIEM (comma-separated)."
+          },
+          "source": {
+            "type": "string",
+            "description": "Hiring systems, comma-separated: workday, greenhouse, lever, icims..."
+          },
+          "window": {
+            "type": "string",
+            "enum": [
+              "1h",
+              "24h",
+              "7d",
+              "14d",
+              "30d",
+              "90d",
+              "6m"
+            ],
+            "description": "First collected within this window."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "default": 10,
+            "description": "Jobs to return (1 to 25)."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "next_cursor from a previous search_jobs result."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "search_jobs",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "thejobsapi_get_job",
+      "description": "The full posting for one job id from search_jobs: complete description, pay, locations, employment types, original job link, source fields and the AI fields in ai.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "include_ai": {
+            "type": "boolean",
+            "default": true,
+            "description": "Each job has an ai field with skills, requirements, education, pay, visa sponsorship and more, read from the posting by AI. It is null outside US, CA, GB, AU and DE and for jobs not read yet. Pass false to leave it out and get a shorter answer."
+          },
+          "id": {
+            "type": "integer",
+            "description": "Job id."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "get_job",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "thejobsapi_job_stats",
+      "description": "Active job counts per hiring system and per province, state or region for one country, recomputed regularly.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "type": "string",
+            "enum": [
+              "US",
+              "CA",
+              "GB",
+              "AU",
+              "DE",
+              "AE",
+              "AR",
+              "AT",
+              "BE",
+              "BG",
+              "BR",
+              "CH",
+              "CL",
+              "CN",
+              "CO",
+              "CR",
+              "CZ",
+              "DK",
+              "EG",
+              "ES",
+              "FI",
+              "FR",
+              "GR",
+              "GT",
+              "HK",
+              "HU",
+              "ID",
+              "IE",
+              "IN",
+              "IT",
+              "JP",
+              "KR",
+              "LT",
+              "LU",
+              "MA",
+              "MX",
+              "MY",
+              "NG",
+              "NL",
+              "NO",
+              "NZ",
+              "PE",
+              "PH",
+              "PK",
+              "PL",
+              "PT",
+              "QA",
+              "RO",
+              "RS",
+              "SA",
+              "SE",
+              "SG",
+              "SK",
+              "TH",
+              "TR",
+              "TW",
+              "UA",
+              "VN",
+              "ZA"
+            ],
+            "description": "One country code per request. Trials and monthly allowance plans cover 59 countries. Use GB for the UK. For example, search Paris with country FR and city Paris."
+          }
+        }
+      },
+      "endpointMapping": {
+        "method": "job_stats",
+        "path": "/mcp"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    }
+  ]
+}
