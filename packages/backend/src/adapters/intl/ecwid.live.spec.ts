@@ -59,7 +59,7 @@ describe('ecwid adapter — static spec conformance', () => {
   });
 
   // docs.ecwid.com → Products, Discounts → Promotions
-  it.each(['ecwid_delete_product_gallery_image', 'ecwid_delete_main_product_image', 'ecwid_delete_promotion'])(
+  it.each(['ecwid_delete_product_gallery_image', 'ecwid_delete_main_product_image', 'ecwid_delete_promotion', 'ecwid_delete_category'])(
     '%s says it deletes and is marked destructive',
     (name) => {
       expect(tool(name).endpointMapping.method).toBe('DELETE');
@@ -70,7 +70,7 @@ describe('ecwid adapter — static spec conformance', () => {
 
   it('installs exactly the delete tools switched off, and says how to switch them on', () => {
     const deletes = a.tools.filter((t) => t.endpointMapping.method === 'DELETE').map((t) => t.name);
-    expect(deletes).toHaveLength(3);
+    expect(deletes).toHaveLength(4);
     expect(a.tools.filter((t) => t.enabled === false).map((t) => t.name)).toEqual(deletes);
     const section = a.instructions.split('\n\n').find((p) => p.startsWith('**Delete tools**'))!;
     for (const name of deletes) {
@@ -109,5 +109,46 @@ describe('ecwid adapter — static spec conformance', () => {
   // Ecwid's product has no such field: a sale price sent under it was lost.
   it('does not offer originalPrice', () => {
     expect(JSON.stringify(a.tools)).not.toContain('originalPrice');
+  });
+
+  // docs.ecwid.com → Products → Update product → options
+  describe('product options', () => {
+    const write = tool('ecwid_set_product_options');
+
+    it('says that the whole list is replaced and has to be read first', () => {
+      expect(write.description).toContain("REPLACES the product's whole list");
+      expect(write.description).toContain('ecwid_get_product_options');
+      expect(write.annotations?.destructiveHint).toBe(true);
+      expect(write.parameters.required).toEqual(['productId', 'options']);
+    });
+
+    // Nested fields reach the model only through the description of the list.
+    it('explains every documented field and type in the description of the list', () => {
+      const { options } = write.parameters.properties as Record<string, { description?: string }>;
+      for (const word of [
+        'SELECT', 'RADIO', 'CHECKBOX', 'SIZE', 'SWATCHES', 'TEXTFIELD', 'TEXTAREA', 'DATE', 'FILES', 'required', 'defaultChoice',
+        'priceModifierType', 'priceModifier', 'PERCENT', 'ABSOLUTE', 'hexCodes', 'imageId', 'useImageAsSwatchSelector', 'nameTranslated', 'textTranslated',
+      ]) {
+        expect(options.description).toContain(word);
+      }
+    });
+
+    it('warns about the variations and never sends them', () => {
+      expect(write.description).toContain('COMBINATION_CONTAINS_REMOVED_OPTION');
+      expect(write.endpointMapping.bodyMapping).toEqual({ options: '$options' });
+      expect(write.endpointMapping.queryParams).not.toHaveProperty('saveCombinations');
+    });
+  });
+
+  it('tells the model to read the lowest price back', () => {
+    const { lowestPriceSettings } = tool('ecwid_update_product').parameters.properties as Record<string, { description?: string }>;
+    expect(lowestPriceSettings.description).toContain('updateCount 1');
+    expect(lowestPriceSettings.description).toContain('read lowestPriceSettings.manualLowestPrice');
+  });
+
+  it('says what the API cannot do', () => {
+    const section = a.instructions.split('\n\n').find((p) => p.startsWith("**Not possible through Ecwid's API**"))!;
+    expect(section).toContain('withdrawal period');
+    expect(section).toContain('"Buy Now"');
   });
 });

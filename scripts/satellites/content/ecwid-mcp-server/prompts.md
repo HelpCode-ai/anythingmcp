@@ -17,3 +17,6 @@
 - Give 15% off the "Gift sets" category from 1 to 14 March. (write)
 - Set product 5521 to 0.4 kg and a package of 20 x 15 x 10 cm. (write)
 - Put product 5521 on sale: price 19.90, crossed-out price 24.90. (write)
+- Which options does product 5521 have, and what do they add to the price?
+- Add a "Commercial licence" choice that costs 25% more to product 5521. (write)
+- Create a hidden category "Summer" inside "Gift sets". (write)
