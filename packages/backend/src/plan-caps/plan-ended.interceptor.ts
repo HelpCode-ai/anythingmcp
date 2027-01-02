@@ -1,6 +1,6 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor } from '@nestjs/common';
 import type { Observable } from 'rxjs';
-import { LicenseGuardService } from '../license/license-guard.service';
+import { LicenseGuardService, PlanEndedException } from '../license/license-guard.service';
 import { blockedWhenPlanEnded } from './plan-ended.routes';
 
 /**
@@ -15,12 +15,23 @@ import { blockedWhenPlanEnded } from './plan-ended.routes';
  */
 @Injectable()
 export class PlanEndedInterceptor implements NestInterceptor {
+  private readonly logger = new Logger(PlanEndedInterceptor.name);
+
   constructor(private readonly licenseGuard: LicenseGuardService) {}
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
     if (context.getType() !== 'http') return next.handle();
     if (!blockedWhenPlanEnded(context.getClass().name, context.getHandler().name)) return next.handle();
-    await this.licenseGuard.checkPlanNotEnded(context.switchToHttp().getRequest()?.user?.organizationId);
+    const organizationId: string | undefined = context.switchToHttp().getRequest()?.user?.organizationId;
+    try {
+      await this.licenseGuard.checkPlanNotEnded(organizationId);
+    } catch (error) {
+      // One line per refusal, so the block can be seen working in the logs.
+      if (error instanceof PlanEndedException) {
+        this.logger.log(`Plan ended: refused ${context.getClass().name}.${context.getHandler().name} for org …${(organizationId ?? '').slice(-6)}`);
+      }
+      throw error;
+    }
     return next.handle();
   }
 }
