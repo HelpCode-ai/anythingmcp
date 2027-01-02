@@ -2169,3 +2169,71 @@ describe('McpEndpointController progress registrations', () => {
     }
   });
 });
+
+/**
+ * Planning converts every tool's JSON Schema on each stateless request; the
+ * converted schemas are kept per tool and rebuilt only when the tool changes.
+ */
+describe('McpEndpointController — prepared tool schemas', () => {
+  const tool = (parameters: any) => ({
+    id: 'c1:get_orders',
+    connectorId: 'c1',
+    connectorName: 'Shop',
+    name: 'get_orders',
+    description: 'List orders',
+    parameters,
+    connectorType: 'REST',
+    connectorConfig: { envVars: {} },
+    endpointMapping: { method: 'GET', path: '/orders' },
+  });
+
+  function controller() {
+    return new McpEndpointController(
+      { findById: jest.fn() } as any,
+      withRegistryIndexes({ getAllTools: jest.fn().mockReturnValue([]) }) as any,
+      { executeTool: jest.fn() } as any,
+      { getAllowedToolIds: jest.fn() } as any,
+      { lookup: jest.fn(), isEnabled: jest.fn(), captureIntentEnabled: jest.fn() } as any,
+      { get: jest.fn(), add: jest.fn(), remove: jest.fn() } as any,
+      { resolve: jest.fn().mockResolvedValue(null) } as any,
+      { create: jest.fn(), hasVisible: jest.fn().mockResolvedValue(false) } as any,
+    );
+  }
+
+  function registered(c: any, serverTools: any[], captureIntent = false) {
+    const entries = c.planToolSet({
+      serverTools,
+      allowedToolIds: null,
+      captureIntent,
+      invocationContext: { organizationId: 'org-A', mcpServerId: 'srv-A', connectorIds: ['c1'] },
+    });
+    const configs = new Map<string, any>();
+    for (const e of entries) e.register({ registerTool: (name: string, config: any) => (configs.set(name, config), {}) });
+    return configs.get('get_orders');
+  }
+
+  it('converts a tool once and reuses it on the next request', () => {
+    const c = controller();
+    const spy = jest.spyOn(c as any, 'jsonSchemaToZodShape');
+    const t = tool({ type: 'object', properties: { status: { type: 'string' } } });
+    const first = registered(c, [t]);
+    const second = registered(c, [t]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(second.inputSchema.status).toBe(first.inputSchema.status);
+    expect(second.annotations).toEqual(first.annotations);
+  });
+
+  it('converts again when the tool is replaced', () => {
+    const c = controller();
+    registered(c, [tool({ type: 'object', properties: { status: { type: 'string' } } })]);
+    const changed = registered(c, [tool({ type: 'object', properties: { since: { type: 'string' } } })]);
+    expect(Object.keys(changed.inputSchema)).toEqual(['since']);
+  });
+
+  it('keeps the per-caller intent field out of the shared schema', () => {
+    const c = controller();
+    const t = tool({ type: 'object', properties: { status: { type: 'string' } } });
+    expect(Object.keys(registered(c, [t], true).inputSchema).sort()).toEqual(['_intent', 'status']);
+    expect(Object.keys(registered(c, [t], false).inputSchema)).toEqual(['status']);
+  });
+});
