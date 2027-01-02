@@ -294,7 +294,7 @@
           },
           "offset": {
             "type": "integer",
-            "description": "Pagination offset (0 = first page). Keep it small: Etsy refuses large offsets on this public endpoint.",
+            "description": "Results to skip (0 = first page). Keep offset plus limit at or below 100: Etsy often refuses deeper pages on this public endpoint with 400 \"Offset exceeds the maximum allowed for anonymous requests\", so do not retry it. To go through all of your own shop's listings, use etsy_get_listings_by_shop instead.",
             "minimum": 0
           },
           "sort_on": {
@@ -618,7 +618,7 @@
           },
           "offset": {
             "type": "integer",
-            "description": "Pagination offset (0 = first page). Keep it small: Etsy refuses large offsets on this public endpoint.",
+            "description": "Results to skip (0 = first page). Keep offset plus limit at or below 100: Etsy often refuses deeper pages on this public endpoint with 400 \"Offset exceeds the maximum allowed for anonymous requests\", so do not retry it. To reach older reviews, set min_created and start again at offset 0.",
             "minimum": 0
           },
           "min_created": {
@@ -662,7 +662,7 @@
           },
           "offset": {
             "type": "integer",
-            "description": "Pagination offset (0 = first page). Keep it small: Etsy refuses large offsets on this public endpoint.",
+            "description": "Results to skip (0 = first page). Keep offset plus limit at or below 100: Etsy often refuses deeper pages on this public endpoint with 400 \"Offset exceeds the maximum allowed for anonymous requests\", so do not retry it. To go through all of your own shop's listings, use etsy_get_listings_by_shop instead.",
             "minimum": 0
           }
         },
@@ -2534,12 +2534,12 @@
           "min_created": {
             "type": "integer",
             "minimum": 946684800,
-            "description": "Start of the period as a Unix timestamp in seconds, e.g. 1764547200 for 1 December 2025."
+            "description": "Start of the period as a Unix timestamp in seconds, e.g. 1764547200 for 1 December 2025. Etsy accepts at most 31 days (2678400 seconds) between min_created and max_created and refuses a longer window with 400 \"Time window between min_created and max_created must be no more than ...\": for a longer period, call once per month."
           },
           "max_created": {
             "type": "integer",
             "minimum": 946684800,
-            "description": "End of the period as a Unix timestamp in seconds."
+            "description": "End of the period as a Unix timestamp in seconds, at most 31 days (2678400 seconds) after min_created."
           },
           "limit": {
             "type": "integer",

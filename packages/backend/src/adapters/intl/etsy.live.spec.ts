@@ -63,6 +63,21 @@ describe('etsy adapter — static spec conformance', () => {
     expect(tool.parameters.properties.buyer_country.description).toContain('Required when includes contains BuyerPrice');
   });
 
+  it('states the public paging limit and the 31-day ledger window (Etsy answers 400 otherwise)', () => {
+    const tool = (name: string) => (adapter as any).tools.find((t: any) => t.name === name);
+    for (const name of [
+      'etsy_search_active_listings',
+      'etsy_get_shop_listings_active',
+      'etsy_get_shop_reviews',
+      'etsy_get_listings_by_shop_section',
+    ]) {
+      expect(tool(name).parameters.properties.offset.description).toContain('at or below 100');
+    }
+    const ledger = tool('etsy_list_ledger_entries').parameters.properties;
+    expect(ledger.min_created.description).toContain('at most 31 days');
+    expect(ledger.max_created.description).toContain('at most 31 days');
+  });
+
   it('lists a shop section with the path from the Etsy OpenAPI spec', () => {
     const tool = (adapter as any).tools.find((t: any) => t.name === 'etsy_get_listings_by_shop_section');
     expect(tool.endpointMapping.path).toBe('/shops/{shop_id}/shop-sections/listings');
