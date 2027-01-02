@@ -1,8 +1,8 @@
 {
   "slug": "ecwid",
   "name": "Ecwid",
-  "description": "Drive Ecwid (Lightspeed-owned e-commerce platform) from any AI agent: products, prices, stock, images, promotions, categories, orders, customers. 20 tools, OAuth2 Bearer auth, store-scoped URL.",
-  "instructions": "This connector uses the Ecwid REST API v3 (api-docs.ecwid.com).\n\n**Setup**:\n1. Sign in to Ecwid → **My Profile → My Apps → Create App** (or use a personal Storefront API token from your Ecwid control panel).\n2. Note your **Store ID** (numeric) — visible in your Ecwid control panel URL.\n3. Give the app the **access scopes** of the tools you want to use (see below).\n4. Set:\n   - `ECWID_STORE_ID` = numeric store ID\n   - `ECWID_TOKEN` = your access token (private personal token or OAuth2 access token)\n\n**Authentication**: `Authorization: Bearer ${ECWID_TOKEN}`.\n\n**Access scopes**: the token only reaches what its app was granted. `read_store_profile` for the profile, `read_catalog` for reading products and categories, `create_catalog` for `ecwid_create_product`, `update_catalog` for `ecwid_update_product` and every image tool, `read_promotion` / `create_promotion` / `update_promotion` for promotions, `read_orders` / `update_orders` for orders, `read_customers` for customers. A 403 means the scope is missing. To add one to a custom app, open `#develop-apps` in the Ecwid admin → **Manage App** → **Access Scopes**, save, then uninstall the app and install it again: Ecwid issues new tokens and the old ones stop working, so put the new secret token into `ECWID_TOKEN`. The promotion scopes are not among the defaults of a custom app. For deleting a promotion Ecwid's documentation names two scopes: the endpoint page says `delete_promotion`, the scope list says `update_promotion`; select `delete_promotion` too if the list offers it.\n\n**Plans**: a 402 `NOT_AVAILABLE_ON_CURRENT_PLAN` or a 403 `ADVANCED_DISCOUNTS_FEATURE_NOT_AVAILABLE` means the store's Ecwid plan lacks the feature, not that a scope is missing. According to Ecwid's help centre, compare-to prices, bulk discount prices, stock control and pre-orders need Venture or higher; the lowest price also needs a store located in the EU; promotions on the cart total need Venture or higher, promotions on products and categories Business or higher (Venture and Business allow 3 of a kind).\n\n**Store-scoped URL**: `https://app.ecwid.com/api/v3/{{ECWID_STORE_ID}}`.\n\n**Product model**: products have id, sku, name, price, compareToPrice, wholesalePrices[], lowestPriceSettings, costPrice, weight, quantity, unlimited, warningLimit, outOfStockVisibilityBehaviour, enabled, inStock, categoryIds[], options[], variants[].\n\n**Product images**: images are uploaded to a product that already exists, one per call, from a public HTTPS URL that Ecwid downloads itself (JPG, PNG or GIF, at most 20 MB). `ecwid_set_main_product_image` replaces the current main image and leaves the gallery alone; `ecwid_add_product_gallery_image` adds to the gallery and never replaces anything, so calling it twice adds the image twice. For a new product, call `ecwid_create_product` first and use the returned `id`. Check the result with `ecwid_get_product` (`media.images`, where `isMain` marks the main image); Ecwid may need a moment to fetch the file. `ecwid_delete_product_gallery_image` and `ecwid_delete_main_product_image` delete one image for good and are installed switched off (see **Delete tools**); `ecwid_reorder_product_gallery_images` changes the order of the gallery. All of them take ids from `galleryImages[].id`, not from `media.images[].id`.\n\n**Make a gallery image the main image**: Ecwid has no single call for it. In this order nothing is lost if a step fails: (1) `ecwid_get_product`, note the main image's `imageOriginalUrl` (`media.images` with `isMain` true) and the `originalImageUrl` and `id` of the wanted gallery image; (2) to keep the present main image, add it to the gallery by its URL with `ecwid_add_product_gallery_image`; (3) `ecwid_set_main_product_image` with the URL of the wanted image; (4) `ecwid_get_product` again and check that both arrived; (5) the wanted image is now also still in the gallery: delete that old copy with `ecwid_delete_product_gallery_image`. While that tool is switched off, stop after step 4 and tell the user that the image shows twice, as main image and in the gallery: they can leave the copy, remove it in the Ecwid admin, or have an admin switch the tool on. Do not look for another way to delete it.\n\n**Delete tools**: `ecwid_delete_product_gallery_image`, `ecwid_delete_main_product_image` and `ecwid_delete_promotion` are installed switched off, because what they delete cannot be restored. An admin of the workspace (or the connector's owner) switches on the ones the team needs: open the connector's page, find the tool under **MCP Tools** and click **Enable**. **Apply update** adds them switched off as well and leaves every other tool on or off as it was. Everything else works without them: a promotion is stopped with `enabled` false in `ecwid_update_promotion`, the main image is exchanged with `ecwid_set_main_product_image`.\n\n**Prices**: `ecwid_update_product` changes live prices at once. Read the product first and tell the user the old and the new values. `compareToPrice` is the crossed-out price and has to be higher than `price` to show a sale. `wholesalePrices` are the quantity discounts (bulk discount pricing) of one product: always send the complete list of tiers. These fields belong to the product; a product variation (`combinations[]`) can have its own, which these tools do not change.\n\n**Weight and package size**: both are plain numbers in the units of the store, see `formatsAndUnits.weightUnit` and `dimensionsUnit` in `ecwid_get_profile`. Look the units up before the first change and convert if the user gives other ones.\n\n**Promotions** apply by themselves at the checkout and can cover many products or whole categories. A time-limited sale on a category is one `ecwid_create_promotion` call: `discountBase` ITEM, `discountType` PERCENT or ABSOLUTE, `amount`, `targets` `{\"categories\": [id]}` (or `products`), `triggers` `{\"startDate\": \"2027-03-06 00:00:00 +0000\", \"endDate\": \"2027-03-30 23:00:00 +0000\"}`. Ecwid documents the dates only with the offset +0000, so convert from the store's time zone (`formatsAndUnits.timezone`) to UTC. Check `ecwid_list_promotions` before creating one, to avoid a second discount on the same products. To pause a promotion, set `enabled` to false instead of deleting it.\n\nIf one of the three delete tools is missing, it is switched off (see **Delete tools**). If another tool or a field named here is missing, the connector was installed before it existed: an admin opens the connector's page and clicks **Apply update**.\n\n**Order statuses (paymentStatus)**: AWAITING_PAYMENT, PAID, CANCELLED, REFUNDED, PARTIALLY_REFUNDED, INCOMPLETE.\n**fulfillmentStatus**: AWAITING_PROCESSING, PROCESSING, SHIPPED, DELIVERED, WILL_NOT_DELIVER, RETURNED, READY_FOR_PICKUP, OUT_FOR_DELIVERY.\n\n**Pagination**: `?offset=N&limit=M` (max 100).\n\n**Out of scope here**: subscription billing, ApplePay/GooglePay setup, payment gateway management, themes/storefront customization.",
+  "description": "Drive Ecwid (Lightspeed-owned e-commerce platform) from any AI agent: products, options, prices, stock, images, promotions, categories, orders, customers. 37 tools, OAuth2 Bearer auth, store-scoped URL.",
+  "instructions": "This connector uses the Ecwid REST API v3 (api-docs.ecwid.com).\n\n**Setup**:\n1. Sign in to Ecwid → **My Profile → My Apps → Create App** (or use a personal Storefront API token from your Ecwid control panel).\n2. Note your **Store ID** (numeric) — visible in your Ecwid control panel URL.\n3. Give the app the **access scopes** of the tools you want to use (see below).\n4. Set:\n   - `ECWID_STORE_ID` = numeric store ID\n   - `ECWID_TOKEN` = your access token (private personal token or OAuth2 access token)\n\n**Authentication**: `Authorization: Bearer ${ECWID_TOKEN}`.\n\n**Access scopes**: the token only reaches what its app was granted. `read_store_profile` for the profile, `read_catalog` for reading products and categories, `create_catalog` for creating products and categories, `update_catalog` for every other tool that changes or deletes a product, its options, images and videos, or a category, `read_promotion` / `create_promotion` / `update_promotion` for promotions, `read_orders` / `update_orders` for orders, `read_customers` for customers. A 403 means the scope is missing. To add one to a custom app, open `#develop-apps` in the Ecwid admin → **Manage App** → **Access Scopes**, save, then uninstall the app and install it again: Ecwid issues new tokens and the old ones stop working, so put the new secret token into `ECWID_TOKEN`. The catalog scopes are among the defaults of a custom app, so categories and options need nothing extra; the promotion scopes are not. For deleting a promotion Ecwid's documentation names two scopes: the endpoint page says `delete_promotion`, the scope list says `update_promotion`; select `delete_promotion` too if the list offers it.\n\n**Plans**: a 402 `NOT_AVAILABLE_ON_CURRENT_PLAN` or a 403 `ADVANCED_DISCOUNTS_FEATURE_NOT_AVAILABLE` means the store's Ecwid plan lacks the feature, not that a scope is missing. `account.availableFeatures` in `ecwid_get_profile` lists what the plan has: `PRODUCT_SUBTITLES_FEATURE`, `PRODUCT_RIBBONS_FEATURE`, `NAME_YOUR_PRICE_FEATURE`, `PRODUCT_PURCHASE_LIMITS_FEATURE`, `VIDEO_EMBED_IN_GALLERY_FEATURE`, `LOWEST_PRICE_FEATURE`. According to Ecwid's help centre, compare-to prices, bulk discount prices, stock control and pre-orders need Venture or higher; the lowest price also needs a store located in the EU; promotions on the cart total need Venture or higher, promotions on products and categories Business or higher (Venture and Business allow 3 of a kind).\n\n**Store-scoped URL**: `https://app.ecwid.com/api/v3/{{ECWID_STORE_ID}}`.\n\n**Product model**: products have id, sku, name, price, compareToPrice, wholesalePrices[], lowestPriceSettings, costPrice, weight, quantity, unlimited, warningLimit, outOfStockVisibilityBehaviour, enabled, inStock, categoryIds[], options[], variants[].\n\n**Product options** (size, color, engraving text): `ecwid_set_product_options` replaces the whole list, so first read it with `ecwid_get_product_options`, change one thing and send everything back. A price adjustment belongs to a choice: `priceModifierType` `PERCENT` with `priceModifier` 25 adds 25% to the product's price, -10 takes 10% off, `ABSOLUTE` is a sum, 0 changes nothing. To rename an option or choice, change its `name` or `text` (and `nameTranslated` / `textTranslated`) in that list. **Variations** (`combinations`) are built on drop-down, radio, color and size options and refer to them by name and text: do not rename or remove an option or choice a variation uses, and do not change its type; that belongs in the Ecwid admin, where the variations can be corrected at the same time. These tools never send or change the variations themselves.\n\n**Categories**: `ecwid_create_category` (with `parentId` for a subcategory), `ecwid_update_category` (rename, show or hide, HTML description, move with `parentId`), `ecwid_get_category_order` and `ecwid_reorder_categories` (order), `ecwid_set_category_image`. `ecwid_list_categories` leaves out hidden categories unless `includeHidden` is true. To put a product into a category, use `categoryIds` in `ecwid_update_product` with the complete list.\n\n**Image files without a URL**: for a picture from the chat or one you created, call `file_upload_link`, have the file uploaded, and pass the returned `amcp-file:` reference to `ecwid_upload_main_product_image_file`, `ecwid_upload_product_gallery_image_file` or `ecwid_upload_category_image_file`. The reference works only in this workspace and for a few hours.\n\n**EU guarantee label**: `ecwid_set_eu_guarantee_label` is the label of one product. The general EU guarantee notice of the store is a store setting (`euGuaranteeNoticeEnabled` in `ecwid_get_profile`) and is switched on in the Ecwid admin.\n\n**Not possible through Ecwid's API**: withdrawal eligibility and withdrawal period of a product, and the \"Buy Now\" button or embed code of a product. Both are in the Ecwid admin only; say so instead of trying another field.\n\n**Product images**: images are uploaded to a product that already exists, one per call, from a public HTTPS URL that Ecwid downloads itself (JPG, PNG or GIF, at most 20 MB). `ecwid_set_main_product_image` replaces the current main image and leaves the gallery alone; `ecwid_add_product_gallery_image` adds to the gallery and never replaces anything, so calling it twice adds the image twice. For a new product, call `ecwid_create_product` first and use the returned `id`. Check the result with `ecwid_get_product` (`media.images`, where `isMain` marks the main image); Ecwid may need a moment to fetch the file. `ecwid_delete_product_gallery_image` and `ecwid_delete_main_product_image` delete one image for good and are installed switched off (see **Delete tools**); `ecwid_reorder_product_gallery_images` changes the order of the gallery. All of them take ids from `galleryImages[].id`, not from `media.images[].id`.\n\n**Make a gallery image the main image**: Ecwid has no single call for it. In this order nothing is lost if a step fails: (1) `ecwid_get_product`, note the main image's `imageOriginalUrl` (`media.images` with `isMain` true) and the `originalImageUrl` and `id` of the wanted gallery image; (2) to keep the present main image, add it to the gallery by its URL with `ecwid_add_product_gallery_image`; (3) `ecwid_set_main_product_image` with the URL of the wanted image; (4) `ecwid_get_product` again and check that both arrived; (5) the wanted image is now also still in the gallery: delete that old copy with `ecwid_delete_product_gallery_image`. While that tool is switched off, stop after step 4 and tell the user that the image shows twice, as main image and in the gallery: they can leave the copy, remove it in the Ecwid admin, or have an admin switch the tool on. Do not look for another way to delete it.\n\n**Delete tools**: `ecwid_delete_product_gallery_image`, `ecwid_delete_main_product_image`, `ecwid_delete_promotion` and `ecwid_delete_category` are installed switched off, because what they delete cannot be restored. An admin of the workspace (or the connector's owner) switches on the ones the team needs: open the connector's page, find the tool under **MCP Tools** and click **Enable**. **Apply update** adds them switched off as well and leaves every other tool on or off as it was. Everything else works without them: a promotion is stopped with `enabled` false in `ecwid_update_promotion`, the main image is exchanged with `ecwid_set_main_product_image`, a category is hidden with `enabled` false in `ecwid_update_category`.\n\n**Prices**: `ecwid_update_product` changes live prices at once. Read the product first and tell the user the old and the new values. `compareToPrice` is the crossed-out price and has to be higher than `price` to show a sale. `wholesalePrices` are the quantity discounts (bulk discount pricing) of one product: always send the complete list of tiers. These fields belong to the product; a product variation (`combinations[]`) can have its own, which these tools do not change.\n\n**Weight and package size**: both are plain numbers in the units of the store, see `formatsAndUnits.weightUnit` and `dimensionsUnit` in `ecwid_get_profile`. Look the units up before the first change and convert if the user gives other ones.\n\n**Promotions** apply by themselves at the checkout and can cover many products or whole categories. A time-limited sale on a category is one `ecwid_create_promotion` call: `discountBase` ITEM, `discountType` PERCENT or ABSOLUTE, `amount`, `targets` `{\"categories\": [id]}` (or `products`), `triggers` `{\"startDate\": \"2027-03-06 00:00:00 +0000\", \"endDate\": \"2027-03-30 23:00:00 +0000\"}`. Ecwid documents the dates only with the offset +0000, so convert from the store's time zone (`formatsAndUnits.timezone`) to UTC. Check `ecwid_list_promotions` before creating one, to avoid a second discount on the same products. To pause a promotion, set `enabled` to false instead of deleting it.\n\nIf one of the four delete tools is missing, it is switched off (see **Delete tools**). If another tool or a field named here is missing, the connector was installed before it existed: an admin opens the connector's page and clicks **Apply update**.\n\n**Order statuses (paymentStatus)**: AWAITING_PAYMENT, PAID, CANCELLED, REFUNDED, PARTIALLY_REFUNDED, INCOMPLETE.\n**fulfillmentStatus**: AWAITING_PROCESSING, PROCESSING, SHIPPED, DELIVERED, WILL_NOT_DELIVER, RETURNED, READY_FOR_PICKUP, OUT_FOR_DELIVERY.\n\n**Pagination**: `?offset=N&limit=M` (max 100).\n\n**Out of scope here**: subscription billing, ApplePay/GooglePay setup, payment gateway management, themes/storefront customization.",
   "region": "intl",
   "category": "e-commerce",
   "icon": "ecwid",
@@ -70,8 +70,25 @@
       "endpointMapping": { "method": "GET", "path": "/products/{productId}" }
     },
     {
+      "name": "ecwid_get_product_options",
+      "description": "Read the options of a product (size, color, text fields and so on) with their choices, price adjustments, default and required flag, and the product variations built on them. Call it right before ecwid_set_product_options: that tool needs the complete list. combinations not empty = the product has variations, see the description there.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." }
+        },
+        "required": ["productId"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/products/{productId}",
+        "queryParams": { "responseFields": "id,name,price,options,defaultCombinationId,combinations(id,combinationNumber,options,sku,price,quantity,unlimited)" }
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
       "name": "ecwid_create_product",
-      "description": "Create a product. Required: name + price. Images are added afterwards with ecwid_set_main_product_image and ecwid_add_product_gallery_image, using the returned id.",
+      "description": "Create a product. Required: name + price. Images are added afterwards with ecwid_set_main_product_image and ecwid_add_product_gallery_image, options with ecwid_set_product_options, using the returned id.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -111,12 +128,13 @@
     },
     {
       "name": "ecwid_update_product",
-      "description": "Change an existing product: name, description, visibility, categories, prices, sale price, quantity discounts, stock settings, weight. Takes effect in the live store at once. Fields you leave out stay as they are; a field you pass REPLACES the old value, and for categoryIds and wholesalePrices that means the whole list. Read the product with ecwid_get_product first. The package size has its own tool, ecwid_set_product_dimensions. Product variations with their own prices, stock or weight are not changed. Needs the update_catalog scope.",
+      "description": "Change an existing product: name, subtitle, description, visibility, categories, prices, sale price, quantity discounts, stock settings, purchase limits, weight, whether it is shipped, place on the front page. Takes effect in the live store at once. Fields you leave out stay as they are; a field you pass REPLACES the old value, and for categoryIds and wholesalePrices that means the whole list. Read the product with ecwid_get_product first. Options, related products, ribbon, \"Pay what you want\", the EU guarantee label and the package size have their own tools. Product variations with their own prices, stock or weight are not changed. Needs the update_catalog scope.",
       "parameters": {
         "type": "object",
         "properties": {
           "productId": { "type": "integer", "description": "Product ID." },
           "name": { "type": "string", "description": "New name." },
+          "subtitle": { "type": "string", "description": "Short text under the product title. Needs a plan with PRODUCT_SUBTITLES_FEATURE. An empty text is not sent, so it cannot be removed here." },
           "price": { "type": "number", "description": "New price: what the customer pays." },
           "compareToPrice": { "type": ["number", "null"], "description": "Price before the sale, shown crossed out; a number higher than price. null removes it. Ecwid documents null for variations but not for products, so check with ecwid_get_product that the field is gone." },
           "wholesalePrices": {
@@ -133,7 +151,7 @@
           },
           "lowestPriceSettings": {
             "type": "object",
-            "description": "Lowest price of the last 30 days before the discount, for stores in the EU (Omnibus directive): {\"lowestPriceEnabled\": true, \"manualLowestPrice\": 19.9}. lowestPriceEnabled shows or hides it in the store, manualLowestPrice is the amount before discounts and taxes. Send both fields together. Ecwid only shows it on a product that also has a compareToPrice.",
+            "description": "Lowest price of the last 30 days before the discount, for stores in the EU (Omnibus directive): {\"lowestPriceEnabled\": true, \"manualLowestPrice\": 19.9}. lowestPriceEnabled shows or hides it in the store, manualLowestPrice is the amount before discounts and taxes. Send both fields together. Ecwid only shows it on a product that also has a compareToPrice, in stores in the EU with a plan that has LOWEST_PRICE_FEATURE. It can happen that Ecwid answers updateCount 1 and saves the switch but keeps the old amount: always read lowestPriceSettings.manualLowestPrice with ecwid_get_product afterwards, and if it did not change, do not repeat the call but tell the user to enter the amount in the Ecwid admin. automaticLowestPrice is calculated by Ecwid and cannot be set.",
             "properties": {
               "lowestPriceEnabled": { "type": "boolean", "description": "true = show the lowest price in the store." },
               "manualLowestPrice": { "type": "number", "description": "Lowest price of the last 30 days, before discounts and taxes." }
@@ -143,6 +161,10 @@
           "unlimited": { "type": "boolean", "description": "true = unlimited stock, not tracked. false = limited stock: pass quantity in the same call." },
           "warningLimit": { "type": "integer", "description": "Low-stock warning: the store owner gets an email when the stock falls to this number. 0 = only when it is sold out." },
           "outOfStockVisibilityBehaviour": { "type": "string", "enum": ["SHOW", "HIDE", "ALLOW_PREORDER"], "description": "When sold out: SHOW = visible, cannot be bought. HIDE = hidden from the store. ALLOW_PREORDER = visible and can be ordered. Ecwid requires pre-orders to be allowed for the store (settings.allowPreordersForOutOfStockProducts in ecwid_get_profile)." },
+          "minPurchaseQuantity": { "type": ["integer", "null"], "minimum": 1, "description": "Smallest quantity a customer can buy in one order. null = no limit (Ecwid's default value). Needs a plan with PRODUCT_PURCHASE_LIMITS_FEATURE." },
+          "maxPurchaseQuantity": { "type": ["integer", "null"], "minimum": 1, "description": "Largest quantity a customer can buy in one order, not below minPurchaseQuantity. null = no limit (Ecwid's default value). Needs a plan with PRODUCT_PURCHASE_LIMITS_FEATURE." },
+          "isShippingRequired": { "type": "boolean", "description": "true = the product is shipped, false = no shipping, for example a download or a service." },
+          "showOnFrontpage": { "type": "integer", "description": "Features the product on the store's front page: its position there, 1 = first. -1 takes it off the front page, which Ecwid only allows if the product is in another category. Read it back with ecwid_get_product." },
           "weight": { "type": "number", "minimum": 0, "description": "Weight of the product in the store's own unit (formatsAndUnits.weightUnit in ecwid_get_profile, e.g. KILOGRAM). Ecwid does not convert: 500 g in a KILOGRAM store is 0.5." },
           "enabled": { "type": "boolean", "description": "Visibility." },
           "description": { "type": "string", "description": "New description." },
@@ -155,6 +177,7 @@
         "path": "/products/{productId}",
         "bodyMapping": {
           "name": "$name",
+          "subtitle": "$subtitle",
           "price": "$price",
           "compareToPrice": "$compareToPrice",
           "wholesalePrices": "$wholesalePrices",
@@ -163,10 +186,168 @@
           "unlimited": "$unlimited",
           "warningLimit": "$warningLimit",
           "outOfStockVisibilityBehaviour": "$outOfStockVisibilityBehaviour",
+          "minPurchaseQuantity": "$minPurchaseQuantity",
+          "maxPurchaseQuantity": "$maxPurchaseQuantity",
+          "isShippingRequired": "$isShippingRequired",
+          "showOnFrontpage": "$showOnFrontpage",
           "weight": "$weight",
           "enabled": "$enabled",
           "description": "$description",
           "categoryIds": "$categoryIds"
+        }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
+    },
+    {
+      "name": "ecwid_set_product_options",
+      "description": "Create, change, rename, reorder or remove the options of a product and their choices: type, name, required, default, price adjustment. Takes effect in the live store at once. REPLACES the product's whole list, and options have no id: what you leave out is removed. So always (1) read the list with ecwid_get_product_options, (2) change only what the user asked for, (3) send the COMPLETE list back with every other option, choice and field as it was. [] removes all options. Name to the user whatever will be removed before calling. The answer contains the saved options: compare them with what you sent. VARIATIONS: if combinations is not empty, do not rename, remove or change the type of an option or choice that a variation uses; leave that to the Ecwid admin. A variation finds its options by name and text. Ecwid lists the errors 409 COMBINATION_CONTAINS_REMOVED_OPTION and COMBINATION_CONTAINS_REMOVED_OPTION_VALUE for it, but does not document what else can happen to the variation's price and stock. Ecwid does not say either whether a new choice gets a variation, so read combinations back. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "options": {
+            "type": "array",
+            "description": "The COMPLETE list of options the product should have afterwards, each as {\"type\", \"name\", \"required\", \"choices\", \"defaultChoice\"}. Example of a choice that raises the price by 25%: [{\"type\": \"RADIO\", \"name\": \"Licence\", \"required\": true, \"defaultChoice\": 0, \"choices\": [{\"text\": \"Private\", \"priceModifierType\": \"PERCENT\", \"priceModifier\": 0}, {\"text\": \"Commercial\", \"priceModifierType\": \"PERCENT\", \"priceModifier\": 25}]}]. type: SELECT (drop-down), RADIO, CHECKBOX (several answers), SIZE (size buttons), SWATCHES (colors), TEXTFIELD, TEXTAREA, DATE or FILES (customer uploads files). choices, in the order shown, only for SELECT, RADIO, CHECKBOX, SIZE and SWATCHES: text; priceModifierType PERCENT or ABSOLUTE (a sum in the store currency) and priceModifier, 0 for no change, negative for a lower price. defaultChoice: position of the preselected choice in choices, the first is 0, null for none. required: true = the customer has to fill it in before buying. For SWATCHES: useImageAsSwatchSelector false with hexCodes [\"#FFA500\"] on each choice, or true with imageId (an id from media.images of ecwid_get_product). nameTranslated and textTranslated ({\"en\": \"Size\", \"de\": \"Größe\"}) hold the other languages: pass them back as read, and change them together with name or text.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": { "type": "string", "enum": ["SELECT", "RADIO", "CHECKBOX", "SIZE", "SWATCHES", "TEXTFIELD", "TEXTAREA", "DATE", "FILES"], "description": "Kind of option." },
+                "name": { "type": "string", "description": "Name of the option shown in the store." },
+                "nameTranslated": { "type": "object", "description": "Name per language code." },
+                "required": { "type": "boolean", "description": "true = has to be filled in before buying." },
+                "defaultChoice": { "type": ["integer", "null"], "description": "Position of the preselected choice, from 0; null = none." },
+                "useImageAsSwatchSelector": { "type": "boolean", "description": "SWATCHES only: true = product images, false = colors." },
+                "choices": {
+                  "type": "array",
+                  "description": "All choices, in the order shown.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": { "type": "string", "description": "Text of the choice." },
+                      "textTranslated": { "type": "object", "description": "Text per language code." },
+                      "priceModifierType": { "type": "string", "enum": ["PERCENT", "ABSOLUTE"], "description": "Percentage of the product price, or a sum." },
+                      "priceModifier": { "type": "number", "description": "25 = +25% or +25.00, -5 = lower, 0 = no change." },
+                      "hexCodes": {
+                        "type": "array",
+                        "description": "SWATCHES only: colors such as #FFA500.",
+                        "items": { "type": "string" }
+                      },
+                      "imageId": { "type": "string", "description": "SWATCHES only: id of the product image." }
+                    },
+                    "required": ["text"]
+                  }
+                }
+              },
+              "required": ["type", "name"]
+            }
+          }
+        },
+        "required": ["productId", "options"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/products/{productId}",
+        "queryParams": { "returnItem": "true", "responseFields": "item(id,name,price,options,combinations(id,options,price))" },
+        "bodyMapping": { "options": "$options" }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
+    },
+    {
+      "name": "ecwid_set_related_products",
+      "description": "Set the \"You may also like\" products of a product. REPLACES the whole setting, so read relatedProducts with ecwid_get_product first and pass both parts again, also the one that should not change: Ecwid does not document that a left-out part is kept. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "productIds": {
+            "type": "array",
+            "description": "COMPLETE list of the related products' ids, in the order shown. [] = none chosen by hand.",
+            "items": { "type": "integer" }
+          },
+          "relatedCategory": { "type": "object", "description": "Random products in addition: {\"enabled\": true, \"categoryId\": 9691094, \"productCount\": 3}. enabled false = none. categoryId 0 or left out = from any category." }
+        },
+        "required": ["productId", "productIds", "relatedCategory"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/products/{productId}",
+        "bodyMapping": {
+          "relatedProducts": { "productIds": "$productIds", "relatedCategory": "$relatedCategory" }
+        }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
+    },
+    {
+      "name": "ecwid_set_product_ribbon",
+      "description": "Put a ribbon (a small colored label such as \"New\") on a product, or change its text and color. Replaces the present ribbon. Ecwid documents the field only in the example of its update call, not among the fields it returns, so ask the user to look at the product in the store. Removing a ribbon is not documented: that is done in the Ecwid admin. Needs the update_catalog scope and a plan with PRODUCT_RIBBONS_FEATURE.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "text": { "type": "string", "description": "Text on the ribbon; keep it to a word or two." },
+          "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Color as HEX code, e.g. #F35A66." }
+        },
+        "required": ["productId", "text", "color"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/products/{productId}",
+        "bodyMapping": {
+          "ribbon": { "text": "$text", "color": "$color" }
+        }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
+    },
+    {
+      "name": "ecwid_set_product_pay_what_you_want",
+      "description": "Switch \"Pay what you want\" (name your price) on or off for a product: the customer chooses the amount, with suggested amounts if you pass some. Changes what customers pay in the live store at once, so confirm with the user. While it is on, Ecwid does not use the product's quantity discounts, its crossed-out price or the price adjustments of its options and variations. Ecwid documents these fields only in the example of its update call, so check nameYourPriceEnabled with ecwid_get_product and ask the user to check the suggested amounts in the store. Needs the update_catalog scope and a plan with NAME_YOUR_PRICE_FEATURE.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "enabled": { "type": "boolean", "description": "true = the customer chooses the price, false = the normal price applies." },
+          "suggestedAmounts": {
+            "type": "array",
+            "description": "COMPLETE list of suggested amounts as [{\"value\": 20}, {\"value\": 30}, {\"value\": 40}]. Leave out to send no change.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": { "type": "number", "description": "Amount in the store currency." }
+              },
+              "required": ["value"]
+            }
+          },
+          "defaultAmountIndex": { "type": "integer", "minimum": 0, "description": "Ecwid's priceDefaultTier. Its example uses 0; presumably the position of the preselected amount, counted from 0." }
+        },
+        "required": ["productId", "enabled"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/products/{productId}",
+        "bodyMapping": { "nameYourPriceEnabled": "$enabled", "customPriceTiers": "$suggestedAmounts", "priceDefaultTier": "$defaultAmountIndex" }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
+    },
+    {
+      "name": "ecwid_set_eu_guarantee_label",
+      "description": "Set the EU guarantee label (GARAN) of a product: the durability guarantee the producer gives for more than two years. Ecwid takes all fields together, so to change one, read euGuaranteeLabelSettings with ecwid_get_product and pass the others again. To hide the label, pass enabled false. This is a legal statement to customers: take years, brand and model from the user, never guess them, and set acknowledged to true only when the user confirms that they know the requirements of the label. Check the result with ecwid_get_product. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "guaranteeYears": { "type": "number", "minimum": 2, "maximum": 99, "description": "Length of the guarantee in years, 2 to 99 in steps of 0.5." },
+          "brand": { "type": "string", "description": "Brand of the product." },
+          "modelNumber": { "type": "string", "description": "Model number of the product." },
+          "acknowledged": { "type": "boolean", "description": "true = the merchant confirms the requirements for the EU guarantee label." },
+          "enabled": { "type": "boolean", "description": "true = show the label in the store; only possible with acknowledged true." }
+        },
+        "required": ["productId", "guaranteeYears", "brand", "modelNumber", "acknowledged", "enabled"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/products/{productId}",
+        "bodyMapping": {
+          "euGuaranteeLabelSettings": { "guaranteeYears": "$guaranteeYears", "modelNumber": "$modelNumber", "brand": "$brand", "acknowledged": "$acknowledged", "enabled": "$enabled" }
         }
       },
       "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
@@ -228,6 +409,74 @@
         "path": "/products/{productId}/gallery",
         "queryParams": { "externalUrl": "$imageUrl", "fileName": "$fileName" },
         "headers": { "Content-Type": "application/octet-stream" },
+        "timeoutMs": 60000
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false }
+    },
+    {
+      "name": "ecwid_upload_main_product_image_file",
+      "description": "Set the main image of an existing product from an image FILE the user or you have, without a public URL. The file goes from AnythingMCP straight to Ecwid and no public link is made. If the product already has a main image, the new one REPLACES it and the old one cannot be restored from here. For an image that has a public HTTPS URL use ecwid_set_main_product_image. Returns the id of the uploaded image. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "imageFile": { "type": "string", "description": "The image: the reference \"amcp-file:<id>\" returned by file_upload_link (also for a file the user gave you in the chat), or an HTTPS link to it, which AnythingMCP then downloads. JPG, PNG or GIF, at most 20 MB, by link at most 10 MB." }
+        },
+        "required": ["productId", "imageFile"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products/{productId}/image",
+        "headers": { "Content-Type": "application/octet-stream" },
+        "bodyEncoding": "binary",
+        "bodyMapping": {
+          "file": { "__file": "$imageFile" }
+        },
+        "timeoutMs": 60000
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false }
+    },
+    {
+      "name": "ecwid_upload_product_gallery_image_file",
+      "description": "Add an image FILE the user or you have to the gallery of an existing product, without a public URL. The file goes from AnythingMCP straight to Ecwid and no public link is made. Nothing is replaced, so the same call twice adds the image twice. For an image that has a public HTTPS URL use ecwid_add_product_gallery_image. Returns the id of the uploaded image. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "imageFile": { "type": "string", "description": "The image: the reference \"amcp-file:<id>\" returned by file_upload_link (also for a file the user gave you in the chat), or an HTTPS link to it, which AnythingMCP then downloads. JPG, PNG or GIF, at most 20 MB, by link at most 10 MB." },
+          "fileName": { "type": "string", "description": "Optional title for the image." }
+        },
+        "required": ["productId", "imageFile"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products/{productId}/gallery",
+        "queryParams": { "fileName": "$fileName" },
+        "headers": { "Content-Type": "application/octet-stream" },
+        "bodyEncoding": "binary",
+        "bodyMapping": {
+          "file": { "__file": "$imageFile" }
+        },
+        "timeoutMs": 60000
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false }
+    },
+    {
+      "name": "ecwid_add_product_gallery_video",
+      "description": "Add a video to the gallery of an existing product by its HTTPS link, for example from YouTube, Vimeo, Instagram or TikTok. Nothing is replaced, so the same call twice adds the video twice. Check media.videos with ecwid_get_product afterwards. Errors 422 NOT_VIDEO_URL, VIDEO_NOT_SUPPORTED and VIDEO_UNAVAILABLE mean that Ecwid does not accept the link: do not repeat the call with the same one. Returns the id of the video. There is no tool to remove a video; that is done in the Ecwid admin. Needs the update_catalog scope and a plan with VIDEO_EMBED_IN_GALLERY_FEATURE.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "productId": { "type": "integer", "description": "ID of the existing product." },
+          "videoUrl": { "type": "string", "format": "uri", "pattern": "^https://", "description": "Public HTTPS link of the video." }
+        },
+        "required": ["productId", "videoUrl"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/products/{productId}/gallery/video",
+        "headers": { "Content-Type": "application/json;charset=utf-8", "url": "$videoUrl" },
+        "bodyMapping": { "url": "$videoUrl" },
         "timeoutMs": 60000
       },
       "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false }
@@ -374,13 +623,16 @@
     },
     {
       "name": "ecwid_list_categories",
-      "description": "List categories.",
+      "description": "List the store's categories with id, name, parent, position and number of products. Hidden categories only appear with includeHidden true.",
       "parameters": {
         "type": "object",
         "properties": {
-          "parent": { "type": "integer", "description": "Parent category ID (default 0 = root)." },
+          "parent": { "type": "integer", "description": "Only the categories directly inside this one; 0 = top level. Left out = all categories." },
+          "keyword": { "type": "string", "description": "Search in name and description." },
+          "includeHidden": { "type": "boolean", "description": "true = also hidden (disabled) categories." },
+          "withSubcategories": { "type": "boolean", "description": "With parent: true = subcategories of every level below it." },
           "offset": { "type": "integer", "description": "Offset." },
-          "limit": { "type": "integer", "description": "Per page." }
+          "limit": { "type": "integer", "description": "Per page (max 100)." }
         }
       },
       "endpointMapping": {
@@ -388,10 +640,172 @@
         "path": "/categories",
         "queryParams": {
           "parent": "$parent",
+          "keyword": "$keyword",
+          "hidden_categories": "$includeHidden",
+          "withSubcategories": "$withSubcategories",
           "offset": "$offset",
           "limit": "$limit"
         }
       }
+    },
+    {
+      "name": "ecwid_get_category",
+      "description": "Get one category by ID: name, parent, position, HTML description, visibility, image, SEO texts and number of products.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryId": { "type": "integer", "description": "Category ID from ecwid_list_categories." }
+        },
+        "required": ["categoryId"]
+      },
+      "endpointMapping": { "method": "GET", "path": "/categories/{categoryId}" },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "ecwid_create_category",
+      "description": "Create a category, at the top level or inside another one. With enabled true it is visible in the live store at once; pass false to prepare it first. Calling twice creates two categories, so check ecwid_list_categories before. Returns the id; add an image afterwards with ecwid_set_category_image. Needs the create_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "Name shown in the store." },
+          "parentId": { "type": "integer", "description": "ID of the parent category. Left out = top level." },
+          "enabled": { "type": "boolean", "description": "true = visible, false = hidden." },
+          "description": { "type": "string", "description": "Description as HTML." },
+          "orderBy": { "type": "integer", "description": "Position among its neighbours: Ecwid counts 10, 20, 30, ..." },
+          "seoTitle": { "type": "string", "description": "Page title for search engines, under 55 characters." },
+          "seoDescription": { "type": "string", "description": "Page description for search engines, under 160 characters." },
+          "customSlug": { "type": "string", "description": "Own ending of the category page's URL." }
+        },
+        "required": ["name", "enabled"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/categories",
+        "bodyMapping": { "name": "$name", "parentId": "$parentId", "enabled": "$enabled", "description": "$description", "orderBy": "$orderBy", "seoTitle": "$seoTitle", "seoDescription": "$seoDescription", "customSlug": "$customSlug" }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false }
+    },
+    {
+      "name": "ecwid_update_category",
+      "description": "Change a category: rename it, show or hide it, move it under another category, replace its HTML description, position or SEO texts. Takes effect in the live store at once. Fields you leave out stay as they are. An empty text is not sent, so a text can be replaced here but not emptied. Hiding a category also takes its page out of the store. The products in it are not changed. To order several categories use ecwid_reorder_categories. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryId": { "type": "integer", "description": "Category ID from ecwid_list_categories." },
+          "name": { "type": "string", "description": "New name." },
+          "enabled": { "type": "boolean", "description": "true = visible, false = hidden." },
+          "parentId": { "type": "integer", "description": "Moves the category with its subcategories into this category; 0 = top level. Never the category itself or one of its own subcategories." },
+          "description": { "type": "string", "description": "New description as HTML. Replaces the whole text." },
+          "orderBy": { "type": "integer", "description": "Position among its neighbours: Ecwid counts 10, 20, 30, ..." },
+          "seoTitle": { "type": "string", "description": "Page title for search engines, under 55 characters." },
+          "seoDescription": { "type": "string", "description": "Page description for search engines, under 160 characters." },
+          "customSlug": { "type": "string", "description": "Own ending of the category page's URL. Links to the old address may stop working." }
+        },
+        "required": ["categoryId"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/categories/{categoryId}",
+        "bodyMapping": { "name": "$name", "enabled": "$enabled", "parentId": "$parentId", "description": "$description", "orderBy": "$orderBy", "seoTitle": "$seoTitle", "seoDescription": "$seoDescription", "customSlug": "$customSlug" }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
+    },
+    {
+      "name": "ecwid_get_category_order",
+      "description": "Get the ids of all categories directly inside one category, in the order of the store (sortedIds). Call it before ecwid_reorder_categories, which needs the complete list.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parentCategoryId": { "type": "integer", "description": "ID of the parent category; 0 = the top level." }
+        },
+        "required": ["parentCategoryId"]
+      },
+      "endpointMapping": {
+        "method": "GET",
+        "path": "/categories/sort",
+        "queryParams": { "parentCategory": "$parentCategoryId" }
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "ecwid_reorder_categories",
+      "description": "Change the order of the categories inside one category (or of the top level). Pass EVERY id from ecwid_get_category_order in the new order: Ecwid does not document what happens to ids left out. It does not move a category to another parent, that is parentId in ecwid_update_category. Needs the read_catalog and update_catalog scopes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "parentCategoryId": { "type": "integer", "description": "ID of the parent category; 0 = the top level." },
+          "sortedIds": {
+            "type": "array",
+            "description": "All category ids of this level in the new order.",
+            "items": { "type": "integer" }
+          }
+        },
+        "required": ["parentCategoryId", "sortedIds"]
+      },
+      "endpointMapping": {
+        "method": "PUT",
+        "path": "/categories/sort",
+        "queryParams": { "parentCategory": "$parentCategoryId" },
+        "bodyMapping": { "sortedIds": "$sortedIds" }
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
+    },
+    {
+      "name": "ecwid_set_category_image",
+      "description": "Set the image of a category from a public HTTPS image URL; Ecwid downloads the file into the store. A category has one image, so a present one is REPLACED and cannot be restored from here. For a file without a public URL use ecwid_upload_category_image_file. Returns the id of the uploaded image. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryId": { "type": "integer", "description": "Category ID from ecwid_list_categories." },
+          "imageUrl": { "type": "string", "format": "uri", "pattern": "^https://", "description": "Public HTTPS URL of the image file itself (not a web page), reachable without a login. JPG, PNG or GIF, at most 20 MB." }
+        },
+        "required": ["categoryId", "imageUrl"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/categories/{categoryId}/image",
+        "queryParams": { "externalUrl": "$imageUrl" },
+        "headers": { "Content-Type": "application/octet-stream" },
+        "timeoutMs": 60000
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false }
+    },
+    {
+      "name": "ecwid_upload_category_image_file",
+      "description": "Set the image of a category from an image FILE the user or you have, without a public URL. The file goes from AnythingMCP straight to Ecwid and no public link is made. A present image is REPLACED and cannot be restored from here. Returns the id of the uploaded image. Needs the update_catalog scope.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryId": { "type": "integer", "description": "Category ID from ecwid_list_categories." },
+          "imageFile": { "type": "string", "description": "The image: the reference \"amcp-file:<id>\" returned by file_upload_link (also for a file the user gave you in the chat), or an HTTPS link to it, which AnythingMCP then downloads. JPG, PNG or GIF, at most 20 MB, by link at most 10 MB." }
+        },
+        "required": ["categoryId", "imageFile"]
+      },
+      "endpointMapping": {
+        "method": "POST",
+        "path": "/categories/{categoryId}/image",
+        "headers": { "Content-Type": "application/octet-stream" },
+        "bodyEncoding": "binary",
+        "bodyMapping": {
+          "file": { "__file": "$imageFile" }
+        },
+        "timeoutMs": 60000
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false }
+    },
+    {
+      "name": "ecwid_delete_category",
+      "description": "DELETE a category for good. Installed switched off; an admin turns it on deliberately. Its name, description, image and position are gone from the live store at once and cannot be restored from here. Its products are not deleted: Ecwid moves them to the store's front page. Ecwid does not document what happens to its subcategories, so move them first with ecwid_update_category (parentId). To take a category out of the store for a while, use ecwid_update_category with enabled false instead. Confirm with the user before calling, with the category's name and number of products. Returns deleteCount: 1 = deleted, 0 = nothing deleted. Needs the update_catalog scope.",
+      "enabled": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "categoryId": { "type": "integer", "description": "Category ID from ecwid_list_categories." }
+        },
+        "required": ["categoryId"]
+      },
+      "endpointMapping": { "method": "DELETE", "path": "/categories/{categoryId}" },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true }
     },
     {
       "name": "ecwid_search_orders",

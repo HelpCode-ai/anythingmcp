@@ -6,15 +6,15 @@ import { jsonSchemaToZodShape } from '../../mcp-server/tool-schema.util';
 import { RestEngine } from './rest.engine';
 
 /**
- * The writing tools of the Ecwid connector for images, prices, stock and
- * promotions, sent by the real engine to a local server. Ecwid itself is never called: this proves the request on the
+ * The writing tools of the Ecwid connector for images, prices, stock,
+ * promotions, options and categories, sent by the real engine to a local server. Ecwid itself is never called: this proves the request on the
  * wire (method, path, query, headers, body), not Ecwid's answer to it.
  */
-describe('Ecwid: images, prices, stock and promotions', () => {
+describe('Ecwid: images, prices, stock, promotions, options and categories', () => {
   let server: Server;
   let baseUrl: string;
   let reply: { status: number; body: unknown };
-  let requests: Array<{ method?: string; url: URL; rawUrl: string; headers: Record<string, unknown>; body: string }>;
+  let requests: Array<{ method?: string; url: URL; rawUrl: string; headers: Record<string, unknown>; body: string; raw: Buffer }>;
 
   beforeAll(async () => {
     server = createServer((req, res) => {
@@ -27,6 +27,7 @@ describe('Ecwid: images, prices, stock and promotions', () => {
           rawUrl: req.url!,
           headers: req.headers,
           body: Buffer.concat(chunks).toString(),
+          raw: Buffer.concat(chunks),
         });
         res.statusCode = reply.status;
         res.setHeader('Content-Type', 'application/json');
@@ -44,7 +45,12 @@ describe('Ecwid: images, prices, stock and promotions', () => {
     reply = { status: 200, body: { id: 240198557 } };
   });
 
-  const engine = new RestEngine({} as any, {} as any);
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
+  const FILE_REF = 'amcp-file:0123456789abcdef01234567';
+  const fileUploads = {
+    resolveForEngine: jest.fn(async (_ref: string, _org?: string) => ({ buffer: PNG, filename: 'mug.png', contentType: 'image/png' })),
+  };
+  const engine = new RestEngine({} as any, {} as any, undefined, undefined, undefined, undefined, undefined, fileUploads as any);
   const run = (name: string, params: Record<string, unknown>) => {
     const tool = ecwid.tools.find((t) => t.name === name)!;
     // Through the schema an MCP client's arguments go through first.
@@ -147,6 +153,7 @@ describe('Ecwid: images, prices, stock and promotions', () => {
       ['ecwid_delete_product_gallery_image', { productId: 1, galleryImageId: 2 }],
       ['ecwid_delete_main_product_image', { productId: 1 }],
       ['ecwid_delete_promotion', { promotionId: 1 }],
+      ['ecwid_delete_category', { categoryId: 1 }],
     ])('%s is sent once when Ecwid fails', async (name, params) => {
       for (const status of [403, 404, 500, 502, 504]) {
         requests = [];
@@ -171,6 +178,12 @@ describe('Ecwid: images, prices, stock and promotions', () => {
       ['hides a sold-out product', { outOfStockVisibilityBehaviour: 'HIDE' }],
       ['sets the weight', { weight: 0.5 }],
       ['changes only the name', { name: 'Mug' }],
+      ['sets the purchase limits', { minPurchaseQuantity: 2, maxPurchaseQuantity: 10 }],
+      ['removes a purchase limit with an explicit null', { maxPurchaseQuantity: null }],
+      ['sets the subtitle', { subtitle: 'Hand-made' }],
+      ['marks it as not shipped', { isShippingRequired: false }],
+      ['features it on the front page', { showOnFrontpage: 1 }],
+      ['takes it off the front page', { showOnFrontpage: -1 }],
     ])('%s and sends no other field', async (_what, fields) => {
       reply.body = { updateCount: 1 };
       await run('ecwid_update_product', { productId: 39766764, ...fields });
@@ -241,6 +254,213 @@ describe('Ecwid: images, prices, stock and promotions', () => {
     it('deletes one', async () => {
       await run('ecwid_delete_promotion', { promotionId: 608502 });
       expect(sent()).toEqual({ method: 'DELETE', path: '/promotions/608502', body: undefined });
+    });
+  });
+
+  describe('product options', () => {
+    // As Ecwid returns them, with the fields this connector does not explain.
+    const size = {
+      type: 'SIZE',
+      name: 'Size',
+      nameTranslated: { en: 'Size', de: 'Größe' },
+      required: true,
+      defaultChoice: null,
+      choices: [
+        { text: 'S', textTranslated: { en: 'S' }, priceModifier: 0, priceModifierType: 'ABSOLUTE', changedTime: 1725523087 },
+        { text: 'L', textTranslated: { en: 'L' }, priceModifier: -2.5, priceModifierType: 'ABSOLUTE' },
+      ],
+    };
+    const color = {
+      type: 'SWATCHES',
+      name: 'Color',
+      required: false,
+      defaultChoice: 0,
+      useImageAsSwatchSelector: false,
+      choices: [{ text: 'Orange', hexCodes: ['#FFA500'], priceModifier: 0, priceModifierType: 'PERCENT' }],
+    };
+    const licence = {
+      type: 'RADIO',
+      name: 'Licence',
+      required: true,
+      defaultChoice: 0,
+      choices: [
+        { text: 'Private', priceModifierType: 'PERCENT', priceModifier: 0 },
+        { text: 'Commercial', priceModifierType: 'PERCENT', priceModifier: 25 },
+      ],
+    };
+    const sentOptions = () => {
+      expect(requests).toHaveLength(1);
+      const [{ method, url, body }] = requests;
+      expect(method).toBe('PUT');
+      expect(url.pathname).toBe('/api/v3/1003/products/39766764');
+      return JSON.parse(body);
+    };
+
+    it('reads only what the next write needs, variations included', async () => {
+      await run('ecwid_get_product_options', { productId: 39766764 });
+      const [req] = requests;
+      expect(req.method).toBe('GET');
+      expect(req.url.pathname).toBe('/api/v3/1003/products/39766764');
+      const fields = req.url.searchParams.get('responseFields')!;
+      expect(fields).toMatch(/^id,name,price,options,/);
+      expect(fields).toContain('combinations(id,');
+    });
+
+    it('sends a 0% and a +25% choice next to the other options, untouched', async () => {
+      await run('ecwid_set_product_options', { productId: 39766764, options: [size, color, licence] });
+      expect(sentOptions()).toEqual({ options: [size, color, licence] });
+    });
+
+    it('asks for the saved options back and never for a change of the variations', async () => {
+      await run('ecwid_set_product_options', { productId: 39766764, options: [licence] });
+      const query = requests[0].url.searchParams;
+      expect([...query.keys()].sort()).toEqual(['responseFields', 'returnItem']);
+      expect(query.get('returnItem')).toBe('true');
+      expect(query.get('responseFields')).toMatch(/^item\(.*options.*\)$/);
+      expect(sentOptions()).not.toHaveProperty('combinations');
+    });
+
+    it.each(['TEXTFIELD', 'TEXTAREA', 'DATE', 'FILES'])('sends a %s option without choices', async (type) => {
+      await run('ecwid_set_product_options', { productId: 39766764, options: [{ type, name: 'Engraving', required: false }] });
+      expect(sentOptions()).toEqual({ options: [{ type, name: 'Engraving', required: false }] });
+    });
+
+    it('removes all options only with an explicit empty list', async () => {
+      await expect(async () => run('ecwid_set_product_options', { productId: 39766764 })).rejects.toThrow();
+      expect(requests).toHaveLength(0);
+      await run('ecwid_set_product_options', { productId: 39766764, options: [] });
+      expect(sentOptions()).toEqual({ options: [] });
+    });
+
+    it('hands on the refusal when a variation uses a removed choice, without a second try', async () => {
+      reply = { status: 409, body: { errorCode: 'COMBINATION_CONTAINS_REMOVED_OPTION_VALUE', errorMessage: 'removed value' } };
+      await expect(run('ecwid_set_product_options', { productId: 39766764, options: [licence] })).rejects.toThrow();
+      expect(requests).toHaveLength(1);
+    });
+  });
+
+  describe('single product settings', () => {
+    it.each([
+      [
+        'ecwid_set_related_products',
+        { productIds: [], relatedCategory: { enabled: true, categoryId: 9691094, productCount: 3 } },
+        { relatedProducts: { productIds: [], relatedCategory: { enabled: true, categoryId: 9691094, productCount: 3 } } },
+      ],
+      ['ecwid_set_product_ribbon', { text: 'New', color: '#F35A66' }, { ribbon: { text: 'New', color: '#F35A66' } }],
+      ['ecwid_set_product_pay_what_you_want', { enabled: false }, { nameYourPriceEnabled: false }],
+      [
+        'ecwid_set_product_pay_what_you_want',
+        { enabled: true, suggestedAmounts: [{ value: 20 }, { value: 30 }], defaultAmountIndex: 0 },
+        { nameYourPriceEnabled: true, customPriceTiers: [{ value: 20 }, { value: 30 }], priceDefaultTier: 0 },
+      ],
+      [
+        'ecwid_set_eu_guarantee_label',
+        { guaranteeYears: 2.5, brand: 'Acme', modelNumber: 'M-1', acknowledged: true, enabled: false },
+        { euGuaranteeLabelSettings: { guaranteeYears: 2.5, brand: 'Acme', modelNumber: 'M-1', acknowledged: true, enabled: false } },
+      ],
+    ])('%s sends its own field and nothing else', async (name, params, body) => {
+      await run(name, { productId: 39766764, ...params });
+      expect(sent()).toEqual({ method: 'PUT', path: '/products/39766764', body });
+    });
+
+    // Ecwid: "when the field is present, all nested fields must be provided".
+    it.each(['guaranteeYears', 'brand', 'modelNumber', 'acknowledged', 'enabled'])('refuses a guarantee label without %s', async (missing) => {
+      const { [missing]: _left, ...rest } = { guaranteeYears: 3, brand: 'A', modelNumber: 'M', acknowledged: true, enabled: true } as Record<string, unknown>;
+      await expect(async () => run('ecwid_set_eu_guarantee_label', { productId: 1, ...rest })).rejects.toThrow();
+      expect(requests).toHaveLength(0);
+    });
+
+    it.each(['productIds', 'relatedCategory'])('refuses related products without %s', async (missing) => {
+      const { [missing]: _left, ...rest } = { productIds: [1], relatedCategory: { enabled: false } } as Record<string, unknown>;
+      await expect(async () => run('ecwid_set_related_products', { productId: 1, ...rest })).rejects.toThrow();
+      expect(requests).toHaveLength(0);
+    });
+  });
+
+  it('adds a gallery video with its link in the documented header and in the JSON body', async () => {
+    const videoUrl = 'https://www.youtube.com/watch?v=abc123&t=5';
+    await run('ecwid_add_product_gallery_video', { productId: 39766764, videoUrl });
+    expect(sent()).toEqual({ method: 'POST', path: '/products/39766764/gallery/video', body: { url: videoUrl } });
+    expect(requests[0].headers.url).toBe(videoUrl);
+    expect(requests[0].headers['content-type']).toBe('application/json;charset=utf-8');
+  });
+
+  describe('image files without a public URL', () => {
+    it.each([
+      ['ecwid_upload_main_product_image_file', { productId: 39766764 }, '/products/39766764/image'],
+      ['ecwid_upload_product_gallery_image_file', { productId: 39766764, fileName: 'Side view' }, '/products/39766764/gallery?fileName=Side+view'],
+      ['ecwid_upload_category_image_file', { categoryId: 9691094 }, '/categories/9691094/image'],
+    ])('%s sends the bytes of the uploaded file and no link', async (name, params, path) => {
+      const tool = ecwid.tools.find((t) => t.name === name)!;
+      fileUploads.resolveForEngine.mockClear();
+      await engine.execute(
+        { baseUrl, authType: 'BEARER_TOKEN', authConfig: { token: 'secret_test' }, organizationId: 'org-a' } as any,
+        tool.endpointMapping as any,
+        { ...params, imageFile: FILE_REF },
+      );
+      expect(requests).toHaveLength(1);
+      const [req] = requests;
+      expect(req.method).toBe('POST');
+      expect(req.rawUrl.replace('/api/v3/1003', '')).toBe(path);
+      expect(req.raw.equals(PNG)).toBe(true);
+      expect(req.headers['content-type']).toBe('application/octet-stream');
+      // The reference is looked up in the workspace of the connector only.
+      expect(fileUploads.resolveForEngine).toHaveBeenCalledWith(FILE_REF, 'org-a');
+    });
+
+    it('sends nothing when the reference is unknown in this workspace', async () => {
+      fileUploads.resolveForEngine.mockRejectedValueOnce(new Error('unknown or expired'));
+      await expect(run('ecwid_upload_main_product_image_file', { productId: 1, imageFile: FILE_REF })).rejects.toThrow('unknown or expired');
+      expect(requests).toHaveLength(0);
+    });
+  });
+
+  describe('categories', () => {
+    it('creates one inside another, hidden when asked', async () => {
+      const category = { name: 'Lemons', parentId: 9691094, enabled: false, description: '<p>Sour</p>', orderBy: 10 };
+      await run('ecwid_create_category', category);
+      expect(sent()).toEqual({ method: 'POST', path: '/categories', body: category });
+    });
+
+    it.each([
+      ['renames', { name: 'Citrus' }],
+      ['hides', { enabled: false }],
+      ['moves to the top level', { parentId: 0 }],
+      ['replaces the HTML description of', { description: '<h2>Citrus</h2><p>Fresh &amp; sour</p>' }],
+      ['changes the position of', { orderBy: 20 }],
+    ])('%s a category and sends no other field', async (_what, fields) => {
+      await run('ecwid_update_category', { categoryId: 9691094, ...fields });
+      expect(sent()).toEqual({ method: 'PUT', path: '/categories/9691094', body: fields });
+    });
+
+    it('reads and writes the order of the top level, with parent 0 kept', async () => {
+      await run('ecwid_get_category_order', { parentCategoryId: 0 });
+      expect(sent()).toEqual({ method: 'GET', path: '/categories/sort?parentCategory=0', body: undefined });
+      requests = [];
+      await run('ecwid_reorder_categories', { parentCategoryId: 0, sortedIds: [172966754, 172786255] });
+      expect(sent()).toEqual({ method: 'PUT', path: '/categories/sort?parentCategory=0', body: { sortedIds: [172966754, 172786255] } });
+    });
+
+    it('sets the image by externalUrl with an empty body', async () => {
+      await run('ecwid_set_category_image', { categoryId: 9691094, imageUrl: 'https://cdn.example.com/a.jpg?w=1&h=2' });
+      const [req] = requests;
+      expect(req.method).toBe('POST');
+      expect(req.url.pathname).toBe('/api/v3/1003/categories/9691094/image');
+      expect([...req.url.searchParams]).toEqual([['externalUrl', 'https://cdn.example.com/a.jpg?w=1&h=2']]);
+      expect(req.body).toBe('');
+      expect(req.headers['content-type']).toBe('application/octet-stream');
+    });
+
+    it('deletes exactly the one that was named', async () => {
+      await expect(async () => run('ecwid_delete_category', {})).rejects.toThrow();
+      expect(requests).toHaveLength(0);
+      await run('ecwid_delete_category', { categoryId: 9691094 });
+      expect(sent()).toEqual({ method: 'DELETE', path: '/categories/9691094', body: undefined });
+    });
+
+    it('lists hidden ones on request', async () => {
+      await run('ecwid_list_categories', { parent: 0, includeHidden: true, withSubcategories: true });
+      expect(Object.fromEntries(requests[0].url.searchParams)).toEqual({ parent: '0', hidden_categories: 'true', withSubcategories: 'true' });
     });
   });
 });

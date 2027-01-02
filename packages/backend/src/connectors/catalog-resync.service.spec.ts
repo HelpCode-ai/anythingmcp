@@ -577,6 +577,11 @@ describe('CatalogResyncService — the user\'s own tools are never touched', () 
       'ecwid_set_product_dimensions', 'ecwid_reorder_product_gallery_images', 'ecwid_delete_product_gallery_image',
       'ecwid_delete_main_product_image', 'ecwid_list_promotions', 'ecwid_create_promotion', 'ecwid_update_promotion',
       'ecwid_delete_promotion',
+      'ecwid_get_product_options', 'ecwid_set_product_options', 'ecwid_set_related_products', 'ecwid_set_product_ribbon',
+      'ecwid_set_product_pay_what_you_want', 'ecwid_set_eu_guarantee_label', 'ecwid_upload_main_product_image_file',
+      'ecwid_upload_product_gallery_image_file', 'ecwid_add_product_gallery_video', 'ecwid_get_category', 'ecwid_create_category',
+      'ecwid_update_category', 'ecwid_get_category_order', 'ecwid_reorder_categories', 'ecwid_set_category_image',
+      'ecwid_upload_category_image_file', 'ecwid_delete_category',
     ];
     const { service, tx } = applySetup((tools) => {
       tools.length = 0;
@@ -590,7 +595,7 @@ describe('CatalogResyncService — the user\'s own tools are never touched', () 
     const created = tx.mcpTool.create.mock.calls.map((c: any) => c[0].data);
     expect(created.map((d: any) => d.name).sort()).toEqual([...added].sort());
     expect(created.filter((d: any) => !d.isEnabled).map((d: any) => d.name)).toEqual([
-      'ecwid_delete_product_gallery_image', 'ecwid_delete_main_product_image', 'ecwid_delete_promotion',
+      'ecwid_delete_product_gallery_image', 'ecwid_delete_main_product_image', 'ecwid_delete_promotion', 'ecwid_delete_category',
     ]);
     const kept = tx.mcpTool.update.mock.calls.map((c: any) => [c[0].where.id, c[0].data.isEnabled]);
     expect(kept).toHaveLength(12);
