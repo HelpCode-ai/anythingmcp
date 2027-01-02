@@ -159,6 +159,7 @@ import { saveOwnUserVariables } from './user-variable-save.util';
 import { connectorConnectUrl } from '../common/url.util';
 import { maskUrlUserinfo } from '../common/log-safe-url.util';
 import { egressIps } from './egress';
+import { matchImportedTools, type ImportMatchMode } from './tool-import-match.util';
 import { IOP_TOKEN_PROVIDER, isIopAuth } from './engines/iop-token.service';
 import { SHEIN_TOKEN_PROVIDER, isSheinAuth } from './engines/shein-token.service';
 import {
@@ -3240,7 +3241,8 @@ export class ConnectorsController {
       '- `mcp`: lists the tools of the remote MCP server (MCP connectors; `url` is an optional MCP path).\n' +
       '- `odata`: `service` path (and optional `entitySets`); its `$metadata` is fetched unless `content` holds it.\n\n' +
       'A full spec import (OpenAPI, WSDL, GraphQL, gRPC, Postman, MCP) deprecates (disables) the tools the spec no longer has; ' +
-      'an OData import only those of the same service. Tools are matched by operationId, then method and path, then name. ' +
+      'an OData import only those of the same service. Tools are matched by operationId, then by name with method and path, then by method and path when only one tool ' +
+      'has them, then by name. `json` matches by name only: a new name always adds a tool. ' +
       'Parse failures answer a success status (201) with `{"error": "…"}`.',
   })
   @ApiBody({
@@ -3501,6 +3503,7 @@ export class ConnectorsController {
               return String(em?.path ?? '').startsWith(`${odataScope}/`);
             }
           : undefined,
+      dto.source === 'json' ? 'name' : additive ? 'add' : 'spec',
     );
     if (harSkipped) {
       return {
@@ -3767,8 +3770,10 @@ export class ConnectorsController {
    *
    * Strategy:
    *   1. Snapshot existing (non-deprecated) tools for the connector.
-   *   2. For each parsed tool, find a match in the snapshot — preferred
-   *      lookup is by operationId, fallback is (name, method, path).
+   *   2. For each parsed tool, find a match in the snapshot: by operationId,
+   *      then name + method + path, then method + path when only one tool has
+   *      them, then name. JSON definitions match by name alone. See
+   *      matchImportedTools.
    *   3. Match found → UPDATE in place, preserving responseMapping (unless
    *      the spec now provides one) and isEnabled, and clearing
    *      deprecatedAt if it was set.
@@ -3786,6 +3791,8 @@ export class ConnectorsController {
     parsedTools: any[],
     /** Which unmatched existing tools this import may retire (default: all but built-ins). */
     inScope?: (tool: { endpointMapping: unknown }) => boolean,
+    /** How a parsed tool finds the tool it updates (see matchImportedTools). */
+    matchMode: ImportMatchMode = 'spec',
   ) {
     const connectorId = connector.id;
     const existing = await this.prisma.mcpTool.findMany({
@@ -3813,47 +3820,22 @@ export class ConnectorsController {
         `Import into connector ${connectorId}: moved ${secrets.moved.length} secret literal(s) into variables, renamed ${secrets.renamedTools.length} tool(s)`,
       );
     }
-    const byOperationId = new Map<string, typeof existing[number]>();
-    const byEndpoint = new Map<string, typeof existing[number]>();
-    const byName = new Map<string, typeof existing[number]>();
-    for (const t of existing) {
-      if (t.operationId) byOperationId.set(t.operationId, t);
-      byName.set(t.name, t);
-      const em = t.endpointMapping as any;
-      if (em?.method && em?.path) {
-        byEndpoint.set(`${String(em.method).toUpperCase()} ${em.path}`, t);
-      }
-    }
+    const byName = new Map<string, typeof existing[number]>(existing.map((t) => [t.name, t]));
+    const matches = matchImportedTools(existing, parsedTools, matchMode);
 
     const matchedIds = new Set<string>();
     // Matched tools that kept their name because another tool of the
     // connector already has the wanted one (the name is unique per connector).
-    const renameConflicts: Array<{ toolId: string; kept: string; wanted: string }> = [];
+    const renameConflicts: Array<{ toolId: string; kept: string; wanted: string; ownership: { origin?: 'user' } }> = [];
     // Parsed tools not created because their name is already in use.
     const skipped: string[] = [];
     let createdCount = 0;
     let updatedCount = 0;
     const tools: any[] = [];
 
-    for (const tool of parsedTools) {
+    for (const [index, tool] of parsedTools.entries()) {
       const em = tool.endpointMapping as any;
-      const endpointKey =
-        em?.method && em?.path
-          ? `${String(em.method).toUpperCase()} ${em.path}`
-          : null;
-      // A tool another entry of this import already matched is not a
-      // candidate again: two entries with the same operationId, endpoint or
-      // name would otherwise overwrite each other.
-      const unclaimed = (t: (typeof existing)[number] | undefined) =>
-        t && !matchedIds.has(t.id) ? t : undefined;
-      // By name last: a static tool has no path to match on, and without this
-      // a re-import tried to create it again, hit the unique name and left the
-      // old (possibly retired) copy as it was.
-      const match =
-        (tool.operationId && unclaimed(byOperationId.get(tool.operationId))) ||
-        (endpointKey && unclaimed(byEndpoint.get(endpointKey))) ||
-        unclaimed(byName.get(tool.name)) ||
-        null;
+      const match = matches[index];
 
       if (match) {
         matchedIds.add(match.id);
@@ -3863,7 +3845,7 @@ export class ConnectorsController {
         const holder = byName.get(tool.name);
         const nameTaken = holder !== undefined && holder.id !== match.id;
         if (nameTaken) {
-          renameConflicts.push({ toolId: match.id, kept: match.name, wanted: tool.name });
+          renameConflicts.push({ toolId: match.id, kept: match.name, wanted: tool.name, ownership: ownedAfterRename(connector.type, match, tool) });
         }
         // Neither a .proto nor reflection describes per-call metadata. Preserve
         // operator overrides only for the same RPC, never on a name-only match.
@@ -3873,7 +3855,7 @@ export class ConnectorsController {
         const updated = await this.prisma.mcpTool.update({
           where: { id: match.id },
           data: {
-            ...(nameTaken ? {} : { name: tool.name }),
+            ...(nameTaken ? {} : { name: tool.name, ...ownedAfterRename(connector.type, match, tool) }),
             description: tool.description,
             parameters: tool.parameters as any,
             endpointMapping: keepGrpcHeaders ? { ...em, headers: previous.headers } : em,
@@ -3959,7 +3941,7 @@ export class ConnectorsController {
         if (byName.has(conflict.wanted)) continue;
         const renamed = await this.prisma.mcpTool.update({
           where: { id: conflict.toolId },
-          data: { name: conflict.wanted },
+          data: { name: conflict.wanted, ...conflict.ownership },
         });
         if (byName.get(conflict.kept)?.id === conflict.toolId) byName.delete(conflict.kept);
         byName.set(conflict.wanted, renamed);
@@ -4004,10 +3986,24 @@ export class ConnectorsController {
       updated: updatedCount,
       deprecated,
       skipped,
-      renameConflicts,
+      renameConflicts: renameConflicts.map(({ toolId, kept, wanted }) => ({ toolId, kept, wanted })),
       ...secrets.summary(),
     };
   }
+}
+
+/**
+ * A spec import that renames a catalog tool makes it the user's: under a name
+ * the catalog does not have, its next update would switch the tool off. Not on
+ * an MCP connector: updates never retire its tools, and signing in again only
+ * refreshes the ones marked as the catalog's.
+ */
+function ownedAfterRename(
+  connectorType: string,
+  match: { name: string; origin?: string | null },
+  tool: { name: string },
+): { origin?: 'user' } {
+  return connectorType !== 'MCP' && match.origin === 'catalog' && match.name !== tool.name ? { origin: 'user' } : {};
 }
 
 // Kept importable from here, where they used to live.

@@ -3,6 +3,9 @@ import { ConnectorsController } from './connectors.controller';
 import { ClientRegistrationError, McpOAuthService } from './mcp-oauth.service';
 import { encrypt } from '../common/crypto/encryption.util';
 import { getAdapter } from '../adapters/catalog';
+import { CurlParser } from './parsers/curl.parser';
+import { OpenApiParser } from './parsers/openapi.parser';
+import { PostmanParser } from './parsers/postman.parser';
 
 // The Atlassian site lookup (tenant_info) answers from here; no test may reach Atlassian.
 const mockSiteLookup = jest.fn();
@@ -2703,6 +2706,149 @@ describe('re-import never renames a tool onto a name in use (ANYTHINGMCP-CLOUD-B
     expect(out.message).toBe('Imported tools: created 1, updated 2, deprecated 1');
     expect(rows.find((r) => r.id === 'a')!.name).toBe('orders_list');
     expect(rows.find((r) => r.id === 'c')).toMatchObject({ isEnabled: false });
+  });
+});
+
+describe('POST :id/import — several tools on one method and path', () => {
+  type Row = { id: string; name: string; origin: string; operationId: string | null; endpointMapping: any; deprecatedAt: Date | null; isEnabled: boolean };
+  const body = (kind: string) => ({ method: 'POST', path: '/messages', bodyTemplate: `{"type":"${kind}"}` });
+  const row = (id: string, name: string, endpointMapping: unknown, over: Partial<Row> = {}): Row => ({
+    id, name, endpointMapping, origin: 'catalog', operationId: null, deprecatedAt: null, isEnabled: true, ...over,
+  });
+  const def = (name: string, endpointMapping: unknown) => ({
+    name, description: name, parameters: { type: 'object', properties: {} }, endpointMapping,
+  });
+  const catalog = () => [
+    row('m', 'chat_send_message', body('text')),
+    row('e', 'chat_send_email', body('email')),
+    row('t', 'chat_send_template', body('template')),
+  ];
+
+  function build(rows: Row[], parsers: Record<string, unknown> = {}) {
+    const before = JSON.parse(JSON.stringify(rows));
+    let seq = 0;
+    const prisma = {
+      connector: { update: jest.fn() },
+      mcpTool: {
+        findMany: jest.fn(async () => rows.map((r) => ({ ...r }))),
+        update: jest.fn(async ({ where, data }: any) => {
+          const target = rows.find((r) => r.id === where.id)!;
+          // Prisma skips undefined fields.
+          Object.assign(target, JSON.parse(JSON.stringify(data)));
+          return { ...target };
+        }),
+        create: jest.fn(async ({ data }: any) => {
+          const created = { id: `new${++seq}`, origin: 'user', deprecatedAt: null, isEnabled: true, ...data };
+          rows.push(created);
+          return { ...created };
+        }),
+      },
+    };
+    const { controller } = buildController({
+      prisma,
+      connectorsService: {
+        findById: jest.fn().mockResolvedValue({
+          id: 'c1', name: 'Chat', type: 'REST', baseUrl: 'https://api.example.test', organizationId: 'org1', userId: 'u1', envVars: null,
+        }),
+        addEnvVars: jest.fn(),
+      },
+    });
+    Object.assign(controller, parsers);
+    const run = (source: string, content: unknown): Promise<any> =>
+      controller.importTools(req('ADMIN'), 'c1', {
+        source, content: typeof content === 'string' ? content : JSON.stringify(content),
+      } as any);
+    const kind = (name: string) => rows.find((r) => r.name === name)?.endpointMapping.bodyTemplate;
+    return { rows, before, run, kind };
+  }
+
+  it('JSON: new names are new tools, and restoring one catalog tool touches no other', async () => {
+    const { rows, before, run, kind } = build(catalog());
+    const out = await run('json', [
+      def('chat_upload_file', { method: 'POST', path: '/files' }),
+      def('chat_send_file', body('media')),
+      def('chat_send_template_file', body('template-file')),
+    ]);
+    expect(out).toMatchObject({ created: 3, updated: 0, deprecated: [], renameConflicts: [] });
+    expect(rows.slice(0, 3)).toEqual(before);
+    expect(rows.slice(3).every((r) => r.origin === 'user')).toBe(true);
+
+    const restored = await run('json', [def('chat_send_template', body('template'))]);
+    expect(restored).toMatchObject({ created: 0, updated: 1 });
+    expect(rows).toHaveLength(6);
+    expect(rows.find((r) => r.id === 't')).toMatchObject({ name: 'chat_send_template', origin: 'catalog' });
+    expect(kind('chat_send_template_file')).toBe(body('template-file').bodyTemplate);
+    expect(kind('chat_send_file')).toBe(body('media').bodyTemplate);
+  });
+
+  // Whatever order the database returns the rows in.
+  it.each([0, 1, 2])('JSON: a tool imported under its own name updates that tool only (row order %i)', async (shift) => {
+    const all = catalog();
+    const { rows, run } = build([...all.slice(shift), ...all.slice(0, shift)]);
+    const out = await run('json', [def('chat_send_email', body('email-v2'))]);
+    expect(out).toMatchObject({ created: 0, updated: 1, renameConflicts: [] });
+    expect(Object.fromEntries(rows.map((r) => [r.id, [r.name, r.endpointMapping.bodyTemplate]]))).toEqual({
+      m: ['chat_send_message', body('text').bodyTemplate],
+      e: ['chat_send_email', body('email-v2').bodyTemplate],
+      t: ['chat_send_template', body('template').bodyTemplate],
+    });
+  });
+
+  it('cURL: adds a tool next to the ones sharing its address, and updates it when run again', async () => {
+    const { rows, before, run } = build(catalog(), { curlParser: new CurlParser() });
+    const curl = `curl -X POST 'https://api.example.test/messages' -H 'Content-Type: application/json' -d '{"body":"hi"}'`;
+    expect(await run('curl', curl)).toMatchObject({ created: 1, updated: 0, deprecated: [] });
+    expect(rows.slice(0, 3)).toEqual(before);
+    expect(await run('curl', curl)).toMatchObject({ created: 0, updated: 1, deprecated: [] });
+    expect(rows).toHaveLength(4);
+  });
+
+  it('cURL: leaves a catalog tool alone, but still updates the one tool of the user on that address', async () => {
+    const curl = `curl 'https://api.example.test/channels'`;
+    const get = { method: 'GET', path: '/channels' };
+    const shipped = build([row('c', 'chat_list_channels', get)], { curlParser: new CurlParser() });
+    expect(await shipped.run('curl', curl)).toMatchObject({ created: 1, updated: 0 });
+    expect(shipped.rows[0]).toEqual(shipped.before[0]);
+
+    const own = build([row('c', 'my_channels', get, { origin: 'user' })], { curlParser: new CurlParser() });
+    expect(await own.run('curl', curl)).toMatchObject({ created: 0, updated: 1 });
+  });
+
+  it('Postman: a re-import updates each request in its own tool, whatever the order', async () => {
+    const request = (name: string, type: string) => ({
+      name,
+      request: {
+        method: 'POST',
+        url: { raw: 'https://api.example.test/messages', path: ['messages'] },
+        body: { mode: 'raw', raw: JSON.stringify({ [type]: 'x' }), options: { raw: { language: 'json' } } },
+      },
+    });
+    const items = [request('Send text', 'text'), request('Send email', 'email'), request('Send template', 'template')];
+    const collection = (item: unknown[]) => ({ info: { name: 'Chat', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' }, item });
+    const { rows, run } = build([], { postmanParser: new PostmanParser() });
+    expect(await run('postman', collection(items))).toMatchObject({ created: 3, skipped: [] });
+    const first = JSON.parse(JSON.stringify(rows.map((r) => [r.id, r.name, r.endpointMapping])));
+
+    expect(await run('postman', collection([...items].reverse()))).toMatchObject({
+      created: 0, updated: 3, deprecated: [], skipped: [], renameConflicts: [],
+    });
+    expect(rows.map((r) => [r.id, r.name, r.endpointMapping])).toEqual(first);
+  });
+
+  it('OpenAPI: a renamed operation keeps its tool; a catalog tool it renames becomes the user\'s', async () => {
+    const spec = (operationId: string) => ({
+      openapi: '3.0.0', info: { title: 'Chat', version: '1' },
+      paths: { '/channels': { get: { operationId, responses: { 200: { description: 'ok' } } } } },
+    });
+    const get = { method: 'GET', path: '/channels' };
+    const { rows, run } = build([row('c', 'chat_list_channels', get)], { openApiParser: new OpenApiParser() });
+    expect(await run('openapi', spec('listChannels'))).toMatchObject({ created: 0, updated: 1, deprecated: [] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'c', operationId: 'listChannels', origin: 'user', isEnabled: true });
+    const name = rows[0].name;
+    expect(await run('openapi', spec('getChannels'))).toMatchObject({ created: 0, updated: 1, deprecated: [] });
+    expect(rows[0].id).toBe('c');
+    expect(rows[0].name).not.toBe(name);
   });
 });
 
