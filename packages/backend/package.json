@@ -152,6 +152,6 @@
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
-    "workerIdleMemoryLimit": "1536MB"
+    "workerIdleMemoryLimit": "3GB"
   }
 }
